@@ -163,4 +163,20 @@ class DeckFontReferencesTest {
         assertEquals(families.toSet(), found.toSet() - "Menlo", "every field is walked: $found")
         families.forEach { assertTrue(DeckFontRemoval.isInUse(doc, it), "$it is in use") }
     }
+
+    @Test
+    fun aFamilyUsedOnlyByARepriseOverrideIsKeptAndRenamed() {
+        val doc = deck(textNode()).let { d ->
+            val override = JsonObject(mapOf("text" to JsonObject(mapOf("font" to JsonPrimitive("Fredoka")))))
+            d.copy(slides = d.slides + SlideSpec(id = "again", reprise = "s1", overrides = mapOf("t" to override)))
+        }
+        fun repriseFont(d: DeckDocument) =
+            ZoomNavigation.resolveReprises(d).slides.single { it.id == "again" }.nodes.single().text?.font
+        assertEquals("Fredoka", repriseFont(doc))
+        assertTrue(DeckFontRemoval.isInUse(doc, "Fredoka"), "the reprise draws with it")
+        assertFalse(DeckFontRemoval.isInUse(doc, "Roboto"))
+
+        val renamed = DeckFontRename.apply(doc) { if (it == "Fredoka") "Roboto" else it }
+        assertEquals("Roboto", repriseFont(renamed))
+    }
 }

@@ -36,6 +36,7 @@ data class DeckFontReference(val family: String, val address: String, val kind: 
  * - `particles.look.font` (glyph particles)
  * - the comma-separated `fonts` argument of a `fontCycle` build or Magic Move motion
  * - any of the node fields above that a `change` build's `set` patches in
+ * - the text and particle fields above that a reprise's `overrides` patch in
  * - `fonts[].fallback` (the bundled family a system font falls back to)
  * - a face with `role: "emoji"`: the renderer falls back to it for any glyph the main face lacks,
  *   so it is in use whenever the deck draws text
@@ -50,7 +51,11 @@ object DeckFontReferences {
         for (face in document.fonts) {
             face.fallback?.let { add(DeckFontReference(it, "<root>/fonts/${face.family}", DeckFontReference.Kind.SystemFallback)) }
         }
-        for (slide in document.slides) walk(slide.id, slide.nodes)
+        val slidesById = document.slides.associateBy { it.id }
+        for (slide in document.slides) {
+            walk(slide.id, slide.nodes)
+            if (slide.reprise != null && slide.overrides.isNotEmpty()) addOverrides(slide, slidesById)
+        }
         if (document.slides.any { slide -> anyNode(slide.nodes) { it.drawsText() } }) {
             document.fonts.filter { it.role == DeckFontDeclaration.ROLE_EMOJI }.map { it.family }.distinct().forEach {
                 add(DeckFontReference(it, "<root>/fonts/$it", DeckFontReference.Kind.EmojiFallback))
@@ -101,6 +106,21 @@ object DeckFontReferences {
                 }
             }
             walk(slideId, node.children)
+        }
+    }
+
+    /** The families a reprise's `overrides` add to the hub's nodes: those the hub does not name there. */
+    private fun MutableList<DeckFontReference>.addOverrides(slide: SlideSpec, slidesById: Map<String, SlideSpec>) {
+        fun shown(reprise: SlideSpec): Map<String, NodeSpec> = buildMap {
+            fun collect(nodes: List<NodeSpec>): Unit = nodes.forEach { put(it.id, it); collect(it.children) }
+            collect(ZoomNavigation.resolveReprise(reprise, slidesById).nodes)
+        }
+        val hubNodes = shown(slide.copy(overrides = emptyMap()))
+        val shownNodes = shown(slide)
+        for (id in slide.overrides.keys) {
+            val addr = "${slide.id}/overrides/$id"
+            val known = hubNodes[id]?.let { ofNode(it, addr) }.orEmpty().map { it.family }.toSet()
+            addAll(shownNodes[id]?.let { ofNode(it, addr) }.orEmpty().filter { it.family !in known })
         }
     }
 
