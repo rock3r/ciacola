@@ -400,6 +400,9 @@ object DeckAgentCli {
         if (resolvedMode == CliMode.ReviewResolve && resolveCommentId.isNullOrEmpty()) {
             error("Missing --review-resolve=<commentId> (or -Pciacola.comment=<commentId>)")
         }
+        if (listOf("--beat=", "--beats=").all { name -> args.any { it.startsWith(name) } }) {
+            error("--beat and --beats are the same option. Give one of them, such as --beats=0,1.")
+        }
         if (resolvedMode == CliMode.Lint) {
             if (!playbackCheck) refuseWithout("--playback-check", args, playbackCheckOptions)
             if (!visualCritique && styleGuideArg != null) refuseWithout("--visual-critique", args, setOf("--style-guide"))
@@ -1047,9 +1050,11 @@ object DeckAgentCli {
     internal fun defaultVideoOutPaths(deckId: String, outArg: String?): Pair<Path, Path> {
         val safeId = sanitizeDeckId(deckId, fallback = "deck")
         val outArgPath = outArg?.let { Path.of(it).toAbsolutePath().normalize() }
-        return if (outArgPath != null && outArgPath.fileName.toString().endsWith(".mp4", ignoreCase = true)) {
+        // The top of the disk (`/`) has no file name.
+        val fileName = outArgPath?.fileName?.toString()
+        return if (fileName != null && fileName.endsWith(".mp4", ignoreCase = true)) {
             val parent = outArgPath.parent ?: Path.of(".").toAbsolutePath().normalize()
-            val stem = outArgPath.fileName.toString().replace(Mp4ExtensionRegex, "")
+            val stem = fileName.replace(Mp4ExtensionRegex, "")
             outArgPath to parent.resolve("$stem.spans.tsv")
         } else {
             val dir = outArgPath ?: Path.of("build/ciacola-video/$safeId").toAbsolutePath().normalize()

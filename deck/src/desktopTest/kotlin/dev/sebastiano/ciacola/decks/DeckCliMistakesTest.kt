@@ -145,6 +145,25 @@ class DeckCliMistakesTest {
     }
 
     @Test
+    fun `both names of the beats option at once are refused instead of the last one winning`() {
+        for (beats in listOf(listOf("--beats=0", "--beat=1"), listOf("--beat=1", "--beats=0"))) {
+            val result = cli("render-slides", "--deck=nope", *beats.toTypedArray())
+            assertEquals(1, result.code, "$beats ${result.out}")
+            assertTrue("--beat and --beats are the same option" in result.err, "$beats: ${result.err}")
+        }
+    }
+
+    @Test
+    fun `a video can be asked for at the top of the disk, which has no file name`() {
+        // Only the paths: a run could really write there.
+        val top = Path.of("/").toAbsolutePath()
+        assertEquals(
+            top.resolve("talk.mp4") to top.resolve("talk.spans.tsv"),
+            DeckAgentCli.defaultVideoOutPaths("talk", "/"),
+        )
+    }
+
+    @Test
     fun `a lint option that only works with another one is refused without it`() {
         // Some of these are the default values: what counts is that the option was written.
         val cases = mapOf(
