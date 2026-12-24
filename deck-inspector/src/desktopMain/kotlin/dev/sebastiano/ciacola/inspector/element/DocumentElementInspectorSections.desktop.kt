@@ -234,6 +234,9 @@ internal fun DocumentTextSection(
         },
     )
 
+    /** Whether the selected texts show different values in a row. */
+    fun mixed(shown: (TextPayload) -> Any?) = textTargets.mapNotNull { it.resolved.text }.distinctBy(shown).size > 1
+
     fun modified(field: String) = textTargets.any { t ->
         if (beat > 0) isKeyPatchedAtBeat(t.base, beat, listOf("text", field)) else false
     }
@@ -289,15 +292,18 @@ internal fun DocumentTextSection(
                 .testTag("ciacola-doc-text-value-input"),
         )
 
+        val mixedStyle = mixed { it.style ?: "body" }
         InspectorLabeledRow("Style") {
             InspectorMenuComboBox(
-                labelContent = { Text(humanizeTokenKey(textPayload.style ?: "body"), style = inspectorBodyStyle()) },
+                labelContent = {
+                    Text(if (mixedStyle) MIXED_VALUE_PLACEHOLDER else humanizeTokenKey(textPayload.style ?: "body"), style = inspectorBodyStyle())
+                },
                 enabled = LocalInspectorEnabled.current,
                 modifier = Modifier.fillMaxWidth().height(InspectorTokens.RowHeight).testTag("ciacola-doc-text-style-dropdown"),
                 content = {
                     for (role in DOCUMENT_TYPOGRAPHY_ROLES) {
                         selectableItem(
-                            selected = textPayload.style == role,
+                            selected = !mixedStyle && textPayload.style == role,
                             onClick = { controller.setTextChoice("style", JsonPrimitive(role), role) { it.style ?: "body" } },
                         ) { Text(humanizeTokenKey(role), style = inspectorBodyStyle()) }
                     }
@@ -310,15 +316,17 @@ internal fun DocumentTextSection(
         val deckFonts = controller.store.document.fonts
         val deckFamilies = remember(deckFonts) { DeckFontFamilyChoices.declaredFamilies(deckFonts) }
         val sheets = controller.fontSheets.takeIf { LocalInspectorEnabled.current }
+        val mixedFont = mixed { it.font }
         InspectorLabeledRow("Font") {
             InspectorMenuComboBox(
-                labelContent = { Text(textPayload.font ?: THEME_DEFAULT_FONT, style = inspectorBodyStyle()) },
+                labelContent = { Text(if (mixedFont) MIXED_VALUE_PLACEHOLDER else textPayload.font ?: THEME_DEFAULT_FONT, style = inspectorBodyStyle()) },
                 enabled = LocalInspectorEnabled.current,
                 modifier = Modifier.fillMaxWidth().height(InspectorTokens.RowHeight).testTag("ciacola-doc-text-font-dropdown"),
                 content = {
                     fontFamilyItems(
                         defaultLabel = THEME_DEFAULT_FONT,
                         current = textPayload.font,
+                        mixed = mixedFont,
                         declaredFamilies = deckFamilies,
                         onPick = { family, source ->
                             val declare = if (source == FontFamilySource.BuiltIn && family != null) DeckFontFamilyChoices.builtInDeclarations(family) else emptyList()
@@ -351,15 +359,16 @@ internal fun DocumentTextSection(
         }
         if (!everyFaceHasWght) {
             val weights = remember { listOf(300, 400, 500, 600, 700, 800, 900) }
+            val mixedWeight = mixed { resolveTextMetrics(it, deckTheme, themeSpec.typography).weight }
             InspectorLabeledRow("Weight") {
                 InspectorMenuComboBox(
-                    labelContent = { Text("${metrics.weight}", style = inspectorBodyStyle()) },
+                    labelContent = { Text(if (mixedWeight) MIXED_VALUE_PLACEHOLDER else "${metrics.weight}", style = inspectorBodyStyle()) },
                     enabled = LocalInspectorEnabled.current,
                     modifier = Modifier.fillMaxWidth().height(InspectorTokens.RowHeight).testTag("ciacola-doc-text-weight-dropdown"),
                     content = {
                         for (w in weights) {
                             selectableItem(
-                                selected = metrics.weight == w,
+                                selected = !mixedWeight && metrics.weight == w,
                                 onClick = {
                                     controller.setTextChoice("weight", JsonPrimitive(w), w) { resolveTextMetrics(it, deckTheme, themeSpec.typography).weight }
                                 },
@@ -415,8 +424,9 @@ internal fun DocumentTextSection(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            val mixedAlign = mixed { shownAlign(resolveTextMetrics(it, deckTheme, themeSpec.typography).align) }
             TextAlignButtons(
-                current = shownAlign(metrics.align),
+                current = if (mixedAlign) null else shownAlign(metrics.align),
                 enabled = !controller.store.isReadOnly,
                 onSelect = { option ->
                     controller.setTextChoice("align", JsonPrimitive(option.value), option) {

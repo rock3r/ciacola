@@ -54,6 +54,9 @@ fun rememberInstalledFontFamilies(): List<String> {
  * - `Installed`: the families in [installedFamilies] that the deck does not declare and Ciacola
  *   does not bundle. A caller that passes no installed families shows no such group.
  *
+ * With [mixed], the edited texts have different fonts and [current] is only the first one's: no item is
+ * selected, and each one can be picked.
+ *
  * A family in [taken] (such as one another Font cycle entry holds) is listed but disabled.
  * [onPick] gets the family, or `null` for the default entry, and the [FontFamilySource] it comes
  * from: the caller then adds [DeckFontFamilyChoices.declarationsFor] to the deck in the same undo
@@ -70,11 +73,12 @@ fun MenuScope.fontFamilyItems(
     onBrowseGoogleFonts: (() -> Unit)? = null,
     browseGoogleFontsLabel: String = "Search Google Fonts…",
     onPairFonts: (() -> Unit)? = null,
+    mixed: Boolean = false,
 ) {
     fun isTaken(family: String) = family != current && taken.any { DeckFontFamilyChoices.sameFamily(it, family) }
     var needsSeparator = false
     if (defaultLabel != null) {
-        selectableItem(selected = current == null, onClick = { if (current != null) onPick(null, FontFamilySource.Deck) }) {
+        selectableItem(selected = !mixed && current == null, onClick = { if (mixed || current != null) onPick(null, FontFamilySource.Deck) }) {
             Text(defaultLabel, style = inspectorBodyStyle(), modifier = Modifier.testTag("$tagPrefix-default"))
         }
         needsSeparator = true
@@ -87,9 +91,9 @@ fun MenuScope.fontFamilyItems(
         fontGroupHeader(title)
         for (family in families) {
             selectableItem(
-                selected = current == family,
+                selected = !mixed && current == family,
                 enabled = !isTaken(family),
-                onClick = { if (current != family) onPick(family, source) },
+                onClick = { if (mixed || current != family) onPick(family, source) },
             ) {
                 Text(family, style = inspectorBodyStyle(), modifier = Modifier.testTag("$tagPrefix-$tag-$family"))
             }
