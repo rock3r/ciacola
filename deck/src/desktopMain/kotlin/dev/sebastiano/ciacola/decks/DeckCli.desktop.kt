@@ -162,7 +162,8 @@ object DeckCli {
         if (name == "agent") return withSystemProperties(rest) { args, _ -> Invocation(DeckCliTool.Agent, args) }
         val command = DeckCliCommands.find(name)
             ?: throw IllegalArgumentException("Unknown command '$name'. Run `scripts/ciacola-cli help` for the list.")
-        val isGradleName = command.gradleTask.isNotEmpty() && name.removePrefix(":deck:") == command.gradleTask
+        val bareName = name.removePrefix(":deck:").removePrefix("deck:")
+        val isGradleName = command.gradleTask.isNotEmpty() && bareName == command.gradleTask
         return if (isGradleName) {
             resolveGradleStyle(command, rest)
         } else {
