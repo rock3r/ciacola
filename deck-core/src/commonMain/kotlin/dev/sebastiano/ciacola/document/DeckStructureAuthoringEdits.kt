@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.document
 
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -9,6 +10,8 @@ import kotlinx.serialization.json.doubleOrNull
  * Node, slide, and z-order authoring operations backing [DeckStructureEdits].
  */
 internal object DeckStructureAuthoringEdits {
+
+    private val MARK_RANGE_KEYS = setOf("start", "end")
 
     fun findNodeReferences(slide: SlideSpec, nodeId: String): NodeReferenceReport {
         val connectors = mutableListOf<String>()
@@ -69,14 +72,46 @@ internal object DeckStructureAuthoringEdits {
         ((change.set["mark"] as? JsonObject)?.get("anchor") as? JsonPrimitive)?.takeIf { it.isString }?.content
 
     /**
-     * This build without the connector ends it moves to a [removed] element, so the connector keeps the
-     * end it had before. A left-over id would hide the connector on this step, or join it to a later
-     * element that gets the same id.
+     * [builds] without the connector ends and the mark texts they move to an element that [isGone].
+     * The connector or mark then keeps what it had before. A left-over id would hide it on that step,
+     * or join it to a later element that gets the same id.
      */
-    private fun Build.Change.withoutConnectorEnds(removed: Set<String>): Build.Change {
+    private fun withoutLinksTo(builds: List<Build>, isGone: (String) -> Boolean): List<Build> =
+        withoutMarkAnchors(builds.map { if (it is Build.Change) it.withoutConnectorEnds(isGone) else it }, isGone)
+
+    /**
+     * [builds] without the moves of a mark to a text that [isGone]. The `start` and `end` set while the
+     * mark is on that text count its characters, so they go too. When a later build moves the mark to a
+     * text that stays, that build takes over the range it inherited from them.
+     */
+    private fun withoutMarkAnchors(builds: List<Build>, isGone: (String) -> Boolean): List<Build> {
+        val result = builds.toMutableList()
+        // The range set while the mark is on a text that is gone; `null` while it is on another text.
+        var goneRange: Map<String, JsonElement>? = null
+        for (index in builds.indices.sortedBy { builds[it].beat }) {
+            val change = builds[index] as? Build.Change ?: continue
+            val mark = change.set["mark"] as? JsonObject ?: continue
+            val anchor = changedMarkAnchor(change)
+            val inherited = goneRange
+            val kept: Map<String, JsonElement> = if (if (anchor != null) isGone(anchor) else inherited != null) {
+                goneRange = inherited.orEmpty() + mark.filterKeys { it in MARK_RANGE_KEYS }
+                mark.filterKeys { it != "anchor" && it !in MARK_RANGE_KEYS }
+            } else {
+                if (inherited == null) continue
+                goneRange = null
+                inherited + mark
+            }
+            result[index] = change.copy(
+                set = JsonObject(if (kept.isEmpty()) change.set - "mark" else change.set + ("mark" to JsonObject(kept))),
+            )
+        }
+        return result
+    }
+
+    private fun Build.Change.withoutConnectorEnds(isGone: (String) -> Boolean): Build.Change {
         val connector = set["connector"] as? JsonObject ?: return this
         val kept = connector.filterNot { (key, value) ->
-            (key == "from" || key == "to") && (value as? JsonPrimitive)?.takeIf { it.isString }?.content in removed
+            (key == "from" || key == "to") && (value as? JsonPrimitive)?.takeIf { it.isString }?.content?.let(isGone) == true
         }
         if (kept.size == connector.size) return this
         return copy(set = JsonObject(if (kept.isEmpty()) set - "connector" else set + ("connector" to JsonObject(kept))))
@@ -92,10 +127,8 @@ internal object DeckStructureAuthoringEdits {
         fun filterTree(nodes: List<NodeSpec>): List<NodeSpec> = nodes.mapNotNull { n ->
             if (n.id in removed) return@mapNotNull null
             val cleanedBuilds = if (removeReferences) {
-                n.builds.map { b ->
-                    val unlinked = if (b.after?.substringBefore('#') in removed) b.withAfter(null) else b
-                    if (unlinked is Build.Change) unlinked.withoutConnectorEnds(removed) else unlinked
-                }
+                val unlinked = n.builds.map { b -> if (b.after?.substringBefore('#') in removed) b.withAfter(null) else b }
+                withoutLinksTo(unlinked) { it in removed }
             } else {
                 n.builds
             }
@@ -479,11 +512,13 @@ internal object DeckStructureAuthoringEdits {
         }
 
         val cleanedChildren = node.children.mapNotNull { sanitizeClonedBuilds(it, idMap, validExternalIds) }
-        val cleanedBuilds = node.builds.map { b ->
+        val remappedBuilds = node.builds.map { b ->
             val linked = b.withAfter(remapAfter(b.after)).remapChildStaggerIds(idMap)
             // A change build can set a connector end, a mark's text or a particle target on a later step.
             if (linked is Build.Change) linked.copy(set = DeckSlideEdits.remapIdReferences(linked.set, node = { idMap[it] })) else linked
         }
+        // An end or a text that was not copied, and is not on this slide, would hide the copy on that step.
+        val cleanedBuilds = withoutLinksTo(remappedBuilds) { it !in validExternalIds }
         val cleanedLoupe = node.loupe?.let { l ->
             val resolvedTarget = idMap[l.target] ?: l.target
             val childIds = collectAllNodeIds(cleanedChildren)

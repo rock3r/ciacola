@@ -42,7 +42,9 @@ object DeckStructureEdits {
      * - Builds on [beatIndex] move to `beatIndex - 1`, preserving order after existing builds on `beatIndex - 1`.
      * - Higher beats (`> beatIndex`) shift down by 1.
      * - Deleted beat's notes are appended to beat `beatIndex - 1`.
-     * - Nothing is dropped.
+     * - A deleted beat that animates something hands over its `autoAdvanceMs` (or its wait for a click),
+     *   because the merged beat ends where the deleted one did. An empty beat just goes.
+     * - Its manual delays go along with the elements that did not animate on `beatIndex - 1` yet.
      */
     fun deleteBeat(document: DeckDocument, slideId: String, beatIndex: Int): DeckDocument =
         updateSlide(document, slideId) { slide ->
@@ -56,8 +58,22 @@ object DeckStructureEdits {
                 deletedBeat.notes.isNullOrBlank() -> prevBeat.notes
                 else -> "${prevBeat.notes}\n${deletedBeat.notes}"
             }
+            val allNodes = SegmentStaggerOrdering.flattenSlideNodes(slide.nodes).map { it.node }
+            fun animates(node: NodeSpec, beat: Int) = SegmentPlanner.hasBuildOn(node, beat, slide.beats.lastIndex) ||
+                node.specimen?.tracks.orEmpty().values.any { it.beat == beat }
+            val movedIds = allNodes.filter { animates(it, beatIndex) && !animates(it, beatIndex - 1) }.mapTo(HashSet()) { it.id }
+            val movedDelays = deletedBeat.stagger?.manual.orEmpty().filterKeys { it in movedIds }
+            val mergedBeat = prevBeat.copy(
+                notes = mergedNotes,
+                stagger = if (movedDelays.isEmpty()) {
+                    prevBeat.stagger
+                } else {
+                    (prevBeat.stagger ?: Stagger()).let { it.copy(manual = it.manual + movedDelays) }
+                },
+                autoAdvanceMs = (if (allNodes.any { animates(it, beatIndex) }) deletedBeat else prevBeat).autoAdvanceMs,
+            )
             val newBeats = slide.beats.toMutableList().apply {
-                set(beatIndex - 1, prevBeat.copy(notes = mergedNotes))
+                set(beatIndex - 1, mergedBeat)
                 removeAt(beatIndex)
             }
             val pinning = computeBeatMergePinning(
@@ -389,8 +405,8 @@ object DeckStructureEdits {
     /**
      * Deletes node [nodeId] from slide [slideId]. When [removeReferences] is `true`,
      * removes connectors referencing [nodeId], unwraps/removes referencing loupes, and clears
-     * `after` pointers to [nodeId] in the same edit. A connector that only a change build moves to
-     * [nodeId] stays, and keeps the end it had before that build.
+     * `after` pointers to [nodeId] in the same edit. A connector or a mark that only a change build
+     * moves to [nodeId] stays, and keeps the end or the text it had before that build.
      */
     fun deleteNode(
         document: DeckDocument,

@@ -163,9 +163,8 @@ object BuildStartEdits {
                     val nodes = allNodes(slide)
                     targetIndex = indexAfterMerge(nodes.getValue(nodeId).builds, buildIndex, beat)
                     prevIndex = prev?.let { indexAfterMerge(nodes.getValue(it.nodeId).builds, it.index, beat) }
-                    // The merged step ends where the removed one did, so it moves on the same way.
-                    val removedAuto = slide.beats.getOrNull(beat)?.autoAdvanceMs
-                    doc = setStepAutoAdvance(DeckStructureEdits.deleteBeat(doc, slideId, beat), slideId, beat - 1, removedAuto)
+                    // The merged step moves on the way the removed one did: deleteBeat takes care of it.
+                    doc = DeckStructureEdits.deleteBeat(doc, slideId, beat)
                 }
                 val merged = doc.slides.first { it.id == slideId }
                 val prevBuild = prev?.let { p -> allNodes(merged)[p.nodeId]?.builds?.getOrNull(prevIndex!!) }
