@@ -20,6 +20,7 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SurfaceSpec
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.explicitPosition
+import dev.sebastiano.ciacola.document.isWidthlessTextBox
 import dev.sebastiano.ciacola.document.layoutFrameHeight
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.document.ResolvedTypographyStyle
@@ -653,8 +654,8 @@ internal object DocumentDeckLintLayout {
     ): Rect {
         val f = node.frame
         val position = f.explicitPosition
-        // The room of a row or column ends at the edge of the stack, however far in it starts.
-        val room = if (node.row != null || node.column != null) {
+        // The room of a row, column, table or chart ends at the edge of the stack, however far in it starts.
+        val room = if (node.row != null || node.column != null || node.table != null || node.chart != null) {
             Rect(
                 left = 0f,
                 top = 0f,
@@ -666,7 +667,7 @@ internal object DocumentDeckLintLayout {
         }
         val estimated = estimateIntrinsicSize(node, room, beat, themeSpec)
         val w = (f?.w?.toFloat() ?: estimated.first).coerceAtLeast(1f)
-        val h = (f?.h?.toFloat() ?: estimated.second).coerceAtLeast(1f)
+        val h = (node.layoutFrameHeight?.toFloat() ?: estimated.second).coerceAtLeast(1f)
         val offX = node.offset?.x?.toFloat() ?: 0f
         val offY = node.offset?.y?.toFloat() ?: 0f
 
@@ -801,13 +802,15 @@ internal object DocumentDeckLintLayout {
             val space = if (horizontal) Rect(0f, 0f, room, maxCross) else Rect(0f, 0f, maxCross, room)
             val (width, height) = estimateIntrinsicSize(r, space, beat, themeSpec)
             val natural = (if (horizontal) width else height).coerceAtLeast(1f)
-            val ownCross = (if (horizontal) r.frame?.h else r.frame?.w)?.toFloat()
+            val ownCross = (if (horizontal) r.layoutFrameHeight else r.frame?.w)?.toFloat()
+            // A row does not limit the height of a text box: its text runs past the row.
+            val limitCross = if (horizontal && r.text?.isTextBox == true) Float.POSITIVE_INFINITY else maxCross
             return FlowChild(
                 raw = raw,
                 resolved = r,
                 slotMain = if (isShare) room else min(natural, room),
                 drawnMain = if (isShare && !r.hasOwnFlowSize(horizontal)) room.coerceAtLeast(1f) else natural,
-                drawnCross = (ownCross ?: min(if (horizontal) height else width, maxCross)).coerceAtLeast(1f),
+                drawnCross = (ownCross ?: min(if (horizontal) height else width, limitCross)).coerceAtLeast(1f),
             ).also { measured[index] = it }
         }
 
@@ -846,7 +849,9 @@ internal object DocumentDeckLintLayout {
         themeSpec: DeckThemeSpec,
     ): Pair<Float, Float> {
         val f = node.frame
-        if (f?.w != null && f.h != null) return f.w!!.toFloat() to f.h!!.toFloat()
+        // Null for a text box: its height follows its text, also when the frame has a height.
+        val frameHeight = node.layoutFrameHeight?.toFloat()
+        if (f?.w != null && frameHeight != null) return f.w!!.toFloat() to frameHeight
 
         return when (node.kind) {
             NodeKind.Text -> {
@@ -864,10 +869,11 @@ internal object DocumentDeckLintLayout {
                 for (line in rawLines) {
                     val lineW = line.length * avgCharW
                     widest = max(widest, min(lineW, maxW))
-                    wrappedLines += max(1, ceil((lineW / maxW.coerceAtLeast(1f)).toDouble()).toInt())
+                    // The stage never wraps a text box without a width: it runs past its parent instead.
+                    wrappedLines += if (node.isWidthlessTextBox) 1 else max(1, ceil((lineW / maxW.coerceAtLeast(1f)).toDouble()).toInt())
                 }
                 val w = f?.w?.toFloat() ?: (widest + (pad.left + pad.right).toFloat()).coerceIn(8f, parentRect.width.coerceAtLeast(8f))
-                val h = f?.h?.toFloat() ?: (wrappedLines * lineHeight + (pad.top + pad.bottom).toFloat()).coerceAtLeast(lineHeight)
+                val h = frameHeight ?: (wrappedLines * lineHeight + (pad.top + pad.bottom).toFloat()).coerceAtLeast(lineHeight)
                 w to h
             }
 
@@ -888,7 +894,8 @@ internal object DocumentDeckLintLayout {
                 (f?.w?.toFloat() ?: w) to (f?.h?.toFloat() ?: h)
             }
 
-            NodeKind.Stack, NodeKind.Loupe, NodeKind.Particles -> {
+            // A table or chart without a size fills its room, as these do.
+            NodeKind.Stack, NodeKind.Loupe, NodeKind.Particles, NodeKind.Table, NodeKind.Chart -> {
                 (f?.w?.toFloat() ?: parentRect.width) to (f?.h?.toFloat() ?: parentRect.height)
             }
 
