@@ -9,6 +9,7 @@ import dev.sebastiano.ciacola.document.DeckMigrations
 import dev.sebastiano.ciacola.forExternalFile
 import dev.sebastiano.ciacola.inspector.insights.InsightsConfig
 import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreDecodeResult
+import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreDocument
 import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreEntry
 import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreScope
 import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreStore
@@ -246,12 +247,15 @@ internal object DeckInsightsCli {
         val target = runCatching { resolveIgnoreSidecarTarget(deckArg, dirArg) }.getOrElse { err ->
             return emitIgnoreError(jsonOutput, err.message ?: "Failed to resolve deck ignore sidecar.")
         }
+        var before: InsightsIgnoreDocument? = null
         val updateResult = target.store.update { current ->
+            before = current
             current.copy(ignores = current.ignores + entry)
         }
         return emitIgnoreUpdateResult(
             action = "add",
             target = target,
+            before = before,
             updateResult = updateResult,
             entry = entry,
             jsonOutput = jsonOutput,
@@ -332,6 +336,7 @@ internal object DeckInsightsCli {
     private fun emitIgnoreUpdateResult(
         action: String,
         target: ResolvedIgnoreTarget,
+        before: InsightsIgnoreDocument?,
         updateResult: InsightsIgnoreUpdateResult,
         entry: InsightsIgnoreEntry,
         jsonOutput: Boolean,
@@ -342,7 +347,7 @@ internal object DeckInsightsCli {
                     action = action,
                     deckId = target.deckId,
                     sidecarFile = target.sidecarLabel,
-                    changed = true,
+                    changed = updateResult.document != before,
                     count = updateResult.document.ignores.size,
                     entry = entry,
                     ignores = updateResult.document.ignores,
