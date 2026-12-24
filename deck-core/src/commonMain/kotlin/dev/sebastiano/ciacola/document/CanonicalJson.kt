@@ -28,7 +28,8 @@ import kotlinx.serialization.json.longOrNull
  *   so the themes keep their order.
  * - Primitive-only objects and arrays whose inline form fits within [MAX_INLINE_COLUMNS] (100)
  *   columns print on one line; everything else prints one child per line.
- * - `encodeDefaults = false`. `null` is printed only inside `set`.
+ * - `encodeDefaults = false`. `null` is printed only inside the merge patches, where it removes a
+ *   property: `set`, and a reprise slide's `overrides`.
  * - Numbers are never rounded: they print as the shortest decimal that round-trips, with no
  *   trailing `.0`.
  */
@@ -62,7 +63,7 @@ object CanonicalJson {
         "sim" to Build.Sim.serializer().descriptor,
     )
 
-    /** Encodes [document] to a canonical [JsonObject] (`encodeDefaults = false`, nulls only in `set`). */
+    /** Encodes [document] to a canonical [JsonObject] (`encodeDefaults = false`, nulls only in merge patches). */
     fun encodeToJsonObject(document: DeckDocument): JsonObject =
         JsonMergePatch.strictJson.encodeToJsonElement(DeckDocument.serializer(), document).jsonObject
 
@@ -165,7 +166,8 @@ object CanonicalJson {
         for ((index, entry) in entries.withIndex()) {
             val key = entry.key
             val value = entry.value
-            val childInsideSet = insideSet || key == "set"
+            val childInsideSet = insideSet || key == "set" ||
+                (key == "overrides" && resolvedDescriptor?.serialName?.endsWith("SlideSpec") == true)
             val childDescriptor = childDescriptorForKey(resolvedDescriptor, key, value, isMap, childInsideSet)
             val childForceSortedMap = (key in SORTED_MAP_KEYS) ||
                 (key == "text" && resolvedDescriptor?.serialName?.endsWith("TransitionSpec") == true)
