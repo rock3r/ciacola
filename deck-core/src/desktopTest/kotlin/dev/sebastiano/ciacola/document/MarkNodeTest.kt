@@ -325,6 +325,66 @@ class MarkNodeTest {
     }
 
     @Test
+    fun `a mark over words that a later step adds has a valid range`() {
+        fun textChange(words: String) = Build.Change(beat = 1, set = buildJsonObject { putJsonObject("text") { put("value", words) } })
+        fun base(first: String, second: String) = DeckDocument(
+            format = CURRENT_DECK_FORMAT_VERSION,
+            id = "d",
+            slides = listOf(
+                SlideSpec(
+                    id = "s",
+                    beats = listOf(BeatSpec(), BeatSpec()),
+                    nodes = listOf(NodeSpec(id = "t", text = TextPayload(RichTextValue.Plain(first)), builds = listOf(textChange(second)))),
+                ),
+            ),
+        )
+        fun ranges(d: DeckDocument) = DeckDocumentCodec.validate(d).filter { it.code == "MARK_RANGE_INVALID" }.map { it.address.substringAfterLast("/mark") }
+
+        val (marked, _) = assertNotNull(MarkEdits.addMark(base("Hi", "Hi there"), "s", "t", MarkStyles.UNDERLINE, start = 3, end = 7, beat = 1))
+        assertEquals(emptyList(), ranges(marked))
+
+        // The mark comes with a text too short for it, so it draws nothing on any step.
+        val mark = NodeSpec(id = "m", mark = MarkPayload(anchor = "t", start = 3, end = 7), builds = listOf(Build.Enter(beat = 1, effect = "draw")))
+        val short = base("Hi there", "Hi")
+        val gone = short.copy(slides = short.slides.map { it.copy(nodes = it.nodes + mark) })
+        assertEquals(listOf(""), ranges(gone))
+    }
+
+    @Test
+    fun `a mark that a step moves to another text is checked over that text`() {
+        fun markChange(beat: Int, vararg values: Pair<String, Any>) = Build.Change(
+            beat = beat,
+            set = buildJsonObject {
+                putJsonObject("mark") { values.forEach { (key, value) -> if (value is Int) put(key, value) else put(key, value as String) } }
+            },
+        )
+        fun ranges(longText: String, vararg changesOfLong: Build): List<String> {
+            val mark = NodeSpec(
+                id = "m",
+                mark = MarkPayload(anchor = "short", start = 0, end = 4),
+                builds = listOf(
+                    Build.Enter(beat = 1, effect = "draw"),
+                    markChange(1, "start" to 20, "end" to 24),
+                    markChange(2, "anchor" to "long"),
+                ),
+            )
+            val nodes = listOf(
+                NodeSpec(id = "short", text = TextPayload(RichTextValue.Plain("Ten chars."))),
+                NodeSpec(id = "long", text = TextPayload(RichTextValue.Plain(longText)), builds = changesOfLong.toList()),
+                mark,
+            )
+            val slides = listOf(SlideSpec(id = "s", beats = List(4) { BeatSpec() }, nodes = nodes))
+            return DeckDocumentCodec.validate(DeckDocument(format = CURRENT_DECK_FORMAT_VERSION, id = "d", slides = slides))
+                .filter { it.code == "MARK_RANGE_INVALID" }.map { it.address.substringAfterLast("/mark") }
+        }
+        val longer = "A text of thirty characters..."
+        assertEquals(emptyList(), ranges(longer))
+        val grows = Build.Change(beat = 3, set = buildJsonObject { putJsonObject("text") { put("value", longer) } })
+        assertEquals(emptyList(), ranges("Short too", grows), "the other text gets longer after the move")
+        assertEquals(listOf(""), ranges("Short too"), "no text is long enough")
+    }
+
+    @Test
     fun `duplicating, renaming and copying a slide keep each mark on its own text`() {
         val d = deck(MarkPayload(anchor = "t", start = 5, end = 14))
         fun SlideSpec.anchorOf(id: String) = nodes.first { it.id == id }.mark!!.anchor
