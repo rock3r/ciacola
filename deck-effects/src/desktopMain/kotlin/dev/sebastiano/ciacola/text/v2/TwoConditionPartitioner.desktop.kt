@@ -593,7 +593,7 @@ internal object TwoConditionPartitioner {
         return hasLineDeco || hasBg
     }
 
-    private fun buildPieces(
+    internal fun buildPieces(
         candidates: List<CandidateSpan>,
         text: AnnotatedString,
         style: TextStyle,
