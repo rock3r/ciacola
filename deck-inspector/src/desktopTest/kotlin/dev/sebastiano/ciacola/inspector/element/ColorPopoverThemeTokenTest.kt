@@ -10,9 +10,11 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.document.ColorLiterals
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
@@ -27,6 +29,7 @@ import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 
 /** An element that uses a theme colour shows it in the theme on stage, and keeps it until it is changed. */
 @OptIn(ExperimentalTestApi::class)
@@ -93,6 +96,19 @@ class ColorPopoverThemeTokenTest {
         waitForIdle()
         assertEquals("accent", text().color)
         assertFalse(store.canUndo)
+    }
+
+    @Test
+    fun `a Kotlin colour literal typed as hex is saved as a colour the stage reads`() = runComposeUiTest {
+        openColorPopover(stageTheme = null)
+        for ((typed, saved) in listOf("0xFFFF8800" to "#FFFF8800", "0x3366cc" to "#3366CC")) {
+            hexField.performClick()
+            hexField.performTextReplacement(typed)
+            hexField.performKeyInput { pressKey(Key.Enter) }
+            waitForIdle()
+            assertEquals(saved, text().color)
+            assertNotNull(ColorLiterals.parse(text().color!!), "the stage must be able to read $typed")
+        }
     }
 
     @Test

@@ -389,6 +389,8 @@ private fun InlineHsvColorEditor(
             hexError = if (supportsAlpha) "Use #RRGGBB or #AARRGGBB" else "Use #RRGGBB"
         } else {
             hexError = null
+            // The field's text is the colour now, so typing an earlier colour again is a change too.
+            lastProgrammaticHex = currentText
             if (parsed.toArgbLong() != color.toArgbLong()) {
                 localHsv = parsed.toHsv()
                 onColorChanged(parsed, false)

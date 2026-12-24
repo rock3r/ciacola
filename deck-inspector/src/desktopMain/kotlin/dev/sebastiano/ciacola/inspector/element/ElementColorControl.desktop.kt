@@ -62,7 +62,7 @@ import dev.sebastiano.ciacola.inspector.design.HsvChannelPickers
 import dev.sebastiano.ciacola.inspector.design.HsvColor
 import dev.sebastiano.ciacola.inspector.design.hsvToColor
 import dev.sebastiano.ciacola.inspector.design.humanizeTokenKey
-import dev.sebastiano.ciacola.inspector.design.parseHexColorOrNull
+import dev.sebastiano.ciacola.inspector.design.normalizeHexColorOrNull
 import dev.sebastiano.ciacola.inspector.design.toArgbLong
 import dev.sebastiano.ciacola.inspector.design.toHexString
 import dev.sebastiano.ciacola.inspector.design.toHsv
@@ -254,11 +254,11 @@ internal fun ColorPopoverContent(
     LaunchedEffect(hexText) { if (!hexFocused) hexState.setTextAndPlaceCursorAtEnd(hexText) }
 
     fun commitHex() {
-        val typed = hexState.text.toString().trim()
-        val normalized = if (typed.startsWith("#")) typed else "#$typed"
+        // The stage reads only `#` spellings: a pasted `0xFFRRGGBB` is written as `#FFRRGGBB`.
+        val normalized = normalizeHexColorOrNull(hexState.text.toString()) ?: return
         // The field shows a token's own colour as hex: leaving it unchanged keeps the token.
         if (normalized.equals(hexText, ignoreCase = true)) return
-        if (parseHexColorOrNull(normalized) != null && !normalized.equals(currentValue, ignoreCase = true)) onPick(normalized.uppercase(), false)
+        if (!normalized.equals(currentValue, ignoreCase = true)) onPick(normalized, false)
     }
     // A hex typed but not yet committed (no blur or Enter) is saved when Studio leaves the deck.
     // While Studio is leaving the deck the field is read-only: its text was already flushed.

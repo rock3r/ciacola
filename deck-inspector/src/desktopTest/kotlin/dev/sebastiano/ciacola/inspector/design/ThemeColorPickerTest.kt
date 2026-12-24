@@ -22,6 +22,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
@@ -170,6 +171,28 @@ class ThemeColorPickerTest {
         assertNull(store.accent())
         assertFalse(store.hasOpenTransaction)
         assertFalse(store.canUndo, "a reverted session leaves nothing to undo")
+    }
+
+    @Test
+    fun `typing the first hex again after another colour puts the first colour back`() = runComposeUiTest {
+        val store = showTheme()
+        onNodeWithTag("ciacola-doc-theme-color-swatch-accent", useUnmergedTree = true).performClick()
+        waitForIdle()
+        val hex = onNodeWithTag("design-color-accent-hex", useUnmergedTree = true)
+        val first = hex.fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+        hex.performClick()
+        waitForIdle()
+        hex.performTextReplacement("#123456")
+        waitForIdle()
+        assertEquals("#123456", store.accent())
+        hex.performTextReplacement(first)
+        waitForIdle()
+        // Back at the colour the theme inherits, the session changes nothing.
+        assertNull(store.accent(), "the theme must follow the field back to $first")
+        // The same after a second colour: the field and the theme never disagree.
+        hex.performTextReplacement("#654321")
+        waitForIdle()
+        assertEquals("#654321", store.accent())
     }
 
     @Test
