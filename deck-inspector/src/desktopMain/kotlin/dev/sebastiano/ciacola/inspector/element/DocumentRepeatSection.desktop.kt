@@ -140,10 +140,10 @@ internal fun DocumentRepeatSection(controller: DocumentElementInspectorControlle
             number("rows", "Rows", (repeat.rows ?: RepeatDefaults.GRID_ROWS).toDouble(), 1f..40f, 1f, RepeatDefaults.GRID_ROWS.toDouble(), InspectorNumberFormat.Count) { v, r ->
                 r.copy(rows = v.toInt())
             }
-            // The stage spaces the grid by the size it draws. A text box stores no height, so ask the stage.
+            // The stage spaces the grid by the size it draws. A text box is as high as its text, so ask the stage.
             val drawn = controller.measuredNodeSize(node)
             val pitchX = (node.frame?.w ?: drawn?.width?.toDouble())?.times(RepeatDefaults.GRID_PITCH) ?: 100.0
-            val pitchY = (node.frame?.h ?: drawn?.height?.toDouble())?.times(RepeatDefaults.GRID_PITCH) ?: 100.0
+            val pitchY = (node.layoutFrame?.h ?: drawn?.height?.toDouble())?.times(RepeatDefaults.GRID_PITCH) ?: 100.0
             number("spacingX", "Spacing X", repeat.spacing?.x ?: pitchX, 0f..1920f, 1f, null, InspectorNumberFormat.Length) { v, r ->
                 r.copy(spacing = Vec2(v, r.spacing?.y ?: pitchY))
             }

@@ -201,14 +201,17 @@ object DocumentElementArrangeOps {
         stageBoundsProvider: ((String) -> Rect?)? = controller.stageBoundsProvider,
         slide: SlideSpec? = controller.slideIn(document),
         beat: Int = controller.activeBeat,
+        beforeLayers: Boolean = false,
     ): ResolvedArrangeNode? {
         if (slide == null) return null
         val chain = findAncestorChain(slide.nodes, nodeId) ?: return null
-        val frame = JsonMergePatch.resolveNodeAtBeat(chain.last(), beat).frame
-        val inspected = stageBoundsProvider?.invoke(nodeId)
+        val frame = JsonMergePatch.resolveNodeAtBeat(chain.last(), beat).layoutFrame
+        val placement = containerPlacement(chain, beat, stageBoundsProvider)
+        val measured = stageBoundsProvider?.invoke(nodeId)
+        val inspected = if (beforeLayers) measured?.let { boxBeforeLayers(it, placement.layers, frame) } else measured
         val hasExplicitFrame = frame != null && (frame.x != null || frame.y != null || frame.w != null || frame.h != null)
         if (!hasExplicitFrame && inspected == null) return null
-        val parentOrigin = parentContentStageOrigin(chain, beat, stageBoundsProvider)
+        val parentOrigin = placement.contentOrigin
         val flowChild = isFlowChild(chain)
         val frameX = if (flowChild) null else frame?.x
         val frameY = if (flowChild) null else frame?.y
@@ -230,6 +233,14 @@ object DocumentElementArrangeOps {
     ): Rect? = resolveArrangeNode(controller, nodeId, controller.chromeDocument(), stageBoundsProvider)?.stageBounds
 
     /**
+     * The box the X, Y, W and H fields show and write: [nodeStageBounds], but what is measured on the
+     * stage is taken back out of the containers' scale and rotation. So it is in the space of the
+     * node's `frame`, also when its container places or sizes it.
+     */
+    fun nodeFrameBounds(controller: DocumentElementInspectorController, nodeId: String): Rect? =
+        resolveArrangeNode(controller, nodeId, controller.chromeDocument(), beforeLayers = true)?.stageBounds
+
+    /**
      * [nodeId]'s layout box in the space its ancestors' layers then transform: [nodeStageBounds],
      * except that a size measured on the stage (no `frame.w` / `frame.h`) is taken back out of
      * those layers. Measured sizes already include them, so [nodeDrawnStageBounds] would apply
@@ -244,7 +255,7 @@ object DocumentElementArrangeOps {
         val chain = controller.chromeSlide()?.let { findAncestorChain(it.nodes, nodeId) } ?: return layout
         val node = JsonMergePatch.resolveNodeAtBeat(chain.last(), controller.activeBeat)
         if (!isPlacedFromFrame(node, chain)) return layout
-        val frame = node.frame
+        val frame = node.layoutFrame
         if (frame?.w != null && frame.h != null) return layout
         val ancestors = ancestorLayers(controller, chain, stageBoundsProvider) ?: return layout
         val (w, h) = unlayeredSize(ancestors, layout.width.toDouble(), layout.height.toDouble(), frame?.w, frame?.h) ?: return layout
@@ -356,7 +367,7 @@ object DocumentElementArrangeOps {
         if (isPlacedFromFrame(node, chain)) return null
         val layers = ancestorLayers(controller, chain, stageBoundsProvider) ?: return null
         val frameW = node.frame?.w
-        val frameH = node.frame?.h
+        val frameH = node.layoutFrame?.h
         val (w, h) = if (frameW != null && frameH != null) frameW to frameH
         else unlayeredSize(layers, layout.width.toDouble(), layout.height.toDouble(), frameW, frameH) ?: return null
         if (w <= 0.0 || h <= 0.0) return null
@@ -460,7 +471,7 @@ object DocumentElementArrangeOps {
 
         val chains = ids.associateWith { findAncestorChain(slide.nodes, it) }
         val resolvedById = ids.associateWith {
-            resolveArrangeNode(controller, it, document = baseDocument, stageBoundsProvider = provider, slide = slide, beat = beat)
+            resolveArrangeNode(controller, it, document = baseDocument, stageBoundsProvider = provider, slide = slide, beat = beat, beforeLayers = true)
         }
         val orderedIds = ids.sortedBy { chains[it]?.size ?: 0 }
 
@@ -495,14 +506,16 @@ object DocumentElementArrangeOps {
             }
 
             val preserveOtherAxis = resolved != null && resolved.isImplicitlyAligned
-            val finalLocalX = newLocalX ?: if (preserveOtherAxis && stageY != null) resolved.localLeft else null
-            val finalLocalY = newLocalY ?: if (preserveOtherAxis && stageX != null) resolved.localTop else null
+            // The axis that is not edited stays where it is, so it is not rounded more than its container needs.
+            val space = ContainerSpace.of(slide, beat, id)
+            val finalLocalX = newLocalX?.let(::snapHalfUnit) ?: if (preserveOtherAxis && stageY != null) space.snap(resolved.localLeft) else null
+            val finalLocalY = newLocalY?.let(::snapHalfUnit) ?: if (preserveOtherAxis && stageX != null) space.snap(resolved.localTop) else null
             patches[id] = buildJsonObject {
                 put(
                     "frame",
                     buildJsonObject {
-                        finalLocalX?.let { put("x", snapHalfUnit(it)) }
-                        finalLocalY?.let { put("y", snapHalfUnit(it)) }
+                        finalLocalX?.let { put("x", it) }
+                        finalLocalY?.let { put("y", it) }
                     },
                 )
             }

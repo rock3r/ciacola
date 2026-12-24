@@ -37,6 +37,7 @@ import dev.sebastiano.ciacola.document.DocSegment
 import dev.sebastiano.ciacola.document.LocalDeckClockProvider
 import dev.sebastiano.ciacola.document.LocalRenderSession
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.layoutFrameHeight
 import dev.sebastiano.ciacola.inspector.LocalStageDragPreview
 import dev.sebastiano.ciacola.inspector.LocalStageInspectionRegistry
 import dev.sebastiano.ciacola.inspector.StageOutlineStyle
@@ -362,7 +363,7 @@ private fun rectFromFrame(node: NodeSpec): Rect? {
     val x = f.x?.toFloat() ?: return null
     val y = f.y?.toFloat() ?: return null
     val w = f.w?.toFloat()?.coerceAtLeast(16f) ?: 160f
-    val h = f.h?.toFloat()?.coerceAtLeast(16f) ?: 64f
+    val h = node.layoutFrameHeight?.toFloat()?.coerceAtLeast(16f) ?: 64f
     return Rect(x, y, x + w, y + h)
 }
 
