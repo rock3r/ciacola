@@ -8,6 +8,7 @@ import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.MorphBy
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.Phases
 import dev.sebastiano.ciacola.document.RichTextValue
@@ -365,5 +366,119 @@ class TextMorphSequencedPhasesTest {
         val phases = controller.resolvedTextMorphPhases(controller.morphRef())
         assertEquals(400, phases.exit.durationMs)
         assertEquals(200, phases.move.delayMs, "Move still starts halfway through the longer exit")
+    }
+
+    @Test
+    fun editingOnePhaseKeepsTheOnesInheritedFromTheStep() {
+        val base = doc()
+        val stepPhases = Phases(
+            move = Timing(delayMs = 300, durationMs = 800),
+            enter = Timing(delayMs = 900, durationMs = 250),
+        )
+        val deck = base.copy(slides = listOf(base.slides[0].copy(beats = listOf(BeatSpec(), BeatSpec(phases = stepPhases)))))
+        val store = DeckDocumentStore(deck, initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentTimelineController(store = store)
+        val before = controller.resolvedTextMorphPhases(controller.morphRef())
+        assertEquals(300, before.move.delayMs)
+        assertEquals(900, before.enter.delayMs)
+
+        assertTrue(controller.updateTextMorphPhaseTiming(controller.morphRef(), SlotPhase.Exit, durationMs = 120))
+        val after = controller.resolvedTextMorphPhases(controller.morphRef())
+        assertEquals(120, after.exit.durationMs)
+        assertEquals(before.move, after.move, "Move keeps the step's timing")
+        assertEquals(before.enter, after.enter, "Enter keeps the step's timing")
+        assertEquals(stepPhases, store.document.slides[0].beats[1].phases, "The step itself does not change")
+    }
+
+    @Test
+    fun editingOnePhaseKeepsTheOnesInheritedFromTheTransition() {
+        fun textNode(text: String) = NodeSpec(
+            id = "t",
+            frame = FrameSpec(x = 0.0, y = 0.0, w = 800.0, h = 80.0),
+            text = TextPayload(RichTextValue.Plain(text)),
+        )
+        val deck = DeckDocument(
+            id = "mm-inherit",
+            title = "Inherited phases",
+            defaultTheme = "dark",
+            themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark")),
+            slides = listOf(
+                SlideSpec(
+                    id = "s1",
+                    nodes = listOf(textNode("one two three")),
+                    transition = TransitionSpec(
+                        type = TransitionType.MagicMove,
+                        durationMs = 500,
+                        phases = Phases(
+                            move = Timing(delayMs = 100, durationMs = 800),
+                            enter = Timing(delayMs = 900, durationMs = 250),
+                        ),
+                    ),
+                ),
+                SlideSpec(id = "s2", nodes = listOf(textNode("one four three"))),
+            ),
+        )
+        val controller = DocumentTimelineController(store = DeckDocumentStore(deck, initialLoad = DeckLoadState.Loaded))
+        fun ref() = controller.snapshot.trackRefsByTrackId.values
+            .filterIsInstance<DocumentTimelineTrackRef.TransitionTrackBar>()
+            .single { it.fromSlideId == "s1" && it.nodeId == "t" && it.isTextMorph }
+        val before = controller.resolvedTextMorphPhases(ref())
+        assertEquals(800, before.move.durationMs)
+        assertEquals(800, before.enter.delayMs, "Counted from the start of the element's bar")
+
+        assertTrue(controller.updateTextMorphPhaseTiming(ref(), SlotPhase.Exit, durationMs = 120))
+        val after = controller.resolvedTextMorphPhases(ref())
+        assertEquals(120, after.exit.durationMs)
+        assertEquals(before.move, after.move, "Move keeps the transition's timing")
+        assertEquals(before.enter, after.enter, "Enter keeps the transition's timing")
+    }
+
+    /** [doc] with the morph set in the Change's own patch: by letter, with a 40 ms stagger. */
+    private fun docWithMorphInThePatch(): DeckDocument {
+        val base = doc()
+        val node = base.slides[0].nodes.single()
+        val change = Build.Change(
+            beat = 1,
+            set = buildJsonObject {
+                put(
+                    "text",
+                    buildJsonObject {
+                        put("value", "one four three")
+                        put(
+                            "morph",
+                            buildJsonObject {
+                                put("by", "character")
+                                put("stagger", buildJsonObject { put("ms", 40) })
+                            },
+                        )
+                    },
+                )
+            },
+            durationMs = 500,
+        )
+        return base.copy(slides = listOf(base.slides[0].copy(nodes = listOf(node.copy(builds = listOf(change))))))
+    }
+
+    @Test
+    fun editingAPhaseKeepsTheMorphThePatchSets() {
+        val store = DeckDocumentStore(docWithMorphInThePatch(), initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentTimelineController(store = store)
+        assertEquals(40, controller.currentTextMorphSpec(controller.morphRef())?.stagger?.ms, "The pane shows the stagger that plays")
+
+        assertTrue(controller.updateTextMorphPhaseTiming(controller.morphRef(), SlotPhase.Exit, durationMs = 120))
+        val morph = (store.document.slides[0].nodes.single().builds.single() as Build.Change).morph!!
+        assertEquals(MorphBy.Character, morph.by, "Still by letter")
+        assertEquals(40, morph.stagger?.ms)
+    }
+
+    @Test
+    fun editingTheStaggerKeepsTheMorphThePatchSets() {
+        val store = DeckDocumentStore(docWithMorphInThePatch(), initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentTimelineController(store = store)
+        assertTrue(controller.updateTextMorphStagger(controller.morphRef(), reverse = true))
+        val morph = (store.document.slides[0].nodes.single().builds.single() as Build.Change).morph!!
+        assertEquals(MorphBy.Character, morph.by, "Still by letter")
+        assertEquals(40, morph.stagger?.ms)
+        assertEquals(true, morph.stagger?.reverse)
     }
 }
