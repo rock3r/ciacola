@@ -78,6 +78,34 @@ class CopyFromContainerTest {
         assertEquals(FrameSpec(x = 174.0, y = 114.0, w = 200.0, h = 40.0), pasted.frame)
     }
 
+    /** The command saves an Id still being typed, and the stage has not drawn the element under it yet. */
+    @Test
+    fun aChildWhoseIdIsStillTypedIsPastedWhereItWasDrawn() {
+        val commands = mapOf<String, (DocumentElementInspectorController) -> Boolean>(
+            "Copy" to { DocumentElementArrangeOps.copySelectedNodes(it) },
+            "Cut" to { DocumentElementArrangeOps.cutSelectedNodes(it) },
+        )
+        for ((name, command) in commands) {
+            val row = NodeSpec(
+                id = "row",
+                frame = FrameSpec(x = 200.0, y = 100.0, w = 800.0, h = 200.0),
+                row = ContainerPayload(children = listOf(shape("first", null), shape("child", null))),
+            )
+            val c = controller(row, mapOf("child" to Rect(500f, 100f, 700f, 140f)))
+            DocumentElementArrangeOps.registerHostCallbacks(
+                c,
+                StageHostCallbacks(onSaveTypedValues = { c.renameNodeId("s1", "child", "hero") }),
+            )
+            c.selectNode("child")
+
+            assertTrue(command(c), name)
+            assertTrue(DocumentElementArrangeOps.pasteNodes(c), name)
+
+            val pasted = c.store.document.slides.single().nodes.last()
+            assertEquals(FrameSpec(x = 524.0, y = 124.0, w = 200.0, h = 40.0), pasted.frame, name)
+        }
+    }
+
     @Test
     fun aCopiedConnectorDoesNotMoveThePasteAwayFromThePointer() {
         val link = NodeSpec(id = "link", connector = ConnectorPayload(from = "a", to = "b"))
