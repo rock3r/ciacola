@@ -999,6 +999,12 @@ object DocumentElementArrangeOps {
         overrideTargetIds: Set<String>? = null,
     ): Boolean = DocumentElementAuthoringOps.sendSelectedNodesBackward(controller, overrideTargetIds)
 
+    fun canBringSelectedNodesToFront(controller: DocumentElementInspectorController): Boolean =
+        DocumentElementAuthoringOps.canBringSelectedNodesToFront(controller)
+
+    fun canSendSelectedNodesToBack(controller: DocumentElementInspectorController): Boolean =
+        DocumentElementAuthoringOps.canSendSelectedNodesToBack(controller)
+
     fun bringSelectedNodesToFront(controller: DocumentElementInspectorController): Boolean =
         DocumentElementAuthoringOps.bringSelectedNodesToFront(controller)
 

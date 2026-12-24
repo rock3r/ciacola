@@ -337,17 +337,20 @@ internal object DeckStructureAuthoringEdits {
         return document.copy(slides = nextSlides) to newSlideId
     }
 
-    fun bringNodesForward(document: DeckDocument, slideId: String, nodeIds: Set<String>): DeckDocument {
+    fun stepNodes(
+        document: DeckDocument,
+        slideId: String,
+        nodeIds: Set<String>,
+        forward: Boolean,
+        isShown: (NodeSpec) -> Boolean,
+    ): DeckDocument {
         if (nodeIds.isEmpty()) return document
         return DeckStructureEdits.updateSlide(document, slideId) { slide ->
             fun reorder(nodes: List<NodeSpec>): List<NodeSpec> {
                 val list = nodes.map { it.withChildren(reorder(it.children)) }.toMutableList()
-                for (i in list.lastIndex - 1 downTo 0) {
-                    if (list[i].id in nodeIds && list[i + 1].id !in nodeIds) {
-                        val tmp = list[i]
-                        list[i] = list[i + 1]
-                        list[i + 1] = tmp
-                    }
+                // From the end it moves to, so a group of selected nodes moves on together.
+                for (i in if (forward) list.indices.reversed() else list.indices) {
+                    stepTarget(list, i, nodeIds, forward, isShown)?.let { list.add(it, list.removeAt(i)) }
                 }
                 return list
             }
@@ -355,22 +358,29 @@ internal object DeckStructureAuthoringEdits {
         }
     }
 
-    fun sendNodesBackward(document: DeckDocument, slideId: String, nodeIds: Set<String>): DeckDocument {
-        if (nodeIds.isEmpty()) return document
-        return DeckStructureEdits.updateSlide(document, slideId) { slide ->
-            fun reorder(nodes: List<NodeSpec>): List<NodeSpec> {
-                val list = nodes.map { it.withChildren(reorder(it.children)) }.toMutableList()
-                for (i in 1..list.lastIndex) {
-                    if (list[i].id in nodeIds && list[i - 1].id !in nodeIds) {
-                        val tmp = list[i]
-                        list[i] = list[i - 1]
-                        list[i - 1] = tmp
-                    }
-                }
-                return list
-            }
-            slide.copy(nodes = reorder(slide.nodes))
-        }
+    fun canStepNodes(nodes: List<NodeSpec>, nodeIds: Set<String>, forward: Boolean, isShown: (NodeSpec) -> Boolean): Boolean =
+        nodes.indices.any { stepTarget(nodes, it, nodeIds, forward, isShown) != null } ||
+            nodes.any { canStepNodes(it.children, nodeIds, forward, isShown) }
+
+    /**
+     * The index of the sibling that the node at [index] moves past, or `null` when it stays: it isn't in
+     * [nodeIds], or no sibling is left on that side before the next selected one. A shown node passes over
+     * the hidden siblings on its way. A hidden node moves past any sibling, because nothing on the stage
+     * tells which one it should pass.
+     */
+    private fun stepTarget(
+        siblings: List<NodeSpec>,
+        index: Int,
+        nodeIds: Set<String>,
+        forward: Boolean,
+        isShown: (NodeSpec) -> Boolean,
+    ): Int? {
+        val node = siblings[index]
+        if (node.id !in nodeIds) return null
+        val shown = isShown(node)
+        val ahead = if (forward) index + 1..siblings.lastIndex else index - 1 downTo 0
+        val next = ahead.firstOrNull { siblings[it].id in nodeIds || !shown || isShown(siblings[it]) } ?: return null
+        return next.takeIf { siblings[it].id !in nodeIds }
     }
 
     /** Moves every node in [nodeIds] to the end of its parent node list (on top), keeping their order. */
