@@ -875,24 +875,33 @@ object DocumentElementArrangeOps {
         val patches = frames.mapValues { (id, f) ->
             val preParentOrigin = preParentOrigins[id] ?: Offset.Zero
             val ancShift = ancestorShifts[id] ?: Offset.Zero
-            val postParentX = preParentOrigin.x + ancShift.x
-            val postParentY = preParentOrigin.y + ancShift.y
             val isFlow = id in flowChildren
             val snap = group.snapFor(id)
-            buildJsonObject {
-                put(
-                    "frame",
-                    buildJsonObject {
-                        if (!isFlow) {
-                            put("x", snap((f.x ?: 0.0) - postParentX))
-                            put("y", snap((f.y ?: 0.0) - postParentY))
-                        }
-                        put("w", f.w ?: DEFAULT_W)
-                        if (id !in textBoxes) put("h", f.h ?: DEFAULT_H)
-                    },
-                )
+            // The new frame, without the move of the container, which carries the node along.
+            val next = FrameSpec(
+                x = if (isFlow) null else (f.x ?: 0.0) - ancShift.x,
+                y = if (isFlow) null else (f.y ?: 0.0) - ancShift.y,
+                w = f.w ?: DEFAULT_W,
+                h = if (id in textBoxes) null else f.h ?: DEFAULT_H,
+            )
+            val start = startRects[id]?.toFrameSpec()
+            val written = if (controller.activeBeat == 0 || start == null) {
+                next
+            } else {
+                val stored = group.storedFrame(id)?.let {
+                    it.copy(x = it.x?.plus(preParentOrigin.x), y = it.y?.plus(preParentOrigin.y))
+                }
+                next.withoutUnchangedValues(start, stored, snap)
             }
-        }
+            buildJsonObject {
+                written.x?.let { put("x", snap(it - preParentOrigin.x)) }
+                written.y?.let { put("y", snap(it - preParentOrigin.y)) }
+                written.w?.let { put("w", it) }
+                written.h?.let { put("h", it) }
+            }
+        }.filterValues { it.isNotEmpty() }.mapValues { (_, frame) -> JsonMergePatch.nestedPatch(listOf("frame"), frame) }
+        // Every node is back where it started: take the last step of the drag away again.
+        if (patches.isEmpty()) return controller.applyMutation(label, useActiveGesture = true) { it }
         return controller.applyPatchesToNodes(label, patches, useActiveGesture = true)
     }
 

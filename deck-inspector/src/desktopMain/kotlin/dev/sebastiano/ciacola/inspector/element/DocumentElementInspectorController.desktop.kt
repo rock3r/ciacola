@@ -855,15 +855,8 @@ class DocumentElementInspectorController(
                 }
             }
         }
-        return setFrame(
-            x = if (isFlow) null else snapped.x?.let { it - parentOrigin.x },
-            y = if (isFlow) null else snapped.y?.let { it - parentOrigin.y },
-            w = snapped.w,
-            h = snapped.h,
-            useActiveGesture = true,
-            nodeId = nodeId,
-            snap = space::snap,
-        )
+        val written = if (isFlow) snapped.copy(x = null, y = null) else snapped
+        return writeResizedFrame(nodeId, written, start, parentOrigin, space)
     }
 
     fun commitResizeGesture() {
