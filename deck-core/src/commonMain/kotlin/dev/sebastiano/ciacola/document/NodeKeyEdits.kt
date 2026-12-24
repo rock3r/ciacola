@@ -213,8 +213,11 @@ object NodeKeyEdits {
      *   and every other transition keeps all of its pairs.
      * So presence at the endpoints, hidden parents, loupes, kinds, specimen sizes and geometry all
      * come from the matcher itself, including any rule added to it later.
+     *
+     * [themeName] is the active theme, `null` for the deck's default one: its default transition
+     * counts for slides without their own.
      */
-    fun matchSuggestions(document: DeckDocument, slideId: String, nodeId: String): List<MatchSuggestion> {
+    fun matchSuggestions(document: DeckDocument, slideId: String, nodeId: String, themeName: String? = null): List<MatchSuggestion> {
         val active = document.slides.filter { !it.skipped }
         val index = active.indexOfFirst { it.id == slideId }
         if (index < 0) return emptyList()
@@ -244,9 +247,11 @@ object NodeKeyEdits {
                 }
             }
         }
+        val themeTransition = document.themeTransition(themeName)
+        fun leavesByMagicMove(slide: SlideSpec) = (slide.transition ?: themeTransition)?.type == TransitionType.MagicMove
         val previous = active.getOrNull(index - 1)
-        collect(previous, MatchNeighbour.Previous, previous?.transition?.type == TransitionType.MagicMove)
-        collect(active.getOrNull(index + 1), MatchNeighbour.Next, active[index].transition?.type == TransitionType.MagicMove)
+        collect(previous, MatchNeighbour.Previous, previous?.let(::leavesByMagicMove) == true)
+        collect(active.getOrNull(index + 1), MatchNeighbour.Next, leavesByMagicMove(active[index]))
         return result.sortedWith(compareBy<MatchSuggestion>({ !it.magicMove }, { it.neighbour }, { it.key }))
     }
 

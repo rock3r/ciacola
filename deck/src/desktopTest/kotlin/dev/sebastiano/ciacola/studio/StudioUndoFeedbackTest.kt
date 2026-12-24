@@ -19,9 +19,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.setContent
 import dev.sebastiano.ciacola.createLoadedTestDeckStore
 import dev.sebastiano.ciacola.decks.AllDocumentDecks
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckThemeSpec
+import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.ThemeMotionDefaults
+import dev.sebastiano.ciacola.document.TransitionSpec
+import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
+import dev.sebastiano.ciacola.loadFoundationTestDocument
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
@@ -41,14 +48,14 @@ import org.jetbrains.jewel.ui.component.Text
 @OptIn(ExperimentalTestApi::class)
 class StudioUndoFeedbackTest {
 
-    private fun workspace(): StudioWorkspaceController {
-        val store = createLoadedTestDeckStore()
+    private fun workspace(document: DeckDocument = loadFoundationTestDocument(), themeName: String? = null): StudioWorkspaceController {
+        val store = createLoadedTestDeckStore(document)
         val specimens = AllDocumentDecks.foundation.specimens
         return StudioWorkspaceController(
             store = store,
             timelineController = DocumentTimelineController(store = store, specimens = specimens),
             elementController = DocumentElementInspectorController(store = store, specimens = specimens),
-            themeController = DocumentThemeInspectorController(store = store),
+            themeController = DocumentThemeInspectorController(store = store, initialThemeName = themeName),
             lintController = DocumentDeckLintController(store = store, specimens = specimens),
         )
     }
@@ -241,6 +248,29 @@ class StudioUndoFeedbackTest {
 
         assertTrue(ws.undo())
         assertNull(ws.notice, "Undo makes the refusal stale")
+    }
+
+    @Test
+    fun deletingASlideNamesTheMagicMoveThatTheThemeOnStageNowPlays() {
+        val ws = workspace(
+            document = DeckDocument(
+                id = "theme-magic-move",
+                defaultTheme = "dark",
+                themes = mapOf(
+                    "dark" to DeckThemeSpec(preset = "stageDark"),
+                    "light" to DeckThemeSpec(
+                        preset = "stageLight",
+                        motion = ThemeMotionDefaults(transition = TransitionSpec(type = TransitionType.MagicMove)),
+                    ),
+                ),
+                slides = listOf("A", "B", "C").map { SlideSpec(id = it.lowercase(), title = it) },
+            ),
+            themeName = "light",
+        )
+
+        assertTrue(ws.deleteSlide("b"))
+
+        assertEquals("Deleted “B”. Magic Move from “A” now morphs into “C”.", ws.notice?.message)
     }
 
     @Test
