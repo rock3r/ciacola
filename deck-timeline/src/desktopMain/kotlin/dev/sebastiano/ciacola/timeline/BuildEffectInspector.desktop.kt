@@ -73,6 +73,8 @@ internal fun BuildEffectInspectorSection(controller: DocumentTimelineController,
     val kind = BuildEffectEdits.kindOf(build) ?: return
     val effect = DocumentTimelineAxisEdits.effectOf(build) ?: return
     val decl = controller.effects.find(effect)
+    // The build plays on the element as earlier changes left it: a bar chart can be a pie by then.
+    val nodeAtBuild = remember(node, ref.buildIndex) { EffectAvailability.nodeForPicker(node, ref.buildIndex) }
 
     fun edit(label: String, transform: (Build) -> Build) {
         controller.applyDocumentMutation(label, useActiveGesture = false) { doc ->
@@ -84,7 +86,7 @@ internal fun BuildEffectInspectorSection(controller: DocumentTimelineController,
         Column(modifier = Modifier.fillMaxWidth()) {
             InspectorRow("Effect", labelStyle = studioLabelStyle()) {
                 val pick: (BuildEffectEdits.Kind, BuildEffectDeclaration) -> Unit = { nextKind, next ->
-                    edit("Set effect to ${TimelineDisplayNames.humanizeId(next.id)}") { BuildEffectEdits.withEffect(it, nextKind, next, node) }
+                    edit("Set effect to ${TimelineDisplayNames.humanizeId(next.id)}") { BuildEffectEdits.withEffect(it, nextKind, next, nodeAtBuild) }
                 }
                 val label = "${kind.name} · ${TimelineDisplayNames.effectName(effect, exit = kind == BuildEffectEdits.Kind.Exit)}"
                 // A Change on step 0 never animates (it is the slide's resting state), so it is offered from step 1.
@@ -129,7 +131,7 @@ internal fun BuildEffectInspectorSection(controller: DocumentTimelineController,
                     )
                 }
             }
-            val units = BuildEffectEdits.deliveryUnits(decl, node, isEmphasis = kind == BuildEffectEdits.Kind.Emphasis)
+            val units = BuildEffectEdits.deliveryUnits(decl, nodeAtBuild, isEmphasis = kind == BuildEffectEdits.Kind.Emphasis)
             if (units.size > 1) {
                 InspectorRow("Deliver by", labelStyle = studioLabelStyle()) {
                     ChoiceRow(
@@ -316,11 +318,12 @@ private fun EffectPickerField(
             val liveNode = DocumentTimelineMutationSupport.findNodeOnSlide(doc, ref.slideId, ref.nodeId) ?: node
             val liveBuild = liveNode.builds.getOrNull(ref.buildIndex) ?: build
             val themeName = controller.activeThemeName
+            val pickerNode = remember(liveNode, ref.buildIndex) { EffectAvailability.nodeForPicker(liveNode, ref.buildIndex) }
             val unavailable = remember(doc, themeName, liveNode, ref.buildIndex, controller.fontAxisCatalog) {
                 EffectAvailability.reasons(
                     doc = doc,
                     themeName = themeName,
-                    node = EffectAvailability.nodeForPicker(liveNode, ref.buildIndex),
+                    node = pickerNode,
                     effects = controller.effects.all,
                     catalog = controller.fontAxisCatalog,
                 )
@@ -354,7 +357,7 @@ private fun EffectPickerField(
                     }
                 },
                 stagePreview = { entry ->
-                    val next = BuildEffectEdits.withEffect(liveBuild, entry.kind, entry.declaration, liveNode)
+                    val next = BuildEffectEdits.withEffect(liveBuild, entry.kind, entry.declaration, pickerNode)
                     StageEffectPreview(ref.slideId, ref.nodeId, ref.buildIndex, next, stageSweepMs(next))
                 },
             )

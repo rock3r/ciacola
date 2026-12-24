@@ -42,12 +42,13 @@ internal object EffectAvailability {
      * element as it is before the build (#486). A Change to a variable font must not enable an axis
      * effect that the static font before it cannot play, and the reverse.
      */
-    fun nodeForPicker(node: NodeSpec, buildIndex: Int): NodeSpec =
+    fun nodeForPicker(node: NodeSpec, buildIndex: Int): NodeSpec = runCatching {
         if (node.builds.getOrNull(buildIndex) is Build.Change) {
             JsonMergePatch.resolveNodeBeforeBuild(node, buildIndex)
         } else {
             DocumentTimelineAxisEdits.nodeAtBuild(node, buildIndex)
         }
+    }.getOrDefault(node) // A change that does not decode is a load error with its own message.
 
     /** [unavailableReason] for every axis effect of [effects], so a picker looks each one up once. */
     fun reasons(
