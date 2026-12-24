@@ -299,4 +299,22 @@ class StagePreviewDocumentsTest {
         assertEquals(PreviewPoint(0, 0), scene.from)
         assertEquals(PreviewPoint(1, 0), scene.to)
     }
+
+    @Test
+    fun `a transition preview out of a return slide starts on its only step, whatever its beats list`() {
+        val deck = DeckDocument(
+            id = "d",
+            slides = listOf(
+                SlideSpec(id = "hub", beats = listOf(BeatSpec(), BeatSpec()), nodes = listOf(NodeSpec(id = "title"))),
+                SlideSpec(id = "back", reprise = "hub", beats = listOf(BeatSpec(), BeatSpec(), BeatSpec())),
+                SlideSpec(id = "end"),
+            ),
+        )
+        val scene = assertNotNull(StagePreviewDocuments.scene(deck, StageTransitionPreview("back", "end", TransitionSpec(type = TransitionType.Push), 500)))
+        // The preview plays nothing when its start is not a step of the storyboard.
+        val playedSteps = ZoomNavigation.playedSlides(scene.document).map { it.beats.size }
+        assertEquals(listOf(1, 1), playedSteps)
+        assertEquals(PreviewPoint(0, 0), scene.from)
+        assertEquals(PreviewPoint(1, 0), scene.to)
+    }
 }
