@@ -110,7 +110,10 @@ internal fun beforeViewOf(states: List<State>, lineCount: Int = -1): DiffContent
                 else -> throw IllegalStateException("Should never happen")
             }
         }
-        sortedArray[rowIdx] = tokens
+        // This view shows the previous snippet, so its tokens also have the colours they have there.
+        sortedArray[rowIdx] = tokens.map { state ->
+            if (state is State.Match) state.copy(current = state.previous) else state
+        }
     }
     return DiffContents(rows = sortedArray.asList())
 }
