@@ -66,6 +66,7 @@ private fun StudioWorkspaceController.slideEdit(label: String, transform: (DeckD
     if (!canEditSlides) return false
     commitOtherActiveGestures()
     elementController.commitLiveTextEdit()
+    pendingTextEdits.flushAll() // Typed notes and field values go in first, while their slide is there.
     val ok = store.edit(label, transform)
     if (ok) {
         timelineController.refreshSnapshot()

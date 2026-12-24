@@ -428,6 +428,7 @@ private fun BuildStartRow(controller: DocumentTimelineController, ref: DocumentT
                 controlTag = "ciacola-track-start",
                 isAvailable = { it in available },
             ) { start ->
+                controller.onBeforeBuildStepEdit?.invoke()
                 val (_, index) = BuildStartEdits.setStartLocating(controller.store.document, ref.slideId, ref.nodeId, ref.buildIndex, start)
                 val applied = controller.applyDocumentMutation("Start ${start.label.lowercase()}", useActiveGesture = false) { doc ->
                     BuildStartEdits.setStart(doc, ref.slideId, ref.nodeId, ref.buildIndex, start)
