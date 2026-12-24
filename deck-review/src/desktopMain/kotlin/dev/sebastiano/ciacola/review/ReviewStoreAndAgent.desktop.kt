@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.review
 
 import dev.sebastiano.ciacola.core.paths.CiacolaAppPaths
 import dev.sebastiano.ciacola.core.paths.storyboardStateDir
+import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.ui.DesktopClipboard
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -12,6 +13,7 @@ import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.io.path.writeBytes
@@ -129,6 +131,10 @@ class ReviewCommentStore(
     /** Where the slide of a comment is in the open deck now; set while a review window shows the deck. */
     @Volatile
     internal var currentSlideOf: ((SlideReviewComment) -> CurrentSlide?)? = null
+
+    /** Changes of the open deck that the comments have not followed yet; see [followSlideEditsInternal]. */
+    internal val pendingSlideEdits = ConcurrentLinkedQueue<SlideEdit>()
+    internal val stepFollower = CommentStepFollower()
 
     private data class FlushOutcome(
         val dispatched: List<SlideReviewComment>,
@@ -610,6 +616,8 @@ class ReviewCommentStore(
                 // Every mutation starts from what disk says, not from a potentially stale in-memory
                 // snapshot. The stat guard makes this free when nothing has changed.
                 reloadFromDiskInternal()
+                // Then each action, a send too, sees every comment on the step it is on now.
+                followSlideEditsInternal()
                 block()
             }
         }
@@ -640,6 +648,20 @@ class ReviewCommentStore(
             )
             if (busy) null else onWriteFailed
         }
+    }
+
+    /**
+     * Moves the comments with their Build Step or animation after a committed change of the open deck
+     * ([dev.sebastiano.ciacola.document.DeckDocumentStore.onDocumentCommitted]). It returns at once.
+     */
+    fun followDeckChange(before: DeckDocument, after: DeckDocument, external: Boolean) {
+        // While the queue loads or a save runs, a comment can be missing from the lists.
+        val listsAreComplete = pendingJobs.isEmpty()
+        val edits = slideEditsOf(before, after, external).filter { !listsAreComplete || concernsComments(it) }
+        if (edits.isEmpty()) return
+        pendingSlideEdits.addAll(edits)
+        val notice = stepsNotFollowedNotice()
+        launchQueueIo { inQueueTransactionOrNotify(failureNotice = notice, busyNotice = notice) {} }
     }
 
     /**

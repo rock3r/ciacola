@@ -340,6 +340,13 @@ class DeckDocumentStore(
      */
     var historyTargetProvider: (() -> HistoryTarget?)? = null
 
+    /**
+     * Runs after each committed change of the document: an edit, an undo, a redo, or an outside change
+     * (`external`). A cancelled or refused edit never gets here. It runs under the state lock, so that
+     * the changes come in order: only hand the two documents on. [loadInitial] is not a change.
+     */
+    var onDocumentCommitted: ((before: DeckDocument, after: DeckDocument, external: Boolean) -> Unit)? = null
+
     /** Where the edit that [undo] would undo was made, or `null` when unknown. */
     val undoTarget: HistoryTarget?
         get() = withDocumentLock(stateLock) { undoStack.lastOrNull()?.target }
@@ -413,7 +420,8 @@ class DeckDocumentStore(
         mutateState {
             if (activeTransaction != null || isReadOnly || undoStack.isEmpty()) return@mutateState
             val popped = undoStack.removeLast()
-            pushCapped(redoStack, HistoryEntry(popped.label, committedDocumentState, target = popped.target))
+            val before = committedDocumentState
+            pushCapped(redoStack, HistoryEntry(popped.label, before, target = popped.target))
             committedDocumentState = popped.document
             previewDocumentState = null
             lintIssues = issues
@@ -423,6 +431,7 @@ class DeckDocumentStore(
             committedPair = committedDocumentState to revision
             updateDirtySyncAfterCommit()
             refreshHistoryFlags()
+            onDocumentCommitted?.invoke(before, popped.document, false)
         }
     }
 
@@ -437,7 +446,8 @@ class DeckDocumentStore(
         mutateState {
             if (isReadOnly || activeTransaction != null || redoStack.isEmpty()) return@mutateState
             val popped = redoStack.removeLast()
-            pushCapped(undoStack, HistoryEntry(popped.label, committedDocumentState, target = popped.target))
+            val before = committedDocumentState
+            pushCapped(undoStack, HistoryEntry(popped.label, before, target = popped.target))
             committedDocumentState = popped.document
             previewDocumentState = null
             lintIssues = issues
@@ -447,6 +457,7 @@ class DeckDocumentStore(
             committedPair = committedDocumentState to revision
             updateDirtySyncAfterCommit()
             refreshHistoryFlags()
+            onDocumentCommitted?.invoke(before, popped.document, false)
         }
     }
 
@@ -553,7 +564,8 @@ class DeckDocumentStore(
         resolvedIssues: List<DocumentIssue>,
     ) {
         if (committedDocumentState != newDocument) {
-            pushCapped(undoStack, HistoryEntry(label, committedDocumentState))
+            val before = committedDocumentState
+            pushCapped(undoStack, HistoryEntry(label, before))
             redoStack.clear()
             committedDocumentState = newDocument
             lastRejectedEditErrors = emptyList()
@@ -561,6 +573,7 @@ class DeckDocumentStore(
             revision++
             committedPair = committedDocumentState to revision
             externalChangeRevision = revision
+            onDocumentCommitted?.invoke(before, newDocument, true)
         }
         lintIssues = resolvedIssues
         if (markAsSaved) {
@@ -742,6 +755,7 @@ class DeckDocumentStore(
                 committedPair = committedDocumentState to revision
                 updateDirtySyncAfterCommit()
                 refreshHistoryFlags()
+                onDocumentCommitted?.invoke(snapshotAtBegin, candidate, false)
                 true
             }
             if (rejected) logRejectedEdit(loadErrors)
