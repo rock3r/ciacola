@@ -6,10 +6,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -29,6 +32,7 @@ import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.GradientSpec
 import dev.sebastiano.ciacola.document.GradientStop
 import dev.sebastiano.ciacola.document.ImageFillSpec
+import dev.sebastiano.ciacola.document.SlidePaletteSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
@@ -109,6 +113,19 @@ class DocumentSlideSectionTest {
         assertTrue(store.document.slides.first().skipped)
         runOnIdle { store.undo() }
         assertFalse(store.document.slides.first().skipped)
+    }
+
+    @Test
+    fun aColorOfAReturnSlideShowsInThePaletteOfTheSlideItReturnsTo() = runComposeUiTest {
+        val base = arrangeTestDocument()
+        val hub = base.slides.first().copy(palette = "warm")
+        val back = SlideSpec(id = "back", reprise = hub.id, background = Fill.Solid("accent"))
+        val document = base.copy(slides = listOf(hub, back), palettes = mapOf("warm" to SlidePaletteSpec(accent = "#FF8800")))
+        val c = DocumentElementInspectorController(DeckDocumentStore(document, initialLoad = DeckLoadState.Loaded))
+        c.selectLocation("back", 0)
+        show(c)
+        val swatch = onNodeWithTag("ciacola-slide-background-swatch", useUnmergedTree = true).captureToImage().toPixelMap()
+        assertEquals(Color(0xFFFF8800), swatch[swatch.width / 2, swatch.height / 2])
     }
 
     @Test
