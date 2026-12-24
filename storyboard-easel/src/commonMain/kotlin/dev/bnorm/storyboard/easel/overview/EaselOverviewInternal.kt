@@ -404,7 +404,12 @@ internal fun EaselOverviewInternal(
             },
             onCloseQuickJump = ::closeQuickJump,
             onSubmitQuickJump = {
-                val target = quickJumpHighlight ?: filteredColumns.firstOrNull()
+                // With nothing to search for, the current slide is the highlighted one.
+                val target = if (quickJumpQuery.isBlank()) {
+                    overviewState.columns[overviewState.currentColumnIndex]
+                } else {
+                    quickJumpHighlight
+                }
                 if (target != null) {
                     confirmColumnJump(target)
                 }
