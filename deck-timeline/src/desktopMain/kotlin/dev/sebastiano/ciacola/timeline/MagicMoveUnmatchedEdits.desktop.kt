@@ -7,6 +7,8 @@ import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.MagicMoveNodeMotion
 import dev.sebastiano.ciacola.document.MagicMoveUnmatchedTiming
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.ReturnSlideEdits
+import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TrackKind
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.UnmatchedMotion
@@ -18,10 +20,14 @@ import dev.sebastiano.ciacola.document.UnmatchedMotion
  */
 internal fun DocumentTimelineTrackRef.magicMoveUnmatchedElement(doc: DeckDocument): DocumentTimelineTrackRef.TransitionTrackBar? =
     (this as? DocumentTimelineTrackRef.TransitionTrackBar)?.takeIf {
-        (it.trackPlan.kind == TrackKind.TransitionExit || it.trackPlan.kind == TrackKind.TransitionEnter) &&
-            !it.nodeId.startsWith("@") &&
-            doc.slides.firstOrNull { s -> s.id == it.unmatchedSlideId }?.let { s -> MagicMoveUnmatchedTiming.playsOwnMotion(s, it.nodeId) } == true
+        it.playsOwnUnmatchedMotion(drawnSlide(doc, it.unmatchedSlideId))
     }
+
+/** Whether [this] is the exit or enter bar of an unmatched element that plays its own motion on [slide], the slide it lives on. */
+internal fun DocumentTimelineTrackRef.TransitionTrackBar.playsOwnUnmatchedMotion(slide: SlideSpec?): Boolean =
+    (trackPlan.kind == TrackKind.TransitionExit || trackPlan.kind == TrackKind.TransitionEnter) &&
+        !nodeId.startsWith("@") &&
+        slide != null && MagicMoveUnmatchedTiming.playsOwnMotion(slide, nodeId)
 
 /** Whether [this] bar is an unmatched object leaving (on the source slide) rather than arriving. */
 internal val DocumentTimelineTrackRef.TransitionTrackBar.isUnmatchedExit: Boolean
@@ -40,7 +46,7 @@ internal val DocumentTimelineTrackRef.TransitionTrackBar.unmatchedSlideId: Strin
 internal object MagicMoveUnmatchedEdits {
 
     fun node(doc: DeckDocument, ref: DocumentTimelineTrackRef.TransitionTrackBar): NodeSpec? =
-        DocumentTimelineMutationSupport.findNodeOnSlide(doc, ref.unmatchedSlideId, ref.nodeId)
+        drawnSlide(doc, ref.unmatchedSlideId)?.let { DocumentTimelineMutationSupport.findNodeIn(it, ref.nodeId) }
 
     /** The element's own motion on this bar's side, or `null` when it follows the transition. */
     fun motion(doc: DeckDocument, ref: DocumentTimelineTrackRef.TransitionTrackBar): UnmatchedMotion? =
@@ -101,9 +107,7 @@ internal object MagicMoveUnmatchedEdits {
     /** Removes the element's own effect, direction, timing and stagger offset, so it follows the transition again. */
     fun resetToTransition(c: DocumentTimelineController, ref: DocumentTimelineTrackRef.TransitionTrackBar): Boolean =
         c.applyDocumentMutation("Reset unmatched motion to transition", useActiveGesture = false) { d ->
-            val withoutMotion = DocumentTimelineMutationSupport.updateNodeOnSlide(d, ref.unmatchedSlideId, ref.nodeId) { n ->
-                n.copy(magicMove = n.magicMove.withSide(ref.isUnmatchedExit, null))
-            }
+            val withoutMotion = updateMagicMove(d, ref) { it.withSide(ref.isUnmatchedExit, null) }
             DocumentTimelineMutationSupport.updateSlideTransition(withoutMotion, c.activeThemeName, ref.fromSlideId) { tr ->
                 val stagger = tr.stagger
                 if (stagger != null && ref.nodeId in stagger.manual) tr.copy(stagger = stagger.copy(manual = stagger.manual - ref.nodeId)) else tr
@@ -131,10 +135,20 @@ internal object MagicMoveUnmatchedEdits {
         doc: DeckDocument,
         ref: DocumentTimelineTrackRef.TransitionTrackBar,
         transform: (UnmatchedMotion) -> UnmatchedMotion,
-    ): DeckDocument = DocumentTimelineMutationSupport.updateNodeOnSlide(doc, ref.unmatchedSlideId, ref.nodeId) { n ->
-        val current = n.magicMove?.let { if (ref.isUnmatchedExit) it.exit else it.enter } ?: UnmatchedMotion()
-        val next = transform(current).takeUnless { it.isEmpty }
-        n.copy(magicMove = n.magicMove.withSide(ref.isUnmatchedExit, next))
+    ): DeckDocument = updateMagicMove(doc, ref) { magicMove ->
+        val current = magicMove?.let { if (ref.isUnmatchedExit) it.exit else it.enter } ?: UnmatchedMotion()
+        magicMove.withSide(ref.isUnmatchedExit, transform(current).takeUnless { it.isEmpty })
+    }
+
+    /** Changes the element's `magicMove`. A return slide keeps the change itself: the element belongs to its hub. */
+    private fun updateMagicMove(
+        doc: DeckDocument,
+        ref: DocumentTimelineTrackRef.TransitionTrackBar,
+        transform: (MagicMoveNodeMotion?) -> MagicMoveNodeMotion?,
+    ): DeckDocument = if (doc.slides.any { it.id == ref.unmatchedSlideId && it.reprise != null }) {
+        ReturnSlideEdits.setMagicMove(doc, ref.unmatchedSlideId, ref.nodeId, transform(node(doc, ref)?.magicMove))
+    } else {
+        DocumentTimelineMutationSupport.updateNodeOnSlide(doc, ref.unmatchedSlideId, ref.nodeId) { it.copy(magicMove = transform(it.magicMove)) }
     }
 
     private fun MagicMoveNodeMotion?.withSide(exit: Boolean, motion: UnmatchedMotion?): MagicMoveNodeMotion? {

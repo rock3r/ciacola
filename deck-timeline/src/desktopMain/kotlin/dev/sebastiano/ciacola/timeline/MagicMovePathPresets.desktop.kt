@@ -67,8 +67,8 @@ internal object MagicMovePathPresets {
         pair(doc, fromSlideId, toSlideId, nodeId)?.let { it.toTransform.tx - it.fromTransform.tx to it.toTransform.ty - it.fromTransform.ty }
 
     fun pair(doc: DeckDocument, fromSlideId: String, toSlideId: String, nodeId: String): MatchedPair? {
-        val from = doc.slides.firstOrNull { it.id == fromSlideId } ?: return null
-        val to = doc.slides.firstOrNull { it.id == toSlideId } ?: return null
+        val from = drawnSlide(doc, fromSlideId) ?: return null
+        val to = drawnSlide(doc, toSlideId) ?: return null
         return CrossSlideGeometry.matchCrossSlidePairs(from, to, doc.stage).pairs.firstOrNull { it.nodeId == nodeId }
     }
 

@@ -370,7 +370,7 @@ internal fun stageNodeSubtitle(controller: DocumentTimelineController, slideId: 
 }
 
 private fun stageNode(controller: DocumentTimelineController, slideId: String, nodeId: String): NodeSpec? {
-    val node = DocumentTimelineMutationSupport.findNodeOnSlide(controller.store.document, slideId, nodeId) ?: return null
+    val node = drawnSlide(controller.store.document, slideId)?.let { DocumentTimelineMutationSupport.findNodeIn(it, nodeId) } ?: return null
     val beat = if (slideId == controller.currentPresentedSlideId) controller.currentPresentedBeatIndex else 0
     return JsonMergePatch.resolveNodeAtBeat(node, beat)
 }

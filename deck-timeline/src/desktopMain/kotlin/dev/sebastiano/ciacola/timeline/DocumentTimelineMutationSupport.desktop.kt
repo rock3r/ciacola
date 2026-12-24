@@ -15,6 +15,7 @@ import dev.sebastiano.ciacola.document.ManualDelayKeys
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.Phases
 import dev.sebastiano.ciacola.document.PieceSchedule
+import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.Slot
 import dev.sebastiano.ciacola.document.SlotPhase
 import dev.sebastiano.ciacola.document.SpecimenTrackOverride
@@ -272,7 +273,7 @@ internal object DocumentTimelineMutationSupport {
         val track = plan?.tracks?.firstOrNull { it.nodeId == nodeId && it.kind != TrackKind.TransitionSlide }
             ?: return 0
         // An unmatched element's own `magicMove` delay replaces its phase's. Only a top-level one plays its own.
-        fun ownMotion(slideId: String) = doc.slides.firstOrNull { it.id == slideId }?.nodes?.firstOrNull { it.id == nodeId }?.magicMove
+        fun ownMotion(slideId: String) = drawnSlide(doc, slideId)?.nodes?.firstOrNull { it.id == nodeId }?.magicMove
         val baseDelay = (tr.delayMs ?: 0) + when (track.kind) {
             TrackKind.TransitionExit -> ownMotion(fromSlideId)?.exit?.delayMs?.coerceAtLeast(0) ?: tr.phases?.exit?.delayMs ?: 0
             TrackKind.TransitionEnter -> ownMotion(toSlideId)?.enter?.delayMs?.coerceAtLeast(0) ?: tr.phases?.enter?.delayMs ?: 0
@@ -512,8 +513,10 @@ internal object DocumentTimelineMutationSupport {
         return if (withChildren.id == targetId) transform(withChildren) else withChildren
     }
 
-    fun findNodeOnSlide(doc: DeckDocument, slideId: String, nodeId: String): NodeSpec? {
-        val slide = doc.slides.firstOrNull { it.id == slideId } ?: return null
+    fun findNodeOnSlide(doc: DeckDocument, slideId: String, nodeId: String): NodeSpec? =
+        doc.slides.firstOrNull { it.id == slideId }?.let { findNodeIn(it, nodeId) }
+
+    fun findNodeIn(slide: SlideSpec, nodeId: String): NodeSpec? {
         fun search(nodes: List<NodeSpec>): NodeSpec? {
             for (n in nodes) {
                 if (n.id == nodeId) return n
@@ -856,7 +859,7 @@ internal object DocumentTimelineMutationSupport {
         ref: DocumentTimelineTrackRef.TransitionTrackBar,
     ): Int {
         // An unmatched element's own `magicMove` delay replaces its phase's.
-        if (ref.magicMoveUnmatchedElement(doc) != null) return MagicMoveUnmatchedEdits.ownBaseDelayMs(doc, themeName, ref)
+        if (ref.playsOwnUnmatchedMotion(drawnSlide(doc, ref.unmatchedSlideId))) return MagicMoveUnmatchedEdits.ownBaseDelayMs(doc, themeName, ref)
         val tr = doc.slides.firstOrNull { it.id == ref.fromSlideId }?.transition
             ?: resolveActiveTheme(doc, themeName)?.motion?.transition
             ?: return 0
