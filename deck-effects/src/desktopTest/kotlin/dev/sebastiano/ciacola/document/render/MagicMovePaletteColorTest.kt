@@ -2,6 +2,9 @@ package dev.sebastiano.ciacola.document.render
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import dev.sebastiano.ciacola.document.ChartPayload
+import dev.sebastiano.ciacola.document.ChartSeries
+import dev.sebastiano.ciacola.document.ChartType
 import dev.sebastiano.ciacola.document.ContainerPayload
 import dev.sebastiano.ciacola.document.CrossSlideGeometry
 import dev.sebastiano.ciacola.document.Curve
@@ -20,6 +23,7 @@ import dev.sebastiano.ciacola.document.SlidePaletteSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.StrokeSpec
 import dev.sebastiano.ciacola.document.SurfaceSpec
+import dev.sebastiano.ciacola.document.TablePayload
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TextRun
 import dev.sebastiano.ciacola.document.TransitionSpec
@@ -165,6 +169,56 @@ class MagicMovePaletteColorTest {
         val child = accentBox("child", 0.0, 0.0, 60.0, 60.0)
         assertBlends(deck(listOf(box(SurfaceSpec(fill = Fill.Solid("accent")), child))), "surface") { it.pixelColor(180, 90) }
         assertBlends(deck(listOf(box(null, child))), "child") { it.pixelColor(50, 50) }
+    }
+
+    private fun inStack(child: NodeSpec) =
+        NodeSpec(id = "box", frame = FrameSpec(0.0, 0.0, 400.0, 240.0), stack = ContainerPayload(children = listOf(child)))
+
+    /** One empty header cell, so every pixel inside it has the header colour. */
+    private fun table(headerFill: String, text: String = "") = NodeSpec(
+        id = "table",
+        frame = FrameSpec(20.0, 20.0, 200.0, 100.0),
+        table = TablePayload(rows = listOf(listOf(text)), headerFill = headerFill),
+    )
+
+    /** One slice, so the whole ring has the first colour. The middle is empty. */
+    private fun pie(colors: List<String> = emptyList()) = NodeSpec(
+        id = "pie",
+        frame = FrameSpec(20.0, 20.0, 200.0, 200.0),
+        chart = ChartPayload(ChartType.Pie, listOf("A"), listOf(ChartSeries("S", listOf(1.0))), colors),
+    )
+
+    @Test
+    fun `a table blends from the old palette to the new one`() {
+        for (node in listOf(table("accent"), inStack(table("accent")))) {
+            assertBlends(deck(listOf(node)), "table in ${node.id}", crossFades = true) { it.pixelColor(60, 40) }
+        }
+    }
+
+    @Test
+    fun `a chart blends from the old palette to the new one`() {
+        for (node in listOf(pie(), inStack(pie()))) {
+            assertBlends(deck(listOf(node)), "chart in ${node.id}", crossFades = true) { it.pixelColor(200, 120) }
+        }
+    }
+
+    @Test
+    fun `a table and a chart that change on the new slide blend with one palette too`() {
+        val tables = deck(listOf(table("#FF0000")), listOf(table("#0000FF")), paletteB = "red")
+        assertBlends(tables, "table", crossFades = true) { it.pixelColor(60, 40) }
+        val charts = deck(listOf(pie(listOf("#FF0000"))), listOf(pie(listOf("#0000FF"))), paletteB = "red")
+        assertBlends(charts, "chart", crossFades = true) { it.pixelColor(200, 120) }
+    }
+
+    @Test
+    fun `what a table keeps stays solid while its text changes`() {
+        val doc = deck(listOf(table("#FFFFFF", "A")), listOf(table("#FFFFFF", "B")), paletteB = "red")
+        DocumentStageHarness(doc).use { h ->
+            val cross = h.crossFromStateIndex(0)
+            for (t in listOf(0.01f, 0.5f, 0.99f)) {
+                assertColorNear(h.seekSegment(cross, t).pixelColor(150, 40), 255, 255, 255, tolerance = 2, label = "header at $t")
+            }
+        }
     }
 
     @Test

@@ -515,16 +515,19 @@ internal fun DocumentTravellingOverlayNode(
             )
         }
         NodeKind.Zoom -> DocumentZoomPayloadView(payload = baseNode.zoom!!, ctx = ctx, modifier = overlayTransformMod)
-        NodeKind.Chart -> DocumentChartPayloadView(rawNode = pair.rawToNode, payload = baseNode.chart!!, ctx = ctx, modifier = overlayTransformMod)
         NodeKind.Mark -> StaticMarkView(baseNode.mark!!, ctx.colorResolver, { ctx.clockProvider() }, overlayTransformMod) {
             evalProvider().resolvedNode.mark?.let(MarkStyles::drawnColor)
         }
-        NodeKind.Table -> DocumentTablePayloadView(
-            rawNode = pair.rawToNode,
-            payload = baseNode.table!!,
+        NodeKind.Chart, NodeKind.Table -> TravellingChartOrTable(
+            fromNode = pair.fromNode,
+            rawFromNode = pair.rawFromNode,
+            toNode = baseNode,
+            rawToNode = pair.rawToNode,
+            fromSlide = fromSlide,
             ctx = ctx,
+            moveProgress = remember(evalProvider) { { evalProvider().moveProgress } },
+            resolvedNode = remember(evalProvider) { { evalProvider().resolvedNode } },
             modifier = overlayTransformMod,
-            resolvedNodeProvider = remember(evalProvider) { { evalProvider().resolvedNode } },
         )
         null -> Unit
     }
