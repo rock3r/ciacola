@@ -67,6 +67,11 @@ fun DocumentElementInspectorController.renameNodeId(slideId: String, nodeId: Str
             nodeIds = selection.mapTo(LinkedHashSet()) { if (it == nodeId) trimmed else it },
             primaryId = if (primary == nodeId) trimmed else primary,
         )
+        // Until the stage draws the element again, it knows its bounds under the old id only. The stage
+        // then sets its own provider again.
+        stageBoundsProvider?.let { bounds ->
+            stageBoundsProvider = { id -> bounds(id) ?: if (id == trimmed) bounds(nodeId) else null }
+        }
     }
     return ok
 }
