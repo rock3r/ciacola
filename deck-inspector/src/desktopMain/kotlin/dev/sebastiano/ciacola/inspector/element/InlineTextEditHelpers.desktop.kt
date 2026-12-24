@@ -288,9 +288,28 @@ private fun DocumentElementInspectorController.commitInlineSteps(history: List<I
         if (edits < previous.edits.size || formats < previous.formats.size) continue // Not on this line of history.
         if (edits == previous.edits.size && formats == previous.formats.size) continue
         val steps = state.formats.subList(previous.formats.size, formats).map { it.copy(afterEdits = it.afterEdits - previous.edits.size) }
-        commitInlineEditsInternal(id, previous.text, state.text, slideId, beat, state.edits.subList(previous.edits.size, edits), formats = steps)
+        val typed = continuingEdits(previous, state.edits.subList(previous.edits.size, edits))
+        commitInlineEditsInternal(id, previous.text, state.text, slideId, beat, typed, formats = steps)
         previous = state
     }
+}
+
+/**
+ * The [edits] of the step after [before], ready to be saved on their own. The stage preview joins text
+ * typed right after a replacement to that replacement ([coalesceTextRangeEdits]), so a mark over the
+ * replaced words covers all of it. A step after a pause or a new line knows only its own edits, and
+ * would leave its text outside the mark. So its first edit replaces the text it continues with the
+ * same text plus its own, which keeps the mark as the stage showed it.
+ */
+private fun continuingEdits(before: InPlaceTextSession.Snapshot, edits: List<TextRangeEdit>): List<TextRangeEdit> {
+    val next = edits.firstOrNull() ?: return edits
+    // The preview never joins edits across a format edit.
+    val sinceFormat = before.edits.drop(before.formats.lastOrNull()?.afterEdits ?: 0)
+    val last = coalesceTextRangeEdits(sinceFormat).lastOrNull() ?: return edits
+    val continues = last.removedLength > 0 && last.insertedText.isNotEmpty() &&
+        next.removedLength == 0 && next.start == last.start + last.insertedText.length
+    if (!continues) return edits
+    return listOf(TextRangeEdit(last.start, last.insertedText.length, last.insertedText + next.insertedText)) + edits.drop(1)
 }
 
 /**

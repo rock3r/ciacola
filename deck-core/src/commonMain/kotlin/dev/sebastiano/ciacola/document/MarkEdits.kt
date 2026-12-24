@@ -49,7 +49,8 @@ object MarkEdits {
     /**
      * The ids of the [style] marks on [slideId] anchored to text node [textNodeId] that overlap
      * `[start, end)` of its text, as shown on [beat]. An empty range stands for the whole text, so
-     * it finds every [style] mark on that text. A mark with no style is a highlighter.
+     * it finds every [style] mark on that text. A mark with no style is a highlighter. A mark that
+     * draws nothing on [beat], for example because its words were deleted, is not found.
      */
     fun marksOver(document: DeckDocument, slideId: String, textNodeId: String, style: String, start: Int, end: Int, beat: Int = 0): List<String> {
         val slide = document.slides.firstOrNull { it.id == slideId } ?: return emptyList()
@@ -61,6 +62,8 @@ object MarkEdits {
                 visit(node.children)
                 val mark = (if (node.mark == null) null else JsonMergePatch.resolveNodeAtBeat(node, beat).mark) ?: continue
                 if (mark.anchor != textNodeId || (mark.style ?: MarkStyles.HIGHLIGHTER) != style) continue
+                // On an empty text no mark draws, and the toggle must still find the one it added.
+                if (length > 0 && mark.clampedRange(length) == null) continue
                 val markEnd = mark.end ?: length
                 if (start >= end || (mark.start < end && markEnd > start)) out += node.id
             }
@@ -106,12 +109,23 @@ object MarkEdits {
     /**
      * [mark]'s range after [edit] changes its text. Text inserted right at either end of the range
      * stays outside it; text that replaces part of the range becomes part of it. An open end
-     * (`end == null`) stays open.
+     * (`end == null`) stays open. A range that covers no characters, because its text was deleted,
+     * never takes in new text.
      */
     fun remap(mark: MarkPayload, edit: TextRangeEdit): MarkPayload {
         val s = edit.start
         val oldEnd = edit.oldEnd
         val inserted = edit.insertedText.length
+        val end = mark.end
+        if (end != null && end <= mark.start) {
+            // Both ends move by the same rule, so the range cannot open around the inserted text.
+            fun moved(at: Int): Int = when {
+                at <= s -> at
+                at >= oldEnd -> at + edit.deltaLength
+                else -> s
+            }
+            return mark.copy(start = moved(mark.start), end = moved(end))
+        }
         val newStart = when {
             mark.start < s -> mark.start
             mark.start >= oldEnd -> mark.start + edit.deltaLength

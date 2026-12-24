@@ -213,6 +213,26 @@ class StageTextMarksTest {
     }
 
     @Test
+    fun aMarkOverRetypedWordsIsSavedAsTheStageShowedIt() = runComposeUiTest {
+        val controller = controller()
+        openEditor(controller)
+        select(0, 7)
+        toggleFromMenu(MarkStyles.STRIKE)
+        select(0, 7)
+        type("Open")
+        keys { pressKey(Key.Enter) } // A new line is its own undo step, as is the text after it.
+        type("ing")
+        assertEquals("Open\ning world", controller.headlineText())
+        val shown = listOf(MarkPayload(anchor = HEADLINE, start = 0, end = 8, style = MarkStyles.STRIKE))
+        assertEquals(shown, controller.marks())
+
+        keys { pressKey(Key.Escape) }
+        assertNull(controller.inlineEditingNodeId)
+        assertEquals("Open\ning world", controller.headlineText())
+        assertEquals(shown, controller.marks())
+    }
+
+    @Test
     fun undoInsideTheSessionTakesBackTheMarkAndToggleOffRemovesIt() = runComposeUiTest {
         val controller = controller()
         openEditor(controller)

@@ -183,6 +183,18 @@ class MarkNodeTest {
     }
 
     @Test
+    fun `a mark whose text was deleted never takes in new text`() {
+        val gone = MarkEdits.remap(MarkPayload(anchor = "t", start = 5, end = 14), TextRangeEdit(5, 9, ""))
+        assertEquals(5 to 5, gone.start to gone.end)
+        // Typing over text around the place, or right at it.
+        for (edit in listOf(TextRangeEdit(0, 10, "New words"), TextRangeEdit(3, 4, "New"), TextRangeEdit(5, 0, "New"))) {
+            val after = MarkEdits.remap(gone, edit)
+            assertEquals(after.start, after.end, "$edit")
+        }
+        assertEquals(gone.copy(start = 8, end = 8), MarkEdits.remap(gone, TextRangeEdit(0, 0, "New")), "it still moves with the text")
+    }
+
+    @Test
     fun `text edits through the structure edits remap the marks anchored to that text`() {
         val d = deck(MarkPayload(anchor = "t", start = 5, end = 14)) // "attention"
         val (edited, _) = DeckStructureEdits.applyTextRangeEdit(d, "s", "t", beat = 0, edit = TextRangeEdit(0, 0, "Now "))
