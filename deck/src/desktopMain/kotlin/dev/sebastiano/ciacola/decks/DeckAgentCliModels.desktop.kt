@@ -10,9 +10,11 @@ import dev.sebastiano.ciacola.document.ZoomNavigation
 import dev.sebastiano.ciacola.inspector.insights.InsightsTrendDelta
 import java.io.PrintStream
 import java.nio.charset.StandardCharsets
+import java.nio.file.FileSystemException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Locale
+import kotlin.io.path.listDirectoryEntries
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.serialization.Serializable
@@ -200,6 +202,32 @@ internal data class RenderManifest(
     val slides: List<RenderManifestSlide>,
     val byKey: Map<String, String>,
 )
+
+/** Runs [render]. What stops it becomes one error line and exit code 1, not a stack trace. */
+internal fun reportingRenderFailure(render: () -> Int): Int = try {
+    render()
+} catch (error: Exception) {
+    // The message of a file error is often only a path, so its name says what went wrong.
+    val detail = if (error is FileSystemException || error.message == null) "${error::class.simpleName}: ${error.message}" else error.message
+    System.err.println("Error: The slides could not be rendered: ${detail?.lineSequence()?.first()}")
+    1
+}
+
+/** Names the beats of [beatFilter] that none of [slides] has, or null when each one has a slide. */
+internal fun unmatchedBeatsNote(beatFilter: Set<Int>?, slides: List<SlideSpec>): String? {
+    val beatCount = slides.maxOfOrNull { it.beats.size.coerceAtLeast(1) } ?: return null
+    val unmatched = beatFilter.orEmpty().filter { it !in 0 until beatCount }.sorted()
+    return if (unmatched.isEmpty()) null else "Note: no selected slide has a beat for --beats=${unmatched.joinToString(",")}."
+}
+
+private val RENDERED_PNG = Regex("""\d{3,}-.+-b\d{2,}\.png""")
+
+/** Says that [outDir] also has PNG files that look like renders but are not in [rendered], or null. */
+internal fun olderRendersNote(outDir: Path, rendered: List<RenderManifestSlide>): String? {
+    val written = rendered.flatMapTo(HashSet()) { slide -> slide.beats.map { it.png } }
+    val older = outDir.listDirectoryEntries().map { it.fileName.toString() }.count { RENDERED_PNG.matches(it) && it !in written }
+    return if (older == 0) null else "Note: $outDir also has $older older PNG file(s) that are not in manifest.json."
+}
 
 /** Prints the usage text: to stdout when it was asked for, to stderr after an error. */
 internal fun printAgentCliUsage(out: PrintStream) {

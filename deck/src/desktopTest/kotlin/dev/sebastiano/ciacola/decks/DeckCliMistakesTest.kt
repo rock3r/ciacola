@@ -202,6 +202,42 @@ class DeckCliMistakesTest {
         assertEquals("", help.err)
     }
 
+    private fun renderFirstSlide(out: Path, beats: String, size: String = "320x180"): Result =
+        cli("render-slides", "--deck=foundation", "--slides=1", "--beats=$beats", "--size=$size", "--out=$out")
+
+    @Test
+    fun `slides that cannot be drawn are one error line and no stack trace`() {
+        // No bitmap can be this large, so the scene fails before it draws.
+        val result = renderFirstSlide(root.resolve("stills"), beats = "0", size = "2000000000x2000000000")
+        assertEquals(1, result.code, result.out)
+        val errors = result.err.lines().filter { it.startsWith("Error: ") }
+        assertEquals(1, errors.size, result.err)
+        assertTrue(errors.single().startsWith("Error: The slides could not be rendered: "), result.err)
+        assertTrue("\tat " !in result.err, result.err)
+    }
+
+    @Test
+    fun `render-slides names the beats that no selected slide has`() {
+        val out = root.resolve("stills")
+        val result = renderFirstSlide(out, beats = "0,9,7")
+        assertEquals(0, result.code, result.err)
+        assertTrue("Note: no selected slide has a beat for --beats=7,9." in result.err, result.err)
+        assertTrue("Note: " !in renderFirstSlide(out, beats = "0").err)
+    }
+
+    @Test
+    fun `render-slides says that older pictures are still in the folder and keeps them`() {
+        val out = root.resolve("stills")
+        assertEquals(0, renderFirstSlide(out, beats = "0,1").code)
+        Files.writeString(out.resolve("photo.png"), "not a render")
+        val before = Files.list(out).use { it.toList() }.toSet()
+
+        val result = renderFirstSlide(out, beats = "0")
+        assertEquals(0, result.code, result.err)
+        assertTrue("Note: $out also has 1 older PNG file(s) that are not in manifest.json." in result.err, result.err)
+        assertEquals(before, Files.list(out).use { it.toList() }.toSet())
+    }
+
     @Test
     fun `an output folder that cannot be written is one clear message in every command that draws`() {
         val taken = Files.writeString(root.resolve("taken.txt"), "keep")

@@ -176,7 +176,7 @@ object DeckAgentCli {
                 deleteWhenEmpty = parsed.deleteWhenEmpty,
                 jsonOutput = parsed.jsonOutput,
             )
-            CliMode.RenderSlides -> runRenderSlides(parsed)
+            CliMode.RenderSlides -> reportingRenderFailure { runRenderSlides(parsed) }
             CliMode.ExportVideo -> runExportVideo(parsed)
             CliMode.ReviewWait, CliMode.ReviewExport, CliMode.ReviewResolve, CliMode.ReviewClearApplied ->
                 runReviewMode(parsed)
@@ -734,6 +734,7 @@ object DeckAgentCli {
             System.err.println("Error: Cannot write to the output folder: $problem")
             return 1
         }
+        unmatchedBeatsNote(options.beatFilter, selectedIndices0.map { nonSkipped[it] })?.let(System.err::println)
         Files.createDirectories(outDir)
         val storyboard = buildHeadlessStoryboard(
             entry = resolved.entry,
@@ -868,6 +869,7 @@ object DeckAgentCli {
         val manifestPath = outDir.resolve("manifest.json")
         Files.writeString(manifestPath, prettyJson.encodeToString(manifest) + "\n", StandardCharsets.UTF_8)
         println("Rendered ${byKey.size} PNG(s) for '${doc.id}' (${options.size.width}x${options.size.height}) -> $manifestPath")
+        olderRendersNote(outDir, manifestSlides)?.let(System.err::println)
         return 0
     }
 
@@ -957,7 +959,7 @@ object DeckAgentCli {
         }
         when (val status = exporter.status) {
             is ExportStatus.Failed -> {
-                System.err.println("Error: Video export failed: ${status.message}")
+                System.err.println("Error: Video export failed: ${status.message.removePrefix("MP4 export failed: ")}")
                 return 1
             }
 
