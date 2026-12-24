@@ -686,14 +686,15 @@ class DeckAgentCliIntegrationTest {
             val file = Files.writeString(tmpDir.resolve("notes.txt"), "notes")
             val spansFolder = Files.createDirectories(tmpDir.resolve("clip.spans.tsv"))
             val locked = Files.createDirectories(tmpDir.resolve("locked"))
-            assertTrue(locked.toFile().setWritable(false))
-            val expected = mapOf(
+            locked.toFile().setWritable(false)
+            val expected = mutableMapOf(
                 folder to "$folder is a folder",
                 file.resolve("talk.mp4") to "$file is a file, not a folder",
                 file.resolve("videos/talk.mp4") to "$file is a file, not a folder",
                 tmpDir.resolve("clip.mp4") to "$spansFolder is a folder",
-                locked.resolve("talk.mp4") to "$locked is not writable",
             )
+            // An administrator can write to a read-only folder too.
+            if (!Files.isWritable(locked)) expected[locked.resolve("talk.mp4")] = "$locked is not writable"
             for ((out, message) in expected) {
                 val (exit, err) = captureStderr {
                     runCatching {
