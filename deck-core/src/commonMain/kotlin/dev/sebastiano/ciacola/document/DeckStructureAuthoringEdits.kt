@@ -495,13 +495,17 @@ internal object DeckStructureAuthoringEdits {
      * Fits a pasted [node] to a slide whose last build step is [maxBeat]. Builds on a step the slide
      * has stay as they are. Later ones move to the last step, but on a slide with one step only
      * build-ins, clip playback and simulation builds move: the others would change how it starts.
+     * A late build-out also goes when the element builds in on the last step: it would never show.
      */
     private fun clampBuildsToBeatRange(node: NodeSpec, maxBeat: Int): NodeSpec {
+        val entersOnLastStep = node.builds.any { it is Build.Enter && it.beat >= maxBeat }
         val clampedBuilds = node.builds.mapNotNull { b ->
             val clampedBeat = b.beat.coerceIn(0, maxBeat)
             if (clampedBeat == b.beat) {
                 b
             } else if (clampedBeat == 0 && b !is Build.Enter && b !is Build.Playback && b !is Build.Sim) {
+                null
+            } else if (b is Build.Exit && entersOnLastStep) {
                 null
             } else {
                 b.withBeat(clampedBeat).withAfter(null)

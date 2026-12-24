@@ -638,6 +638,23 @@ class DeckStructureEditsAuthoringTest {
     }
 
     @Test
+    fun pastingOnASlideWithFewerStepsKeepsTheElementVisibleAfterItsBuildIn() {
+        fun pasted(enter: Int?, exit: Int, targetBeats: Int): NodeSpec {
+            val builds = listOfNotNull(enter?.let { Build.Enter(beat = it, effect = "dissolve") }, Build.Exit(beat = exit, effect = "dissolve"))
+            val source = shapeNode("box", builds = builds)
+            val doc = twoSlides(listOf(source), beats = 4, targetBeats = targetBeats)
+            return DeckStructureEdits.insertCopiedNodes(doc, "s1", listOf(source), offsetX = 0.0, offsetY = 0.0).first.slides[1].nodes.single()
+        }
+        fun visible(node: NodeSpec, steps: Int) = List(steps) { JsonMergePatch.isNodePresentAtBeat(node, it) }
+
+        assertEquals(listOf(false, true), visible(pasted(enter = 1, exit = 2, targetBeats = 2), 2), "the build-in keeps its step")
+        assertEquals(listOf(false, true), visible(pasted(enter = 2, exit = 3, targetBeats = 2), 2), "both builds are late")
+        // It still leaves on the last step when it shows before it.
+        assertEquals(listOf(false, true, false), visible(pasted(enter = 1, exit = 3, targetBeats = 3), 3))
+        assertEquals(listOf(true, false), visible(pasted(enter = null, exit = 3, targetBeats = 2), 2))
+    }
+
+    @Test
     fun pastingASpecimenMovesItsTracksToAStepTheSlideHas() {
         val source = NodeSpec(
             id = "demo",
