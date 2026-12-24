@@ -15,6 +15,7 @@ import dev.sebastiano.ciacola.document.SegmentPlanner
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.imageSources
 import dev.sebastiano.ciacola.document.render.DocumentImageReloads
+import dev.sebastiano.ciacola.document.zoomedSlides
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreStore
 import java.awt.EventQueue
@@ -619,7 +620,7 @@ class DocumentDeckLintEngine(
 
     /**
      * Computes content fingerprints (`size:mtimeMs:sha256`) for every asset referenced by
-     * `document.slides[slideIndex]` (and declared document fonts).
+     * `document.slides[slideIndex]`, the slides in its zoom thumbnails, and the declared document fonts.
      */
     fun computeAssetFingerprints(
         deckDir: Path?,
@@ -628,7 +629,9 @@ class DocumentDeckLintEngine(
         assetsDir: Path? = null,
     ): Map<String, String> {
         if ((deckDir == null && assetsDir == null) || slideIndex !in document.slides.indices) return emptyMap()
-        val refs = LinkedHashSet(document.slides[slideIndex].imageSources())
+        val slide = document.slides[slideIndex]
+        val refs = LinkedHashSet(slide.imageSources())
+        document.zoomedSlides(slide).forEach { refs += it.imageSources() }
         document.fonts.forEach { f -> f.src?.let { refs += it } }
 
         val out = LinkedHashMap<String, String>()
