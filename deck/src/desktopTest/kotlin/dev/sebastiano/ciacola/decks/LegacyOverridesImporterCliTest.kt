@@ -61,8 +61,8 @@ class LegacyOverridesImporterCliTest {
         root.deleteRecursively()
     }
 
-    private fun runImport(beforeWrite: (Path) -> Unit = {}): Int = LegacyOverridesImporterCli.run(
-        arrayOf("--dir=$decksDir", "--storyboard-dir=$storyboardDir", "--deck=foundation"),
+    private fun runImport(deck: String = "foundation", beforeWrite: (Path) -> Unit = {}): Int = LegacyOverridesImporterCli.run(
+        arrayOf("--dir=$decksDir", "--storyboard-dir=$storyboardDir", "--deck=$deck"),
         resolveDecksDir = { File(checkNotNull(it)) },
         beforeWrite = beforeWrite,
     )
@@ -100,6 +100,14 @@ class LegacyOverridesImporterCliTest {
         val archived = storyboardDir.resolve("archived-legacy").resolve("foundation").listDirectoryEntries().map { it.fileName.toString() }
         assertEquals(setOf("element-overrides.json", "timeline-overrides.json"), archived.toSet())
         assertEquals(listOf("foundation.deck.json"), decksDir.listDirectoryEntries().map { it.fileName.toString() }, "No temporary file is left behind")
+    }
+
+    @Test
+    fun `a deck name that is not in the folder is an error and imports nothing`() {
+        assertEquals(1, runImport(deck = "fundation"))
+
+        assertContentEquals(originalBytes, Files.readAllBytes(deckFile))
+        assertTrue(Files.exists(storyboardDir.resolve("element-overrides.json")))
     }
 
     @Test

@@ -6,6 +6,8 @@ import java.io.PrintStream
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -66,8 +68,8 @@ class AppCommandServerTest {
         stamp: String = "stamp-1",
         environment: String = "env-1",
         isAlive: (Long) -> Boolean = { true },
+        out: ByteArrayOutputStream = ByteArrayOutputStream(),
     ): Result {
-        val out = ByteArrayOutputStream()
         val err = ByteArrayOutputStream()
         val code = AppCommandClient.run(
             args = args.toList(),
@@ -95,6 +97,30 @@ class AppCommandServerTest {
         assertEquals("ran --lint\nno newline", result.out)
         assertTrue(result.err.startsWith("a warning\n"), result.err)
         assertTrue("from the deck file on disk" in result.err)
+    }
+
+    @Test
+    fun `a reader that takes nothing until the command ends still gets the whole output`() {
+        // Several megabytes, so the socket cannot hold it all.
+        val lines = List(20_000) { "$it ${"x".repeat(200)}" }
+        val stepDone = CountDownLatch(1)
+        server(runStep = {
+            lines.forEach(::println)
+            stepDone.countDown()
+            0
+        })
+        // As a full pipe does: the first write waits, here until the app has sent everything.
+        val out = object : ByteArrayOutputStream() {
+            override fun write(b: ByteArray, off: Int, len: Int) {
+                stepDone.await(60, TimeUnit.SECONDS)
+                super.write(b, off, len)
+            }
+        }
+
+        val result = client("lint", "--deck=talk", out = out)
+
+        assertEquals(0, result.code, result.err)
+        assertTrue(result.out.lines().dropLast(1) == lines, "Got ${result.out.lines().size - 1} of ${lines.size} lines")
     }
 
     @Test
