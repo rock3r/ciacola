@@ -228,10 +228,8 @@ internal object DocumentElementAuthoringOps {
                 DeckStructureEdits.deleteNode(acc, slide.id, id, removeReferences = true)
             }
         }
-        if (ok) {
-            val remaining = controller.selectedNodeIds - targetIds.toSet()
-            controller.selectNodes(remaining, primaryId = remaining.lastOrNull())
-        }
+        // Also drops the selected children of a removed container, which targetIds leaves out.
+        if (ok) controller.pruneMissingSelection()
         return ok
     }
 
@@ -290,10 +288,8 @@ internal object DocumentElementAuthoringOps {
                 DeckStructureEdits.deleteNode(acc, slide.id, id, removeReferences = true)
             }
         }
-        if (ok) {
-            val remaining = controller.selectedNodeIds - targetIds.toSet()
-            controller.selectNodes(remaining, primaryId = remaining.lastOrNull())
-        }
+        // Also drops the selected children of a removed container, which targetIds leaves out.
+        if (ok) controller.pruneMissingSelection()
         return ok
     }
 

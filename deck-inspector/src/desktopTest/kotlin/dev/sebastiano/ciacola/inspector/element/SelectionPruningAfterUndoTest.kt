@@ -1,8 +1,11 @@
 package dev.sebastiano.ciacola.inspector.element
 
+import dev.sebastiano.ciacola.document.ContainerPayload
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
+import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.InsertElementKind
+import dev.sebastiano.ciacola.document.NodeSpec
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -23,6 +26,47 @@ class SelectionPruningAfterUndoTest {
 
     private fun DocumentElementInspectorController.nodeIds(): List<String> =
         store.document.slides.first().nodes.map { it.id }
+
+    /** The test slide with `a` and `b` inside the group `grp`. */
+    private fun controllerWithGroup(): DocumentElementInspectorController {
+        val doc = arrangeTestDocument()
+        val slide = doc.slides.single()
+        val (inside, outside) = slide.nodes.partition { it.id == "a" || it.id == "b" }
+        val group = NodeSpec(
+            id = "grp",
+            frame = FrameSpec(x = 0.0, y = 0.0, w = 800.0, h = 500.0),
+            stack = ContainerPayload(children = inside),
+        )
+        val grouped = doc.copy(slides = listOf(slide.copy(nodes = listOf(group) + outside)))
+        val store = DeckDocumentStore(grouped, initialLoad = DeckLoadState.Loaded)
+        return DocumentElementInspectorController(store = store, initialSlideId = "s1")
+    }
+
+    @Test
+    fun `deleting a group together with its children leaves none of them selected`() {
+        val controller = controllerWithGroup()
+        controller.selectNodes(linkedSetOf("grp", "a", "b"), primaryId = "b")
+
+        assertTrue(DocumentElementArrangeOps.deleteSelectedNodes(controller))
+
+        assertFalse("grp" in controller.nodeIds())
+        assertEquals(emptySet(), controller.selectedNodeIds)
+        assertNull(controller.selectedNodeId)
+    }
+
+    @Test
+    fun `cutting a group together with its children leaves none of them selected`() {
+        val controller = controllerWithGroup()
+        DocumentElementArrangeOps.clearNodeClipboardForTests()
+        controller.selectNodes(linkedSetOf("grp", "a", "b"), primaryId = "b")
+
+        assertTrue(DocumentElementArrangeOps.cutSelectedNodes(controller))
+
+        assertFalse("grp" in controller.nodeIds())
+        assertEquals(emptySet(), controller.selectedNodeIds)
+        assertNull(controller.selectedNodeId)
+        DocumentElementArrangeOps.clearNodeClipboardForTests()
+    }
 
     @Test
     fun `undoing a Duplicate selects the original element again`() {

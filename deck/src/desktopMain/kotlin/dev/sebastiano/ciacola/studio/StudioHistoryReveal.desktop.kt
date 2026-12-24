@@ -45,9 +45,12 @@ internal fun historyReveal(target: HistoryTarget?, before: DeckDocument, after: 
     return HistoryReveal(slide.id, beat, nodeIds)
 }
 
-/** Elements added or changed, leaving out a group that changed only because an element inside it did. */
+/**
+ * Elements added or changed. A group does not count when only the elements inside it changed, or
+ * when the step only removed or reordered some of them.
+ */
 private fun changedNodeIds(before: Map<String, NodeSpec>, after: Map<String, NodeSpec>, slide: SlideSpec): Set<String> {
-    val changed = after.filter { (id, node) -> before[id] != node }.keys
+    val changed = after.filter { (id, node) -> before[id]?.withoutChildren() != node.withoutChildren() }.keys
     if (changed.isEmpty()) return emptySet()
     val parents = HashMap<String, String>()
     fun visit(nodes: List<NodeSpec>, parent: String?) {
@@ -60,6 +63,13 @@ private fun changedNodeIds(before: Map<String, NodeSpec>, after: Map<String, Nod
     val ancestors = changed.flatMapTo(HashSet()) { id -> generateSequence(parents[id]) { parents[it] }.toList() }
     return changed.filterTo(LinkedHashSet()) { it !in ancestors }
 }
+
+private fun NodeSpec.withoutChildren(): NodeSpec = if (children.isEmpty()) this else copy(
+    stack = stack?.copy(children = emptyList()),
+    row = row?.copy(children = emptyList()),
+    column = column?.copy(children = emptyList()),
+    loupe = loupe?.copy(children = emptyList()),
+)
 
 private fun flatten(nodes: List<NodeSpec>): Map<String, NodeSpec> = buildMap {
     fun visit(list: List<NodeSpec>) {

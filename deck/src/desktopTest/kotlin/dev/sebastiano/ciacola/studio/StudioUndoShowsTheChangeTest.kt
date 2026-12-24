@@ -2,11 +2,18 @@ package dev.sebastiano.ciacola.studio
 
 import dev.sebastiano.ciacola.createLoadedTestDeckStore
 import dev.sebastiano.ciacola.decks.AllDocumentDecks
+import dev.sebastiano.ciacola.document.ContainerPayload
+import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.HistoryTarget
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.RichTextValue
+import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
 import dev.sebastiano.ciacola.inspector.element.DocumentElementArrangeOps
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
+import dev.sebastiano.ciacola.loadFoundationTestDocument
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -20,8 +27,8 @@ import kotlin.test.assertTrue
  */
 class StudioUndoShowsTheChangeTest {
 
-    private fun workspace(): StudioWorkspaceController {
-        val store = createLoadedTestDeckStore()
+    private fun workspace(document: DeckDocument = loadFoundationTestDocument()): StudioWorkspaceController {
+        val store = createLoadedTestDeckStore(document)
         val specimens = AllDocumentDecks.foundation.specimens
         return StudioWorkspaceController(
             store = store,
@@ -58,6 +65,24 @@ class StudioUndoShowsTheChangeTest {
         assertEquals(BEATS, ws.elementController.activeSlideId, "Undo goes to the slide it changed")
         assertEquals(BEATS, ws.timelineController.currentPresentedSlideId)
         assertEquals(setOf(EYEBROW), ws.elementController.selectedNodeIds, "Undo selects the element it brought back")
+    }
+
+    @Test
+    fun `undoing a duplicate inside a group selects the original, not the group`() {
+        fun text(id: String) = NodeSpec(id = id, text = TextPayload(value = RichTextValue.Plain(id)))
+        val group = NodeSpec(id = "grp", stack = ContainerPayload(children = listOf(text("one"), text("two"))))
+        val ws = workspace(DeckDocument(id = "d", title = "d", slides = listOf(SlideSpec(id = "s1", nodes = listOf(group)))))
+        ws.goTo("s1")
+        ws.elementController.selectNode("one")
+        assertTrue(DocumentElementArrangeOps.duplicateSelectedNodes(ws.elementController))
+        val copy = ws.elementController.selectedNodeId
+        assertEquals(3, ws.store.document.slides.single().nodes.single().children.size, "the copy is in the group")
+        assertTrue(copy != "one" && copy != "grp", "the copy is selected")
+
+        assertTrue(ws.undo())
+
+        assertEquals(group, ws.store.document.slides.single().nodes.single())
+        assertEquals(setOf("one"), ws.elementController.selectedNodeIds)
     }
 
     @Test
