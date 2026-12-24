@@ -154,7 +154,11 @@ actual fun sampleSvgPathOffset(pathData: String, fraction: Float): Offset {
 private data class FontResolverCacheKey(
     val declarations: List<DeckFontDeclaration>,
     val fallbackDirPaths: List<String>,
+    /** The font files on disk, so that a font file added or replaced later is loaded. */
+    val files: List<FontFileStamp?>,
 )
+
+private data class FontFileStamp(val path: String, val size: Long, val modifiedMillis: Long)
 
 private object SharedDeckFontResolverCache {
     private const val MAX_ENTRIES = 16
@@ -176,9 +180,13 @@ private object SharedDeckFontResolverCache {
         declarations: List<DeckFontDeclaration>,
         fallbackDirs: List<File>,
     ): DeckFontResolver {
+        val loader = ClasspathFontResourceLoader(fallbackDirectories = fallbackDirs)
         val key = FontResolverCacheKey(
             declarations = declarations.toList(),
             fallbackDirPaths = fallbackDirs.map { it.absolutePath },
+            files = declarations.map { declaration ->
+                declaration.src?.let(loader::locateFile)?.let { FontFileStamp(it.path, it.length(), it.lastModified()) }
+            },
         )
         val pending = synchronized(lock) {
             lru[key]?.let { return it }
@@ -186,7 +194,7 @@ private object SharedDeckFontResolverCache {
                 lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
                     DeckFontResolver(
                         declarations = key.declarations,
-                        resourceLoader = ClasspathFontResourceLoader(fallbackDirectories = fallbackDirs),
+                        resourceLoader = loader,
                     )
                 }
             }
