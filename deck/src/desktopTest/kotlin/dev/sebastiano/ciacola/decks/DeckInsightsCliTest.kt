@@ -431,6 +431,27 @@ class DeckInsightsCliTest {
             val addObj = Json.parseToJsonElement(addOut).jsonObject
             assertEquals("add", addObj["action"]?.jsonPrimitive?.content)
             assertEquals(1, addObj["count"]?.jsonPrimitive?.int)
+            assertEquals(true, addObj["changed"]?.jsonPrimitive?.boolean)
+
+            // The same entry again changes nothing; another note does.
+            for ((note, changes) in listOf("Intentional emoji specimen" to false, "Emoji specimen" to true)) {
+                val (againExit, againOut) = captureStdout {
+                    DeckAgentCli.runCli(
+                        arrayOf(
+                            "--insights-ignore-add",
+                            "--deck=${deckFile.toAbsolutePath()}",
+                            "--rule=EMOJI_AS_ICON",
+                            "--slide=s06",
+                            "--note=$note",
+                            "--json",
+                        ),
+                    )
+                }
+                assertEquals(0, againExit, againOut)
+                val againObj = Json.parseToJsonElement(againOut).jsonObject
+                assertEquals(1, againObj["count"]?.jsonPrimitive?.int)
+                assertEquals(changes, againObj["changed"]?.jsonPrimitive?.boolean, note)
+            }
 
             // 3. List returns the persisted entry.
             val (listExit, listOut) = captureStdout {
