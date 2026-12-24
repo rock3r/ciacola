@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.core.fonts.sheets
 
+import dev.sebastiano.ciacola.core.fonts.DeckFontFamilyChoices
 import dev.sebastiano.ciacola.core.fonts.pairing.CandidateSource
 import dev.sebastiano.ciacola.core.fonts.pairing.FontAnchor
 import dev.sebastiano.ciacola.core.fonts.pairing.FontPairing
@@ -21,6 +22,8 @@ data class PairFontsSuggestions(val kits: List<PairingKit>, val message: String?
  *
  * A locked family is found in the Google Fonts catalog first. A family the catalog does not have,
  * such as a font that only this deck embeds, is measured from its file, which [localFile] finds.
+ * A family with no file that the deck spells another way (`JetBrainsMono` for `JetBrains Mono`)
+ * uses the catalog family with the same name.
  */
 class PairFontsSuggester(
     val pairing: FontPairing = FontPairing(),
@@ -29,8 +32,9 @@ class PairFontsSuggester(
     /** The anchor that locks [family], or `null` when Studio cannot measure it. */
     fun anchorFor(family: String): FontAnchor? {
         if (pairing.catalog.family(family) != null) return FontAnchor.GoogleFont(family)
-        val file = localFile(family)?.takeIf { it.isFile } ?: return null
-        return FontAnchor.LocalFile(file)
+        localFile(family)?.takeIf { it.isFile }?.let { return FontAnchor.LocalFile(it, fallbackName = family) }
+        return pairing.catalog.families.firstOrNull { DeckFontFamilyChoices.sameFamily(it.family, family) }
+            ?.let { FontAnchor.GoogleFont(it.family) }
     }
 
     /**

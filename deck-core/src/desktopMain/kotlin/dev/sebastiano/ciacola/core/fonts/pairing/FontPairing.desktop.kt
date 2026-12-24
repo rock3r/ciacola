@@ -11,8 +11,11 @@ sealed interface FontAnchor {
     /** A family of the offline Google Fonts catalog, by family name or folder name (for example `Bitter` or `bitter`). */
     data class GoogleFont(val family: String) : FontAnchor
 
-    /** A local `.ttf` or `.otf` file. The engine measures it with the OpenType metrics extractor. */
-    data class LocalFile(val file: File) : FontAnchor
+    /**
+     * A local `.ttf` or `.otf` file. The engine measures it with the OpenType metrics extractor.
+     * [fallbackName] names the family when the file has no family name, as in many subset fonts.
+     */
+    data class LocalFile(val file: File, val fallbackName: String = file.nameWithoutExtension) : FontAnchor
 
     /** A candidate the caller has already built, for example from the bundled fonts. */
     data class Candidate(val candidate: PairingCandidate) : FontAnchor
@@ -67,7 +70,7 @@ class FontPairing(
     fun resolve(anchor: FontAnchor): PairingCandidate? = when (anchor) {
         is FontAnchor.GoogleFont ->
             (catalog.family(anchor.family) ?: catalog.familyBySlug(anchor.family))?.toPairingCandidate()
-        is FontAnchor.LocalFile -> PairingCandidates.local(anchor.file)
+        is FontAnchor.LocalFile -> PairingCandidates.local(anchor.file, anchor.fallbackName)
         is FontAnchor.Candidate -> anchor.candidate
     }
 

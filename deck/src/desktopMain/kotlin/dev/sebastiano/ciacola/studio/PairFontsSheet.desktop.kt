@@ -135,17 +135,17 @@ internal fun PairFontsSheet(sheets: StudioFontSheets, request: FontSheetRequest.
 
     val selectedKit = kits.getOrNull(state.selected)
     // The open roles' dropdowns show the selected pairing, so the bar names what Use pairing applies.
-    LaunchedEffect(selectedKit) {
+    LaunchedEffect(selectedKit, state.picked) {
         if (selectedKit != null) state = state.showingKit(suggester.familiesOf(selectedKit))
     }
-    val roles = selectedKit?.let(suggester::familiesOf) ?: state.families
+    val roles = selectedKit?.let { state.rolesFor(suggester.familiesOf(it)) } ?: state.families
     val config = remember(sheets.deckDir, sheets.themeName, source) { sheets.renderConfig() }
     val busy = work is FontSheetWork.Working
 
     fun usePairing() {
         if (busy || selectedKit == null) return
+        val chosen = roles
         scope.launch {
-            val chosen = suggester.familiesOf(selectedKit)
             val names = chosen.values.distinct().joinToString(", ")
             val done = sheets.runSheetWork(names, "Could not use this pairing", { work = it }) { progress ->
                 sheets.usePairing(chosen, progress)
@@ -378,7 +378,8 @@ private fun Audition(
         )
         if (kit != null) {
             for ((role, choice) in kit.choices) {
-                if (choice.locked) continue
+                // The reasons are about the suggested font, not one the author picked in its place.
+                if (choice.locked || roles[role] != choice.candidate.family) continue
                 for (line in choice.rationale) {
                     Text("${role.name}: $line", style = inspectorCaptionStyle(), color = JewelTheme.globalColors.text.info)
                 }
