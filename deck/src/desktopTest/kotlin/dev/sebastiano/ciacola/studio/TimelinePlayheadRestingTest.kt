@@ -3,9 +3,14 @@ package dev.sebastiano.ciacola.studio
 import dev.sebastiano.ciacola.createLoadedTestDeckStore
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DocSegment
+import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.SpecimenPayload
 import dev.sebastiano.ciacola.document.StageSize
+import dev.sebastiano.ciacola.document.deckSpecimens
 import dev.sebastiano.ciacola.sim.PlayheadSlideTiming
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import kotlin.test.Test
@@ -100,6 +105,37 @@ class TimelinePlayheadRestingTest {
         playhead = null
         assertFalse(session.isPlayheadSeeking)
         assertNull(session.playheadSlideTiming("a"))
+    }
+
+    @Test
+    fun `an open loop timeline holds only its own loop and only in studio`() {
+        val specimens = deckSpecimens {
+            specimen("demo.loops", label = "Loops") {
+                loop(name = "open", label = "Open", periodMs = 2_000L)
+                loop(name = "other", label = "Other", periodMs = 2_000L)
+                content {}
+            }
+        }
+        val node = NodeSpec(id = "loops", frame = FrameSpec(0.0, 0.0, 100.0, 100.0), specimen = SpecimenPayload(ref = "demo.loops"))
+        val store = createLoadedTestDeckStore(doc.copy(slides = listOf(doc.slides.first().copy(nodes = listOf(node)))))
+        val c = DocumentTimelineController(store = store, specimens = specimens)
+        var studioOpen = true
+        val session = RenderSession.forPresent(
+            store = store,
+            freeClockMillis = { 700L },
+            subCompositionScrubMillis = { loopTimelineScrubMillis(studioOpen, c, it) },
+            loopActivationOriginMillis = { _, _ -> 0L },
+        )
+        c.enterLoopSubComp("demo.loops/open")
+        c.scrubLoopSubComp(300)
+        assertEquals("demo.loops/open", c.activeSubCompLoopId, "precondition: the loop timeline is open")
+        assertEquals(300L, session.loopMillis("demo.loops/open", 2_000L))
+        assertEquals(700L, session.loopMillis("demo.loops/other", 2_000L), "another loop plays as usual")
+
+        // Present and Review: the loop timeline is still open, but nobody sees it.
+        studioOpen = false
+        assertEquals(700L, session.loopMillis("demo.loops/open", 2_000L))
+        assertEquals(0L, session.heldRestMillis(DocSegment.Rest("a", 0)), "repeating animations play too")
     }
 
     @Test

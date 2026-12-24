@@ -765,6 +765,18 @@ internal fun timelineLoopActivationOriginMillis(
     return loopBarOriginMs(row, rawMs)
 }
 
+/**
+ * The time that the open loop timeline shows for [loopId], or `null` when that loop plays as usual. A
+ * loop timeline stays open while the author presents or looks at another slide, so it must hold only
+ * its own loop, and only while Studio is open.
+ */
+internal fun loopTimelineScrubMillis(
+    isStudioOpen: Boolean,
+    timelineController: DocumentTimelineController,
+    loopId: String,
+): Long? =
+    if (isStudioOpen && timelineController.activeSubCompLoopId == loopId) timelineController.subCompositionScrubMillis else null
+
 /** A slide to show once the stage's animatic has caught up with the structural edit that made it. */
 internal class PendingSlideJump {
     var slideId: String? by mutableStateOf(null)

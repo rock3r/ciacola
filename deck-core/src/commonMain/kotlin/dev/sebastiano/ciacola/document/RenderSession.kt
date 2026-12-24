@@ -43,7 +43,7 @@ class RenderSession private constructor(
     private val documentProvider: () -> DeckDocument,
     private val freeClockMillis: () -> Long,
     private val masterPlayheadMillis: () -> Long?,
-    private val subCompositionScrubMillis: () -> Long?,
+    private val subCompositionScrubMillis: (loopId: String) -> Long?,
     private val loopActivationOriginMillis: (loopId: String, rawMs: Long) -> Long?,
     private val playheadResting: () -> Boolean = { false },
     private val playheadSlideTimingProvider: (slideId: String) -> PlayheadSlideTiming? = { null },
@@ -318,7 +318,7 @@ class RenderSession private constructor(
                 (emittedFrameIndex * 1000L) / exportFps.toLong()
             }
             RenderPurpose.Present -> {
-                if (ambientLoopsPaused || isPlayheadControlled || subCompositionScrubMillis() != null) return null
+                if (ambientLoopsPaused || isPlayheadControlled) return null
                 freeClockMillis()
             }
         }
@@ -500,7 +500,7 @@ class RenderSession private constructor(
             }
 
             RenderPurpose.Present -> {
-                val subScrub = subCompositionScrubMillis()
+                val subScrub = subCompositionScrubMillis(loopId)
                 if (subScrub != null) {
                     val clamped = subScrub.coerceIn(0L, period)
                     if (clamped >= activeMs) 1.0 else (clamped.toDouble() / activeMs.toDouble()).coerceIn(0.0, 1.0)
@@ -566,7 +566,7 @@ class RenderSession private constructor(
             }
 
             RenderPurpose.Present -> {
-                val subScrub = subCompositionScrubMillis()
+                val subScrub = subCompositionScrubMillis(loopId)
                 if (subScrub != null) {
                     subScrub.coerceIn(0L, period)
                 } else {
@@ -608,12 +608,15 @@ class RenderSession private constructor(
     }
 
     companion object {
-        /** Creates a live presentation session backed by [store]. */
+        /**
+         * Creates a live presentation session backed by [store]. [subCompositionScrubMillis] is the
+         * time that an open loop timeline shows for its own loop, and `null` for every other loop.
+         */
         fun forPresent(
             store: DeckDocumentStore,
             freeClockMillis: () -> Long = { 0L },
             masterPlayheadMillis: () -> Long? = { null },
-            subCompositionScrubMillis: () -> Long? = { null },
+            subCompositionScrubMillis: (loopId: String) -> Long? = { null },
             loopActivationOriginMillis: (loopId: String, rawMs: Long) -> Long? = { _, _ -> null },
             playheadResting: () -> Boolean = { false },
             playheadSlideTiming: (slideId: String) -> PlayheadSlideTiming? = { null },
@@ -633,7 +636,7 @@ class RenderSession private constructor(
             documentProvider: () -> DeckDocument,
             freeClockMillis: () -> Long = { 0L },
             masterPlayheadMillis: () -> Long? = { null },
-            subCompositionScrubMillis: () -> Long? = { null },
+            subCompositionScrubMillis: (loopId: String) -> Long? = { null },
             loopActivationOriginMillis: (loopId: String, rawMs: Long) -> Long? = { _, _ -> null },
             playheadResting: () -> Boolean = { false },
             playheadSlideTiming: (slideId: String) -> PlayheadSlideTiming? = { null },

@@ -77,6 +77,7 @@ import dev.sebastiano.ciacola.studio.rememberOverviewStoryboard
 import dev.sebastiano.ciacola.studio.closeStudioAuthoringChrome
 import dev.sebastiano.ciacola.studio.isLiveLoopPreviewActive
 import dev.sebastiano.ciacola.studio.isTimelinePlayheadResting
+import dev.sebastiano.ciacola.studio.loopTimelineScrubMillis
 import dev.sebastiano.ciacola.studio.presenterWindowCommandBindings
 import dev.sebastiano.ciacola.studio.rememberOverviewSlideProviders
 import dev.sebastiano.ciacola.studio.rememberPlaybackTrackedLiveConfig
@@ -222,7 +223,7 @@ internal fun rememberMainRenderPipelines(
                 null
             }
         },
-        subCompositionScrubMillis = { timelineController.subCompositionScrubMillis },
+        subCompositionScrubMillis = { loopTimelineScrubMillis(studioWorkspace.isStudioOpen, timelineController, it) },
         loopActivationOriginMillis = { loopId, rawMs ->
             timelineLoopActivationOriginMillis(studioWorkspace.isStudioOpen, timelineController, loopId, rawMs)
         },

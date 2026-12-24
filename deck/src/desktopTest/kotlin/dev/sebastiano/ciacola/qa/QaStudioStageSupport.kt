@@ -12,6 +12,7 @@ import dev.sebastiano.ciacola.document.DeckMigrations
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.studio.StudioWorkspaceController
+import dev.sebastiano.ciacola.studio.loopTimelineScrubMillis
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import java.nio.file.Files
 import java.nio.file.Path
@@ -62,7 +63,7 @@ internal fun qaInitialDocument(
 
 /**
  * A Presenter preview session. It follows the playhead while Studio is open or a timeline gesture
- * runs, and the sub-composition scrub of the timeline.
+ * runs, and the open loop timeline while Studio is open.
  */
 internal fun qaPresenterPreviewSession(
     store: DeckDocumentStore,
@@ -80,5 +81,5 @@ internal fun qaPresenterPreviewSession(
                 null
             }
         },
-        subCompositionScrubMillis = { timelineController.subCompositionScrubMillis },
+        subCompositionScrubMillis = { loopTimelineScrubMillis(studioWorkspace.isStudioOpen, timelineController, it) },
     )
