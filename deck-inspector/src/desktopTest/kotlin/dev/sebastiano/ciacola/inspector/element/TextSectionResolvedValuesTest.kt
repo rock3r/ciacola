@@ -5,6 +5,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -15,7 +16,12 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
@@ -66,12 +72,12 @@ class TextSectionResolvedValuesTest {
     private fun text(id: String, payload: TextPayload) =
         NodeSpec(id = id, frame = FrameSpec(x = 100.0, y = 100.0, w = 800.0, h = 200.0), text = payload)
 
-    private fun ComposeUiTest.showInspectorFor(nodeId: String): DeckDocumentStore {
+    private fun ComposeUiTest.showInspectorFor(vararg nodeIds: String): DeckDocumentStore {
         val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
         val controller = DocumentElementInspectorController(store)
         controller.selectLocation("s1", 0)
-        controller.selectNode(nodeId)
-        setContent {
+        controller.selectNodes(nodeIds.toSet(), primaryId = nodeIds.first())
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(380.dp, 3000.dp)) { DocumentElementInspectorUi(controller = controller, onCopyText = { true }) }
             }
@@ -106,6 +112,22 @@ class TextSectionResolvedValuesTest {
         onNodeWithTag("ciacola-scrub-input-ciacola-doc-text-size", useUnmergedTree = true).assertTextEquals("50")
         onNodeWithTag("ciacola-scrub-placeholder-ciacola-doc-text-line-height", useUnmergedTree = true).assertTextEquals("Auto")
     }
+
+    @Test
+    fun `an Auto line height next to a set one shows Mixed, and typing the set one reaches both`() = runComposeUiTest {
+        val store = showInspectorFor("sized", "themed")
+        onNodeWithTag("ciacola-scrub-placeholder-ciacola-doc-text-line-height", useUnmergedTree = true).assertTextEquals("Mixed")
+        val field = onNodeWithTag("ciacola-scrub-input-ciacola-doc-text-line-height", useUnmergedTree = true)
+        field.performScrollTo()
+        field.performClick()
+        field.performTextReplacement("80")
+        field.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals(mapOf("sized" to 80.0, "themed" to 80.0), store.lineHeights("sized", "themed"))
+    }
+
+    private fun DeckDocumentStore.lineHeights(vararg ids: String): Map<String, Double?> =
+        document.slides.single().nodes.filter { it.id in ids }.associate { it.id to it.text?.lineHeight }
 
     @Test
     fun `the font menu lists Theme default first, then the deck's fonts, and Theme default clears the node's font`() = runComposeUiTest {
