@@ -3,14 +3,17 @@ package dev.sebastiano.ciacola.inspector.element
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.BeatSpec
@@ -120,5 +123,27 @@ class ParticlesInspectorTest {
             onAllNodesWithText("B").let { it[it.fetchSemanticsNodes().lastIndex] }.performClick()
         }
         assertEquals(listOf(55.0, 20.0), sparks(store).particles!!.emitters.map { it.rate })
+    }
+
+    @Test
+    fun `a repelling force can be typed and stepped`() = runComposeUiTest {
+        val (store, c) = controller()
+        c.editParticles("Repel") { it.copy(fields = listOf(ParticleFieldSpec(id = "push", kind = "attractor", force = -5.0))) }
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(380.dp, 3000.dp)) { DocumentElementInspectorUi(controller = c, onCopyText = { true }) }
+            }
+        }
+        waitForIdle()
+        val force = onNodeWithTag("ciacola-scrub-input-ciacola-particles-field-force", useUnmergedTree = true)
+        force.performClick()
+        force.performKeyInput { pressKey(Key.DirectionUp) }
+        waitForIdle()
+        assertEquals(-4.0, sparks(store).particles!!.fields.single().force, "one step up from -5")
+
+        force.performTextReplacement("-2.5")
+        force.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals(-2.5, sparks(store).particles!!.fields.single().force)
     }
 }
