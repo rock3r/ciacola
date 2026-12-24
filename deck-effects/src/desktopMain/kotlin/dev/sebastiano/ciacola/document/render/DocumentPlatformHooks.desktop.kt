@@ -9,6 +9,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.IntState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -95,6 +96,8 @@ import dev.sebastiano.ciacola.effects.v2.drawLineDrawPath
 import dev.sebastiano.ciacola.inspector.LocalStageDragPreview
 import dev.sebastiano.ciacola.inspector.LocalStageInspectionRegistry
 import dev.sebastiano.ciacola.inspector.LocalStageRootCoordinates
+import dev.sebastiano.ciacola.inspector.StageDrawnLine
+import dev.sebastiano.ciacola.inspector.StageDrawnShape
 import dev.sebastiano.ciacola.sim.SvgPathTokens
 import dev.sebastiano.ciacola.text.v2.DeckTextRendererV2
 import dev.sebastiano.ciacola.text.v2.EffectCallV2
@@ -638,6 +641,7 @@ actual fun DocumentConnectorPayloadView(
     modifier: Modifier,
     pathTrimProvider: (() -> PathTrimState?)?,
     payloadProvider: (() -> ConnectorPayload)?,
+    elementId: String?,
 ) {
     val anchorRegistry = LocalStageAnchorRegistry.current
     val overlayAnchorRegistry = LocalOverlayStageAnchorRegistry.current
@@ -647,12 +651,25 @@ actual fun DocumentConnectorPayloadView(
     val dragPreview = LocalStageDragPreview.current
     val canvasCoordsHolder = remember { object { var coords: LayoutCoordinates? = null } }
     val sourcePath = remember { Path() }
+    // What the last frame drew: the visible part of the line and its arrowheads.
+    val drawnShapes = remember { mutableListOf<StageDrawnShape>() }
+    if (inspectionRegistry != null && elementId != null) {
+        DisposableEffect(inspectionRegistry, elementId, rootHolder) {
+            inspectionRegistry.recordDrawnLine(elementId, owner = drawnShapes) {
+                val coords = canvasCoordsHolder.coords
+                val stageRoot = rootHolder?.coordinates
+                if (drawnShapes.isEmpty() || coords == null || stageRoot == null) null else StageDrawnLine(drawnShapes.toList(), coords, stageRoot)
+            }
+            onDispose { inspectionRegistry.removeDrawnLine(elementId, owner = drawnShapes) }
+        }
+    }
     // The default colour goes through the resolver, so a slide palette replaces it.
     val defaultColor = remember(colorResolver) {
         colorResolver.resolveToken("accent") ?: colorResolver.baseTheme.colors.accent
     }
 
     Canvas(modifier = modifier.fillMaxSize().onPlaced { canvasCoordsHolder.coords = it }) {
+        drawnShapes.clear()
         val activePayload = payloadProvider?.invoke() ?: payload
         // Unknown names fall back to the defaults here; the deck lint reports them.
         val fromAnchor = connectorAnchorOf(activePayload.fromAnchor) ?: ConnectorAnchor.Auto
@@ -701,6 +718,7 @@ actual fun DocumentConnectorPayloadView(
             minStrokePx = 1f,
             heads = effectiveHeads,
             pathTrim = pathTrimProvider?.invoke() ?: pathTrim,
+            onShape = { path, widthPx -> drawnShapes += StageDrawnShape(path, widthPx) },
         )
     }
 }
@@ -712,6 +730,7 @@ private fun DrawScope.drawStrokedPathWithHeads(
     minStrokePx: Float,
     heads: LineHeads?,
     pathTrim: PathTrimState?,
+    onShape: ((path: Path, strokeWidthPx: Float?) -> Unit)? = null,
 ) {
     val strokePx = strokeSpec.width.toFloat().coerceAtLeast(minStrokePx)
     val cap = parseStrokeCap(strokeSpec.cap)
@@ -719,6 +738,7 @@ private fun DrawScope.drawStrokedPathWithHeads(
     val headLenPx = (strokePx * 4.2f).coerceIn(10f, 36f)
     val hasActiveHeads = heads != null && (heads.start != HeadStyle.None || heads.end != HeadStyle.None)
     if (pathTrim == null && !hasActiveHeads) {
+        onShape?.invoke(source, strokePx)
         drawPath(
             path = source,
             color = strokeColor,
@@ -741,6 +761,7 @@ private fun DrawScope.drawStrokedPathWithHeads(
             headLengthPx = headLenPx,
             headAngleDegrees = 26.565f,
             dash = strokeSpec.dash,
+            onShape = onShape,
         )
     }
 }

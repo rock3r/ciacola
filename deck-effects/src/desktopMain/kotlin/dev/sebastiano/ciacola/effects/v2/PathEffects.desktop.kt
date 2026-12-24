@@ -203,6 +203,8 @@ internal fun trimLineDrawPathWithStrokeInset(
 /**
  * Draws a Path-tier `lineDraw` stroke with optional [ArrowHeadStyle] or bidirectional [LineHeads]
  * placed tangent to the active trimmed tip(s).
+ *
+ * [onShape] gets each part that is drawn: a path with its stroke width, or with `null` for a filled path.
  */
 fun DrawScope.drawLineDrawPath(
     source: Path,
@@ -217,6 +219,7 @@ fun DrawScope.drawLineDrawPath(
     headAngleDegrees: Float = 26.565f,
     heads: LineHeads? = null,
     dash: List<Double>? = null,
+    onShape: ((path: Path, strokeWidthPx: Float?) -> Unit)? = null,
 ): TrimmedLineDrawResult {
     val effectiveHeadLength = headLengthPx * state.headScale
     val retractStart = if (heads != null && heads.start == HeadStyle.Filled && effectiveHeadLength > 0.5f) {
@@ -268,6 +271,7 @@ fun DrawScope.drawLineDrawPath(
         if (useMultiContourDash) {
             for (contour in trimmed.contours) {
                 if (!contour.path.isEmpty) {
+                    onShape?.invoke(contour.path, strokeWidthPx)
                     drawPath(
                         path = contour.path,
                         color = primitiveColor,
@@ -286,6 +290,7 @@ fun DrawScope.drawLineDrawPath(
             } else {
                 pathEffect
             }
+            onShape?.invoke(trimmed.path, strokeWidthPx)
             drawPath(
                 path = trimmed.path,
                 color = primitiveColor,
@@ -309,6 +314,7 @@ fun DrawScope.drawLineDrawPath(
                             style = heads.start.toPathArrowHeadStyle(),
                             headLengthPx = effectiveHeadLength,
                             headAngleDegrees = headAngleDegrees,
+                            onShape = onShape,
                         )
                     }
                 }
@@ -321,6 +327,7 @@ fun DrawScope.drawLineDrawPath(
                             style = heads.end.toPathArrowHeadStyle(),
                             headLengthPx = effectiveHeadLength,
                             headAngleDegrees = headAngleDegrees,
+                            onShape = onShape,
                         )
                     }
                 }
@@ -333,6 +340,7 @@ fun DrawScope.drawLineDrawPath(
                         style = arrowHead,
                         headLengthPx = effectiveHeadLength,
                         headAngleDegrees = headAngleDegrees,
+                        onShape = onShape,
                     )
                 }
             }
@@ -460,6 +468,7 @@ internal fun DrawScope.drawArrowHeadTip(
     style: ArrowHeadStyle,
     headLengthPx: Float,
     headAngleDegrees: Float = 26.565f,
+    onShape: ((path: Path, strokeWidthPx: Float?) -> Unit)? = null,
 ) {
     val dirLen = tip.tangent.getDistance()
     if (dirLen <= 1e-4f) return
@@ -479,6 +488,7 @@ internal fun DrawScope.drawArrowHeadTip(
         lineTo(wing2.x, wing2.y)
         if (style == ArrowHeadStyle.Filled) close()
     }
+    onShape?.invoke(headPath, if (style == ArrowHeadStyle.Filled) null else strokeWidthPx)
     if (style == ArrowHeadStyle.Filled) {
         drawPath(headPath, color = color)
     } else {

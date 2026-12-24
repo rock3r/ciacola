@@ -378,6 +378,11 @@ fun DocumentStageDirectEditOverlay(
         }
     }
 
+    // The box of a connector is its whole container, so it is picked where its line draws. Every other node passes.
+    fun connectorTouches(n: NodeSpec, area: Rect): Boolean = n.connector == null || inspectionRegistry?.drawnLineOf(n.id)?.touches(area) == true
+
+    fun pressTakes(n: NodeSpec, stagePt: Offset): Boolean = connectorTouches(n, Rect(center = stagePt, radius = 8f / windowPxPerStageUnit()))
+
     fun hitTestNonInteractiveNodeAt(stagePt: Offset, nodes: List<NodeSpec>): NodeSpec? {
         // Never steal pointer events from `interactive = "pointer"` or `"both"` specimen subtrees.
         for (n in nodes) {
@@ -394,6 +399,7 @@ fun DocumentStageDirectEditOverlay(
                 if (!r.contains(stagePt)) return@mapNotNull null
                 // A turned node takes the pointer inside its turned frame (8 px of slack), not in the corners of its bounds.
                 if (nodeTurnedQuad(n)?.contains(stagePt, marginStage = 8f / windowPxPerStageUnit()) == false) return@mapNotNull null
+                if (!pressTakes(n, stagePt)) return@mapNotNull null
                 Triple(n, r.width * r.height, idx)
             }
             .minWithOrNull(compareBy<Triple<NodeSpec, Float, Int>> { it.second }.thenByDescending { it.third })
@@ -480,7 +486,7 @@ fun DocumentStageDirectEditOverlay(
                         up.consume()
                         val interactiveHit = interactiveRegistry?.hitTestEntry(stagePt)
                         val targetId = interactiveHit?.parentElementId ?: latestResolvedNodes
-                            .mapNotNull { n -> nodeStageRect(n)?.takeIf { it.contains(stagePt) }?.let { n.id to (it.width * it.height) } }
+                            .mapNotNull { n -> nodeStageRect(n)?.takeIf { it.contains(stagePt) && pressTakes(n, stagePt) }?.let { n.id to (it.width * it.height) } }
                             .minByOrNull { it.second }
                             ?.first
                         if (targetId != null) controller.selectNode(targetId)
@@ -549,7 +555,7 @@ fun DocumentStageDirectEditOverlay(
                                     picked = StageSelectionModel.resolveMarquee(rect, buildSnapSnapshots(latestResolvedNodes)),
                                     topLevelIds = latestTopLevelIds,
                                     presentIds = latestResolvedNodes.mapTo(HashSet()) { it.id },
-                                )
+                                ).filter { id -> latestResolvedNodes.firstOrNull { it.id == id }?.let { connectorTouches(it, rect) } != false }
                                 val next = if (shift) LinkedHashSet(controller.selectedNodeIds + picked) else LinkedHashSet(picked)
                                 controller.selectNodes(next, primaryId = picked.firstOrNull() ?: controller.selectedNodeId)
                             } else if (!dragging && upSeen && !shift && controller.selectedNodeIds.isNotEmpty()) {
