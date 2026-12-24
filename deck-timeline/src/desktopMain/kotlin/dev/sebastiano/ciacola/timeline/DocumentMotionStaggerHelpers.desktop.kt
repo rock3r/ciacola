@@ -59,6 +59,7 @@ import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.DeliveryBy
 import dev.sebastiano.ciacola.document.CurveEvaluator
+import dev.sebastiano.ciacola.document.FragmentProvenance
 import dev.sebastiano.ciacola.document.Slot
 import dev.sebastiano.ciacola.document.SlotPhase
 import dev.sebastiano.ciacola.document.Stagger
@@ -87,7 +88,6 @@ import dev.sebastiano.ciacola.ui.EditDrags
 data class FormattedFragmentLabel(
     val rawAddress: String,
     val cleanToken: String,
-    val hasLeadingSpace: Boolean,
     val occurrenceIndex: Int,
     val occurrenceBadge: String?,
     val phaseRole: String,
@@ -97,23 +97,19 @@ data class FormattedFragmentLabel(
         "$displayLabel · ${startMs}–${endMs} ms · id: $rawAddress"
 }
 
-/** Extracts the un-prefixed base token from a raw `PieceSchedule` fragment address. */
-fun extractFragmentBaseToken(address: String): String {
-    val hashIdx = address.lastIndexOf('#')
-    val rawToken = if (hashIdx > 0 && address.substring(hashIdx + 1).all { it.isDigit() }) {
-        address.substring(0, hashIdx)
-    } else {
-        address
-    }
-    return if (rawToken.startsWith("-") && rawToken.length > 1) rawToken.substring(1) else rawToken
-}
+/**
+ * The text of the piece at [address]. Only a leaving piece of a text morph has a `-` in front that is
+ * not part of its text: `->#0` is `>` when [isLeaving], and the arriving `->` when not.
+ */
+fun extractFragmentBaseToken(address: String, isLeaving: Boolean): String =
+    FragmentProvenance.parseAddress(address, allowExitPrefix = isLeaving)?.tokenText ?: address
 
 /** Counts occurrences per base token across a track's fragment slots so `#1`/`#2` only appear on duplicates. */
-fun computeFragmentBaseTokenCounts(slots: List<Slot>): Map<String, Int> {
+fun computeFragmentBaseTokenCounts(slots: List<Slot>, leaving: Collection<String>): Map<String, Int> {
     if (slots.isEmpty()) return emptyMap()
     val counts = LinkedHashMap<String, Int>(slots.size)
     for (slot in slots) {
-        val base = extractFragmentBaseToken(slot.address)
+        val base = extractFragmentBaseToken(slot.address, isLeaving = slot.address in leaving)
         counts[base] = (counts[base] ?: 0) + 1
     }
     return counts
@@ -121,7 +117,7 @@ fun computeFragmentBaseTokenCounts(slots: List<Slot>): Map<String, Int> {
 
 /**
  * Canonical formatter for intra-text fragment labels:
- * - Strips `#<index>` suffix and leading `-` space marker (for multi-char tokens).
+ * - Strips the `#<index>` suffix, and the leading `-` of a leaving piece ([isLeaving]).
  * - Wraps the clean token in typographic quotes (`"begins"`).
  * - Adds a 1-based `#1`/`#2` occurrence badge only when [duplicateCountForBaseToken] > 1.
  * - Appends explicit lowercase phase role (`(exit)`, `(move)`, `(enter)`).
@@ -129,16 +125,12 @@ fun computeFragmentBaseTokenCounts(slots: List<Slot>): Map<String, Int> {
 fun formatHumanFragmentLabel(
     address: String,
     phase: SlotPhase,
+    isLeaving: Boolean,
     duplicateCountForBaseToken: Int = 1,
 ): FormattedFragmentLabel {
-    val hashIdx = address.lastIndexOf('#')
-    val (rawToken, occIndex) = if (hashIdx > 0 && address.substring(hashIdx + 1).all { it.isDigit() }) {
-        address.substring(0, hashIdx) to (address.substring(hashIdx + 1).toIntOrNull() ?: 0)
-    } else {
-        address to 0
-    }
-    val hasLeadingSpace = rawToken.startsWith("-") && rawToken.length > 1
-    val cleanToken = if (hasLeadingSpace) rawToken.substring(1) else rawToken
+    val parsed = FragmentProvenance.parseAddress(address, allowExitPrefix = isLeaving)
+    val cleanToken = parsed?.tokenText ?: address
+    val occIndex = parsed?.occurrence ?: 0
     val occurrenceBadge = if (duplicateCountForBaseToken > 1) "#${occIndex + 1}" else null
     val phaseRole = when (phase) {
         SlotPhase.Exit -> "exit"
@@ -153,7 +145,6 @@ fun formatHumanFragmentLabel(
     return FormattedFragmentLabel(
         rawAddress = address,
         cleanToken = cleanToken,
-        hasLeadingSpace = hasLeadingSpace,
         occurrenceIndex = occIndex,
         occurrenceBadge = occurrenceBadge,
         phaseRole = phaseRole,

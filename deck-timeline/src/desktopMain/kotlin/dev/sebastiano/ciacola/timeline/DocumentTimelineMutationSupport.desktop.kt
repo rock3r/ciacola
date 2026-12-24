@@ -108,6 +108,9 @@ internal object DocumentTimelineMutationSupport {
         return pieces.slots.filter { it.address != Slot.SIZE_ADDRESS }
     }
 
+    /** The addresses of the pieces that leave in a text morph. An exit build has none. */
+    fun leavingFragmentsFor(ref: DocumentTimelineTrackRef?): List<String> = ManualDelayKeys.leavingAddresses(piecesOf(ref))
+
     fun effectiveTransitionSpec(
         doc: DeckDocument,
         themeName: String?,

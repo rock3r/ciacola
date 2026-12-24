@@ -1,5 +1,15 @@
 package dev.sebastiano.ciacola.timeline
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocument
@@ -21,8 +31,10 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import org.jetbrains.jewel.intui.standalone.theme.IntUiTheme
 
-/** The timeline's edits of a leaving piece's delay when its saved key has a leading zero (`->#00`). */
+/** The timeline's rows and edits of pieces whose key starts with `-`, such as `->#0` and `->#00`. */
+@OptIn(ExperimentalTestApi::class)
 class LeavingPieceDelayEditTest {
 
     private fun controller(from: String, build: Build) = DocumentTimelineController(
@@ -126,5 +138,52 @@ class LeavingPieceDelayEditTest {
         )
         assertTrue(c.setFragmentManualDelay(c.ref(), "-a#0", 90))
         assertEquals(mapOf("-a#00" to 40, "-a#0" to 90), c.savedManual())
+    }
+
+    /** The name each piece's row shows on the timeline, by the piece's address. */
+    private fun rowNames(c: DocumentTimelineController): Map<String, String> {
+        val names = LinkedHashMap<String, String>()
+        runComposeUiTest {
+            c.updatePresentedLocation(slideId = "s1", sceneIndex = 0, beatIndex = 1)
+            setContent {
+                IntUiTheme {
+                    Box(Modifier.size(1280.dp, 900.dp)) { DocumentTimelineStudioPanel(controller = c) }
+                }
+            }
+            runOnIdle { c.toggleExpandTextTrack(c.ref().trackId) }
+            waitForIdle()
+            fun firstText(node: SemanticsNode): String? =
+                node.config.getOrNull(SemanticsProperties.Text)?.joinToString("") ?: node.children.firstNotNullOfOrNull(::firstText)
+            for (slot in c.fragmentSlotsFor(c.ref())) {
+                val row = onNodeWithTag("ciacola-timeline-fragment-subrow-${slot.address}", useUnmergedTree = true).fetchSemanticsNode()
+                names[slot.address] = firstText(row).orEmpty()
+            }
+        }
+        return names
+    }
+
+    @Test
+    fun aRowNamesThePieceThatArrivesOrLeaves() {
+        val arrives = rowNames(morph("x y", "x -> y", emptyMap()))
+        assertEquals("\"->\" (enter)", arrives["->#0"], "$arrives")
+
+        val leaves = rowNames(morph("x > y", "x y", emptyMap()))
+        assertEquals("\">\" (exit)", leaves["->#0"], "$leaves")
+
+        val both = rowNames(morph("x > y", "x -> y", emptyMap()))
+        assertEquals("\"->\" (enter)", both["->#0"], "$both")
+        assertEquals("\">\" (exit)", both["->#00"], "$both")
+    }
+
+    @Test
+    fun aRowKeepsTheHyphenOfAPieceThatStays() {
+        val stays = rowNames(morph("x -> y", "x -> z", emptyMap()))
+        assertEquals("\"->\" (move)", stays["->#0"], "$stays")
+    }
+
+    @Test
+    fun aRowKeepsTheHyphenInAnExitBuild() {
+        val exitBuild = rowNames(controller("-1 b", Build.Exit(beat = 1, effect = "fade", durationMs = 300, by = DeliveryBy.Word)))
+        assertEquals("\"-1\" (exit)", exitBuild["-1#0"], "$exitBuild")
     }
 }
