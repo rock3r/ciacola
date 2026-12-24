@@ -560,7 +560,7 @@ class StudioInsightsController(
         copyInsightsError = null
         val activeConfig = config.normalized()
         val expectedConfigKey = credentialCacheKeyFor(activeConfig)
-        val (doc, snapshotRevision) = lintController.store.committedSnapshot()
+        val (doc, _) = lintController.store.committedSnapshot()
         val activeThemeName = DocumentThemeResolver.resolveActiveThemeName(
             document = doc,
             requestedTheme = spec.themeNames.firstOrNull(),
@@ -589,15 +589,9 @@ class StudioInsightsController(
                     issues to updatedCacheCount
                 }
                 val configMatches = credentialCacheKeyFor(config.normalized()) == expectedConfigKey
-                val (_, liveRevision) = lintController.store.committedSnapshot()
-                if (
-                    copyRunId == runId &&
-                    !isPaused &&
-                    !closed &&
-                    configMatches &&
-                    liveRevision == snapshotRevision &&
-                    lintController.store.document === doc
-                ) {
+                // An edit made meanwhile only costs the findings on the text it changed: the lint
+                // controller drops those itself and keeps the rest.
+                if (copyRunId == runId && !isPaused && !closed && configMatches) {
                     if (spec.fullDeck) {
                         lintController.replaceCopyInsights(collected)
                     } else {

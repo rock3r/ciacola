@@ -817,7 +817,7 @@ class DocumentDeckLintController(
         if (closed || !includeStructuralInsights) return
         reloadHideRules()
         val kept = allIssues.filterNot { it.severity == LintSeverity.Insight && it.source == DocumentLintSource.CopyInsight }
-        val validIncoming = newCopyInsights.filter { isModelInsightStillValid(store.document, it) }
+        val validIncoming = newCopyInsights.filter { isModelInsightStillValid(store.document, it) }.atCurrentPositions(store.document)
         val merged = (kept + validIncoming).distinctBy { it.id }
         allIssues = merged.sortedWith(
             compareBy<DocumentLintIssue> { it.severity.ordinal }
