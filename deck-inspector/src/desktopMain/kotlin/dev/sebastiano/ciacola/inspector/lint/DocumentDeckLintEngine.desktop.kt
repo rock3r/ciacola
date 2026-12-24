@@ -723,8 +723,8 @@ class DocumentDeckLintEngine(
             for (entry in laidOut) {
                 val n = entry.node
                 // 1. Out-of-bounds & safe-area checks for non-full-bleed leaf content.
-                val drawnBounds = entry.bounds.drawnBounds(n)
-                val isFullBleed = entry.bounds.overlapBounds(n).let { it.width >= stageW * 0.96f && it.height >= stageH * 0.96f }
+                val drawnBounds = entry.drawnBounds()
+                val isFullBleed = entry.overlapBounds().let { it.width >= stageW * 0.96f && it.height >= stageH * 0.96f }
                 if (!isFullBleed && (n.text != null || n.code != null)) {
                     checkBounds(slide, slideIndex, beat, entry.copy(bounds = drawnBounds), stageW, stageH, issues)
                 }
@@ -791,9 +791,9 @@ class DocumentDeckLintEngine(
                     val a = textEntries[i]
                     val b = textEntries[j]
                     if (a.node.id in b.ancestorIds || b.node.id in a.ancestorIds || a.node.hidesRepeatOriginal || b.node.hidesRepeatOriginal) continue
-                    // Compare what is drawn: a node occupies its frame scaled and turned about its origin.
-                    val aBounds = a.bounds.overlapBounds(a.node)
-                    val bBounds = b.bounds.overlapBounds(b.node)
+                    // Compare what is drawn: a node and its containers can be scaled and turned.
+                    val aBounds = a.overlapBounds()
+                    val bBounds = b.overlapBounds()
                     val inter = aBounds.intersect(bBounds)
                     if (inter.width > 1f && inter.height > 1f) {
                         val area = inter.width * inter.height
@@ -938,7 +938,7 @@ class DocumentDeckLintEngine(
                                 other.node.id !in entry.ancestorIds &&
                                 entry.node.id !in other.ancestorIds &&
                                 other.node.text == null &&
-                                DocumentDeckLintAssets.rectsIntersectStrictly(other.bounds.drawnBounds(other.node), sampleRect)
+                                DocumentDeckLintAssets.rectsIntersectStrictly(other.drawnBounds(), sampleRect)
                         }
                         .map { it.node.id }
                         .toSet()

@@ -15,8 +15,10 @@ import dev.sebastiano.ciacola.document.ScaleValue
 import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.TablePayload
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TextRun
+import dev.sebastiano.ciacola.document.Vec2
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -280,5 +282,46 @@ class DrawnTextLintTest {
         assertEquals(emptyList(), check(deck(listOf(label, cover), darkGradient)).flagged("LOW_CONTRAST"))
         // The same shape behind the word is its background.
         assertEquals(listOf<String?>("label"), check(deck(listOf(cover, label), darkGradient)).flagged("LOW_CONTRAST"))
+    }
+
+    @Test
+    fun `text in a scaled or turned container is checked where it is drawn`() {
+        fun group(child: NodeSpec, frame: FrameSpec, scale: Double = 1.0, rotation: Double = 0.0) = NodeSpec(
+            id = "${child.id}-group",
+            frame = frame,
+            scale = ScaleValue.Uniform(scale),
+            rotation = rotation,
+            origin = Vec2(0.0, 0.0),
+            stack = ContainerPayload(children = listOf(child)),
+        )
+        val stage = FrameSpec(x = 0.0, y = 0.0, w = 1920.0, h = 1080.0)
+        val nodes = listOf(
+            // At half size it covers x 1060 to 1510. At full size it would end at x 2060.
+            group(text("half", FrameSpec(x = 200.0, y = 200.0, w = 900.0, h = 100.0)), stage.copy(x = 960.0), scale = 0.5),
+            // At double size it covers x 1600 to 2400. At full size it would end at x 1200.
+            group(text("double", FrameSpec(x = 800.0, y = 200.0, w = 400.0, h = 100.0)), stage, scale = 2.0),
+            // Turned over about x 200, y 700, it covers x -500 to 100. Not turned, it would cover x 300 to 900.
+            group(
+                text("turned", FrameSpec(x = 100.0, y = 50.0, w = 600.0, h = 60.0)),
+                FrameSpec(x = 200.0, y = 700.0, w = 900.0, h = 200.0),
+                rotation = 180.0,
+            ),
+        )
+        assertEquals(listOf<String?>("double", "turned"), check(deck(nodes)).flagged("STAGE_OUT_OF_BOUNDS").sortedBy { it })
+    }
+
+    @Test
+    fun `text over a table is checked in each theme that changes the table`() {
+        // The text and the slide have fixed colors. The header is dark in the light theme, and light in the dark one.
+        val table = NodeSpec(
+            id = "table",
+            frame = FrameSpec(x = 200.0, y = 200.0, w = 900.0, h = 200.0),
+            table = TablePayload(rows = listOf(listOf("", "")), headerFill = "foreground"),
+        )
+        val label = text("label", FrameSpec(x = 300.0, y = 260.0, w = 500.0, h = 60.0))
+        val document = deck(listOf(table, label)).copy(
+            themes = linkedMapOf("light" to DeckThemeSpec(preset = "keynoteLight"), "dark" to DeckThemeSpec(preset = "stageDark")),
+        )
+        assertEquals(listOf<String?>("dark"), check(document).filter { it.code == "LOW_CONTRAST" }.map { it.themeName })
     }
 }
