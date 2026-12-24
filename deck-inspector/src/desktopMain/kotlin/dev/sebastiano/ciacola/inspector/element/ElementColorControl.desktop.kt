@@ -133,7 +133,8 @@ internal fun ColorSwatch(color: Color?, size: androidx.compose.ui.unit.Dp, tag: 
  * theme tokens (real swatches beside every name), a hex field, the visual picker and `Clear`.
  *
  * [onChanged] receives the new token / hex (or `null` to clear) and whether it is part of a
- * coalesced picker drag gesture.
+ * coalesced picker drag gesture. With [mixed] the selected elements have different colours: pass no
+ * [currentValue], and the row reads `Mixed`.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -146,9 +147,11 @@ internal fun InspectorColorRow(
     onChanged: (value: String?, inGesture: Boolean) -> Unit,
     onReset: (() -> Unit)?,
     allowClear: Boolean = true,
+    mixed: Boolean = false,
 ) {
     val editable = LocalInspectorEnabled.current
     val colors = JewelTheme.globalColors
+    val valueName = if (mixed) MIXED_VALUE_PLACEHOLDER else colorValueDisplayName(currentValue)
     val doc = controller.store.document
     val themeSpec = DocumentThemeResolver.resolveThemeSpec(doc, controller.stageThemeName())
     val slidePalette = controller.activeSlide()?.let { ZoomNavigation.drawnPalette(it, doc) }
@@ -172,12 +175,13 @@ internal fun InspectorColorRow(
             InspectorPickerButton(
                 onClick = { open = !open },
                 enabled = editable,
-                contentDescription = "Choose $label color (${colorValueDisplayName(currentValue)})",
+                contentDescription = "Choose $label color ($valueName)",
                 modifier = Modifier.weight(1f).testTag("ciacola-$tagPrefix-token-dropdown"),
             ) {
-                ColorSwatch(resolved, 16.dp, tag = "ciacola-$tagPrefix-swatch")
+                // The slash of an empty swatch means "no colour", which is not true for a mixed value.
+                if (!mixed) ColorSwatch(resolved, 16.dp, tag = "ciacola-$tagPrefix-swatch")
                 Text(
-                    text = colorValueDisplayName(currentValue),
+                    text = valueName,
                     style = inspectorBodyStyle(),
                     color = if (currentValue.isNullOrBlank()) colors.text.info else colors.text.normal,
                     maxLines = 1,

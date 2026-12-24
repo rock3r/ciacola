@@ -57,6 +57,18 @@ private fun HeadStyle.label(): String = when (this) {
     HeadStyle.Filled -> "Filled"
 }
 
+/** Whether this shape draws its fill: a line has no area. */
+internal val ShapePayload.drawsFill: Boolean get() = geometry != ShapeGeometry.Line
+
+/** Whether this shape has two ends, which show its heads and its stroke cap: a line or a path. */
+internal val ShapePayload.hasEnds: Boolean get() = geometry == ShapeGeometry.Line || geometry is ShapeGeometry.Path
+
+/** The selected shapes on this build that [supports] accepts: a row edits only the shapes it is for. */
+internal fun DocumentElementInspectorController.shapeTargetIds(supports: (ShapePayload) -> Boolean): List<String> {
+    val ids = targetsFor(null).toSet()
+    return editTargets().filter { it.id in ids && it.resolved.shape?.let(supports) == true }.map { it.id }
+}
+
 /**
  * Sets the selection's geometry to a rectangle, an ellipse or a line (a custom path is set in the
  * deck file). [withGeometry] keeps every property, so a line without a stroke draws with the
@@ -133,11 +145,14 @@ private val StrokeCaps = listOf("butt", "round", "square")
 
 private fun shownCap(stroke: StrokeSpec): String = stroke.cap?.lowercase()?.takeIf { it in StrokeCaps } ?: "round"
 
-/** Sets the stroke cap of every selected shape that draws a stroke. One undo step. */
+/**
+ * Sets the stroke cap of every selected line and path that draws a stroke. One undo step. The other
+ * shapes have no Cap row, so a cap stored there could not be seen or changed back.
+ */
 internal fun DocumentElementInspectorController.setShapeStrokeCap(cap: String): Boolean {
     val present = DocumentElementArrangeOps.presentTargetIds(this).toSet()
     val ids = editTargets()
-        .filter { (present.isEmpty() || it.id in present) && it.resolved.shape?.effectiveStroke != null }
+        .filter { (present.isEmpty() || it.id in present) && it.resolved.shape?.takeIf { shape -> shape.hasEnds }?.effectiveStroke != null }
         // With `This build`, a stroke that already shows this cap gets no change on the build.
         .filter { editAllBuilds || activeBeat == 0 || it.resolved.shape?.effectiveStroke?.let(::shownCap) != cap }
         .map { it.id }
@@ -345,13 +360,15 @@ private fun changedStrokeFields(current: StrokeSpec, want: StrokeSpec): JsonObje
     if (want.join != current.join) put("join", full.getValue("join"))
 }
 
-/** The **Cap** row of a line's or a path's stroke: butt, round or square ends. */
+/** The **Cap** row for the [strokes] of the selected lines and paths: butt, round or square ends. */
 @Composable
-internal fun ShapeStrokeCapRow(controller: DocumentElementInspectorController, stroke: StrokeSpec) {
+internal fun ShapeStrokeCapRow(controller: DocumentElementInspectorController, strokes: List<StrokeSpec>) {
     InspectorLabeledRow("Cap") {
         InspectorChoiceControl(
             options = StrokeCaps,
-            selected = shownCap(stroke),
+            // No cap is selected when the strokes have different ones.
+            selected = strokes.map(::shownCap).distinct().singleOrNull(),
+            placeholder = MIXED_VALUE_PLACEHOLDER,
             label = { it.replaceFirstChar(Char::uppercaseChar) },
             onSelect = { controller.setShapeStrokeCap(it) },
             modifier = Modifier.weight(1f).testTag("ciacola-doc-shape-stroke-cap"),
@@ -363,11 +380,14 @@ internal fun ShapeStrokeCapRow(controller: DocumentElementInspectorController, s
     }
 }
 
-/** Sets the head at the [start] or the end of a line or path. */
+/**
+ * Sets the head at the [start] or the end of every selected line and path. Another shape draws no
+ * heads: one stored there would show only later, when the shape becomes a line.
+ */
 internal fun DocumentElementInspectorController.setShapeHead(start: Boolean, style: HeadStyle): Boolean {
     val key = if (start) "start" else "end"
     val patch = JsonMergePatch.nestedPatch(listOf("shape", "heads", key), JsonPrimitive(style.name.lowercase()))
-    val at = choiceTarget(style) { node ->
+    val at = choiceTarget(style, shapeTargetIds { it.hasEnds }) { node ->
         node.shape?.let { (if (start) it.heads?.start else it.heads?.end) ?: HeadStyle.None }
     }
     return applyPatchAtCurrentBeat("Edit line head", patch, at = at)
@@ -376,17 +396,20 @@ internal fun DocumentElementInspectorController.setShapeHead(start: Boolean, sty
 /**
  * The **Shape** section (#154): the geometry (rectangle, ellipse or line), a rectangle's corner
  * radius, and the heads of a line or path. A custom path's points are not editable in Studio, so a
- * banner says so instead of leaving nothing there.
+ * banner says so instead of leaving nothing there. A row shows when any shape in [targets] has its
+ * property, and it shows and edits only those shapes.
  */
 @Composable
-internal fun DocumentShapeSection(controller: DocumentElementInspectorController, node: NodeSpec) {
-    val shape = node.shape ?: return
-    val geometry = shape.geometry
+internal fun DocumentShapeSection(controller: DocumentElementInspectorController, node: NodeSpec, targets: List<EditTarget>) {
+    if (node.shape == null) return
+    val shapes = targets.mapNotNull { it.resolved.shape }
+    val geometries = shapes.map { it.geometry }.distinct()
     InspectorSection(title = "Shape", testTag = "ciacola-doc-inspector-shape-section") {
         InspectorLabeledRow("Geometry") {
             InspectorChoiceControl(
                 options = EditableGeometries,
-                selected = geometry.takeIf { it in EditableGeometries },
+                selected = geometries.singleOrNull()?.takeIf { it in EditableGeometries },
+                placeholder = if (geometries.size > 1) MIXED_VALUE_PLACEHOLDER else "Default",
                 label = { it.label() },
                 onSelect = { controller.setShapeGeometry(it) },
                 modifier = Modifier.weight(1f).testTag("ciacola-doc-shape-geometry"),
@@ -396,13 +419,14 @@ internal fun DocumentShapeSection(controller: DocumentElementInspectorController
                 segmentedButtonStyle = rememberInspectorRowSegmentedStyle(),
             )
         }
-        if (geometry is ShapeGeometry.Path) {
+        if (geometries.any { it is ShapeGeometry.Path }) {
             InlineInformationBanner(
                 text = "A custom path: its points aren't editable in Studio yet. Choosing a geometry above replaces it.",
                 modifier = Modifier.fillMaxWidth().testTag("ciacola-doc-shape-path-notice"),
             )
         }
-        if (geometry == ShapeGeometry.Rect) {
+        val rectangles = targets.filter { it.resolved.shape?.geometry == ShapeGeometry.Rect }
+        if (rectangles.isNotEmpty()) {
             val radius = remember {
                 GridProperty(
                     label = "Radius",
@@ -415,23 +439,29 @@ internal fun DocumentShapeSection(controller: DocumentElementInspectorController
                     defaultValue = 0.0,
                     read = { _, t -> t.resolved.shape?.cornerRadius ?: 0.0 },
                     write = { v -> buildJsonObject { put("shape", buildJsonObject { put("cornerRadius", roundToLength(v.coerceAtLeast(0.0))) }) } },
+                    // The other shapes keep their radius: they can become rectangles again.
+                    reset = { c, label ->
+                        c.resetPropertyAtCurrentBeat(label, listOf("shape", "cornerRadius"), nodeIds = c.shapeTargetIds { it.geometry == ShapeGeometry.Rect })
+                    },
                 )
             }
-            GridPropertyField(controller, radius, controller.editTargets().filter { it.resolved.shape?.geometry == ShapeGeometry.Rect })
+            GridPropertyField(controller, radius, rectangles)
         }
-        if (geometry == ShapeGeometry.Line || geometry is ShapeGeometry.Path) {
+        val withEnds = shapes.filter { it.hasEnds }
+        if (withEnds.isNotEmpty()) {
             for (start in listOf(true, false)) {
-                val current = if (start) shape.heads?.start else shape.heads?.end
+                // `null` when the shapes have different heads.
+                val current = withEnds.map { (if (start) it.heads?.start else it.heads?.end) ?: HeadStyle.None }.distinct().singleOrNull()
                 InspectorLabeledRow(if (start) "Start" else "End") {
                     InspectorMenuComboBox(
-                        labelContent = { Text((current ?: HeadStyle.None).label(), style = inspectorBodyStyle()) },
+                        labelContent = { Text(current?.label() ?: MIXED_VALUE_PLACEHOLDER, style = inspectorBodyStyle()) },
                         enabled = LocalInspectorEnabled.current,
                         modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight)
                             .testTag("ciacola-doc-shape-head-${if (start) "start" else "end"}"),
                         content = {
                             for (style in HeadStyle.entries) {
                                 selectableItem(
-                                    selected = (current ?: HeadStyle.None) == style,
+                                    selected = current == style,
                                     onClick = { controller.setShapeHead(start, style) },
                                 ) { Text(style.label(), style = inspectorBodyStyle()) }
                             }

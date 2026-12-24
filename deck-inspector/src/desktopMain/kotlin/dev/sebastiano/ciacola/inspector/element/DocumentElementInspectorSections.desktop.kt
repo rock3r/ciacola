@@ -48,7 +48,6 @@ import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ParamSpec
 import dev.sebastiano.ciacola.document.PaddingSpec
-import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.document.SpecimenDeclaration
 import dev.sebastiano.ciacola.document.StrokeSpec
 import dev.sebastiano.ciacola.document.SurfaceSpec
@@ -104,7 +103,7 @@ private fun shownAlign(align: String?): TextAlignOption? = when (align?.lowercas
 }
 
 /** The surface of a text, code or container element. */
-private fun surfaceOf(node: NodeSpec): SurfaceSpec? =
+internal fun surfaceOf(node: NodeSpec): SurfaceSpec? =
     node.text?.surface ?: node.code?.surface ?: node.stack?.surface ?: node.row?.surface ?: node.column?.surface
 
 /**
@@ -479,19 +478,22 @@ internal fun DocumentTextSection(
     }
 }
 
+/**
+ * The **Fill & Stroke** section of the shapes in [targets], or the **Surface** section of the elements
+ * that can have a surface: [node], the first selected element, says which one. A row shows and edits
+ * every element in [targets] that has its property.
+ */
 @Composable
 internal fun DocumentFillStrokeSurfaceSection(
     controller: DocumentElementInspectorController,
     node: NodeSpec,
+    targets: List<EditTarget>,
 ) {
-    val kind = node.kind ?: return
     val shape = node.shape
-    val surface = surfaceOf(node)
-    val supportsSurface = kind in setOf(NodeKind.Text, NodeKind.Code, NodeKind.Stack, NodeKind.Row, NodeKind.Column)
-    if (shape == null && !supportsSurface) return
+    val surfaceKind = node.surfaceKind
+    if (shape == null && surfaceKind == null) return
     val beat = controller.activeBeat
-    val base = controller.selectedBaseNode()
-    fun patched(vararg path: String) = base != null && beat > 0 && isKeyPatchedAtBeat(base, beat, path.toList())
+    fun List<EditTarget>.patched(path: (EditTarget) -> List<String>) = beat > 0 && any { isKeyPatchedAtBeat(it.base, beat, path(it)) }
 
     InspectorSection(
         title = if (shape != null) "Fill & Stroke" else "Surface",
@@ -500,28 +502,36 @@ internal fun DocumentFillStrokeSurfaceSection(
         if (shape != null) {
             // A line has no area: it draws only with its stroke, so it shows no fill and its
             // stroke can't be removed. Without a stroke it draws with the default line stroke.
-            val isLine = shape.geometry == ShapeGeometry.Line
-            if (!isLine) {
+            val shapeTargets = targets.filter { it.resolved.shape != null }
+            val shapes = shapeTargets.mapNotNull { it.resolved.shape }
+            val filled = shapeTargets.filter { it.resolved.shape?.drawsFill == true }
+            if (filled.isNotEmpty()) {
+                val fills = filled.map { it.resolved.shape?.fill }.distinct()
                 InspectorColorRow(
                     label = "Fill",
-                    currentValue = (shape.fill as? Fill.Solid)?.color,
+                    currentValue = (fills.singleOrNull() as? Fill.Solid)?.color,
+                    mixed = fills.size > 1,
                     controller = controller,
                     tagPrefix = "doc-shape-fill",
-                    modified = patched("shape", "fill"),
+                    modified = filled.patched { listOf("shape", "fill") },
                     onChanged = { v, inGesture -> controller.setShapeFill(v, useActiveGesture = inGesture) },
-                    onReset = { controller.resetPropertyAtCurrentBeat("Reset fill", listOf("shape", "fill")) },
+                    onReset = {
+                        controller.resetPropertyAtCurrentBeat("Reset fill", listOf("shape", "fill"), nodeIds = controller.shapeTargetIds { it.drawsFill })
+                    },
                 )
             }
-            val stroke = shape.effectiveStroke
+            val strokeColors = shapes.map { it.effectiveStroke?.color }.distinct()
             InspectorColorRow(
                 label = "Stroke",
-                currentValue = stroke?.color,
+                currentValue = strokeColors.singleOrNull(),
+                mixed = strokeColors.size > 1,
                 controller = controller,
                 tagPrefix = "doc-shape-stroke",
-                modified = patched("shape", "stroke"),
+                modified = shapeTargets.patched { listOf("shape", "stroke") },
                 onChanged = { c, inGesture ->
+                    val ids = if (c == null) controller.shapeTargetIds { it.drawsFill } else controller.targetsFor(null)
                     // A line without a stroke shows the default one: picking its colour adds no change.
-                    val at = controller.choiceTarget(c) { it.shape?.effectiveStroke?.color }
+                    val at = controller.choiceTarget(c, ids) { it.shape?.effectiveStroke?.color }
                     if (c == null) {
                         controller.clearShapeStroke("Edit stroke", at, useActiveGesture = inGesture)
                     } else {
@@ -529,8 +539,9 @@ internal fun DocumentFillStrokeSurfaceSection(
                     }
                 },
                 onReset = { controller.clearShapeStroke("Reset stroke", controller.nodeEditTarget(controller.targetsFor(null))) },
-                allowClear = !isLine,
+                allowClear = filled.isNotEmpty(),
             )
+            val stroke = shapes.firstNotNullOfOrNull { it.effectiveStroke }
             if (stroke != null) {
                 val widthProperty = remember(stroke.color) {
                     GridProperty(
@@ -558,73 +569,70 @@ internal fun DocumentFillStrokeSurfaceSection(
                         reset = { c, label -> c.resetStrokeWidths(label, "shape") { it.shape?.stroke } },
                     )
                 }
-                GridPropertyField(controller, widthProperty, controller.editTargets().filter { it.resolved.shape != null })
-                if (isLine || shape.geometry is ShapeGeometry.Path) ShapeStrokeCapRow(controller, stroke)
+                GridPropertyField(controller, widthProperty, shapeTargets)
+                val endStrokes = shapes.filter { it.hasEnds }.mapNotNull { it.effectiveStroke }
+                if (endStrokes.isNotEmpty()) ShapeStrokeCapRow(controller, endStrokes)
             }
-        } else {
+        } else if (surfaceKind != null) {
+            val surfaces = targets.filter { it.resolved.surfaceKind != null }
+            val fills = surfaces.map { surfaceOf(it.resolved)?.fill }.distinct()
             InspectorColorRow(
                 label = "Fill",
-                currentValue = (surface?.fill as? Fill.Solid)?.color,
+                currentValue = (fills.singleOrNull() as? Fill.Solid)?.color,
+                mixed = fills.size > 1,
                 controller = controller,
                 tagPrefix = "doc-surface-fill",
-                modified = patched(kind.payloadKey, "surface", "fill"),
-                onChanged = { v, inGesture ->
-                    controller.applyPatchAtCurrentBeat(
-                        "Edit surface fill",
-                        JsonMergePatch.nestedPatch(listOf(kind.payloadKey, "surface", "fill"), v?.let(::JsonPrimitive) ?: JsonNull),
-                        useActiveGesture = inGesture,
-                        // Clear on an element without a surface must not add an empty one to this build.
-                        at = controller.choiceTarget<Any?>(v) { target -> surfaceOf(target)?.fill.let { (it as? Fill.Solid)?.color ?: it } },
-                    )
-                },
-                onReset = { controller.resetPropertyAtCurrentBeat("Reset surface fill", listOf(kind.payloadKey, "surface", "fill")) },
+                modified = surfaces.patched { listOf((it.resolved.surfaceKind ?: surfaceKind).payloadKey, "surface", "fill") },
+                onChanged = { v, inGesture -> controller.setSurfaceFill(v, useActiveGesture = inGesture) },
+                onReset = { controller.resetSurfaceValue("Reset surface fill", "fill") },
             )
             // A length like Padding below it, so a number field with a unit, not a slider (#504).
-            val radiusProperty = remember(kind) {
-                GridProperty(
-                    label = "Radius",
-                    tag = "ciacola-doc-surface-radius",
-                    undoLabel = "Edit corner radius",
-                    keyPath = listOf(kind.payloadKey, "surface", "cornerRadius"),
-                    labelWidth = 72.dp,
-                    format = InspectorNumberFormat.Length,
-                    range = 0.0..1e6,
-                    defaultValue = 0.0,
-                    read = { _, t ->
-                        val r = t.resolved
-                        (r.text?.surface ?: r.code?.surface ?: r.stack?.surface ?: r.row?.surface ?: r.column?.surface)?.cornerRadius ?: 0.0
-                    },
-                    write = { v ->
-                        buildJsonObject {
-                            put(kind.payloadKey, buildJsonObject { put("surface", buildJsonObject { put("cornerRadius", roundToLength(v.coerceAtLeast(0.0))) }) })
-                        }
-                    },
-                )
+            val radiusProperty = remember(surfaceKind) {
+                surfaceLengthProperty(surfaceKind, "Radius", "ciacola-doc-surface-radius", "Edit corner radius", "cornerRadius", defaultValue = 0.0) {
+                    it?.cornerRadius ?: 0.0
+                }
             }
-            GridPropertyField(controller, radiusProperty, controller.editTargets().filter { it.resolved.kind == kind })
-            val paddingProperty = remember(kind) {
-                GridProperty(
-                    label = "Padding",
-                    tag = "ciacola-doc-surface-padding",
-                    undoLabel = "Edit padding",
-                    keyPath = listOf(kind.payloadKey, "surface", "padding"),
-                    labelWidth = 72.dp,
-                    format = InspectorNumberFormat.Length,
-                    range = 0.0..1e6,
-                    read = { _, t ->
-                        val r = t.resolved
-                        surfacePaddingFieldValue((r.text?.surface ?: r.code?.surface ?: r.stack?.surface ?: r.row?.surface ?: r.column?.surface)?.padding)
-                    },
-                    write = { v ->
-                        buildJsonObject {
-                            put(kind.payloadKey, buildJsonObject { put("surface", buildJsonObject { put("padding", roundToLength(v.coerceAtLeast(0.0))) }) })
-                        }
-                    },
-                )
+            GridPropertyField(controller, radiusProperty, surfaces)
+            val paddingProperty = remember(surfaceKind) {
+                surfaceLengthProperty(surfaceKind, "Padding", "ciacola-doc-surface-padding", "Edit padding", "padding") {
+                    surfacePaddingFieldValue(it?.padding)
+                }
             }
-            GridPropertyField(controller, paddingProperty, controller.editTargets().filter { it.resolved.kind == kind })
+            GridPropertyField(controller, paddingProperty, surfaces)
         }
     }
+}
+
+/**
+ * A length [key] of the surface. Each kind of element stores its surface under its own payload key, so
+ * each target gets a patch for its own kind. [firstKind] is the kind of the first selected element.
+ */
+private fun surfaceLengthProperty(
+    firstKind: NodeKind,
+    label: String,
+    tag: String,
+    undoLabel: String,
+    key: String,
+    defaultValue: Double? = null,
+    read: (SurfaceSpec?) -> Double?,
+): GridProperty {
+    fun path(kind: NodeKind?) = listOf((kind ?: firstKind).payloadKey, "surface", key)
+    fun patch(kind: NodeKind?, value: Double) = JsonMergePatch.nestedPatch(path(kind), JsonPrimitive(roundToLength(value.coerceAtLeast(0.0))))
+    return GridProperty(
+        label = label,
+        tag = tag,
+        undoLabel = undoLabel,
+        keyPath = path(firstKind),
+        keyPathFor = { t -> path(t.resolved.surfaceKind) },
+        labelWidth = 72.dp,
+        format = InspectorNumberFormat.Length,
+        range = 0.0..1e6,
+        defaultValue = defaultValue,
+        read = { _, t -> read(surfaceOf(t.resolved)) },
+        write = { v -> patch(firstKind, v) },
+        writeFor = { _, v, t -> patch(t.resolved.surfaceKind, v) },
+        reset = { c, resetLabel -> c.resetSurfaceValue(resetLabel, key) },
+    )
 }
 
 /** [value] rounded to the decimals [InspectorNumberFormat.Length] shows, so the field shows what is stored. */

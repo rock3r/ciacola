@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithTag
@@ -14,6 +15,7 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.BeatSpec
@@ -36,6 +38,7 @@ import dev.sebastiano.ciacola.document.effectiveStroke
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
@@ -463,5 +466,142 @@ class ShapeSectionTest {
         )
         assertTrue(c.setShapeStrokeColor("#00FF00", c.nodeEditTarget(listOf("line"))))
         assertEquals(emptyList(), store.document.slides.single().nodes.single().builds)
+    }
+
+    private val rect = ShapePayload(geometry = ShapeGeometry.Rect, fill = Fill.Solid("accent"), cornerRadius = 12.0)
+    private val ellipse = ShapePayload(geometry = ShapeGeometry.Ellipse, fill = Fill.Solid("accent"), cornerRadius = 7.0)
+    private val line = ShapePayload(geometry = ShapeGeometry.Line, fill = Fill.Solid("accent"))
+
+    /** One node for each of [shapes], all selected. The first one is the primary one. */
+    private fun selected(vararg shapes: Pair<String, ShapePayload>): Pair<DeckDocumentStore, DocumentElementInspectorController> {
+        val nodes = shapes.mapIndexed { i, (id, shape) ->
+            NodeSpec(id = id, frame = FrameSpec(x = 100.0, y = 100.0 + 200.0 * i, w = 200.0, h = 100.0), shape = shape)
+        }
+        val doc = DeckDocument(id = "mixed-shapes", slides = listOf(SlideSpec(id = "s1", nodes = nodes)))
+        val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
+        val c = DocumentElementInspectorController(store)
+        c.selectLocation("s1", 0)
+        c.selectNodes(shapes.map { it.first }.toSet(), primaryId = shapes.first().first)
+        return store to c
+    }
+
+    private fun ComposeUiTest.show(c: DocumentElementInspectorController) {
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(380.dp, 2000.dp)) { DocumentElementInspectorUi(controller = c, onCopyText = { true }) }
+            }
+        }
+        waitForIdle()
+    }
+
+    private fun ComposeUiTest.pickForeground(row: String) {
+        onNodeWithTag("ciacola-$row-token-dropdown", useUnmergedTree = true).performClick()
+        waitForIdle()
+        onNodeWithTag("ciacola-$row-token-foreground", useUnmergedTree = true).performClick()
+        waitForIdle()
+    }
+
+    @Test
+    fun theCornerRadiusShowsAndEditsTheRectanglesWhenAnEllipseIsFirst() = runComposeUiTest {
+        val (store, c) = selected("ellipse" to ellipse, "a" to rect, "b" to rect)
+        show(c)
+        val radius = onNodeWithTag("ciacola-scrub-input-ciacola-doc-shape-corner-radius", useUnmergedTree = true)
+        radius.assertTextEquals("12")
+        radius.performClick()
+        radius.performTextReplacement("32")
+        radius.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals(listOf(32.0, 32.0), listOf("a", "b").map { store.shape(it).cornerRadius })
+        assertEquals(ellipse, store.shape("ellipse"), "the ellipse keeps its hidden radius")
+        runOnIdle { store.undo() }
+        assertEquals(listOf(rect, rect), listOf("a", "b").map { store.shape(it) }, "one undo step")
+    }
+
+    @Test
+    fun resettingTheCornerRadiusLeavesTheEllipseAlone() = runComposeUiTest {
+        val (store, c) = selected("a" to rect, "ellipse" to ellipse)
+        show(c)
+        onNodeWithTag("ciacola-scrub-input-ciacola-doc-shape-corner-radius", useUnmergedTree = true).performMouseInput { rightClick() }
+        waitForIdle()
+        assertEquals(null, store.shape("a").cornerRadius)
+        assertEquals(7.0, store.shape("ellipse").cornerRadius)
+    }
+
+    @Test
+    fun theFillShowsAndEditsTheOtherShapesWhenALineIsFirst() = runComposeUiTest {
+        val (store, c) = selected("line" to line, "a" to rect, "b" to ellipse)
+        show(c)
+        onNodeWithTag("ciacola-doc-shape-fill-value-name", useUnmergedTree = true).assertTextEquals("Accent")
+        pickForeground("doc-shape-fill")
+        assertEquals(listOf(Fill.Solid("foreground"), Fill.Solid("foreground")), listOf("a", "b").map { store.shape(it).fill })
+        assertEquals(line, store.shape("line"), "the line keeps its hidden fill")
+        runOnIdle { store.undo() }
+        assertEquals(listOf(rect, ellipse), listOf("a", "b").map { store.shape(it) }, "one undo step")
+    }
+
+    @Test
+    fun aFillThatDiffersReadsMixed() = runComposeUiTest {
+        val (_, c) = selected("a" to rect, "b" to ellipse.copy(fill = Fill.Solid("foreground")))
+        show(c)
+        onNodeWithTag("ciacola-doc-shape-fill-value-name", useUnmergedTree = true).assertTextEquals("Mixed")
+    }
+
+    @Test
+    fun theHeadsShowForALineThatIsNotFirst() = runComposeUiTest {
+        val (_, c) = selected("a" to rect, "line" to line.copy(heads = LineHeads(end = HeadStyle.Filled)))
+        show(c)
+        onNodeWithTag("ciacola-doc-shape-head-end", useUnmergedTree = true).assertExists()
+        onNodeWithText("Filled", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun clearingTheStrokeKeepsTheStrokeOfASelectedLine() = runComposeUiTest {
+        val red = StrokeSpec(color = "#FF0000", width = 3.0)
+        val (store, c) = selected("line" to line.copy(stroke = red), "a" to rect.copy(stroke = red))
+        show(c)
+        onNodeWithTag("ciacola-doc-shape-stroke-token-dropdown", useUnmergedTree = true).performClick()
+        waitForIdle()
+        onNodeWithTag("ciacola-doc-shape-stroke-clear", useUnmergedTree = true).performClick()
+        waitForIdle()
+        assertEquals(null, store.shape("a").stroke)
+        assertEquals(red, store.shape("line").stroke, "a line draws only with its stroke")
+    }
+
+    @Test
+    fun aHeadGoesOnlyToLinesAndPaths() {
+        val path = ShapePayload(geometry = ShapeGeometry.Path("M 0 0 L 200 100"))
+        val (store, c) = selected("line" to line, "path" to path, "a" to rect, "ellipse" to ellipse)
+        assertTrue(c.setShapeHead(start = false, HeadStyle.Open))
+        assertEquals(listOf(HeadStyle.Open, HeadStyle.Open), listOf("line", "path").map { store.shape(it).heads?.end })
+        assertEquals(rect, store.shape("a"), "a rectangle draws no heads, so it stores none")
+        assertEquals(ellipse, store.shape("ellipse"))
+        store.undo()
+        assertEquals(line, store.shape("line"), "one undo step")
+        assertEquals(path, store.shape("path"))
+    }
+
+    @Test
+    fun aCapGoesOnlyToLinesAndPaths() {
+        val stroke = StrokeSpec(color = "#FF0000", width = 3.0)
+        val (store, c) = selected("line" to line.copy(stroke = stroke), "a" to rect.copy(stroke = stroke))
+        assertTrue(c.setShapeStrokeCap("butt"))
+        assertEquals("butt", store.shape("line").stroke?.cap)
+        assertEquals(stroke, store.shape("a").stroke, "a rectangle has no Cap row")
+    }
+
+    @Test
+    fun aSingleShapeStillShowsAndEditsItsOwnRows() = runComposeUiTest {
+        val (store, c) = selected("a" to rect)
+        show(c)
+        onNodeWithTag("ciacola-doc-shape-fill-value-name", useUnmergedTree = true).assertTextEquals("Accent")
+        onNodeWithTag("ciacola-scrub-input-ciacola-doc-shape-corner-radius", useUnmergedTree = true).assertTextEquals("12")
+        for (tag in listOf("ciacola-doc-shape-head-start", "ciacola-doc-shape-stroke-cap")) {
+            onNodeWithTag(tag, useUnmergedTree = true).assertDoesNotExist()
+        }
+        pickForeground("doc-shape-fill")
+        assertEquals(rect.copy(fill = Fill.Solid("foreground")), store.shape("a"))
+        runOnIdle { store.undo() }
+        assertEquals(rect, store.shape("a"))
+        assertFalse(store.canUndo, "one undo step")
     }
 }
