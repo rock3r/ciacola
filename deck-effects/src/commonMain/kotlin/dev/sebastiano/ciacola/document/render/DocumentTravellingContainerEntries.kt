@@ -601,6 +601,8 @@ internal fun RenderTravellingChildEntry(
                                 fromLastBeat = fromLastBeat,
                                 moveProgress = moveProgressProvider(),
                                 specimenDecl = decl,
+                                fromSettledBeat = fromSlide.settledFromBeat,
+                                toSettledBeat = ctx.slide.settledFromBeat,
                             )
                         },
                     )
