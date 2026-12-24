@@ -55,24 +55,25 @@ private fun DocumentTimelineController.primarySelectedRowId(): String? = when (v
  * selection keeps that order. Removing the last row clears the selection.
  *
  * [rowOf] maps a selected track to the row that shows it. In a merged row a later bar can be the
- * selected track; it counts as its row, so `⌘`-clicking that row deselects it.
+ * selected track; it counts as its row, so `⌘`-clicking that row deselects it. Adding a row keeps
+ * the bars that are selected, and removing a row removes all of its selected bars.
  */
 fun DocumentTimelineController.toggleTrackInSelection(
     trackId: String,
     orderedRowIds: List<String>,
     rowOf: (String) -> String? = { null },
 ) {
-    val current = selectedTrackIds.map { rowOf(it) ?: it }.distinct()
-    if (trackId in current) {
-        val remaining = current - trackId
+    val current = selectedTrackIds
+    val remaining = current.filter { (rowOf(it) ?: it) != trackId }
+    if (remaining.size < current.size) {
         if (remaining.isEmpty()) {
             clearSelection()
             return
         }
         val primary = primarySelectedRowId()?.takeIf { it in remaining } ?: remaining.last()
-        applyRowSelection(primary, remaining, orderedRowIds, anchor = primary)
+        applyRowSelection(primary, remaining, orderedRowIds, anchor = primary, rowOf)
     } else {
-        applyRowSelection(trackId, current + trackId, orderedRowIds, anchor = trackId)
+        applyRowSelection(trackId, current + trackId, orderedRowIds, anchor = trackId, rowOf)
     }
 }
 
@@ -145,11 +146,13 @@ fun DocumentTimelineController.reconcileRowsWithStageSelection(
     return true
 }
 
+/** Selects [rows] in the order of [orderedRowIds]. A later bar of a merged row takes the place of its row ([rowOf]). */
 private fun DocumentTimelineController.applyRowSelection(
     primary: String,
     rows: List<String>,
     orderedRowIds: List<String>,
     anchor: String,
+    rowOf: (String) -> String? = { null },
 ) {
     val distinct = rows.distinct()
     if (distinct.size <= 1) {
@@ -157,7 +160,7 @@ private fun DocumentTimelineController.applyRowSelection(
         return
     }
     val order = orderedRowIds.withIndex().associate { (index, id) -> id to index }
-    val ordered = distinct.sortedBy { order[it] ?: Int.MAX_VALUE }
+    val ordered = distinct.sortedBy { order[it] ?: order[rowOf(it)] ?: Int.MAX_VALUE }
     pendingAddAnimationMenuRequest = false
     suppressAutoFrameFromScrub = false
     val ref = snapshot.trackRefsByTrackId[primary]
