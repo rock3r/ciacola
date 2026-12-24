@@ -270,7 +270,8 @@ internal fun RenderStaticOverlaySubtree(
                     val targetBeat = overrides[handle.name]?.beat
                         ?: decl?.tracks?.firstOrNull { it.name == handle.name }?.beat
                         ?: 0
-                    if (restingBeat >= targetBeat) 1f else 0f
+                    // A reprise has one beat of its own and shows every track as its hub left it.
+                    if ((slide.settledFromBeat ?: restingBeat) >= targetBeat) 1f else 0f
                 },
                 ctx = ctx,
                 modifier = effectiveMod,
