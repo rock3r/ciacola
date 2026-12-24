@@ -145,4 +145,56 @@ class TextLayoutSwitchTest {
         assertNull(atBuild.frame?.h)
         assertTrue(node.text!!.isTextBox)
     }
+
+    /** A middle aligned text area, 300 tall, that moves from Y 200 to Y 500 on build 1. */
+    private val movingArea = NodeSpec(
+        id = "t",
+        frame = FrameSpec(x = 100.0, y = 200.0, w = 600.0, h = 300.0),
+        text = TextPayload(RichTextValue.Plain("Hello"), layout = TextLayouts.AREA, verticalAlign = TextVerticalAligns.MIDDLE),
+        builds = listOf(Build.Change(beat = 1, set = buildJsonObject { put("frame", buildJsonObject { put("y", 500.0) }) })),
+    )
+
+    private fun assertBoxesInPlace(store: DeckDocumentStore) {
+        val node = store.document.slides.single().nodes.single()
+        // The text is 64 tall, so its top was (300 - 64) / 2 = 118 below the top of the area.
+        for ((beat, y) in listOf(0 to 318.0, 1 to 618.0)) {
+            val shown = JsonMergePatch.resolveNodeAtBeat(node, beat)
+            assertTrue(shown.text!!.isTextBox, "build $beat is a text box")
+            assertEquals(FrameSpec(x = 100.0, y = y, w = 600.0), shown.frame, "the text stays in place on build $beat")
+            assertNull(shown.text?.verticalAlign)
+        }
+    }
+
+    @Test
+    fun `switching on all builds keeps the position of each build`() {
+        val (store, controller) = builtController(movingArea)
+        assertTrue(controller.editAllBuilds)
+        assertTrue(controller.switchTextLayout(toBox = true))
+        assertBoxesInPlace(store)
+        store.undo()
+        assertEquals(movingArea, store.document.slides.single().nodes.single(), "one undo step")
+    }
+
+    @Test
+    fun `switching on the first build keeps the text in place on a build that moves it`() {
+        val (store, controller) = builtController(movingArea)
+        controller.selectLocation("s1", 0)
+        controller.selectNode("t")
+        assertTrue(controller.switchTextLayout(toBox = true))
+        assertBoxesInPlace(store)
+    }
+
+    @Test
+    fun `switching keeps the text in place on both of two changes on one build`() {
+        val twice = listOf(500.0, 700.0).map { y -> Build.Change(beat = 1, set = buildJsonObject { put("frame", buildJsonObject { put("y", y) }) }) }
+        for (allBuilds in listOf(true, false)) {
+            val (store, controller) = builtController(movingArea.copy(builds = twice))
+            controller.selectLocation("s1", 0)
+            controller.selectNode("t")
+            controller.editAllBuilds = allBuilds
+            assertTrue(controller.switchTextLayout(toBox = true))
+            val node = store.document.slides.single().nodes.single()
+            assertEquals(listOf(618.0, 818.0), node.builds.indices.map { JsonMergePatch.resolveNodeAfterBuild(node, it).frame?.y }, "all builds: $allBuilds")
+        }
+    }
 }
