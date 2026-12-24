@@ -13,7 +13,7 @@ internal class ReviewComposerDrafts {
     var openDeck: Path? = null
     val otherDecks = mutableMapOf<Path, String>()
 
-    /** Notes that came back while the composer was in use. Each one waits until its deck has no draft. */
+    /** Notes that came back or made room for another one while the composer was in use. Each one waits until its deck has no draft. */
     val returned = mutableMapOf<Path, MutableList<String>>()
 }
 
@@ -40,6 +40,14 @@ internal fun ReviewStageCoordinator.restoreComposerDraft(storyboardDir: Path, te
             composerDrafts.otherDecks[storyboardDir] = text
         else -> composerDrafts.returned.getOrPut(storyboardDir) { mutableListOf() }.add(text)
     }
+}
+
+/** Keeps the unsent draft of the open deck for [showReturnedNote] when the composer opens with [note] in its place. */
+internal fun ReviewStageCoordinator.keepDraftForLater(note: String) {
+    val deck = composerDrafts.openDeck ?: return
+    val draft = composerDraftText
+    if (draft.isBlank() || draft.trim() == note) return
+    composerDrafts.returned.getOrPut(deck) { mutableListOf() }.add(0, draft)
 }
 
 /** Makes the next note that came back the draft of the open deck, once no composer or draft is in the way. */

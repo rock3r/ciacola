@@ -240,9 +240,10 @@ private fun ReviewOuterWindowOverlay(
     }
 
     val rawPending = coordinator.pendingSelection
+    var prefilled: String? = null
     if (rawPending != null && rawPending !== lastSeenPending) {
         if (rawPending !== rebuildRestoredSelection) {
-            val prefilled = rawPending.initialNote?.trim()?.takeIf { it.isNotEmpty() }
+            prefilled = rawPending.initialNote?.trim()?.takeIf { it.isNotEmpty() }
             // A prefilled note wins; otherwise the composer reopens with the saved draft, if any.
             composerNoteState.setTextAndPlaceCursorAtEnd(prefilled ?: coordinator.composerDraftText)
         }
@@ -254,8 +255,10 @@ private fun ReviewOuterWindowOverlay(
 
     val pending = rawPending ?: rebuildRestoredSelection
     val liveDraftText = composerNoteState.text.toString()
+    val noteInPlaceOfDraft = prefilled
     SideEffect {
         coordinator.showComposerDraftOf(store.storyboardDir)
+        if (noteInPlaceOfDraft != null) coordinator.keepDraftForLater(noteInPlaceOfDraft)
         val restore = rebuildRestoredSelection
         if (coordinator.pendingSelection == null && restore != null) {
             coordinator.composerEntryPoint = ReviewComposerEntryPoint.DraftRestore
