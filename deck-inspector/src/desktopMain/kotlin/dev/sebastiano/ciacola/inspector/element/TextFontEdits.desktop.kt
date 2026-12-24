@@ -32,19 +32,21 @@ fun DocumentElementInspectorController.setTextFont(
 
 /**
  * Writes [value] to `text.<field>` when a choice row picks [picked]. [shown] reads what the row
- * shows for a text, with the default of a value the deck leaves out (see [choiceTarget]).
+ * shows for a text, with the default of a value the deck leaves out (see [choiceTarget]). It goes to
+ * the texts [ids], by default every selected one.
  */
 internal fun <T> DocumentElementInspectorController.setTextChoice(
     field: String,
     value: JsonElement,
     picked: T,
     useActiveGesture: Boolean = false,
+    ids: List<String> = targetsFor(null),
     shown: (TextPayload) -> T?,
 ): Boolean = applyPatchAtCurrentBeat(
     label = "Edit text ${InspectorDisplayNames.fieldWords(field)}",
     patch = JsonMergePatch.nestedPatch(listOf("text", field), value),
     useActiveGesture = useActiveGesture,
-    at = choiceTarget(picked) { it.text?.let(shown) },
+    at = choiceTarget(picked, ids) { it.text?.let(shown) },
 )
 
 /**

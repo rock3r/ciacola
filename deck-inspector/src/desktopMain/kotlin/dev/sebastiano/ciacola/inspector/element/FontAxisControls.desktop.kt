@@ -10,7 +10,10 @@ import dev.sebastiano.ciacola.core.fonts.FontAxes
 import dev.sebastiano.ciacola.core.fonts.FontAxisCatalog
 import dev.sebastiano.ciacola.core.fonts.VariationAxisRange
 import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.document.TextStyleOverride
 import dev.sebastiano.ciacola.document.render.createDocumentFontResolver
+import dev.sebastiano.ciacola.theme.DeckThemes
 import dev.sebastiano.ciacola.ui.CompactSliderRow
 import dev.sebastiano.ciacola.ui.formatInspectorNumber
 import dev.sebastiano.ciacola.ui.InspectorTooltip
@@ -87,11 +90,29 @@ internal fun fontAxisSliderModels(
     )
 }
 
+/** The axis coordinates [text] renders with: its role's, then its own. */
+internal fun textAxisValues(text: TextPayload, role: TextStyleOverride?): Map<String, Double> = buildMap {
+    (text.weight ?: role?.weight ?: DeckThemes.defaultRoleWeight(text.style))?.let { put("wght", it.toDouble()) }
+    putAll(role?.axes.orEmpty())
+    putAll(text.axes)
+}
+
+/** The axis sliders of [text]'s own face, with the values it renders with. */
+internal fun DocumentElementInspectorController.textAxisModels(
+    text: TextPayload,
+    typography: Map<String, TextStyleOverride>,
+): List<FontAxisSliderModel> {
+    val role = text.style?.let { typography[it] }
+    val axes = fontAxisCatalog.axesFor(text.font ?: role?.font, text.italic ?: role?.italic ?: false)
+    return fontAxisSliderModels(axes, textAxisValues(text, role), modifiedTags = emptySet())
+}
+
 /**
  * Font-driven axis sliders: one row per axis the selected face exposes, labelled for humans with
  * the range and default in a tooltip (never the OpenType tag, #180). Renders nothing for static
  * fonts. Each drag runs inside one gesture
- * ([onGestureStart] / [onGestureEnd]) so it commits as a single undo step.
+ * ([onGestureStart] / [onGestureEnd]) so it commits as a single undo step. An axis in [mixedTags] has
+ * different values in the selected texts: its row reads `Mixed`.
  */
 @Composable
 internal fun FontAxisSliders(
@@ -103,25 +124,27 @@ internal fun FontAxisSliders(
     onChange: (tag: String, value: Double) -> Unit,
     onGestureEnd: () -> Unit,
     onReset: (tag: String) -> Unit,
+    mixedTags: Set<String> = emptySet(),
 ) {
     val models = fontAxisSliderModels(axes, values, modifiedTags)
     if (models.isEmpty()) return
     Column(Modifier.fillMaxWidth().testTag("ciacola-$tagPrefix-axes")) {
         for (model in models) {
             val tag = model.tag.trimEnd()
+            val mixed = model.tag in mixedTags
             InspectorTooltip(model.tooltip) {
                 CompactSliderRow(
                     label = model.label,
                     value = model.value.toFloat(),
                     valueRange = model.range,
-                    valueText = model.format(model.value),
+                    valueText = if (mixed) MIXED_VALUE_PLACEHOLDER else model.format(model.value),
                     tagPrefix = "$tagPrefix-axis-$tag",
                     modified = model.modified,
                     onReset = { onReset(model.tag) },
                     onGestureStart = { onGestureStart(model.tag, model.label) },
                     onChange = { raw ->
                         val snapped = model.snap(raw)
-                        if (snapped != model.value) onChange(model.tag, snapped)
+                        if (mixed || snapped != model.value) onChange(model.tag, snapped)
                     },
                     onGestureEnd = onGestureEnd,
                 )

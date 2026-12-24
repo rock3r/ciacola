@@ -37,6 +37,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.core.fonts.DeckFontFamilyChoices
 import dev.sebastiano.ciacola.core.fonts.FontFamilySource
@@ -71,7 +72,6 @@ import dev.sebastiano.ciacola.ui.shortcut.saveEditShortcut
 import dev.sebastiano.ciacola.ui.multiLineTextFieldTabKeys
 import dev.sebastiano.ciacola.ui.RegisterPendingTextEdit
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
-import dev.sebastiano.ciacola.theme.DeckThemes
 import dev.sebastiano.ciacola.ui.LineFeedsOnly
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import kotlin.math.roundToInt
@@ -79,11 +79,11 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import org.jetbrains.jewel.ui.component.CheckboxRow
 import org.jetbrains.jewel.ui.component.IconActionButton
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.TextArea
+import org.jetbrains.jewel.ui.component.TriStateCheckboxRow
 import org.jetbrains.jewel.foundation.shortcut.shortcut
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 
@@ -441,25 +441,29 @@ internal fun DocumentTextSection(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                CheckboxRow(
+                fun italic(text: TextPayload) = resolveTextMetrics(text, deckTheme, themeSpec.typography).italic
+                val state = sharedToggleState(textTargets.mapNotNull { it.resolved.text?.let(::italic) })
+                TriStateCheckboxRow(
                     text = "Italic",
-                    checked = metrics.italic,
-                    onCheckedChange = { controller.setTextProperty("italic", JsonPrimitive(it)) },
+                    state = state,
+                    onClick = {
+                        val checked = state != ToggleableState.On
+                        controller.setTextChoice("italic", JsonPrimitive(checked), checked, shown = ::italic)
+                    },
                     enabled = LocalInspectorEnabled.current,
                     textStyle = inspectorBodyStyle(),
                 )
             }
         }
 
-        TextLayoutControls(controller, textPayload)
+        TextLayoutControls(controller, textTargets)
 
         // Variable font axes: one slider per `fvar` axis of the node's face (none for static fonts).
         // At a build beat the sliders author the beat's change patch, which animates along its curve.
-        val weightInEffect = (textPayload.weight ?: roleStyle?.weight ?: DeckThemes.defaultRoleWeight(textPayload.style))?.toDouble()
-        val axisValues = buildMap {
-            if (weightInEffect != null) put("wght", weightInEffect)
-            putAll(roleStyle?.axes.orEmpty())
-            putAll(textPayload.axes)
+        // Each selected text has the axes of its own face: a slider shows and edits the texts that have its axis.
+        val axisModels = textTargets.associate { t -> t.id to t.resolved.text?.let { controller.textAxisModels(it, themeSpec.typography) }.orEmpty() }
+        val mixedAxes = nodeAxes.mapNotNullTo(HashSet()) { axis ->
+            axis.tag.takeIf { tag -> axisModels.values.mapNotNull { models -> models.find { it.tag == tag }?.value }.distinct().size > 1 }
         }
         val modifiedAxes = nodeAxes.mapNotNullTo(HashSet()) { axis ->
             axis.tag.takeIf { tag ->
@@ -474,12 +478,18 @@ internal fun DocumentTextSection(
         }
         FontAxisSliders(
             axes = nodeAxes,
-            values = axisValues,
+            values = textAxisValues(textPayload, roleStyle),
             modifiedTags = modifiedAxes,
+            mixedTags = mixedAxes,
             tagPrefix = "doc-text",
             onGestureStart = { _, label -> controller.beginGesture("Adjust text $label") },
             onChange = { tag, value ->
-                controller.setTextProperty("axes", buildJsonObject { put(tag, value) }, useActiveGesture = true)
+                controller.applyPatchAtCurrentBeat(
+                    label = "Edit text axes",
+                    patch = JsonMergePatch.nestedPatch(listOf("text", "axes", tag), JsonPrimitive(value)),
+                    useActiveGesture = true,
+                    at = controller.nodeEditTarget(axisModels.filterValues { models -> models.any { it.tag == tag } }.keys.toList()),
+                )
             },
             onGestureEnd = { controller.commitGesture() },
             onReset = { tag ->

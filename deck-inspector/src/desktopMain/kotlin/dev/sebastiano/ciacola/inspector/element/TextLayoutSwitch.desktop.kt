@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.state.ToggleableState
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeSpec
@@ -30,7 +31,7 @@ import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import org.jetbrains.jewel.ui.component.CheckboxRow
+import org.jetbrains.jewel.ui.component.TriStateCheckboxRow
 
 /**
  * This node as a text area: the frame keeps the size the text box renders at ([renderedWidth] when
@@ -195,52 +196,62 @@ internal fun textLayoutSwitchPatch(before: NodeSpec, after: NodeSpec): JsonObjec
  * The Text section's layout controls: a text box or a text area, and for a text area where its text
  * sits and whether it shrinks to fit. Both choices are [InspectorChoiceControl]s sized for the 24dp
  * row ([rememberInspectorRowSegmentedStyle]), so their labels are never cut, and they become
- * dropdowns when the inspector is too narrow for the segments.
+ * dropdowns when the inspector is too narrow for the segments. With several [texts], a value they do
+ * not share shows as mixed, and the text area rows show and edit only the text areas.
  */
 @Composable
-internal fun TextLayoutControls(controller: DocumentElementInspectorController, text: TextPayload) {
+internal fun TextLayoutControls(controller: DocumentElementInspectorController, texts: List<EditTarget>) {
     val enabled = LocalInspectorEnabled.current
     val segmentStyle = rememberInspectorRowSegmentedStyle()
     InspectorLabeledRow("Layout") {
         InspectorChoiceControl(
             options = listOf(true, false),
-            selected = text.isTextBox,
+            selected = texts.mapNotNull { it.resolved.text?.isTextBox }.distinct().singleOrNull(),
             label = { box -> if (box) "Text box" else "Text area" },
             onSelect = { box -> controller.switchTextLayout(toBox = box) },
             modifier = Modifier.weight(1f),
             enabled = enabled,
             tag = { box -> if (box) "ciacola-doc-text-layout-box" else "ciacola-doc-text-layout-area" },
+            placeholder = MIXED_VALUE_PLACEHOLDER,
             textStyle = inspectorBodyStyle(),
             segmentedButtonStyle = segmentStyle,
         )
     }
-    if (text.isTextBox) return
-    val current = text.verticalAlign ?: TextVerticalAligns.TOP
+    val areas = texts.filter { it.resolved.text?.isTextBox == false }
+    if (areas.isEmpty()) return
+    val areaIds = areas.map { it.id }
     InspectorLabeledRow("Vertical") {
         InspectorChoiceControl(
             options = listOf(TextVerticalAligns.TOP, TextVerticalAligns.MIDDLE, TextVerticalAligns.BOTTOM),
-            selected = current,
+            selected = areas.map { it.resolved.text?.verticalAlign ?: TextVerticalAligns.TOP }.distinct().singleOrNull(),
             label = { align -> align.replaceFirstChar { it.uppercase() } },
             onSelect = { align ->
                 // Top is the default, so it is stored as no value.
                 val value = if (align == TextVerticalAligns.TOP) JsonNull else JsonPrimitive(align)
-                controller.setTextChoice("verticalAlign", value, align) { it.verticalAlign ?: TextVerticalAligns.TOP }
+                controller.setTextChoice("verticalAlign", value, align, ids = areaIds) { it.verticalAlign ?: TextVerticalAligns.TOP }
             },
             modifier = Modifier.weight(1f),
             enabled = enabled,
             tag = { align -> "ciacola-doc-text-vertical-$align" },
+            placeholder = MIXED_VALUE_PLACEHOLDER,
             textStyle = inspectorBodyStyle(),
             segmentedButtonStyle = segmentStyle,
         )
     }
-    CheckboxRow(
+    val shrinks = sharedToggleState(areas.map { it.resolved.text?.autofit == true })
+    TriStateCheckboxRow(
         text = "Shrink text to fit",
-        checked = text.autofit == true,
-        onCheckedChange = { checked ->
-            controller.setTextProperty("autofit", if (checked) JsonPrimitive(true) else JsonNull)
+        state = shrinks,
+        onClick = {
+            val checked = shrinks != ToggleableState.On
+            controller.setTextChoice("autofit", if (checked) JsonPrimitive(true) else JsonNull, checked, ids = areaIds) { it.autofit == true }
         },
         enabled = enabled,
         textStyle = inspectorBodyStyle(),
         modifier = Modifier.testTag("ciacola-doc-text-autofit"),
     )
 }
+
+/** The checkbox state for [values], one per selected element: in between when they differ. */
+internal fun sharedToggleState(values: List<Boolean>): ToggleableState =
+    values.distinct().singleOrNull()?.let(::ToggleableState) ?: ToggleableState.Indeterminate
