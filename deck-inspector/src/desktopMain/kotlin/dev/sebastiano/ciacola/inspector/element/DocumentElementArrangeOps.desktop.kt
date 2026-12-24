@@ -528,13 +528,15 @@ object DocumentElementArrangeOps {
      * With [asDrawn], a delta is a move seen on the stage (a drag or a nudge), so the frame moves by
      * that delta taken back through the scale and rotation of the node's containers on the active
      * build. Without it, a delta is between layout boxes, which are measured before those layers
-     * (align and distribute), and moves the frame as it is.
+     * (align and distribute), and moves the frame as it is. A move with the [mergeKey] of the edit
+     * before it joins the undo step of that edit.
      */
     fun moveNodesBy(
         controller: DocumentElementInspectorController,
         deltas: Map<String, Offset>,
         label: String,
         asDrawn: Boolean = false,
+        mergeKey: Any? = null,
     ): Boolean {
         if (controller.store.isReadOnly) return false
         val slide = controller.activeSlide() ?: return false
@@ -571,7 +573,7 @@ object DocumentElementArrangeOps {
 
         if (controller.editAllBuilds && controller.activeBeat > 0) {
             val activeBeat = controller.activeBeat
-            return controller.applyMutation(label, useActiveGesture = false) { doc ->
+            return controller.applyMutation(label, useActiveGesture = false, mergeKey) { doc ->
                 localMoves.entries.fold(doc) { acc, (id, move) ->
                     val (localDelta, resolved, space) = move
                     DocumentThemeResolver.updateNodeInSlide(acc, slideId, id) { node ->
@@ -606,8 +608,8 @@ object DocumentElementArrangeOps {
                 )
             }
         }
-        if (patches.isEmpty()) return false
-        return controller.applyPatchesToNodes(label, patches)
+        val transform = controller.patchNodesTransform(patches) ?: return false
+        return controller.applyMutation(label, useActiveGesture = false, mergeKey, transform)
     }
 
     /** Relative frame change applied across base + every `Build.Change` frame override. */
@@ -734,11 +736,17 @@ object DocumentElementArrangeOps {
         return node.copy(frame = nextFrame, builds = nextBuilds)
     }
 
-    fun nudgeSelected(controller: DocumentElementInspectorController, dx: Double, dy: Double): Boolean {
+    fun nudgeSelected(
+        controller: DocumentElementInspectorController,
+        dx: Double,
+        dy: Double,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Boolean {
         val ids = presentTargetIds(controller)
         if (ids.isEmpty()) return false
         val delta = Offset(dx.toFloat(), dy.toFloat())
-        return moveNodesBy(controller, ids.associateWith { delta }, nudgeLabel(ids.size), asDrawn = true)
+        val burst = controller.nudgeBurst.mergeKey(controller.nodeEditTarget(ids), nowMs)
+        return moveNodesBy(controller, ids.associateWith { delta }, nudgeLabel(ids.size), asDrawn = true, mergeKey = burst)
     }
 
     fun alignSelected(controller: DocumentElementInspectorController, alignment: NodeAlignment): Boolean {
