@@ -12,6 +12,7 @@ import dev.sebastiano.ciacola.document.MarkStyles
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ParamSpec
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.explicitPosition
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.review.askAgentContextMenuEntry
 import dev.sebastiano.ciacola.ui.CiacolaContextMenuEntry
@@ -146,11 +147,17 @@ internal object DocumentElementAuthoringOps {
         node: NodeSpec,
     ): NodeSpec {
         if (slide.nodes.any { it.id == node.id }) return node
+        // A connector's ends and a mark's text place them. Their measured bounds are no frame to store,
+        // and would count in the box that a paste centres on the pointer.
+        if (node.frame == null && (node.connector != null || node.mark != null)) return node
         val parentOrigin = DocumentElementArrangeOps.parentContentStageOrigin(controller, node.id)
-        val ox = parentOrigin.x.toDouble()
-        val oy = parentOrigin.y.toDouble()
+        // In a scaled or turned container, the copy goes where the stage shows the element.
+        val drawnBox = DocumentElementArrangeOps.findAncestorChain(slide.nodes, node.id)?.let { controller.boxOutsideContainers(it) }
+        val position = JsonMergePatch.resolveNodeAtBeat(node, controller.activeBeat).frame.explicitPosition
+        val ox = if (drawnBox != null && position != null) drawnBox.left - position.x else parentOrigin.x.toDouble()
+        val oy = if (drawnBox != null && position != null) drawnBox.top - position.y else parentOrigin.y.toDouble()
         if (DocumentElementArrangeOps.isFlowChild(slide, node.id)) {
-            val inspected = controller.stageBoundsProvider?.invoke(node.id)
+            val inspected = drawnBox ?: controller.stageBoundsProvider?.invoke(node.id)
             val resolvedX = inspected?.left?.toDouble() ?: ox
             val resolvedY = inspected?.top?.toDouble() ?: oy
             val resolvedW = node.frame?.w ?: inspected?.width?.toDouble()
@@ -166,7 +173,7 @@ internal object DocumentElementAuthoringOps {
         val shifted = DeckStructureEdits.offsetNodeFrame(node, ox, oy)
         val curFrame = shifted.frame
         if (curFrame?.x != null && curFrame.y != null) return shifted
-        val inspected = controller.stageBoundsProvider?.invoke(node.id)
+        val inspected = drawnBox ?: controller.stageBoundsProvider?.invoke(node.id)
         val resolvedX = curFrame?.x ?: inspected?.left?.toDouble() ?: ox
         val resolvedY = curFrame?.y ?: inspected?.top?.toDouble() ?: oy
         val resolvedW = curFrame?.w ?: inspected?.width?.toDouble()

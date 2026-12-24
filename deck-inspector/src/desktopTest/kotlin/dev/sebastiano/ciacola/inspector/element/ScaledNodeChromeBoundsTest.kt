@@ -289,4 +289,59 @@ class ScaledNodeChromeBoundsTest {
             "the drawn bounds of the card",
         )
     }
+
+    /** A 100 x 40 shape at ([x], [y]) in a 200 x 100 card, the card in a row. */
+    private fun cardInRow(x: Double, y: Double, cardFrame: FrameSpec, card: (NodeSpec) -> NodeSpec = { it }, row: (NodeSpec) -> NodeSpec = { it }): NodeSpec {
+        val child = NodeSpec(id = "child", frame = FrameSpec(x = x, y = y, w = 100.0, h = 40.0), shape = ShapePayload(geometry = ShapeGeometry.Rect))
+        val stack = NodeSpec(id = "card", frame = cardFrame, stack = ContainerPayload(children = listOf(child)))
+        return row(
+            NodeSpec(
+                id = "row",
+                frame = FrameSpec(x = 200.0, y = 100.0, w = 800.0, h = 300.0),
+                origin = Vec2(0.0, 0.0),
+                row = ContainerPayload(children = listOf(card(stack))),
+            ),
+        )
+    }
+
+    private fun drawnChild(row: NodeSpec, measuredCard: Rect): Rect? {
+        val c = controller(row)
+        c.stageBoundsProvider = { id -> if (id == "card") measuredCard else null }
+        return DocumentElementArrangeOps.nodeDrawnStageBounds(c, "child")
+    }
+
+    @Test
+    fun childOfACardInARowIgnoresThePositionTheRowIgnores() {
+        // The row places the card 400 units in; the card's own x and y do nothing there.
+        val row = cardInRow(20.0, 30.0, cardFrame = FrameSpec(x = 0.0, y = 0.0, w = 200.0, h = 100.0))
+        assertRectNear(Rect(620f, 130f, 720f, 170f), drawnChild(row, Rect(600f, 100f, 800f, 200f)), "drawn bounds")
+    }
+
+    @Test
+    fun childOfACardInAScaledOrTurnedRowIsTransformedOnce() {
+        val size = FrameSpec(w = 200.0, h = 100.0)
+        // The card is laid out at (300, 0) in the row. Its measured bounds already include the row's layer.
+        val scaled = cardInRow(20.0, 20.0, size, row = { it.copy(scale = ScaleValue.Uniform(2.0)) })
+        assertRectNear(Rect(840f, 140f, 1040f, 220f), drawnChild(scaled, Rect(800f, 100f, 1200f, 300f)), "scaled row")
+
+        val turned = cardInRow(20.0, 10.0, size, row = { it.copy(rotation = 90.0) })
+        assertRectNear(Rect(150f, 420f, 190f, 520f), drawnChild(turned, Rect(100f, 400f, 200f, 600f)), "turned row")
+
+        // The card's own layer is not in its measured bounds: it halves the child about the card's corner.
+        val both = cardInRow(
+            20.0,
+            20.0,
+            size,
+            card = { it.copy(scale = ScaleValue.Uniform(0.5), origin = Vec2(0.0, 0.0)) },
+            row = { it.copy(scale = ScaleValue.Uniform(2.0)) },
+        )
+        assertRectNear(Rect(820f, 120f, 920f, 160f), drawnChild(both, Rect(800f, 100f, 1200f, 300f)), "scaled card in a scaled row")
+    }
+
+    @Test
+    fun childOfAnAutoSizedCardInAScaledRowIsTransformedOnce() {
+        // No frame at all on the card: its size comes from the stage too.
+        val scaled = cardInRow(20.0, 20.0, FrameSpec(), row = { it.copy(scale = ScaleValue.Uniform(2.0)) })
+        assertRectNear(Rect(840f, 140f, 1040f, 220f), drawnChild(scaled, Rect(800f, 100f, 1200f, 300f)), "drawn bounds")
+    }
 }

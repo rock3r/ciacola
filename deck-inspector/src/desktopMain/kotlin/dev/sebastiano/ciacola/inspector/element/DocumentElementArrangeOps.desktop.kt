@@ -52,8 +52,8 @@ data class StageHostCallbacks(
  */
 object DocumentElementArrangeOps {
 
-    private const val DEFAULT_W = 240.0
-    private const val DEFAULT_H = 64.0
+    internal const val DEFAULT_W = 240.0
+    internal const val DEFAULT_H = 64.0
 
     /** One "did it move" threshold (stage units) shared by every arrange branch. */
     private const val MOVE_EPSILON = 1e-6
@@ -120,21 +120,7 @@ object DocumentElementArrangeOps {
         beat: Int,
         stageBoundsProvider: ((String) -> Rect?)?,
     ): Offset {
-        if (chain.size <= 1) return Offset.Zero
-        var ox = 0.0
-        var oy = 0.0
-        for (idx in 0 until chain.lastIndex) {
-            val anc = JsonMergePatch.resolveNodeAtBeat(chain[idx], beat)
-            val ancX = anc.frame?.x
-            val ancY = anc.frame?.y
-            val inspectedAnc = stageBoundsProvider?.invoke(anc.id)
-            ox = if (ancX != null) ox + ancX else inspectedAnc?.left?.toDouble() ?: ox
-            oy = if (ancY != null) oy + ancY else inspectedAnc?.top?.toDouble() ?: oy
-            val (padLeft, padTop) = containerContentInset(anc)
-            ox += padLeft
-            oy += padTop
-        }
-        return Offset(ox.toFloat(), oy.toFloat())
+        return containerPlacement(chain, beat, stageBoundsProvider).contentOrigin
     }
 
     /** Whether [chain]'s target node is a direct child of a `row` or `column` flow container. */
@@ -385,23 +371,14 @@ object DocumentElementArrangeOps {
         chain: List<NodeSpec>,
         stageBoundsProvider: ((String) -> Rect?)?,
     ): Affine2D? {
-        var m: Affine2D? = null
-        for (idx in chain.lastIndex - 1 downTo 0) {
-            val anc = JsonMergePatch.resolveNodeAtBeat(chain[idx], controller.activeBeat)
-            if (!NodeDrawTransform.hasTransform(anc)) continue
-            val ancLayout = nodeChromeLayoutBounds(controller, anc.id, stageBoundsProvider) ?: continue
-            // The ancestor's layer is a stage-space affine about its own layout box.
-            val toLocal = Affine2D.translation(-ancLayout.left.toDouble(), -ancLayout.top.toDouble())
-            m = NodeDrawTransform.matrix(anc, ancLayout) * toLocal * (m ?: Affine2D.Identity)
-        }
-        return m
+        return containerPlacement(chain, controller.activeBeat, stageBoundsProvider).layers
     }
 
     /**
      * The size whose axis-aligned box through the linear part of [m] is [measuredW] × [measuredH].
      * A known [frameW] or [frameH] is kept. `null` when the map cannot be inverted (a 45° turn).
      */
-    private fun unlayeredSize(m: Affine2D, measuredW: Double, measuredH: Double, frameW: Double?, frameH: Double?): Pair<Double, Double>? {
+    internal fun unlayeredSize(m: Affine2D, measuredW: Double, measuredH: Double, frameW: Double?, frameH: Double?): Pair<Double, Double>? {
         // The box of w × h is (|a| w + |c| h) × (|b| w + |d| h).
         val a = abs(m.a)
         val b = abs(m.b)
