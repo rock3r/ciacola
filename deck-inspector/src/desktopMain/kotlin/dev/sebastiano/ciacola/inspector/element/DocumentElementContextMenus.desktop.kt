@@ -259,6 +259,7 @@ internal object DocumentElementAuthoringOps {
                 offsetX = stepOffset,
                 offsetY = stepOffset,
                 targetStagePoint = stagePt,
+                sourceSlideId = clipboard.sourceSlideId,
             )
             createdIds = ids
             updated
