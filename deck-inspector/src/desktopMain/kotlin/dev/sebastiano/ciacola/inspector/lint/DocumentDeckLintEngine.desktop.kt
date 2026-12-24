@@ -5,7 +5,6 @@ import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.geometry.Rect
 import dev.sebastiano.ciacola.document.BuildEffectRegistry
-import dev.sebastiano.ciacola.document.CrossSlideGeometry
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.hidesRepeatOriginal
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
@@ -230,7 +229,7 @@ class DocumentDeckLintEngine(
         DocumentClipLint.collect(slide, slideIndex, allIssues, clipAssetReader(document.id, deckDir, assetsDir))
         DocumentLoupeLint.collect(slide, slideIndex, allIssues, loupeImageProbe(document.id, deckDir, assetsDir))
         DocumentConnectorLint.collect(slide, slideIndex, allIssues)
-        collectCrossSlideIssuesForNeighbor(document, slideIndex, allIssues)
+        DocumentCrossSlideLint(document).issuesAround(slideIndex).forEach { allIssues.putIfAbsent(it.id, it) }
         for (ext in externalEditWarnings) {
             if (ext.slideIndexIn(document) == slideIndex) {
                 val mapped = mapDocumentIssue(ext, document, defaultSlideIndex = slideIndex, source = DocumentLintSource.Provenance)
@@ -422,27 +421,17 @@ class DocumentDeckLintEngine(
         maybeYieldSlice()
 
         // 2. Cross-slide pairing lint across consecutive non-skipped slides.
-        val activeIndices = document.slides.indices.filter { !document.slides[it].skipped }
-        for (k in 0 until activeIndices.lastIndex) {
+        val crossSlide = DocumentCrossSlideLint(document)
+        for (pair in crossSlide.pairs) {
             currentCoroutineContext().ensureActive()
-            val idxA = activeIndices[k]
-            val idxB = activeIndices[k + 1]
-            val match = CrossSlideGeometry.matchCrossSlidePairs(
-                fromSlide = document.slides[idxA],
-                toSlide = document.slides[idxB],
-                stage = document.stage,
-            )
-            for (issue in match.lintIssues) {
-                val mapped = mapDocumentIssue(issue, document, defaultSlideIndex = idxA, source = DocumentLintSource.CrossSlide)
-                allIssues.putIfAbsent(mapped.id, mapped)
-            }
+            crossSlide.issuesOf(pair).forEach { allIssues.putIfAbsent(it.id, it) }
             maybeYieldSlice()
         }
 
         val activeTheme = DocumentThemeResolver.resolveActiveThemeName(document)
         val primarySummaryTheme = if (activeTheme in resolvedThemes) activeTheme else (resolvedThemes.firstOrNull() ?: activeTheme)
         val lintCacheTag = "$fontResolverTag|${DocumentDeckStructuralInsights.deckBackgroundColorStats(document).cacheTag}"
-        val deckWideSummaries = ArrayList<CachedDeckWideSummary>(activeIndices.size)
+        val deckWideSummaries = ArrayList<CachedDeckWideSummary>(document.slides.size)
 
         // 3. Per-slide layout + static contrast + real 480x270 pixel fallback, with per-slide caching
         // and smart resolved-style theme deduplication.
@@ -1081,10 +1070,7 @@ class DocumentDeckLintEngine(
         DocumentClipLint.assetProbe(deckId) { src -> resolveAssetPathOnDisk(deckId, src, deckDir, assetsDir) }
 
     internal fun crossSlideRefreshedBoundaryPrefixes(document: DeckDocument, slideIndex: Int): Set<String> =
-        DocumentDeckLintAssets.crossSlideRefreshedBoundaryPrefixes(document, slideIndex)
-
-    private fun collectCrossSlideIssuesForNeighbor(document: DeckDocument, slideIndex: Int, out: MutableMap<String, DocumentLintIssue>) =
-        DocumentDeckLintAssets.collectCrossSlideIssuesForNeighbor(document, slideIndex, out)
+        DocumentCrossSlideLint(document).prefixesAround(slideIndex)
 
     private fun mapDocumentIssue(issue: DocumentIssue, document: DeckDocument, defaultSlideIndex: Int, source: DocumentLintSource = DocumentLintSource.StaticValidation) =
         DocumentDeckLintAssets.mapDocumentIssue(issue, document, defaultSlideIndex, source)

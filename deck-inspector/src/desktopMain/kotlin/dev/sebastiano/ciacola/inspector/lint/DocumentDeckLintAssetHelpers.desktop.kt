@@ -1,7 +1,6 @@
 package dev.sebastiano.ciacola.inspector.lint
 
 import androidx.compose.ui.geometry.Rect
-import dev.sebastiano.ciacola.document.CrossSlideGeometry
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.DocumentIssue
@@ -261,46 +260,6 @@ internal object DocumentDeckLintAssets {
                 )
                 out.putIfAbsent(issue.id, issue)
             }
-        }
-    }
-
-    fun crossSlideRefreshedBoundaryPrefixes(document: DeckDocument, slideIndex: Int): Set<String> {
-        val activeIndices = document.slides.indices.filter { !document.slides[it].skipped }
-        val pos = activeIndices.indexOf(slideIndex)
-        if (pos < 0) return emptySet()
-        val prefixes = LinkedHashSet<String>(2)
-        if (pos > 0) {
-            prefixes += "${document.slides[activeIndices[pos - 1]].id}->${document.slides[slideIndex].id}/"
-        }
-        if (pos < activeIndices.lastIndex) {
-            prefixes += "${document.slides[slideIndex].id}->${document.slides[activeIndices[pos + 1]].id}/"
-        }
-        return prefixes
-    }
-
-    fun collectCrossSlideIssuesForNeighbor(
-        document: DeckDocument,
-        slideIndex: Int,
-        out: MutableMap<String, DocumentLintIssue>,
-    ) {
-        val activeIndices = document.slides.indices.filter { !document.slides[it].skipped }
-        val pos = activeIndices.indexOf(slideIndex)
-        if (pos < 0) return
-        if (pos > 0) {
-            val prevIdx = activeIndices[pos - 1]
-            CrossSlideGeometry.matchCrossSlidePairs(document.slides[prevIdx], document.slides[slideIndex], document.stage)
-                .lintIssues.forEach {
-                    val m = mapDocumentIssue(it, document, defaultSlideIndex = prevIdx, source = DocumentLintSource.CrossSlide)
-                    out.putIfAbsent(m.id, m)
-                }
-        }
-        if (pos < activeIndices.lastIndex) {
-            val nextIdx = activeIndices[pos + 1]
-            CrossSlideGeometry.matchCrossSlidePairs(document.slides[slideIndex], document.slides[nextIdx], document.stage)
-                .lintIssues.forEach {
-                    val m = mapDocumentIssue(it, document, defaultSlideIndex = slideIndex, source = DocumentLintSource.CrossSlide)
-                    out.putIfAbsent(m.id, m)
-                }
         }
     }
 
