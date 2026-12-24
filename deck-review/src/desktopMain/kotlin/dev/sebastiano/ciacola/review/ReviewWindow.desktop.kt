@@ -38,6 +38,7 @@ import dev.bnorm.storyboard.easel.Animatic
 import dev.bnorm.storyboard.easel.EaselWindow
 import dev.bnorm.storyboard.easel.LocalOverviewOpen
 import dev.bnorm.storyboard.easel.LocalPresentingFullscreen
+import androidx.compose.runtime.mutableIntStateOf
 import dev.sebastiano.ciacola.theme.DeckThemePreset
 import dev.sebastiano.ciacola.theme.DeckHostTheme
 import dev.sebastiano.ciacola.theme.DeckThemes
@@ -101,10 +102,14 @@ class SlideReviewWindow(
         }
     var highlightAgentConfigBanner: Boolean by mutableStateOf(false)
         internal set
+    /** Goes up with every "Set agent…": each press asks for the keyboard, also while the settings are open. */
+    internal var agentConfigRequests: Int by mutableIntStateOf(0)
+        private set
     internal var pollingWasPausedForPresenting: Boolean = false
 
     fun openForAgentConfiguration() {
         highlightAgentConfigBanner = true
+        agentConfigRequests++
         visible = true
     }
 
