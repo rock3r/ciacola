@@ -72,7 +72,9 @@ object ZoomNavigation {
     }
 
     private fun settle(raw: NodeSpec, beat: Int, overrides: Map<String, JsonObject>): NodeSpec? {
-        if (!JsonMergePatch.isNodePresentAtBeat(raw, beat)) return null
+        // A loupe's enter and exit drive only its lens: what is under it stays on the slide.
+        val lensGone = !JsonMergePatch.isNodePresentAtBeat(raw, beat)
+        if (lensGone && raw.kind != NodeKind.Loupe) return null
         // A `set` patch that does not decode is a load error (`SET_INVALID_PATCH`), so such a deck never
         // renders; validation still settles reprises, so keep the authored node instead of throwing.
         val resolved = try {
@@ -88,7 +90,11 @@ object ZoomNavigation {
             column = resolved.column?.let { it.copy(children = kids(raw.column?.children ?: it.children)) },
             loupe = resolved.loupe?.let { it.copy(children = kids(raw.loupe?.children ?: it.children)) },
         )
-        val patch = overrides[node.id]
+        if (lensGone) {
+            // Without its lens a loupe draws its children like a stack (and never its repeat copies).
+            node = node.copy(loupe = null, repeat = null, stack = ContainerPayload(children = node.children))
+        }
+        val patch = overrides[node.id]?.let { if (lensGone) JsonObject(it - "loupe") else it }
         if (patch != null) {
             val json = JsonMergePatch.strictJson.encodeToJsonElement(NodeSpec.serializer(), node)
             node = runCatching {
