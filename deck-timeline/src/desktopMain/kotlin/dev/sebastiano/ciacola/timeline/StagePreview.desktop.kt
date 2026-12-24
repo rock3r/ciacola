@@ -10,6 +10,7 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SpecimenTrackOverride
 import dev.sebastiano.ciacola.document.TransitionSpec
+import dev.sebastiano.ciacola.document.ZoomNavigation
 
 /**
  * Motion the stage plays over itself without changing anything: the effect or transition a
@@ -226,14 +227,16 @@ object StagePreviewDocuments {
     /**
      * The deck with only the two slides of [preview] playing, the first carrying the previewed
      * transition, from the first slide's last Build Step to the second slide's first. `null` when a
-     * slide is gone.
+     * slide is gone. The last Build Step is the last one the stage shows: a return slide has one,
+     * whatever its `beats` list, and a start on a step that does not play would preview nothing.
      */
     fun transitionScene(document: DeckDocument, preview: StageTransitionPreview): StagePreviewScene? {
         val from = document.slides.firstOrNull { it.id == preview.fromSlideId } ?: return null
         val to = document.slides.firstOrNull { it.id == preview.toSlideId } ?: return null
+        val lastStep = ZoomNavigation.resolveReprise(from, document.slides.associateBy { it.id }).beats.lastIndex.coerceAtLeast(0)
         return StagePreviewScene(
             playing(document, listOf(from.copy(transition = preview.transition), to)),
-            PreviewPoint(0, (from.beats.size - 1).coerceAtLeast(0)),
+            PreviewPoint(0, lastStep),
             PreviewPoint(1, 0),
         )
     }
