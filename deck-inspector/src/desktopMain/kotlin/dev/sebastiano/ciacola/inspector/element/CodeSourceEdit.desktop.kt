@@ -7,7 +7,10 @@ import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /** Past this many line pairs, [movedLines] compares changed lines by position only. */
 private const val MAX_COMPARED_LINE_PAIRS = 4_000_000L
@@ -34,24 +37,21 @@ internal fun DocumentElementInspectorController.setCodeSource(text: String, at: 
 
 /** [node] with [text] as its source on [onlyBeat], or on every build when it is `null`. */
 internal fun withCodeSource(node: NodeSpec, text: String, onlyBeat: Int?, anchorBeats: Set<Int>): NodeSpec {
-    val beats = (buildBeats(node) + listOfNotNull(onlyBeat)).distinct().sorted()
-    val before: Map<Int, CodePayload?> = beats.associateWith { beat -> JsonMergePatch.resolveNodeAtBeat(node, beat).code }
     val source = JsonMergePatch.nestedPatch(listOf("code", "value"), JsonPrimitive(text))
-    var result = if (onlyBeat == null) {
-        JsonMergePatch.applyToAllBeats(node, source, anchorBeats)
-    } else {
-        JsonMergePatch.applyEditAtBeat(node, onlyBeat, source, anchorBeats)
+    val edited = editEachBuild(node, anchorBeats, firstBeat = onlyBeat ?: 0) { was, now, isFirst ->
+        val before = was.code ?: return@editEachBuild null
+        val code = now.code ?: return@editEachBuild null
+        // A later build that has its own source keeps it when only one build is edited.
+        val value = if (onlyBeat == null || isFirst) text else code.value
+        val lines = movedLines(before.highlightLines, before.value, value)
+        val changes = buildJsonObject {
+            if (value != code.value) put("value", value)
+            if (lines != code.highlightLines) put("highlightLines", highlightLinesJson(lines))
+        }
+        if (changes.isEmpty()) null else JsonObject(mapOf("code" to changes))
     }
-    // Beats in order: lines written on one build reach the later builds, which are checked next.
-    for (beat in beats) {
-        val was = before[beat] ?: continue
-        val now = JsonMergePatch.resolveNodeAtBeat(result, beat).code ?: continue
-        val lines = movedLines(was.highlightLines, was.value, now.value)
-        if (lines == now.highlightLines) continue
-        val patch = JsonMergePatch.nestedPatch(listOf("code", "highlightLines"), highlightLinesJson(lines))
-        result = JsonMergePatch.applyEditAtBeat(result, beat, patch, anchorBeats)
-    }
-    return result
+    // With all builds edited, every build has the source, so the later builds do not have to set it any more.
+    return if (onlyBeat == null) JsonMergePatch.applyToAllBeats(edited, source, anchorBeats) else edited
 }
 
 /**
