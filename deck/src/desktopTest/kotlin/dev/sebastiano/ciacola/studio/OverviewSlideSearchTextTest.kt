@@ -101,4 +101,21 @@ class OverviewSlideSearchTextTest {
 
         assertEquals("Pricing Plan Price Starter Pro Twenty", buildOverviewSlideSearchTexts(listOf(slide)).single().body)
     }
+
+    @Test
+    fun aReturnSlideIsFoundByTheTextItShows() {
+        val hub = SlideSpec(id = "hub", skipped = true, nodes = listOf(text("headline", "Agenda"), text("note", "Coming up")))
+        val back = SlideSpec(
+            id = "hub-2",
+            reprise = "hub",
+            beats = listOf(BeatSpec(notes = "Look back")),
+            overrides = mapOf("note" to buildJsonObject { putJsonObject("text") { put("value", "All done") } }),
+        )
+
+        // The hub is skipped, so the return slide is the only place that shows this text.
+        assertEquals(
+            listOf(OverviewSlideSearchText(body = "Agenda All done", notes = "Look back")),
+            buildOverviewSlideSearchTexts(listOf(back), allSlides = listOf(hub, back)),
+        )
+    }
 }

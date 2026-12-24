@@ -92,15 +92,22 @@ internal fun buildRepresentativeOverviewBeatIndices(nonSkippedSlides: List<Slide
 /**
  * What Quick Jump searches on each slide in [nonSkippedSlides]: the plain text of its text nodes
  * and table cells, nested ones included, with what builds change them to, and its speaker notes.
- * Code, chart and specimen text is not indexed.
+ * Code, chart and specimen text is not indexed. A reprise has the text it shows: its hub's, from
+ * [allSlides] (a hub can be skipped while its reprises play), with the reprise's own overrides.
  */
-internal fun buildOverviewSlideSearchTexts(nonSkippedSlides: List<SlideSpec>): List<OverviewSlideSearchText> =
-    nonSkippedSlides.map { slide ->
+internal fun buildOverviewSlideSearchTexts(
+    nonSkippedSlides: List<SlideSpec>,
+    allSlides: List<SlideSpec> = nonSkippedSlides,
+): List<OverviewSlideSearchText> {
+    val byId = allSlides.associateBy { it.id }
+    return nonSkippedSlides.map { slide ->
+        val shown = ZoomNavigation.resolveReprise(slide, byId)
         OverviewSlideSearchText(
-            body = slide.nodes.flatMap(::textNodePlainTexts).joinToString(separator = " "),
+            body = shown.nodes.flatMap(::textNodePlainTexts).joinToString(separator = " "),
             notes = slide.beats.mapNotNull { it.notes?.takeIf(String::isNotBlank) }.joinToString(separator = " "),
         )
     }
+}
 
 private fun textNodePlainTexts(node: NodeSpec): List<String> {
     val texts = listOfNotNull(node.text?.value?.plainText?.takeIf(String::isNotBlank)) +
@@ -147,7 +154,7 @@ internal fun rememberOverviewSlideProviders(nonSkippedSlides: List<SlideSpec>, a
     val titles = remember(nonSkippedSlides) { nonSkippedSlides.map { it.title?.takeIf { t -> t.isNotBlank() } } }
     val repBeats = remember(nonSkippedSlides) { buildRepresentativeOverviewBeatIndices(nonSkippedSlides) }
     val badges = remember(nonSkippedSlides, allSlides) { buildOverviewSlideBadges(nonSkippedSlides, allSlides) }
-    val searchTexts = remember(nonSkippedSlides) { buildOverviewSlideSearchTexts(nonSkippedSlides) }
+    val searchTexts = remember(nonSkippedSlides, allSlides) { buildOverviewSlideSearchTexts(nonSkippedSlides, allSlides) }
     val ids = remember(nonSkippedSlides) { nonSkippedSlides.map { it.id } }
     return remember(titles, repBeats, badges, searchTexts, ids) {
         OverviewSlideProviders(
