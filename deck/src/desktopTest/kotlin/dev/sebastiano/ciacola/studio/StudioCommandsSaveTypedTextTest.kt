@@ -9,6 +9,7 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
@@ -19,6 +20,7 @@ import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.InsertElementKind
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
@@ -27,6 +29,7 @@ import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
 import dev.sebastiano.ciacola.inspector.element.DocumentElementArrangeOps
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorUi
+import dev.sebastiano.ciacola.inspector.element.MagicMoveSectionTags
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.timeline.DocumentTimelineMotionInspector
@@ -128,8 +131,8 @@ class StudioCommandsSaveTypedTextTest {
         return result
     }
 
-    /** Types [value] in the X field of the title; nothing has confirmed it. */
-    private fun ComposeUiTest.typeX(ws: StudioWorkspaceController, value: String) {
+    /** Shows the inspector of the title. */
+    private fun ComposeUiTest.showInspector(ws: StudioWorkspaceController) {
         ws.timelineController.updatePresentedLocation("s1", 0, 0)
         ws.elementController.selectLocation("s1", 0)
         ws.elementController.selectNode("title")
@@ -144,6 +147,11 @@ class StudioCommandsSaveTypedTextTest {
             }
         }
         waitForIdle()
+    }
+
+    /** Types [value] in the X field of the title; nothing has confirmed it. */
+    private fun ComposeUiTest.typeX(ws: StudioWorkspaceController, value: String) {
+        showInspector(ws)
         val before = ws.x("title")
         val field = onNodeWithTag("ciacola-scrub-input-ciacola-doc-frame-x", useUnmergedTree = true)
         field.performClick()
@@ -360,11 +368,13 @@ class StudioCommandsSaveTypedTextTest {
     @Test
     fun aRefusedElementCommandDoesNotSaveTheTypedNumber() = runComposeUiTest {
         val ws = workspace()
+        ws.imageAssetPicker = { null }
         typeX(ws, "321")
         val el = ws.elementController
         val missing = setOf("gone")
 
-        // The only element has nothing to pass, and the others name an element that is not there.
+        // The only element has nothing to pass, four commands name an element that is not there, nothing
+        // was copied, and no image is picked.
         val ran = runOnUiThread {
             listOf(
                 DocumentElementArrangeOps.bringSelectedNodesForward(el),
@@ -375,11 +385,108 @@ class StudioCommandsSaveTypedTextTest {
                 DocumentElementArrangeOps.cutSelectedNodes(el, missing),
                 DocumentElementArrangeOps.deleteSelectedNodes(el, missing),
                 DocumentElementArrangeOps.duplicateSelectedNodes(el, missing),
+                DocumentElementArrangeOps.pasteNodes(el),
+                DocumentElementArrangeOps.insertNode(el, InsertElementKind.Image) != null,
             )
         }
 
         assertFalse(ran.any { it }, "every command is refused: $ran")
         assertEquals(100.0, ws.x("title"))
         assertEquals(emptyList(), ws.store.undoHistoryLabels())
+    }
+
+    @Test
+    fun undoOfPasteKeepsTheNumberJustTyped() = runComposeUiTest {
+        val ws = workspace()
+        ws.elementController.selectLocation("s1", 0)
+        ws.elementController.selectNode("title")
+        assertTrue(DocumentElementArrangeOps.copySelectedNodes(ws.elementController))
+        typeX(ws, "321")
+
+        assertTrue(runCommand { DocumentElementArrangeOps.pasteNodes(ws.elementController) })
+        runCommand { ws.undo() }
+
+        assertEquals(listOf("title"), ws.nodeIds(), "the first undo removes the pasted element")
+        assertEquals(321.0, ws.x("title"))
+    }
+
+    @Test
+    fun undoOfInsertElementKeepsTheNumberJustTyped() = runComposeUiTest {
+        val ws = workspace()
+        typeX(ws, "321")
+
+        assertNotNull(runCommand { DocumentElementArrangeOps.insertNode(ws.elementController, InsertElementKind.Shape) })
+        runCommand { ws.undo() }
+
+        assertEquals(listOf("title"), ws.nodeIds(), "the first undo removes the new element")
+        assertEquals(321.0, ws.x("title"))
+    }
+
+    @Test
+    fun deleteFindsTheElementUnderTheIdJustTyped() = onTheElementWhoseIdIsTyped(
+        command = DocumentElementArrangeOps::deleteSelectedNodes,
+    ) { ws -> assertEquals(listOf("subtitle"), ws.nodeIds()) }
+
+    @Test
+    fun cutFindsTheElementUnderTheIdJustTyped() = onTheElementWhoseIdIsTyped(
+        command = DocumentElementArrangeOps::cutSelectedNodes,
+    ) { ws -> assertEquals(listOf("subtitle"), ws.nodeIds()) }
+
+    @Test
+    fun duplicateFindsTheElementUnderTheIdJustTyped() = onTheElementWhoseIdIsTyped(
+        command = DocumentElementArrangeOps::duplicateSelectedNodes,
+    ) { ws ->
+        assertEquals(3, ws.nodeIds().size)
+        assertTrue("hero" in ws.nodeIds())
+    }
+
+    @Test
+    fun copyFindsTheElementUnderTheIdJustTyped() = onTheElementWhoseIdIsTyped(
+        command = DocumentElementArrangeOps::copySelectedNodes,
+    ) { ws ->
+        assertTrue(DocumentElementArrangeOps.pasteNodes(ws.elementController))
+        assertEquals(3, ws.nodeIds().size)
+    }
+
+    @Test
+    fun bringForwardFindsTheElementUnderTheIdJustTyped() = onTheElementWhoseIdIsTyped(
+        command = DocumentElementArrangeOps::bringSelectedNodesForward,
+    ) { ws -> assertEquals(listOf("subtitle", "hero"), ws.nodeIds()) }
+
+    @Test
+    fun sendBackwardFindsTheElementUnderTheIdJustTyped() = onTheElementWhoseIdIsTyped(
+        titleInFront = true,
+        command = DocumentElementArrangeOps::sendSelectedNodesBackward,
+    ) { ws -> assertEquals(listOf("hero", "subtitle"), ws.nodeIds()) }
+
+    private fun StudioWorkspaceController.nodeIds(): List<String> = store.document.slides.first().nodes.map { it.id }
+
+    /**
+     * Types the id `hero` for the title without confirming it, then runs [command] on the title: on the
+     * selection, as the keys do, and on the ids that a right-click menu took when it opened.
+     */
+    private fun onTheElementWhoseIdIsTyped(
+        titleInFront: Boolean = false,
+        command: (DocumentElementInspectorController, Set<String>?) -> Boolean,
+        check: (StudioWorkspaceController) -> Unit,
+    ) {
+        val slide = document.slides.first()
+        val title = slide.nodes.single()
+        val order = listOf(title, title.copy(id = "subtitle")).let { if (titleInFront) it.reversed() else it }
+        for (menuTargets in listOf(null, setOf("title"))) runComposeUiTest {
+            val ws = workspace(document.copy(slides = listOf(slide.copy(nodes = order))))
+            showInspector(ws)
+            onNodeWithTag("${MagicMoveSectionTags.SECTION}-header").performScrollTo().performClick()
+            waitForIdle()
+            val field = onNodeWithTag(MagicMoveSectionTags.ID_FIELD, useUnmergedTree = true)
+            field.performScrollTo().performClick()
+            field.performTextReplacement("hero")
+            waitForIdle()
+            assertEquals(order.map { it.id }, ws.nodeIds(), "the typed id is not confirmed yet")
+
+            assertTrue(runCommand { command(ws.elementController, menuTargets) }, "the command runs on $menuTargets")
+
+            check(ws)
+        }
     }
 }

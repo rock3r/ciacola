@@ -194,18 +194,30 @@ internal object DocumentElementAuthoringOps {
     /**
      * A command calls this once it knows that it can run, before it reads the document. The typed value
      * then goes into a copy, and is an undo step of its own before the command's.
+     *
+     * Returns [targetIds] as they are after the save: a typed Id renames its element. A save changes
+     * values only, so every element keeps its place in the tree.
      */
-    private fun saveTypedValues(controller: DocumentElementInspectorController) {
-        hostCallbacksFor(controller)?.onSaveTypedValues?.invoke()
+    private fun saveTypedValues(
+        controller: DocumentElementInspectorController,
+        targetIds: List<String> = emptyList(),
+    ): List<String> {
+        val save = hostCallbacksFor(controller)?.onSaveTypedValues ?: return targetIds
+        val before = idsInTreeOrder(controller.activeSlide()?.nodes.orEmpty())
+        save()
+        val idAfter = before.zip(idsInTreeOrder(controller.activeSlide()?.nodes.orEmpty())).toMap()
+        return targetIds.map { idAfter[it] ?: it }
     }
+
+    private fun idsInTreeOrder(nodes: List<NodeSpec>): List<String> = nodes.flatMap { listOf(it.id) + idsInTreeOrder(it.children) }
 
     fun copySelectedNodes(
         controller: DocumentElementInspectorController,
         overrideTargetIds: Set<String>? = null,
     ): Boolean {
-        val targetSet = resolveTargetIds(controller, overrideTargetIds).toSet()
-        if (targetSet.isEmpty()) return false
-        saveTypedValues(controller)
+        val targetIds = resolveTargetIds(controller, overrideTargetIds)
+        if (targetIds.isEmpty()) return false
+        val targetSet = saveTypedValues(controller, targetIds).toSet()
         val slide = controller.activeSlide() ?: return false
         val inPaintOrder = ArrayList<NodeSpec>(targetSet.size)
         collectNodesInPaintOrder(slide.nodes, targetSet, inPaintOrder)
@@ -227,10 +239,11 @@ internal object DocumentElementAuthoringOps {
         overrideTargetIds: Set<String>? = null,
     ): Boolean {
         if (controller.store.isReadOnly) return false
-        if (!copySelectedNodes(controller, overrideTargetIds)) return false
+        val idsBeforeSave = resolveTargetIds(controller, overrideTargetIds)
+        if (idsBeforeSave.isEmpty()) return false
+        val targetIds = saveTypedValues(controller, idsBeforeSave)
+        if (!copySelectedNodes(controller, targetIds.toSet())) return false
         val slide = controller.activeSlide() ?: return false
-        val targetIds = resolveTargetIds(controller, overrideTargetIds)
-        if (targetIds.isEmpty()) return false
         val label = if (targetIds.size == 1) "Cut ${controller.displayNameOf(targetIds.first())}" else "Cut ${targetIds.size} elements"
         val ok = controller.applyMutation(label, useActiveGesture = false) { doc ->
             targetIds.fold(doc) { acc, id ->
@@ -250,6 +263,7 @@ internal object DocumentElementAuthoringOps {
         val clipboard = clipboardFor(controller) ?: return false
         val slide = controller.activeSlide() ?: return false
         if (!takesElements(slide)) return false
+        saveTypedValues(controller)
         val prevCount = clipboard.pasteCountsBySlideId[slide.id] ?: 0
         val nextCount = prevCount + 1
         val sameSlide = clipboard.sourceSlideId == slide.id
@@ -289,9 +303,9 @@ internal object DocumentElementAuthoringOps {
     ): Boolean {
         if (controller.store.isReadOnly) return false
         val slide = controller.activeSlide() ?: return false
-        val targetIds = resolveTargetIds(controller, overrideTargetIds)
-        if (targetIds.isEmpty()) return false
-        saveTypedValues(controller)
+        val idsBeforeSave = resolveTargetIds(controller, overrideTargetIds)
+        if (idsBeforeSave.isEmpty()) return false
+        val targetIds = saveTypedValues(controller, idsBeforeSave)
         val label = if (targetIds.size == 1) "Delete ${controller.displayNameOf(targetIds.first())}" else "Delete ${targetIds.size} elements"
         val ok = controller.applyMutation(label, useActiveGesture = false) { doc ->
             targetIds.fold(doc) { acc, id ->
@@ -309,9 +323,9 @@ internal object DocumentElementAuthoringOps {
     ): Boolean {
         if (controller.store.isReadOnly) return false
         val slide = controller.activeSlide() ?: return false
-        val targetIds = resolveTargetIds(controller, overrideTargetIds)
-        if (targetIds.isEmpty()) return false
-        saveTypedValues(controller)
+        val idsBeforeSave = resolveTargetIds(controller, overrideTargetIds)
+        if (idsBeforeSave.isEmpty()) return false
+        val targetIds = saveTypedValues(controller, idsBeforeSave)
         var createdIds: List<String> = emptyList()
         val label = if (targetIds.size == 1) "Duplicate ${controller.displayNameOf(targetIds.first())}" else "Duplicate ${targetIds.size} elements"
         val ok = controller.applyMutation(label, useActiveGesture = false) { doc ->
@@ -354,6 +368,7 @@ internal object DocumentElementAuthoringOps {
         } else {
             null
         }
+        saveTypedValues(controller)
         var createdId: String? = null
         val label = when (kind) {
             InsertElementKind.Text -> "Insert text"
@@ -432,9 +447,8 @@ internal object DocumentElementAuthoringOps {
         overrideTargetIds: Set<String>? = null,
     ): Boolean {
         if (!canBringSelectedNodesForward(controller, overrideTargetIds)) return false
-        saveTypedValues(controller)
+        val targetSet = saveTypedValues(controller, resolveTargetIds(controller, overrideTargetIds)).toSet()
         val slide = controller.activeSlide() ?: return false
-        val targetSet = resolveTargetIds(controller, overrideTargetIds).toSet()
         return controller.applyMutation("Bring forward", useActiveGesture = false) { doc ->
             DeckStructureEdits.bringNodesForward(doc, slide.id, targetSet) { isShown(controller, it) }
         }
@@ -446,9 +460,8 @@ internal object DocumentElementAuthoringOps {
         overrideTargetIds: Set<String>? = null,
     ): Boolean {
         if (!canSendSelectedNodesBackward(controller, overrideTargetIds)) return false
-        saveTypedValues(controller)
+        val targetSet = saveTypedValues(controller, resolveTargetIds(controller, overrideTargetIds)).toSet()
         val slide = controller.activeSlide() ?: return false
-        val targetSet = resolveTargetIds(controller, overrideTargetIds).toSet()
         return controller.applyMutation("Send backward", useActiveGesture = false) { doc ->
             DeckStructureEdits.sendNodesBackward(doc, slide.id, targetSet) { isShown(controller, it) }
         }
@@ -460,9 +473,8 @@ internal object DocumentElementAuthoringOps {
         overrideTargetIds: Set<String>? = null,
     ): Boolean {
         if (!canBringSelectedNodesToFront(controller, overrideTargetIds)) return false
-        saveTypedValues(controller)
+        val targetSet = saveTypedValues(controller, resolveTargetIds(controller, overrideTargetIds)).toSet()
         val slide = controller.activeSlide() ?: return false
-        val targetSet = resolveTargetIds(controller, overrideTargetIds).toSet()
         return controller.applyMutation("Bring to front", useActiveGesture = false) { doc ->
             DeckStructureEdits.bringNodesToFront(doc, slide.id, targetSet)
         }
@@ -474,9 +486,8 @@ internal object DocumentElementAuthoringOps {
         overrideTargetIds: Set<String>? = null,
     ): Boolean {
         if (!canSendSelectedNodesToBack(controller, overrideTargetIds)) return false
-        saveTypedValues(controller)
+        val targetSet = saveTypedValues(controller, resolveTargetIds(controller, overrideTargetIds)).toSet()
         val slide = controller.activeSlide() ?: return false
-        val targetSet = resolveTargetIds(controller, overrideTargetIds).toSet()
         return controller.applyMutation("Send to back", useActiveGesture = false) { doc ->
             DeckStructureEdits.sendNodesToBack(doc, slide.id, targetSet)
         }
