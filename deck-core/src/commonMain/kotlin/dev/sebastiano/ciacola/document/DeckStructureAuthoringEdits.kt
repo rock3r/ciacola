@@ -176,7 +176,7 @@ internal object DeckStructureAuthoringEdits {
                 val out = ArrayList<NodeSpec>(nodes.size)
                 for (n in nodes) {
                     if (n.id in copiedRootIds) {
-                        val sanitized = sanitizeClonedBuilds(n, combinedIdMap, validExternalIds = usedIds)
+                        val sanitized = sanitizeClonedBuilds(n, combinedIdMap, validExternalIds = usedIds, startsAfterOthers = true)
                         if (sanitized != null) {
                             createdIds += sanitized.id
                             out += sanitized
@@ -267,6 +267,7 @@ internal object DeckStructureAuthoringEdits {
         offsetX: Double,
         offsetY: Double,
         targetStagePoint: Pair<Double, Double>?,
+        sourceSlideId: String,
     ): Pair<DeckDocument, List<String>> {
         if (nodes.isEmpty()) return document to emptyList()
         val createdIds = ArrayList<String>(nodes.size)
@@ -298,7 +299,12 @@ internal object DeckStructureAuthoringEdits {
             val pasted = clonedRaw.mapNotNull { cloned ->
                 val shifted = offsetNodeFrame(cloned, dx, dy)
                 val clampedBuilds = clampBuildsToBeatRange(shifted, maxBeat)
-                val sanitized = sanitizeClonedBuilds(clampedBuilds, combinedIdMap, validExternalIds = usedIds)
+                val sanitized = sanitizeClonedBuilds(
+                    clampedBuilds,
+                    combinedIdMap,
+                    validExternalIds = usedIds,
+                    startsAfterOthers = sourceSlideId == slideId,
+                )
                 if (sanitized != null) createdIds += sanitized.id
                 sanitized
             }
@@ -496,10 +502,16 @@ internal object DeckStructureAuthoringEdits {
         )
     }
 
+    /**
+     * Points the references of a copied [node] at the copies in [idMap]. With [startsAfterOthers] a build
+     * may also start after an element that was not copied. On another slide it may not: an element there
+     * with the same id is a different one.
+     */
     private fun sanitizeClonedBuilds(
         node: NodeSpec,
         idMap: Map<String, String>,
         validExternalIds: Set<String>,
+        startsAfterOthers: Boolean,
     ): NodeSpec? {
         fun remapAfter(after: String?): String? {
             if (after == null) return null
@@ -508,10 +520,10 @@ internal object DeckStructureAuthoringEdits {
             val buildSuffix = if (hash >= 0) after.substring(hash) else ""
             val mapped = idMap[targetNode]
             if (mapped != null) return "$mapped$buildSuffix"
-            return if (targetNode in validExternalIds) after else null
+            return if (startsAfterOthers && targetNode in validExternalIds) after else null
         }
 
-        val cleanedChildren = node.children.mapNotNull { sanitizeClonedBuilds(it, idMap, validExternalIds) }
+        val cleanedChildren = node.children.mapNotNull { sanitizeClonedBuilds(it, idMap, validExternalIds, startsAfterOthers) }
         val remappedBuilds = node.builds.map { b ->
             val linked = b.withAfter(remapAfter(b.after)).remapChildStaggerIds(idMap)
             // A change build can set a connector end, a mark's text or a particle target on a later step.

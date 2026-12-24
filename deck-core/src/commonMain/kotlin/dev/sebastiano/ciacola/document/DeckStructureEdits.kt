@@ -486,7 +486,8 @@ object DeckStructureEdits {
 
     /**
      * Pastes [nodes] onto [slideId], assigning fresh unique IDs and offsetting frames by
-     * `(offsetX, offsetY)` (or centering the group at [targetStagePoint] when provided).
+     * `(offsetX, offsetY)` (or centering the group at [targetStagePoint] when provided). [sourceSlideId]
+     * is the slide they were copied from. On another slide, their builds start only after each other.
      */
     fun insertCopiedNodes(
         document: DeckDocument,
@@ -495,8 +496,9 @@ object DeckStructureEdits {
         offsetX: Double = 0.0,
         offsetY: Double = 0.0,
         targetStagePoint: Pair<Double, Double>? = null,
+        sourceSlideId: String = slideId,
     ): Pair<DeckDocument, List<String>> =
-        DeckStructureAuthoringEdits.insertCopiedNodes(document, slideId, nodes, offsetX, offsetY, targetStagePoint)
+        DeckStructureAuthoringEdits.insertCopiedNodes(document, slideId, nodes, offsetX, offsetY, targetStagePoint, sourceSlideId)
 
     /**
      * Inserts a clean new slide after [afterSlideId] (or at the end when `null`), returning
