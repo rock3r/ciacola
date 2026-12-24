@@ -18,19 +18,25 @@ import dev.bnorm.storyboard.easel.Easel
 import dev.bnorm.storyboard.easel.rememberAnimatic
 import dev.sebastiano.ciacola.buildFoundationTestStoryboard
 import dev.sebastiano.ciacola.createLoadedTestDeckStore
+import dev.sebastiano.ciacola.document.TransitionSpec
+import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.document.render.DocumentKeyboardCaptureController
 import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
+import dev.sebastiano.ciacola.timeline.StagePreview
+import dev.sebastiano.ciacola.timeline.StageTransitionPreview
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-/** What the author left open in Edit does not reach the audience: a half-played animation, or an entered specimen. */
+/** What the author left open in Edit does not reach the audience: a half-played animation, an entered specimen, or the preview of a pick. */
 @OptIn(ExperimentalTestApi::class)
 class PresentStartsCleanTest {
     private val store = createLoadedTestDeckStore()
@@ -94,16 +100,51 @@ class PresentStartsCleanTest {
         assertTrue(animatic.activeFraction > before, "it plays on: $before, then ${animatic.activeFraction}")
     }
 
+    private fun workspace(capture: DocumentKeyboardCaptureController = DocumentKeyboardCaptureController()) = StudioWorkspaceController(
+        store = store,
+        timelineController = timeline,
+        elementController = DocumentElementInspectorController(store = store),
+        themeController = DocumentThemeInspectorController(store = store),
+        lintController = DocumentDeckLintController(store = store),
+        keyboardController = capture,
+    )
+
     private fun workspaceWithEnteredSpecimen(capture: DocumentKeyboardCaptureController): StudioWorkspaceController {
         capture.enterInteractive("s1", "keys")
-        return StudioWorkspaceController(
-            store = store,
-            timelineController = timeline,
-            elementController = DocumentElementInspectorController(store = store),
-            themeController = DocumentThemeInspectorController(store = store),
-            lintController = DocumentDeckLintController(store = store),
-            keyboardController = capture,
+        return workspace(capture)
+    }
+
+    private fun preview(): StagePreview =
+        StageTransitionPreview("s1", "s2", TransitionSpec(type = TransitionType.Push), sweepMs = 3000, once = true)
+
+    @Test
+    fun theAnimationOfAPickDoesNotCoverTheSlideInAnotherMode() {
+        val ways = mapOf<String, (StudioWorkspaceController) -> Unit>(
+            "Present" to { it.switchMode(StudioMode.Present) },
+            "Present from the presenter view" to { it.markPresentMode() },
+            "full screen" to { it.syncFullscreenPresenting(true) },
+            "Review" to { it.switchMode(StudioMode.Review) },
         )
+        for ((name, start) in ways) {
+            val workspace = workspace()
+            timeline.stagePreview = preview()
+            workspace.switchMode(StudioMode.Edit)
+            assertNotNull(timeline.stagePreview, "Edit is on already")
+            start(workspace)
+            assertNull(timeline.stagePreview, name)
+        }
+    }
+
+    @Test
+    fun undoAndRedoStopTheAnimationOfAPick() {
+        val workspace = workspace()
+        store.edit("Rename") { it.copy(title = "Another title") }
+        timeline.stagePreview = preview()
+        assertTrue(workspace.undo())
+        assertNull(timeline.stagePreview, "undo")
+        timeline.stagePreview = preview()
+        assertTrue(workspace.redo())
+        assertNull(timeline.stagePreview, "redo")
     }
 
     @Test
