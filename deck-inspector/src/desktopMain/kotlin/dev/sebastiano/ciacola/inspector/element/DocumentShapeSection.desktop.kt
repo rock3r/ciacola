@@ -208,6 +208,40 @@ internal fun withStrokeEdit(
     return result
 }
 
+/**
+ * Removes the stroke of each shape in [at], in one undo step. A later build that changes only the
+ * width or the cap of that stroke loses it too: without a colour it is no stroke, and the store
+ * refuses it. A later build with a colour of its own keeps its stroke.
+ */
+internal fun DocumentElementInspectorController.clearShapeStroke(
+    label: String,
+    at: NodeEditTarget?,
+    useActiveGesture: Boolean = false,
+): Boolean {
+    if (at == null || at.nodeIds.isEmpty()) return false
+    return applyMutation(label, useActiveGesture) { doc ->
+        val slide = doc.slides.firstOrNull { it.id == at.slideId }
+        at.nodeIds.fold(doc) { acc, id ->
+            val anchorBeats = slide?.let { JsonMergePatch.referencedNodeAnchorBeats(it, id) }.orEmpty()
+            DocumentThemeResolver.updateNodeInSlide(acc, at.slideId, id) { node ->
+                if (node.shape == null) node else withoutStroke(node, at, anchorBeats)
+            }
+        }
+    }
+}
+
+private fun withoutStroke(node: NodeSpec, at: NodeEditTarget, anchorBeats: Set<Int>): NodeSpec {
+    val clear = JsonMergePatch.nestedPatch(listOf("shape", "stroke"), JsonNull)
+    if (at.allBuilds) return JsonMergePatch.applyToAllBeats(node, clear, anchorBeats)
+    val cleared = JsonMergePatch.applyEditAtBeat(node, at.beat, clear, anchorBeats)
+    return buildBeats(node).filter { it > at.beat }.fold(cleared) { result, beat ->
+        // Read as JSON: a stroke without a colour does not decode.
+        val shape = JsonMergePatch.resolveNodeJsonAtBeat(result, beat)["shape"] as? JsonObject
+        val stroke = shape?.get("stroke") as? JsonObject
+        if (stroke == null || "color" in stroke) result else JsonMergePatch.applyEditAtBeat(result, beat, clear, anchorBeats)
+    }
+}
+
 /** The base (beat 0) and every beat on which a build changes [node]. */
 internal fun buildBeats(node: NodeSpec): List<Int> =
     (listOf(0) + node.builds.filterIsInstance<Build.Change>().map { it.beat }).distinct().sorted()

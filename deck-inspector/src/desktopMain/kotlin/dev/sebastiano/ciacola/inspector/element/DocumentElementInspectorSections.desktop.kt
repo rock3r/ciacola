@@ -521,15 +521,20 @@ internal fun DocumentFillStrokeSurfaceSection(
                 modified = patched("shape", "stroke"),
                 onChanged = { c, inGesture ->
                     // A line without a stroke shows the default one: picking its colour adds no change.
-                    val value = c?.let { buildJsonObject { put("color", it); put("width", (stroke?.width ?: 2.0).coerceAtLeast(0.0)) } } ?: JsonNull
-                    controller.applyPatchAtCurrentBeat(
-                        "Edit stroke",
-                        JsonMergePatch.nestedPatch(listOf("shape", "stroke"), value),
-                        useActiveGesture = inGesture,
-                        at = controller.choiceTarget(c) { it.shape?.effectiveStroke?.color },
-                    )
+                    val at = controller.choiceTarget(c) { it.shape?.effectiveStroke?.color }
+                    if (c == null) {
+                        controller.clearShapeStroke("Edit stroke", at, useActiveGesture = inGesture)
+                    } else {
+                        val value = buildJsonObject { put("color", c); put("width", (stroke?.width ?: 2.0).coerceAtLeast(0.0)) }
+                        controller.applyPatchAtCurrentBeat(
+                            "Edit stroke",
+                            JsonMergePatch.nestedPatch(listOf("shape", "stroke"), value),
+                            useActiveGesture = inGesture,
+                            at = at,
+                        )
+                    }
                 },
-                onReset = { controller.resetPropertyAtCurrentBeat("Reset stroke", listOf("shape", "stroke")) },
+                onReset = { controller.clearShapeStroke("Reset stroke", controller.nodeEditTarget(controller.targetsFor(null))) },
                 allowClear = !isLine,
             )
             if (stroke != null) {
