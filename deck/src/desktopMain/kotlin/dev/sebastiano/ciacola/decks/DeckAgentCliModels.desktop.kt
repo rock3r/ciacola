@@ -25,6 +25,10 @@ internal data class ExportedBeatSpan(
     val span: BeatExportSpan,
 )
 
+/**
+ * The deck to export and the slides that play, in order. Slides that do not play stay in the document,
+ * marked as skipped: a reprise or a zoom node can draw a slide that is skipped or outside the range.
+ */
 internal fun prepareExportDocumentInternal(
     source: DeckDocument,
     slideRanges1Based: List<IntRange>?,
@@ -32,7 +36,7 @@ internal fun prepareExportDocumentInternal(
     val nonSkipped = source.slides.filterNot { it.skipped }
     if (slideRanges1Based == null) {
         return DeckAgentCli.PreparedExport(
-            document = source.copy(slides = nonSkipped),
+            document = source,
             slides = nonSkipped.mapIndexed { idx, slide -> DeckAgentCli.IndexedSlide(idx + 1, slide) },
         )
     }
@@ -74,8 +78,10 @@ internal fun prepareExportDocumentInternal(
         patchedSlides += adjusted
         indexedSlides += DeckAgentCli.IndexedSlide(origIdx + 1, adjusted)
     }
+    val playedIds = patchedSlides.mapTo(HashSet()) { it.id }
+    val unplayedSlides = source.slides.filterNot { it.id in playedIds }.map { it.copy(skipped = true) }
     return DeckAgentCli.PreparedExport(
-        document = source.copy(slides = patchedSlides),
+        document = source.copy(slides = patchedSlides + unplayedSlides),
         slides = indexedSlides,
     )
 }
@@ -86,7 +92,7 @@ internal fun exportHoldDurationInternal(
     intraSlideHoldMs: Long = 1_000L,
     slideChangeHoldMs: Long = 2_000L,
 ): Duration {
-    val slide = document.slides.getOrNull(index.sceneIndex) ?: return slideChangeHoldMs.milliseconds
+    val slide = document.slides.filterNot { it.skipped }.getOrNull(index.sceneIndex) ?: return slideChangeHoldMs.milliseconds
     val beat = slide.beats.getOrNull(index.frameIndex)
     beat?.autoAdvanceMs?.let { return it.toLong().coerceAtLeast(0L).milliseconds }
     val lastBeatIdx = slide.beats.lastIndex.coerceAtLeast(0)

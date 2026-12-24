@@ -364,13 +364,13 @@ class DeckAgentCliIntegrationTest {
         )
 
         val contiguous = DeckAgentCli.prepareExportDocument(doc, listOf(1..2))
-        assertEquals(listOf("s1", "s2"), contiguous.document.slides.map { it.id })
+        assertEquals(listOf("s1", "s2"), contiguous.document.slides.filterNot { it.skipped }.map { it.id })
         assertEquals(listOf(1, 2), contiguous.slides.map { it.originalSlideNumber1Based })
         assertEquals(0, contiguous.document.slides[0].beats.single().autoAdvanceMs)
         assertEquals(TransitionType.Dissolve, contiguous.document.slides[0].transition?.type)
 
         val nonContiguous = DeckAgentCli.prepareExportDocument(doc, listOf(1..1, 3..3))
-        assertEquals(listOf("s1", "s3"), nonContiguous.document.slides.map { it.id })
+        assertEquals(listOf("s1", "s3"), nonContiguous.document.slides.filterNot { it.skipped }.map { it.id })
         assertEquals(listOf(1, 3), nonContiguous.slides.map { it.originalSlideNumber1Based })
         assertNull(
             nonContiguous.document.slides[0].beats.single().autoAdvanceMs,
