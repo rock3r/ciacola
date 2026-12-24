@@ -25,10 +25,12 @@ data class LintSlideGroup(
     val slideId: String,
     val slideTitle: String,
     val issues: List<DocumentLintIssue>,
+    /** The number that the timeline shows for the slide, from 1; `null` for a skipped slide, which has none. */
+    val slideNumber: Int? = slideIndex + 1,
 ) {
     val headerText: String
         get() = buildString {
-            append("Slide ${slideIndex + 1}")
+            append(slideNumber?.let { "Slide $it" } ?: "Skipped slide")
             if (slideTitle.isNotBlank()) append(" · \u201C$slideTitle\u201D")
             append(" · ${issues.size} ${if (issues.size == 1) "issue" else "issues"}")
         }
@@ -55,8 +57,9 @@ internal fun List<DocumentLintIssue>.atCurrentPositions(document: DeckDocument):
 }
 
 /** Groups [issues] by slide in the order of [document], keeping each slide's issues errors-first. */
-fun groupLintIssuesBySlide(issues: List<DocumentLintIssue>, document: DeckDocument?): List<LintSlideGroup> =
-    (if (document == null) issues else issues.atCurrentPositions(document))
+fun groupLintIssuesBySlide(issues: List<DocumentLintIssue>, document: DeckDocument?): List<LintSlideGroup> {
+    val playing = document?.slides.orEmpty().filterNot { it.skipped }.withIndex().associate { (index, slide) -> slide.id to index + 1 }
+    return (if (document == null) issues else issues.atCurrentPositions(document))
         .groupBy { it.slideIndex to it.slideId }
         .entries
         .sortedBy { it.key.first }
@@ -67,8 +70,10 @@ fun groupLintIssuesBySlide(issues: List<DocumentLintIssue>, document: DeckDocume
                 slideId = key.second,
                 slideTitle = lintSlideTitle(slide),
                 issues = list.sortedWith(compareBy({ it.severity.ordinal }, { it.beatIndex }, { it.id })),
+                slideNumber = if (slide == null) key.first + 1 else playing[slide.id],
             )
         }
+}
 
 /**
  * One row of the Issues list. The sentence, the fix and the hidden state are worked out once per
