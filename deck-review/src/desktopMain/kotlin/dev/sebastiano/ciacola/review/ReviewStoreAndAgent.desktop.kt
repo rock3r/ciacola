@@ -66,6 +66,9 @@ class ReviewCommentStore(
 
     val comments = SnapshotStateList<SlideReviewComment>()
     val trashedComments = SnapshotStateList<SlideReviewComment>()
+
+    /** Where each of [trashedComments] was when it was discarded. Guarded by [trashLock]. */
+    private val discardedFrom = mutableMapOf<String, DiscardedFrom>()
     var config by mutableStateOf(ReviewConfig())
         private set
 
@@ -784,6 +787,12 @@ class ReviewCommentStore(
     suspend fun deleteCommentAsync(commentId: String) {
         inQueueTransactionOrNotify(discardFailedNotice()) {
             val target = comments.firstOrNull { it.id == commentId }
+            // Comments discarded earlier count too: they can come back first.
+            val discardedBefore = synchronized(trashLock) { discardedFrom.filterValues { commentId !in it.idsBefore }.keys.toSet() }
+            val from = DiscardedFrom(
+                idsBefore = discardedBefore + comments.takeWhile { it.id != commentId }.map { it.id },
+                claim = ReviewClaims.read(claimsFile) {}.firstOrNull { it.id == commentId },
+            )
             persistCommentsInternal(
                 updated = comments.filterNot { it.id == commentId },
                 failureNotice = discardFailedNotice(),
@@ -794,6 +803,8 @@ class ReviewCommentStore(
                         while (trashedComments.size > 20) {
                             trashedComments.removeAt(0)
                         }
+                        discardedFrom[target.id] = from
+                        discardedFrom.keys.retainAll(trashedComments.mapTo(mutableSetOf()) { it.id })
                     }
                 },
             )
@@ -801,29 +812,8 @@ class ReviewCommentStore(
     }
 
     suspend fun restoreComment(commentId: String): Boolean = inQueueTransactionOrNotify(restoreFailedNotice()) {
-        val idx = synchronized(trashLock) { trashedComments.indexOfFirst { it.id == commentId } }
-        if (idx < 0) {
-            false
-        } else {
-            val item = synchronized(trashLock) { trashedComments.getOrNull(idx) }
-            if (item == null) {
-                false
-            } else {
-                val nextComments = if (comments.none { it.id == item.id }) {
-                    comments.toList() + item
-                } else {
-                    comments.toList()
-                }
-                persistCommentsInternal(
-                    updated = nextComments,
-                    failureNotice = restoreFailedNotice(),
-                    trashedUpdate = {
-                        val currentIdx = trashedComments.indexOfFirst { it.id == item.id }
-                        if (currentIdx >= 0) trashedComments.removeAt(currentIdx)
-                    },
-                )
-            }
-        }
+        val item = synchronized(trashLock) { trashedComments.firstOrNull { it.id == commentId } }
+        item != null && restoreInternal(item)
     } ?: false
 
     fun restoreLastDeleted() {
@@ -834,24 +824,23 @@ class ReviewCommentStore(
 
     suspend fun restoreLastDeletedAsync(): SlideReviewComment? = inQueueTransactionOrNotify(restoreFailedNotice()) {
         val last = synchronized(trashLock) { trashedComments.lastOrNull() }
-        if (last == null) {
-            null
-        } else {
-            val nextComments = if (comments.none { it.id == last.id }) {
-                comments.toList() + last
-            } else {
-                comments.toList()
-            }
-            val saved = persistCommentsInternal(
-                updated = nextComments,
-                failureNotice = restoreFailedNotice(),
-                trashedUpdate = {
-                    val idx = trashedComments.indexOfLast { it.id == last.id }
-                    if (idx >= 0) trashedComments.removeAt(idx)
-                },
-            )
-            last.takeIf { saved }
+        last?.takeIf { restoreInternal(it) }
+    }
+
+    /** Puts [item] back where it was in the list, and back with the agent that had it. */
+    private fun restoreInternal(item: SlideReviewComment): Boolean {
+        val from = synchronized(trashLock) { discardedFrom[item.id] }
+        val restored = comments.toMutableList()
+        if (restored.none { it.id == item.id }) {
+            val index = if (from == null) restored.size else restored.indexOfLast { it.id in from.idsBefore } + 1
+            restored.add(index, item)
         }
+        return persistCommentsInternal(
+            updated = restored,
+            failureNotice = restoreFailedNotice(),
+            restoredClaim = from?.claim,
+            trashedUpdate = { trashedComments.removeAll { it.id == item.id } },
+        )
     }
 
     fun dismissTrashItem(commentId: String) {

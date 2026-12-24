@@ -149,6 +149,9 @@ internal fun ReviewCommentStore.reloadClaimsInternal(): Boolean {
     return true
 }
 
+/** What a discarded comment leaves behind for Undo: the comments before it, and the claim of the agent that had it. */
+internal class DiscardedFrom(val idsBefore: Set<String>, val claim: ReviewClaim?)
+
 /**
  * Drops [ids] from the claims sidecar. Must be called inside an active queue transaction.
  *
@@ -289,11 +292,15 @@ internal fun ReviewCommentStore.reloadFromDiskInternal(): Boolean {
  * Returns whether the write reached disk. When it did not, nothing changes: not the comments, not
  * the claims and not the trash. The author sees [failureNotice], which every caller has to give so
  * that a failed write is never silent.
+ *
+ * [releasedClaimIds] are the claims of comments that leave the queue, and [restoredClaim] is the claim
+ * of a comment that comes back to it. A call uses one of the two.
  */
 internal fun ReviewCommentStore.persistCommentsInternal(
     updated: List<SlideReviewComment>,
     failureNotice: Pair<String, String>,
     releasedClaimIds: Collection<String> = emptyList(),
+    restoredClaim: ReviewClaim? = null,
     trashedUpdate: (() -> Unit)? = null,
 ): Boolean {
     val believed = comments.toList()
@@ -314,6 +321,8 @@ internal fun ReviewCommentStore.persistCommentsInternal(
             }
         }
         val merged = mergeOntoDisk(onDisk = onDisk, believed = believed, updated = updated)
+        // Before the queue is on disk: without its claim, the next wait would hand the comment out again.
+        if (restoredClaim != null) ReviewClaims.write(claimsFile, ReviewClaims.read(claimsFile) {} + restoredClaim)
         ReviewQueueFile.writeAtomically(commentsFile, json.encodeToString(merged) + "\n")
         committed = merged
         // Inside the lock: taken afterwards, a verdict committed in between would be recorded
@@ -321,6 +330,7 @@ internal fun ReviewCommentStore.persistCommentsInternal(
         lastObservedStat = TargetFileStat.readOrNull(commentsFile)
     }.isSuccess
     if (!written) {
+        if (restoredClaim != null) runCatching { releaseClaimsInternal(listOf(restoredClaim.id)) }
         postNotice(kind = ReviewNoticeKind.Failed, text = failureNotice, autoDismissMillis = STICKY_NOTICE_MILLIS)
         return false
     }
@@ -328,7 +338,12 @@ internal fun ReviewCommentStore.persistCommentsInternal(
     // file would make it look unclaimed to the next wait. The comments are saved by now, so a
     // claims file that cannot be written must not undo them.
     val updatedClaimedIds = try {
-        releaseClaimsInternal(releasedClaimIds)
+        if (restoredClaim != null) {
+            lastClaimsStat = TargetFileStat.readOrNull(claimsFile)
+            ReviewClaims.readIds(claimsFile) {}.sorted()
+        } else {
+            releaseClaimsInternal(releasedClaimIds)
+        }
     } catch (e: IOException) {
         ReviewQueueLog.claimsNotReleased(releasedClaimIds, e)
         null

@@ -199,9 +199,13 @@ fun mergeOntoDisk(
         result.add(changed[existing.id] ?: existing)
         seen.add(existing.id)
     }
-    // Anything this writer added that disk has not seen yet keeps the order it was added in.
-    for (item in updated) {
-        if (item.id !in seen && item.id !in deleted) result.add(item)
+    // Anything this writer added that disk has not seen yet goes before the comment that follows it in
+    // this writer's list, as a restored comment does. A new comment has none, and goes to the end.
+    updated.forEachIndexed { i, item ->
+        if (item.id in seen) return@forEachIndexed
+        val next = updated.drop(i + 1).firstOrNull { it.id in seen }
+        val index = result.indexOfFirst { it.id == next?.id }
+        result.add(if (index >= 0) index else result.size, item)
     }
     return result
 }
