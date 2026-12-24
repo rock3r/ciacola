@@ -102,7 +102,7 @@ class ReviewCommentPlacementTest {
         slideId = slideId,
     )
 
-    private fun openComposer() {
+    private fun openComposer(initialNote: String? = null) {
         coordinator.pendingSelection = PendingReviewSelection(
             stageX = 100f,
             stageY = 100f,
@@ -111,6 +111,7 @@ class ReviewCommentPlacementTest {
             sceneHeader = "",
             stageFormatSize = IntSize(1920, 1080),
             capturedBitmap = null,
+            initialNote = initialNote,
         )
     }
 
@@ -327,6 +328,37 @@ class ReviewCommentPlacementTest {
 
         assertEquals("second", store.comments.single().note)
         assertEquals("first", coordinator.composerDraftText, "the note that was not saved is still there")
+    }
+
+    @Test
+    fun aFindingOpenedInTheComposerDoesNotReplaceAnUnsentDraft() = runComposeUiTest {
+        val store = openStore("talk")
+        setContent { ReviewedDeck(store, listOf("intro", "end")) }
+        waitForIdle()
+        runOnIdle { openComposer() }
+        waitForIdle()
+        onNodeWithTag("ciacola-review-note-input").performTextInput("my note")
+        waitForIdle()
+        runOnIdle { coordinator.dismissActivePopups() }
+        waitForIdle()
+
+        // What an Alt-click on "Send to Review" does.
+        runOnIdle { openComposer(initialNote = "the finding") }
+        waitForIdle()
+        onNodeWithTag("ciacola-review-queue-button").performClick()
+        waitUntil(timeoutMillis = 10_000) { store.comments.size == 1 }
+        waitForIdle()
+
+        assertEquals("the finding", store.comments.single().note)
+        assertEquals("my note", coordinator.composerDraftText)
+        runOnIdle { openComposer() }
+        waitForIdle()
+        onNodeWithTag("ciacola-review-queue-button").performClick()
+        waitUntil(timeoutMillis = 10_000) { store.comments.size == 2 }
+        waitForIdle()
+
+        assertEquals(setOf("the finding", "my note"), store.comments.map { it.note }.toSet())
+        assertEquals("", coordinator.composerDraftText, "each note comes back once")
     }
 
     @Test
