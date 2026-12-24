@@ -436,7 +436,7 @@ class MultiSelectionArrangeTest {
         assertNull(GridPropertyEditor(c, NonUniformScaleYProperty, c.editTargets()).sharedValue())
 
         // Turning `Scale X/Y separately` off converts each node from its OWN scale.
-        c.applyPatchesToNodes("Uniform", c.editTargets().associate { it.id to scaleModePatch(it, separate = false) })
+        c.setScaleMode(c.editTargets().map { it.id }, separate = false)
         assertEquals(dev.sebastiano.ciacola.document.ScaleValue.Uniform(1.5), scaleOf("a"))
         assertEquals(dev.sebastiano.ciacola.document.ScaleValue.Uniform(1.5), scaleOf("b"))
     }

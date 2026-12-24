@@ -58,7 +58,6 @@ import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.jetbrains.jewel.foundation.theme.JewelTheme
@@ -562,7 +561,7 @@ private fun OriginAndScaleRow(
                 checked = nonUniform,
                 onCheckedChange = { separate ->
                     // Each node converts its OWN scale (never the primary's baked into all).
-                    controller.applyPatchesToNodes("Edit scale", targets.associate { it.id to scaleModePatch(it, separate) })
+                    controller.setScaleMode(targets.map { it.id }, separate)
                 },
                 enabled = LocalInspectorEnabled.current,
                 textStyle = inspectorBodyStyle(),
@@ -578,15 +577,79 @@ private fun OriginAndScaleRow(
     }
 }
 
-/** `Scale X/Y separately` toggle patch for one node, converting that node's own scale. */
-internal fun scaleModePatch(target: EditTarget, separate: Boolean): JsonObject {
-    val own = target.resolved.scale ?: ScaleValue.Identity
-    val next: JsonElement = if (separate) {
-        buildJsonObject { put("x", own.scaleX); put("y", own.scaleY) }
-    } else {
-        JsonPrimitive(own.scaleX)
+/**
+ * The `Scale X/Y separately` checkbox: stores the scale of each node in [ids] as two values, or as one.
+ * Each node and each build converts its own scale, so an element that grows still grows.
+ */
+internal fun DocumentElementInspectorController.setScaleMode(ids: List<String>, separate: Boolean): Boolean =
+    editScales(
+        "Edit scale",
+        ids.associateWith {
+            { own: ScaleValue? ->
+                if (separate) (own ?: ScaleValue.Identity).let { ScaleValue.NonUniform(it.scaleX, it.scaleY) } else own?.let { ScaleValue.Uniform(it.scaleX) }
+            }
+        },
+    )
+
+/**
+ * Changes the scale of each node in [edits], by its id, in one undo step. Each edit maps the scale
+ * the node has on a build (`null` when it sets none) to the scale it should have there: on this build,
+ * or on every build with **All builds**. [at] replaces the active slide, build and **All builds** choice.
+ */
+private fun DocumentElementInspectorController.editScales(
+    label: String,
+    edits: Map<String, (ScaleValue?) -> ScaleValue?>,
+    useActiveGesture: Boolean = false,
+    at: NodeEditTarget? = null,
+): Boolean {
+    if (edits.isEmpty()) return false
+    val target = at ?: nodeEditTarget(edits.keys.toList()) ?: return false
+    return applyMutation(label, useActiveGesture) { doc ->
+        val slide = doc.slides.firstOrNull { it.id == target.slideId }
+        edits.entries.fold(doc) { acc, (id, edit) ->
+            val anchorBeats = slide?.let { JsonMergePatch.referencedNodeAnchorBeats(it, id) }.orEmpty()
+            DocumentThemeResolver.updateNodeInSlide(acc, target.slideId, id) { node ->
+                withScaleEdit(node, target.beat.takeUnless { target.allBuilds }, edit, anchorBeats)
+            }
+        }
     }
-    return buildJsonObject { put("scale", next) }
+}
+
+/** Applies [edit] to the scale of [node] on [onlyBeat], or on every build when it is `null`. */
+private fun withScaleEdit(node: NodeSpec, onlyBeat: Int?, edit: (ScaleValue?) -> ScaleValue?, anchorBeats: Set<Int>): NodeSpec {
+    fun patch(was: NodeSpec, now: NodeSpec) = edit(was.scale)?.takeIf { it != now.scale }?.let(::scalePatch)
+    if (onlyBeat != null) {
+        val shown = JsonMergePatch.resolveNodeAtBeat(node, onlyBeat)
+        val patch = patch(shown, shown) ?: return node
+        val target = if (edit(shown.scale) is ScaleValue.Uniform) withBothScaleAxes(node, afterBeat = onlyBeat) else node
+        return JsonMergePatch.applyEditAtBeat(target, onlyBeat, patch, anchorBeats)
+    }
+    val wanted = node.eachBuildState().map { edit(it.scale) }
+    // The same scale on every build: no build has to set it any more.
+    wanted.distinct().singleOrNull()?.takeIf { wanted.size > 1 }?.let {
+        return JsonMergePatch.applyToAllBeats(node, scalePatch(it), anchorBeats)
+    }
+    val target = if (wanted.any { it is ScaleValue.Uniform }) withBothScaleAxes(node, afterBeat = 0) else node
+    return editEachBuild(target, anchorBeats) { was, now, _ -> patch(was, now) }
+}
+
+/**
+ * [node] with both axes written in each `change` after [afterBeat] that sets only one of them. Such a
+ * change takes the other axis from the build before it, which has none once its scale is one number.
+ */
+private fun withBothScaleAxes(node: NodeSpec, afterBeat: Int): NodeSpec = node.copy(
+    builds = node.builds.mapIndexed { index, build ->
+        if (build !is Build.Change || build.beat <= afterBeat || build.set["scale"] !is JsonObject) return@mapIndexed build
+        val scale = JsonMergePatch.resolveNodeAfterBuild(node, index).scale ?: return@mapIndexed build
+        build.copy(set = JsonObject(build.set + scalePatch(scale)))
+    },
+)
+
+private fun scalePatch(scale: ScaleValue): JsonObject = buildJsonObject {
+    when (scale) {
+        is ScaleValue.Uniform -> put("scale", scale.value)
+        is ScaleValue.NonUniform -> put("scale", buildJsonObject { put("x", scale.x); put("y", scale.y) })
+    }
 }
 
 private fun nonUniformScaleProperty(isX: Boolean) = GridProperty(
@@ -601,18 +664,19 @@ private fun nonUniformScaleProperty(isX: Boolean) = GridProperty(
     range = 5.0..1000.0,
     read = { _, t -> (t.resolved.scale ?: ScaleValue.Identity).let { if (isX) it.scaleX else it.scaleY } * 100.0 },
     write = { v -> buildJsonObject { put("scale", (v / 100.0).coerceIn(0.05, 10.0)) } },
-    // Editing SX keeps each node's own SY (and vice versa).
-    writeFor = { _, v, t -> nonUniformScalePatch(isX, v, t) },
+    // Editing SX keeps the SY that each node has on each build (and vice versa).
+    apply = { c, label, values, inGesture, at ->
+        val edits = values.mapValues { (_, percent) ->
+            val mine = (percent / 100.0).coerceIn(0.05, 10.0)
+            val edit = { own: ScaleValue? ->
+                val old = own ?: ScaleValue.Identity
+                if (isX) ScaleValue.NonUniform(mine, old.scaleY) else ScaleValue.NonUniform(old.scaleX, mine)
+            }
+            edit
+        }
+        c.editScales(label, edits, inGesture, at)
+    },
 )
-
-/** SX/SY edit for one node: the edited axis takes [percent], the other keeps the node's own value. */
-internal fun nonUniformScalePatch(isX: Boolean, percent: Double, target: EditTarget): JsonObject {
-    val own = target.resolved.scale ?: ScaleValue.Identity
-    val mine = (percent / 100.0).coerceIn(0.05, 10.0)
-    return buildJsonObject {
-        put("scale", buildJsonObject { put("x", if (isX) mine else own.scaleX); put("y", if (isX) own.scaleY else mine) })
-    }
-}
 
 internal val NonUniformScaleXProperty = nonUniformScaleProperty(isX = true)
 internal val NonUniformScaleYProperty = nonUniformScaleProperty(isX = false)
