@@ -27,7 +27,7 @@ Four canonical decks are included out of the box:
 
 Switch decks at any time using any of these:
 - **Launch flag:** `./gradlew :deck:run -Pciacola.deck=<deck-id>` (e.g. `shaders-quickie-2025`)
-- **App Bar switcher:** click the leftmost deck selector in the Studio top bar (`Open .deck.json…` loads any external deck file)
+- **App Bar switcher:** click the leftmost deck selector in the Studio top bar (`Open .deck.json…` loads any external deck file, and the next start opens that same file again)
 - **Menu bar / shortcuts:** **Deck** menu or `⌥⌘1`..`⌥⌘4` / `Ctrl+Alt+1`..`Ctrl+Alt+4` (up to `9` when additional `.deck.json` files are discovered in `-Dciacola.decks.dir=<path>`)
 
 ### Compose Hot Reload

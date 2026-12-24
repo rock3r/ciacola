@@ -2,7 +2,9 @@ package dev.sebastiano.ciacola.studio
 
 import dev.sebastiano.ciacola.DeckCatalog
 import dev.sebastiano.ciacola.DeckEntry
+import dev.sebastiano.ciacola.StudioLaunch
 import dev.sebastiano.ciacola.decks.AllDocumentDecks
+import dev.sebastiano.ciacola.decks.DeckSource
 import dev.sebastiano.ciacola.discoverEntries
 import dev.sebastiano.ciacola.document.CanonicalJson
 import dev.sebastiano.ciacola.document.DeckLoadState
@@ -21,7 +23,9 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -29,7 +33,10 @@ import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
-/** An open deck holds the lock on its file, so the same app must not open that file a second time. */
+/**
+ * An open deck holds the lock on its file, so the same app must not open that file a second time. The
+ * next start opens the file that was open last, also when it is outside the decks folder.
+ */
 @OptIn(ExperimentalPathApi::class)
 class OpenDeckChosenAgainTest {
     private val root: Path = Files.createTempDirectory("ciacola-open-again-")
@@ -173,6 +180,127 @@ class OpenDeckChosenAgainTest {
         assertEquals(listed + DeckCatalog.FOUNDATION_ID, listAfterOpening(copy, linkedCopy).map { it.id })
     }
 
+    private val storyboardDir = root.resolve(".storyboard")
+    private val elsewhere: Path = Files.createDirectories(root.resolve("elsewhere"))
+
+    private fun catalog() = DeckCatalog.discoverEntries(decksDir, forceRefresh = true)
+
+    /** A deck file outside the decks folder. Its title tells it apart from a folder deck with the same id. */
+    private fun writeOutside(name: String, id: String = name): Path {
+        val file = elsewhere.resolve("$name.deck.json")
+        Files.writeString(file, CanonicalJson.print(loadFoundationTestDocument().copy(id = id, title = OUTSIDE_TITLE)))
+        return file
+    }
+
+    /** What Studio saves once the deck in [file], from Open…, has loaded. */
+    private fun rememberOpened(file: Path): DeckEntry =
+        assertNotNull(externalDeckEntryFor(file)).also { persistActiveDeck(storyboardDir, it, catalog()) }
+
+    /** The deck that the next start opens. [listed] gets the decks that the deck list shows after the catalog. */
+    private fun nextStart(deckProperty: String? = null, listed: MutableList<DeckEntry> = mutableListOf()) =
+        open(resolveInitialDeck(storyboardDir, deckProperty, catalog(), listed, decksDir.toString()))
+
+    private fun fileOf(session: ActiveDeckSession) = assertIs<DeckSource.File>(session.source).file
+
+    @Test
+    fun theNextStartOpensTheExternalFileAgain() {
+        writeDeck("first")
+        val file = writeOutside("guest")
+        val chosen = rememberOpened(file)
+
+        val listed = mutableListOf<DeckEntry>()
+        val session = nextStart(listed = listed)
+        assertEquals(file, fileOf(session))
+        assertEquals(DeckLoadState.Loaded, session.store.load)
+        assertFalse(session.store.isReadOnly)
+        assertEquals(listOf(chosen.externalFilePath), listed.map { it.externalFilePath }, "the deck list shows it, as after Open…")
+
+        assertEquals("first", nextStart(deckProperty = "first").entry.id, "-Dciacola.deck comes first")
+    }
+
+    @Test
+    fun theNextStartOpensACopyAndNotTheFolderDeckWithItsId() {
+        writeDeck("talk")
+        val copy = writeOutside("talk")
+        rememberOpened(copy)
+
+        val listed = mutableListOf<DeckEntry>()
+        val session = nextStart(listed = listed)
+        assertEquals(copy, fileOf(session))
+        assertEquals(OUTSIDE_TITLE, session.store.document.title)
+        val rows = mergeDiscoveredAndExternalDecks(catalog(), listed)
+        assertEquals(2, rows.count { it.id == "talk" }, "the folder deck and the copy")
+        assertEquals(copy.toString(), rows[openDeckIndex(rows, session.entry)].externalFilePath)
+    }
+
+    @Test
+    fun aCatalogDeckReplacesTheRememberedFile() {
+        val folderFile = writeDeck("talk")
+        rememberOpened(writeOutside("talk"))
+        // A deck found in the folder has a path in its entry too, but it is a catalog deck.
+        persistActiveDeck(storyboardDir, catalog().single { it.id == "talk" }, catalog())
+
+        val saved = studioSessionStore(storyboardDir).load()
+        assertEquals("talk", saved.activeDeckId)
+        assertNull(saved.activeDeckFile)
+        assertEquals(folderFile, fileOf(nextStart()))
+    }
+
+    @Test
+    fun aMissingFileIsReportedAndLoadsWhenItIsBack() {
+        writeDeck("talk")
+        val file = writeOutside("guest-copy", id = "talk")
+        rememberOpened(file)
+        val away = Files.move(file, root.resolve("away.json"))
+
+        val session = nextStart()
+        assertEquals(file, fileOf(session), "never the folder deck with the same id")
+        assertIs<StudioNoUsableDeck.Unreadable>(studioNoUsableDeck(session.store))
+
+        Files.move(away, file)
+        runBlocking { assertNotNull(session.fileSync).pollExternalChangesNow() }
+        assertEquals(DeckLoadState.Loaded, session.store.load)
+        assertEquals(OUTSIDE_TITLE, session.store.document.title)
+    }
+
+    @Test
+    fun aDamagedFileIsReportedToo() {
+        writeDeck("talk")
+        val file = elsewhere.resolve("damaged-copy.deck.json")
+        Files.writeString(file, "{ \"id\": ")
+        persistActiveDeck(storyboardDir, DeckEntry(id = "talk", title = "Talk", externalFilePath = file.toString()), catalog())
+
+        val session = nextStart()
+        assertEquals(file, fileOf(session))
+        assertEquals("talk", session.entry.id, "the file cannot give its id, so the saved one is used")
+        assertIs<StudioNoUsableDeck.Unreadable>(studioNoUsableDeck(session.store))
+    }
+
+    @Test
+    fun aSessionWithNoUsableFilePathOpensTheDeckWithTheSavedId() {
+        val folderFile = writeDeck("talk")
+        val sessionFile = studioSessionStore(storyboardDir).sessionFile
+        Files.createDirectories(sessionFile.parent)
+        // The first one is from a release that did not save the file.
+        for (value in listOf(null, "null", "\" \"", "\"notes.json\"", "\"\\u0000\"")) {
+            val field = value?.let { ""","activeDeckFile":$it""" }.orEmpty()
+            Files.writeString(sessionFile, """{"activeDeckId":"talk"$field}""")
+            val session = nextStart()
+            assertEquals(folderFile, fileOf(session), field)
+            session.fileSync?.close()
+        }
+    }
+
+    @Test
+    fun theAppLaunchOpensTheExternalFile() {
+        val file = writeOutside(DeckCatalog.FOUNDATION_ID)
+        rememberOpened(file)
+        val launch = StudioLaunch.resolve(root, storyboardDir)
+        opened += launch.initialSession
+        assertEquals(file, fileOf(launch.initialSession))
+        assertEquals(listOf(file.toString()), launch.openedExternalDecks.map { it.externalFilePath })
+    }
+
     /** Runs nothing by itself: the test takes each task and decides when it runs. */
     private class HeldDispatcher : CoroutineDispatcher() {
         private val tasks = LinkedBlockingQueue<Runnable>()
@@ -182,5 +310,9 @@ class OpenDeckChosenAgainTest {
         }
 
         fun next(): Runnable = assertNotNull(tasks.poll(30, TimeUnit.SECONDS), "No task arrived in 30 s")
+    }
+
+    private companion object {
+        const val OUTSIDE_TITLE = "The file outside the folder"
     }
 }

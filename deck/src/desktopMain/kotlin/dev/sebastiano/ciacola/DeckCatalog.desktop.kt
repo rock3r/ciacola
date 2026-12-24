@@ -215,13 +215,16 @@ fun DeckCatalog.discoverEntries(decksDir: Path?, forceRefresh: Boolean = false):
 
 /**
  * Constructs a [DeckEntry] backed by an arbitrary external `.deck.json` file outside `decks/`.
+ *
+ * When the file gives no id, for example because it is gone, the id is [rememberedId], or else the
+ * one from the file name.
  */
-fun DeckEntry.Companion.forExternalFile(path: Path): DeckEntry {
+fun DeckEntry.Companion.forExternalFile(path: Path, rememberedId: String? = null): DeckEntry {
     val abs = path.toAbsolutePath().normalize()
     val fileName = abs.fileName?.toString().orEmpty()
     val stem = sanitizeDeckId(deckStemFromFileName(fileName), fallback = "external-deck")
     val (parsedId, parsedTitle) = readDeckIdAndTitle(abs)
-    val id = parsedId ?: stem
+    val id = parsedId ?: rememberedId?.takeIf(::isValidDeckId) ?: stem
     val title = parsedTitle ?: humanizeDeckTitle(stem)
     return DeckEntry(
         id = id,

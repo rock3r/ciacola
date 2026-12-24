@@ -30,6 +30,7 @@ import dev.sebastiano.ciacola.inspector.sync.DocumentLoadStateGate
 import dev.sebastiano.ciacola.inspector.sync.DocumentSyncController
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
@@ -137,10 +138,12 @@ private suspend fun openDeckSession(
     val source = resolveDeckSource(entry, decksDirProperty)
     when (source) {
         is DeckSource.File -> {
+            // The file sync also takes a missing file: it reports it, and loads the deck when the file is back.
+            val isMissing = !Files.exists(source.file, LinkOption.NOFOLLOW_LINKS)
             val isWritable = Files.isRegularFile(source.file) &&
                 Files.isWritable(source.file) &&
                 (followDeckLink(source.file).parent?.let(Files::isWritable) != false)
-            if (!isWritable) {
+            if (!isMissing && !isWritable) {
                 val store = openReadOnlyFileDeckStore(entry, source.file, source.assetsDir)
                 currentCoroutineContext().ensureActive()
                 return@withContext ActiveDeckSession(

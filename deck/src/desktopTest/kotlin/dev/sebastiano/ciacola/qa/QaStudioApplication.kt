@@ -76,7 +76,7 @@ import dev.sebastiano.ciacola.studio.closeStudioAuthoringChrome
 import dev.sebastiano.ciacola.studio.formatStudioBreadcrumb
 import dev.sebastiano.ciacola.studio.handleIssueSendToReview
 import dev.sebastiano.ciacola.studio.loadPersistedInspectorWidthDp
-import dev.sebastiano.ciacola.studio.persistActiveDeckId
+import dev.sebastiano.ciacola.studio.persistActiveDeck
 import dev.sebastiano.ciacola.studio.persistInspectorWidthDp
 import dev.sebastiano.ciacola.studio.prepareToLeaveDeck
 import dev.sebastiano.ciacola.studio.rememberOverviewSlideProviders
@@ -400,7 +400,7 @@ internal fun ApplicationScope.QaStudioApplication(options: QaStudioLaunchOptions
                 timelineController.clearSelection()
                 keyboardController.exitInteractive()
                 reviewStageCoordinator.dismissActivePopups()
-                persistActiveDeckId(storyboardDir, target.id)
+                persistActiveDeck(storyboardDir, target)
                 activeDeckHolder.set(target)
                 activeDeckId = target.id
             }
