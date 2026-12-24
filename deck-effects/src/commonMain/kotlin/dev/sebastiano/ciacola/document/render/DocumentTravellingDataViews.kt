@@ -30,9 +30,7 @@ internal fun TravellingChartOrTable(
     resolvedNode: () -> NodeSpec,
     modifier: Modifier,
 ) {
-    val outgoingCtx = remember(ctx, fromSlide) {
-        ctx.forOutgoingChild(fromSlide).copy(beatIndex = fromSlide.beats.lastIndex.coerceAtLeast(0))
-    }
+    val outgoingCtx = remember(ctx, fromSlide) { ctx.forOutgoingChild(fromSlide) }
     val sameKind = fromNode.kind == toNode.kind
     val sameLook = fromNode.chart == toNode.chart &&
         fromNode.table == toNode.table &&
