@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import dev.bnorm.storyboard.layout.decorated.DecoratedContainer
 import dev.bnorm.storyboard.layout.decorated.Decoration
 import dev.bnorm.storyboard.layout.decorated.DecorationLayout
@@ -448,8 +449,9 @@ fun MagnifierLoupeStage(
                 modifier = Modifier
                     .fillMaxSize()
                     .drawWithContent {
+                        // The background stays out of the recording: the slide draws its own, which can
+                        // be a gradient or an image.
                         specimenLayer.record {
-                            drawRect(color = effectiveBg)
                             this@drawWithContent.drawContent()
                         }
                         drawLayer(specimenLayer)
@@ -608,6 +610,7 @@ fun MagnifierLoupeStage(
                                     )
                                     scale(scaleX = effectiveZoom, scaleY = effectiveZoom, pivot = Offset.Zero)
                                 }) {
+                                    drawRect(color = effectiveBg, size = specimenLayer.size.toSize())
                                     drawLayer(specimenLayer)
                                 }
                             }
