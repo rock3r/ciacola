@@ -41,6 +41,8 @@ data class StageHostCallbacks(
      * the stage (such as on a Layers row) just selected.
      */
     val onRequestStageFocus: (() -> Unit)? = null,
+    /** Saves the values typed in a field but not confirmed yet, before a command reads or changes the elements. */
+    val onSaveTypedValues: (() -> Unit)? = null,
 )
 
 /**

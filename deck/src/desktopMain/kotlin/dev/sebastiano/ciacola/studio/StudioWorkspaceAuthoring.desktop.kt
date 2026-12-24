@@ -383,6 +383,7 @@ fun StudioWorkspaceSyncEffects(
                 onInsertImage = { stagePoint -> workspace.insertImageFromPicker(targetStagePoint = stagePoint) },
                 onAskAgent = workspace.reviewAgentRequester,
                 onRequestStageFocus = { workspace.onRestoreStageFocus?.invoke() },
+                onSaveTypedValues = { workspace.pendingTextEdits.flushAll() },
             ),
         )
         onDispose {
