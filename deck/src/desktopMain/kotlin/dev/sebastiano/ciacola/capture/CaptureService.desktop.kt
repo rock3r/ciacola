@@ -4,6 +4,7 @@ import dev.bnorm.storyboard.easel.export.FfmpegVideoFrameSink
 import dev.bnorm.storyboard.easel.export.VideoFrameSink
 import dev.sebastiano.ciacola.core.logging.CiacolaLoggers
 import dev.sebastiano.ciacola.decks.DeckAgentCli
+import dev.sebastiano.ciacola.decks.DeckFileWrites
 import dev.sebastiano.ciacola.document.DeckDecodeResult
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.SlideSpec
@@ -68,6 +69,7 @@ class CaptureService(
 
         val outDir = (request.outDir?.let { Path.of(it) } ?: Files.createTempDirectory("ciacola-capture"))
             .toAbsolutePath().normalize()
+        DeckFileWrites.folderProblem(outDir)?.let { throw CaptureException("Cannot write to the output folder: $it") }
         Files.createDirectories(outDir)
 
         // The frame being rendered. Loop origins key on its stage position, so they stay fixed

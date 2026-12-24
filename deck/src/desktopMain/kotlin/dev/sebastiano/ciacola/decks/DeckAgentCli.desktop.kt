@@ -730,6 +730,10 @@ object DeckAgentCli {
             )
             return 1
         }
+        DeckFileWrites.folderProblem(outDir)?.let { problem ->
+            System.err.println("Error: Cannot write to the output folder: $problem")
+            return 1
+        }
         Files.createDirectories(outDir)
         val storyboard = buildHeadlessStoryboard(
             entry = resolved.entry,
@@ -1067,14 +1071,9 @@ object DeckAgentCli {
     }
 
     /** Why the video and its spans file cannot be written, or null. The export itself finds out only at its end. */
-    private fun videoOutProblem(mp4: Path, spansTsv: Path): String? {
-        val existing = generateSequence(mp4.parent) { it.parent }.first { Files.exists(it) }
-        return when {
-            !Files.isDirectory(existing) -> "$existing is a file, not a folder."
-            !Files.isWritable(existing) -> "$existing is not writable."
-            else -> listOf(mp4, spansTsv).firstOrNull { Files.isDirectory(it) }?.let { "$it is a folder." }
-        }
-    }
+    private fun videoOutProblem(mp4: Path, spansTsv: Path): String? =
+        DeckFileWrites.folderProblem(mp4.parent)
+            ?: listOf(mp4, spansTsv).firstOrNull { Files.isDirectory(it) }?.let { "$it is a folder." }
 
     internal fun prepareExportDocument(
         source: DeckDocument,
