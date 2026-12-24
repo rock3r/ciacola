@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
@@ -302,7 +303,7 @@ class StudioWorkspaceController(
 
     /**
      * The message the banner under the App Bar shows (see [StudioNoticeBanner]), or `null`. It stays
-     * until the author dismisses it or a newer message replaces it.
+     * until the author dismisses it, a newer message replaces it, or another deck opens.
      */
     var notice: StudioNotice? by mutableStateOf(null)
         private set
@@ -552,6 +553,11 @@ class StudioWorkspaceController(
         newSyncController: DocumentSyncController?,
         newKeyboardController: DocumentKeyboardCaptureController?,
     ) {
+        // A banner about the deck that was open, or about one that did not open, says nothing about this deck.
+        if (Snapshot.withoutReadObservation { store !== newStore }) {
+            notice = null
+            imageImportError = null
+        }
         store = newStore
         timelineController = newTimelineController
         elementController = newElementController
