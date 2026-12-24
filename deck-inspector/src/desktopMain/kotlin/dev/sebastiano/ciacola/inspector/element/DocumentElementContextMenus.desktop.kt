@@ -77,9 +77,12 @@ internal object DocumentElementAuthoringOps {
             }
         }
 
+    /** Whether [slide] can have elements of its own. A return slide draws those of its hub instead. */
+    private fun takesElements(slide: SlideSpec?): Boolean = slide?.reprise == null
+
     fun canPasteNodes(controller: DocumentElementInspectorController? = null): Boolean =
         if (controller != null) {
-            clipboardFor(controller) != null
+            clipboardFor(controller) != null && takesElements(controller.activeSlide())
         } else {
             synchronized(nodeClipboards) { nodeClipboards.values.any { it.nodes.isNotEmpty() } }
         }
@@ -238,6 +241,7 @@ internal object DocumentElementAuthoringOps {
         if (controller.store.isReadOnly) return false
         val clipboard = clipboardFor(controller) ?: return false
         val slide = controller.activeSlide() ?: return false
+        if (!takesElements(slide)) return false
         val prevCount = clipboard.pasteCountsBySlideId[slide.id] ?: 0
         val nextCount = prevCount + 1
         val sameSlide = clipboard.sourceSlideId == slide.id
@@ -333,6 +337,7 @@ internal object DocumentElementAuthoringOps {
         } else {
             controller.activeSlide()
         } ?: return null
+        if (!takesElements(slide)) return null
         val resolvedImageSrc = if (kind == InsertElementKind.Image) {
             imageSrc?.trim()?.takeIf { it.isNotEmpty() }
                 ?: hostCallbacksFor(controller)?.onPickImageAsset?.invoke()?.trim()?.takeIf { it.isNotEmpty() }
@@ -591,6 +596,7 @@ internal object DocumentElementAuthoringOps {
             emptyList()
         }
         val insertElementSection = buildList {
+            if (!takesElements(controller.activeSlide())) return@buildList
             add(CiacolaContextMenuEntry.Action("Insert Text") { insertNode(controller, InsertElementKind.Text, stagePoint) })
             add(CiacolaContextMenuEntry.Action("Insert Shape") { insertNode(controller, InsertElementKind.Shape, stagePoint) })
             if (callbacks?.onInsertImage != null || callbacks?.onPickImageAsset != null) {
