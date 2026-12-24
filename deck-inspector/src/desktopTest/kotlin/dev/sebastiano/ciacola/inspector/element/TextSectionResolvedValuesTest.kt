@@ -64,7 +64,7 @@ class TextSectionResolvedValuesTest {
                 nodes = listOf(
                     text("themed", TextPayload(value = RichTextValue.Plain("Themed body"), style = "body", font = "JetBrains Mono")),
                     text("preset", TextPayload(value = RichTextValue.Plain("Preset subheading"), style = "subheading")),
-                    text("sized", TextPayload(value = RichTextValue.Plain("Own size"), style = "body", size = 50.0, align = "center")),
+                    text("sized", TextPayload(value = RichTextValue.Plain("Own size"), style = "body", size = 50.0, align = "center", color = "accent")),
                 ),
             ),
         ),
@@ -178,6 +178,19 @@ class TextSectionResolvedValuesTest {
         field.performKeyInput { pressKey(Key.Enter) }
         waitForIdle()
         assertEquals(mapOf("sized" to 80.0, "themed" to 80.0), store.lineHeights("sized", "themed"))
+    }
+
+    @Test
+    fun `different colours show Mixed, and a pick reaches every text`() = runComposeUiTest {
+        val store = showInspectorFor("themed", "sized")
+        onNodeWithTag("ciacola-doc-text-color-value-name", useUnmergedTree = true).assertTextEquals("Mixed")
+        onNodeWithTag("ciacola-doc-text-color-modified-dot", useUnmergedTree = true).assertExists("the second text has a colour to reset")
+        // The row is below the test window, where a pointer click does not reach.
+        onNodeWithTag("ciacola-doc-text-color-token-dropdown", useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick)
+        waitForIdle()
+        onNodeWithTag("ciacola-doc-text-color-token-foreground", useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick)
+        waitForIdle()
+        store.assertPickedInOneStep(listOf("themed", "sized"), "foreground", listOf(null, "accent")) { it.color }
     }
 
     private fun DeckDocumentStore.lineHeights(vararg ids: String): Map<String, Double?> =
