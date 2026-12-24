@@ -4,6 +4,7 @@ import dev.sebastiano.ciacola.sim.BodyShape
 import dev.sebastiano.ciacola.sim.GroundMode
 import dev.sebastiano.ciacola.sim.JointDef
 import dev.sebastiano.ciacola.sim.ParticleSimulation
+import dev.sebastiano.ciacola.sim.RigidWorld
 import dev.sebastiano.ciacola.sim.SimClock
 import dev.sebastiano.ciacola.sim.SimClockMode
 import dev.sebastiano.ciacola.sim.SimEvent
@@ -232,6 +233,37 @@ class ParticlePhysicsValidationTest {
         val events = ParticlesSimMapping.beatEvents(node.particles!!, node.builds, mapping)
         val fired = events.single().event(5L)
         assertEquals(SimEvent.BreakJoints(5L, listOf(1)), fired)
+    }
+
+    @Test
+    fun `a body tied to an attached label falls with the sign the label is glued to`() {
+        val physics = """{
+            "bodies": [
+                { "id": "sign", "w": 400, "h": 60, "at": { "x": 400, "y": 100 } },
+                { "id": "label", "w": 100, "h": 20, "at": { "x": 420, "y": 110 }, "attachTo": "sign" },
+                { "id": "weight", "shape": "circle", "radius": 10, "at": { "x": 420, "y": 200 } }
+            ],
+            "constraints": [
+                { "id": "chain", "kind": "distance", "body": "weight", "to": "label", "toAnchor": { "x": 0, "y": 10 } },
+                { "id": "inside", "kind": "distance", "body": "label", "to": "sign" }
+            ]
+        }"""
+        val decoded = assertIs<DeckDecodeResult.Success>(DeckDocumentCodec.decode(deck(physics)))
+        val node = decoded.document.slides.single().nodes.single { it.id == "n0" }
+        val mapping = ParticlesPhysicsMapping.map(node.particles!!.physics!!, seed = 1, frameW = 800f, frameH = 600f)
+        // The chain holds the sign at the label's point. A label cannot be tied to its own sign.
+        assertEquals(mapOf("chain" to 0), mapping.jointIds)
+        val chain = assertIs<JointDef.Distance>(mapping.world.joints.single())
+        assertEquals(0, chain.b)
+        assertEquals(20f, chain.bx, 1e-3f)
+        assertEquals(20f, chain.by, 1e-3f)
+
+        // Nothing holds the sign, so the weight falls with it instead of hanging in the air.
+        val world = RigidWorld(mapping.world)
+        val state = world.initialState()
+        repeat(240) { world.step(state, 1f / 240f, 0f, 1000f) }
+        assertTrue(state.y[0] > 400f, "the sign fell: ${state.y[0]}")
+        assertTrue(state.y[2] > 400f, "the weight fell with it: ${state.y[2]}")
     }
 
     @Test
