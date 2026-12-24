@@ -10,6 +10,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
@@ -802,6 +803,32 @@ internal fun Modifier.deferredPadding(
     }
 }
 
+/** Draws the outline of [surface]: a solid stroke inside the edge like `border`, a dashed one centred on it. */
+private fun DrawScope.drawSurfaceStroke(surface: SurfaceSpec, colorResolver: DocumentColorResolver, density: Density) {
+    val stroke = surface.stroke ?: return
+    if (stroke.width <= 0.0) return
+    val strokeColor = colorResolver.resolve(stroke.color, Color.Transparent)
+    if (strokeColor.alpha <= 0f) return
+    val radiusPx = (surface.cornerRadius ?: 0.0).toFloat().coerceAtLeast(0f)
+    val composeStroke = stroke.toComposeStroke(density)
+    val strokeW = composeStroke.width
+    val half = strokeW * 0.5f
+    // As in the static chrome. Otherwise a node jumps by half a stroke when a beat change switches it
+    // from the static chrome to the deferred one.
+    if (stroke.dash.isNullOrEmpty() && size.width > strokeW && size.height > strokeW) {
+        val innerR = (radiusPx - half).coerceAtLeast(0f)
+        drawRoundRect(
+            color = strokeColor,
+            topLeft = Offset(half, half),
+            size = Size(size.width - strokeW, size.height - strokeW),
+            cornerRadius = CornerRadius(innerR, innerR),
+            style = composeStroke,
+        )
+    } else {
+        drawRoundRect(color = strokeColor, cornerRadius = CornerRadius(radiusPx, radiusPx), style = composeStroke)
+    }
+}
+
 /**
  * Fully deferred [applyDocumentSurfaceChrome] reading [surfaceProvider] inside `drawBehind` and
  * `graphicsLayer` so animated surface fills (solid, gradient, and image), strokes, and corner
@@ -859,35 +886,13 @@ fun Modifier.applyDocumentSurfaceChrome(
                 null -> Unit
                 else -> drawDocumentFill(fill, colorResolver, cornerRadiusPx = radiusPx)
             }
-            val stroke = s.stroke
-            if (stroke != null && stroke.width > 0.0) {
-                val strokeColor = colorResolver.resolve(stroke.color, Color.Transparent)
-                if (strokeColor.alpha > 0f) {
-                    val composeStroke = stroke.toComposeStroke(density)
-                    val strokeW = composeStroke.width
-                    val half = strokeW * 0.5f
-                    // Match the static chrome: a solid stroke sits inside the edge like `border`,
-                    // a dashed one is centred on it. Otherwise a node jumps by half a stroke when
-                    // a beat change switches it from the static chrome to this deferred one.
-                    val dashed = !stroke.dash.isNullOrEmpty()
-                    if (!dashed && size.width > strokeW && size.height > strokeW) {
-                        val innerR = (radiusPx - half).coerceAtLeast(0f)
-                        drawRoundRect(
-                            color = strokeColor,
-                            topLeft = Offset(half, half),
-                            size = Size(size.width - strokeW, size.height - strokeW),
-                            cornerRadius = CornerRadius(innerR, innerR),
-                            style = composeStroke,
-                        )
-                    } else {
-                        drawRoundRect(
-                            color = strokeColor,
-                            cornerRadius = CornerRadius(radiusPx, radiusPx),
-                            style = composeStroke,
-                        )
-                    }
-                }
-            }
+            if (!s.stroke?.dash.isNullOrEmpty()) drawSurfaceStroke(s, colorResolver, density)
+        }
+        .drawWithContent {
+            drawContent()
+            // Over the content, as `border` in the static chrome draws it. A dashed stroke is behind it in both.
+            val s = surfaceProvider()
+            if (s != null && s.stroke?.dash.isNullOrEmpty()) drawSurfaceStroke(s, colorResolver, density)
         }
         .let { m ->
             if (initialRadiusDp > 0.dp) m.loupeClipBoundary(initialShape) else m
