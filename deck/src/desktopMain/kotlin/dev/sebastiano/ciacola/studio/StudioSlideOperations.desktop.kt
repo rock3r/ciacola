@@ -121,7 +121,8 @@ internal fun StudioWorkspaceController.deleteSlide(slideId: String? = presentedS
         addAll(
             report.describe { id ->
                 before.slide(id)?.title?.takeIf { it.isNotBlank() }?.let { "“$it”" }
-                    ?: "slide ${before.slides.indexOfFirst { it.id == id } + 1}"
+                    // The number the slide has now in the timeline: skipped slides and the deleted one do not count.
+                    ?: "slide ${after.filter { !it.skipped }.indexOfFirst { it.id == id } + 1}"
             },
         )
         if (newIssues > 0) add("$newIssues new issue(s), see Issues")

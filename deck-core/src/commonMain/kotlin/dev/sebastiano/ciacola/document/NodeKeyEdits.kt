@@ -13,7 +13,8 @@ enum class MatchNeighbour { Previous, Next }
 /**
  * A pairing key found on a neighbouring slide: the [key] that node pairs by (its `match`, or its id
  * when it has none). [keyed] tells whether the neighbour already carries it as a `match` key;
- * [magicMove] whether a Magic Move joins the two slides.
+ * [magicMove] whether a Magic Move joins the two slides. [slideIndex] is the neighbour's position
+ * among the slides that play, as the timeline numbers them.
  */
 data class MatchSuggestion(
     val key: String,
@@ -232,7 +233,7 @@ object NodeKeyEdits {
                 val suggestion = MatchSuggestion(
                     key = key,
                     slideId = neighbour.id,
-                    slideIndex = document.slides.indexOf(neighbour),
+                    slideIndex = active.indexOf(neighbour),
                     nodeId = n.id,
                     keyed = n.match != null,
                     neighbour = which,

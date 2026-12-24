@@ -152,6 +152,14 @@ class NodeKeyEditsTest {
     }
 
     @Test
+    fun `suggestions number their slide among the slides that play`() {
+        val fromB = NodeKeyEdits.matchSuggestions(pairingDeck(), "c", "footer").filter { it.slideId == "b" }
+        assertTrue(fromB.isNotEmpty())
+        // b is the second slide that plays: the skipped slide before it has no number.
+        assertEquals(setOf(1), fromB.map { it.slideIndex }.toSet())
+    }
+
+    @Test
     fun `picking a keyed suggestion sets the key, an unkeyed one keys both nodes so they pair`() {
         val doc = pairingDeck()
         val suggestions = NodeKeyEdits.matchSuggestions(doc, "b", "card")
