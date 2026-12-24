@@ -20,6 +20,7 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SpecimenPayload
+import dev.sebastiano.ciacola.document.ZoomPayload
 import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
 import dev.sebastiano.ciacola.document.render.rememberDocumentStoryboard
 import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
@@ -492,5 +493,62 @@ class DeckPlaybackPerformanceIntegrationTest {
         assertEquals(3, coldStallsExecuted, "Cold-start work must execute during hidden warmup sweep")
         val drops = result.issues.filter { it.code == PlaybackInsightRules.FRAME_BUDGET_DROP }
         assertTrue(drops.isEmpty(), "Cold-start warmup stalls must not leak into measured FRAME_BUDGET_DROP issues: $drops")
+    }
+
+    @Test
+    fun playbackCheckMeasuresAReturnSlideWithTheElementsOfAHubOutsideTheRange() {
+        var loopCompositions = 0
+        var detailCompositions = 0
+        val specimens = dev.sebastiano.ciacola.document.deckSpecimens {
+            specimen("test.loop") {
+                loop(name = "time", label = "Loop", periodMs = 1_000L)
+                content { loopCompositions++ }
+            }
+            specimen("test.detail") {
+                content { detailCompositions++ }
+            }
+        }
+        val frame = FrameSpec(x = 128.0, y = 200.0, w = 480.0, h = 270.0)
+        val doc = DeckDocument(
+            id = "return-slide",
+            title = "Return Slide",
+            defaultTheme = "dark",
+            themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark", colors = mapOf("background" to "#111827", "foreground" to "#F8FAFC"))),
+            slides = listOf(
+                SlideSpec(
+                    id = "hub",
+                    beats = listOf(BeatSpec(), BeatSpec()),
+                    nodes = listOf(
+                        NodeSpec(id = "hub:loop", frame = frame, specimen = SpecimenPayload(ref = "test.loop")),
+                        NodeSpec(id = "hub:thumb", frame = frame.copy(x = 800.0), zoom = ZoomPayload(target = "detail")),
+                    ),
+                ),
+                SlideSpec(
+                    id = "detail",
+                    nodes = listOf(NodeSpec(id = "detail:art", frame = frame, specimen = SpecimenPayload(ref = "test.detail"))),
+                ),
+                SlideSpec(id = "back", reprise = "hub", beats = listOf(BeatSpec(), BeatSpec())),
+            ),
+        )
+        val entry = dev.sebastiano.ciacola.DeckEntry(id = doc.id, title = doc.title, specimens = specimens)
+        val result = DeckPlaybackPerformanceCli.profileDeckPlayback(
+            entry = entry,
+            source = DeckSource.Resource(entry.resourcePath, entry.assetsResourceDir),
+            document = doc,
+            themeName = "dark",
+            slideIndices0Based = listOf(2),
+            decksDir = null,
+            ignoreStore = null,
+            targetFps = 60,
+            // No frame is this fast, so every slide that is measured gives a finding.
+            frameBudgetMs = 0.01,
+            widthPx = 320,
+            heightPx = 180,
+            backend = PlaybackBackend.Raster,
+        )
+        assertTrue(loopCompositions > 0, "The return slide must draw the hub's looping element")
+        assertTrue(detailCompositions > 0, "The thumbnail must draw its target, which is outside the range")
+        val drops = result.issues.filter { it.code == PlaybackInsightRules.FRAME_BUDGET_DROP }
+        assertEquals(listOf("back" to 0), drops.map { it.slideId to it.beatIndex })
     }
 }

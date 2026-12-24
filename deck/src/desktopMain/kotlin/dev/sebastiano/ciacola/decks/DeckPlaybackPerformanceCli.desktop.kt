@@ -23,6 +23,7 @@ import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.LocalDeckClock
 import dev.sebastiano.ciacola.document.LocalDeckClockProvider
 import dev.sebastiano.ciacola.document.RenderSession
+import dev.sebastiano.ciacola.document.ZoomNavigation
 import dev.sebastiano.ciacola.document.render.DefaultMagicTextV2Renderer
 import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
 import dev.sebastiano.ciacola.document.render.buildDocumentStoryboard
@@ -127,14 +128,17 @@ internal object DeckPlaybackPerformanceCli {
         if (nonSkippedSlides.isEmpty()) return empty
 
         val selectedDocIndices = slideIndices0Based?.toSet()
+        // Return slides get their hub's elements here, as on the stage, so their motion is measured too.
+        val playedDoc = ZoomNavigation.resolveReprises(document)
         val preparedDoc = if (selectedDocIndices != null) {
-            val filteredSlides = document.slides.filterIndexed { idx, slide ->
-                !slide.skipped && idx in selectedDocIndices
+            // Slides outside the range stay in the deck as skipped ones: a zoom node can draw them.
+            val slides = playedDoc.slides.mapIndexed { idx, slide ->
+                if (idx in selectedDocIndices) slide else slide.copy(skipped = true)
             }
-            if (filteredSlides.isEmpty()) return empty
-            document.copy(slides = filteredSlides)
+            if (slides.all { it.skipped }) return empty
+            playedDoc.copy(slides = slides)
         } else {
-            document
+            playedDoc
         }
 
         val thresholds = PlaybackFrameBudgetThresholds(targetFrameBudgetMs = frameBudgetMs)
