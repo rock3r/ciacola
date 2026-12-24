@@ -26,6 +26,7 @@ import dev.sebastiano.ciacola.timeline.transitionAfter
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.timeline.cueReplanSince
 import dev.sebastiano.ciacola.timeline.pruneMissingSelection
+import dev.sebastiano.ciacola.timeline.stopPlayOncePreview
 import java.awt.FileDialog
 import java.awt.Frame
 import java.awt.GraphicsEnvironment
@@ -288,6 +289,7 @@ internal fun StudioWorkspaceController.undoImpl(): Boolean {
     // Undo during a drag or a scrub cancels it: the stage shows the change going away.
     if (cancelAnyActiveGesture()) return true
     if (!store.canUndo) return false
+    timelineController.stopPlayOncePreview() // It shows the change that goes away.
     val undone = store.document
     val target = store.undoTarget
     val before = timelineController.refreshSnapshot()
@@ -308,6 +310,7 @@ internal fun StudioWorkspaceController.redoImpl(): Boolean {
     pendingTextEdits.flushAll()
     elementController.commitLiveTextEdit()
     if (!store.canRedo) return false
+    timelineController.stopPlayOncePreview()
     val redone = store.document
     val target = store.redoTarget
     val before = timelineController.refreshSnapshot()

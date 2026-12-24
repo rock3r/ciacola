@@ -32,6 +32,7 @@ import dev.sebastiano.ciacola.review.ReviewAgentRequester
 import dev.sebastiano.ciacola.review.ReviewAnimationRequest
 import dev.sebastiano.ciacola.review.ReviewCommentStore
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
+import dev.sebastiano.ciacola.timeline.stopPlayOncePreview
 import dev.sebastiano.ciacola.timeline.DocumentTimelineWindow
 import dev.sebastiano.ciacola.ui.InspectorSectionState
 import dev.sebastiano.ciacola.ui.PendingTextEdits
@@ -481,7 +482,8 @@ class StudioWorkspaceController(
         if (isFullscreenPresenting == fullscreen) return
         isFullscreenPresenting = fullscreen
         if (fullscreen) {
-            keyboardController?.exitInteractive() // As in switchMode.
+            timelineController.stopPlayOncePreview() // As in switchMode.
+            keyboardController?.exitInteractive()
             lintController.pauseForPresenting()
             insightsController?.pauseForPresenting()
         }
@@ -705,6 +707,7 @@ class StudioWorkspaceController(
                 else -> Unit
             }
         }
+        if (target != mode) timelineController.stopPlayOncePreview() // It would cover the slide in the new mode.
         when (target) {
             StudioMode.Edit -> {
                 onCaptureReviewTargetNodeId?.invoke(null)
@@ -752,7 +755,8 @@ class StudioWorkspaceController(
     /** Records an externally entered Clean Show Mode (e.g. the Presenter readiness banner). */
     fun markPresentMode() {
         if (noUsableDeck != null) return
-        keyboardController?.exitInteractive() // As in switchMode.
+        timelineController.stopPlayOncePreview() // As in switchMode.
+        keyboardController?.exitInteractive()
         lintController.pauseForPresenting()
         insightsController?.pauseForPresenting()
         mode = StudioMode.Present
