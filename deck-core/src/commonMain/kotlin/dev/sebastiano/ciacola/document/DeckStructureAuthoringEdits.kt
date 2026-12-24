@@ -147,6 +147,7 @@ internal object DeckStructureAuthoringEdits {
         nodeIds: List<String>,
         offsetX: Double,
         offsetY: Double,
+        reservedIds: Set<String> = emptySet(),
     ): Pair<DeckDocument, List<String>> {
         if (nodeIds.isEmpty()) return document to emptyList()
         val targetSet = nodeIds.toSet()
@@ -161,7 +162,7 @@ internal object DeckStructureAuthoringEdits {
                 for (n in nodes) {
                     if (n.id in targetSet) {
                         out += n
-                        val (cloned, idMap) = cloneNodeSubtree(n, usedIds, isDuplicate = true)
+                        val (cloned, idMap) = cloneNodeSubtree(n, usedIds, reservedIds)
                         combinedIdMap.putAll(idMap)
                         val offset = offsetNodeFrame(cloned, offsetX, offsetY)
                         copiedRootIds += offset.id
@@ -204,6 +205,7 @@ internal object DeckStructureAuthoringEdits {
         centerX: Double?,
         centerY: Double?,
         imageSrc: String?,
+        reservedIds: Set<String>,
     ): Pair<DeckDocument, String> {
         val resolvedImageSrc = if (kind == InsertElementKind.Image) {
             requireNotNull(imageSrc?.trim()?.takeIf { it.isNotEmpty() }) {
@@ -214,7 +216,7 @@ internal object DeckStructureAuthoringEdits {
         }
         var createdId = ""
         val updated = DeckStructureEdits.updateSlide(document, slideId) { slide ->
-            val usedIds = collectAllNodeIds(slide.nodes)
+            val usedIds = collectAllNodeIds(slide.nodes) + reservedIds
             val prefix = when (kind) {
                 InsertElementKind.Text -> "text"
                 InsertElementKind.Shape -> "shape"
@@ -269,6 +271,8 @@ internal object DeckStructureAuthoringEdits {
         offsetY: Double,
         targetStagePoint: Pair<Double, Double>?,
         sourceSlideId: String,
+        reservedIds: Set<String>,
+        keepReservedIds: Boolean,
     ): Pair<DeckDocument, List<String>> {
         if (nodes.isEmpty()) return document to emptyList()
         val createdIds = ArrayList<String>(nodes.size)
@@ -292,7 +296,7 @@ internal object DeckStructureAuthoringEdits {
             }
             val combinedIdMap = HashMap<String, String>()
             val clonedRaw = nodes.map { original ->
-                val (cloned, map) = cloneNodeSubtree(original, usedIds, isDuplicate = true)
+                val (cloned, map) = cloneNodeSubtree(original, usedIds, reservedIds, keepReservedIds)
                 combinedIdMap.putAll(map)
                 cloned
             }
@@ -425,28 +429,26 @@ internal object DeckStructureAuthoringEdits {
             .map { "$basePrefix-$it" }
             .first { it !in usedIds }
 
-    private fun nextCopyNodeId(sourceId: String, usedIds: MutableSet<String>): String {
+    /**
+     * The first free copy id for [sourceId], added to [usedIds]. It is none of [reservedIds], except that
+     * the source gets its own reserved id back when [keepReserved] is on.
+     */
+    private fun nextCopyNodeId(sourceId: String, usedIds: MutableSet<String>, reservedIds: Set<String>, keepReserved: Boolean): String {
         val stripped = sourceId.replace(Regex("-copy(?:-\\d+)?$"), "")
-        val candidate = "$stripped-copy"
-        if (usedIds.add(candidate)) return candidate
-        return generateSequence(2) { it + 1 }
-            .map { "$stripped-copy-$it" }
-            .first { usedIds.add(it) }
+        return generateSequence(1) { it + 1 }
+            .map { if (it == 1) "$stripped-copy" else "$stripped-copy-$it" }
+            .first { (it !in reservedIds || (keepReserved && it == sourceId)) && usedIds.add(it) }
     }
 
     private fun cloneNodeSubtree(
         node: NodeSpec,
         usedIds: MutableSet<String>,
-        isDuplicate: Boolean,
+        reservedIds: Set<String>,
+        keepReservedIds: Boolean = false,
     ): Pair<NodeSpec, Map<String, String>> {
         val idMap = HashMap<String, String>()
         fun clone(n: NodeSpec): NodeSpec {
-            val newId = if (isDuplicate || n.id in usedIds) {
-                nextCopyNodeId(n.id, usedIds)
-            } else {
-                usedIds += n.id
-                n.id
-            }
+            val newId = nextCopyNodeId(n.id, usedIds, reservedIds, keepReservedIds)
             idMap[n.id] = newId
             val clonedChildren = n.children.map(::clone)
             return n.copy(id = newId, match = null).withChildren(clonedChildren)
