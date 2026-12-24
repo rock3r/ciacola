@@ -188,7 +188,9 @@ internal fun DocumentParticlesSection(controller: DocumentElementInspectorContro
             PickerRow("Field", "field", particles.fields.map { "${InspectorDisplayNames.humanizeIdentifier(it.id)} (${humanizeTokenKey(it.kind)})" }, index) { selected = it }
             number("field-strength", "Strength", field.strength, 0f..2f, 0.01f, 1.0, part = field.id) { v, p -> p.withField(field.id) { it.copy(strength = v) } }
             field.force?.let { force ->
-                number("field-force", "Force", force, 0f..2000f, 1f, part = field.id) { v, p -> p.withField(field.id) { it.copy(force = v) } }
+                // Below zero the force points the other way (an attractor repels), and an attractor's
+                // force is small (2 by default), so its decimals show.
+                number("field-force", "Force", force, -2000f..2000f, 1f, format = InspectorNumberFormat.plain(2), part = field.id) { v, p -> p.withField(field.id) { it.copy(force = v) } }
             }
         }
 
