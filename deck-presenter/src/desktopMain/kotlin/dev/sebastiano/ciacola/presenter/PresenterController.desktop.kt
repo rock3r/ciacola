@@ -583,12 +583,19 @@ class PresenterController(
      * Moves the slides to [screen]. The menu that lists the screens can be older than the last change
      * to them, so this reads them again: a screen that is gone is refused, and one that moved or
      * changed size is used as it is now.
+     *
+     * When the presenter view is on that screen, it first moves to the screen the slides leave, or else
+     * to another one. The slides would cover it otherwise.
      */
     fun presentOnDisplay(screen: DisplayScreenInfo): Boolean {
         val connected = refreshDisplays().firstOrNull { it.id == screen.id }
         if (connected == null) {
             CiacolaLoggers.Present.warn("Not moving the slides: {} is not connected any more", screen.logDescription())
             return false
+        }
+        if (displayRouter.presenterScreenId() == connected.id) {
+            val others = availableDisplays.filter { it.id != connected.id }
+            (others.firstOrNull { it.id == slidesScreenId } ?: others.firstOrNull())?.let { displayRouter.placePresenterOn(it) }
         }
         val moved = displayRouter.presentStoryOn(connected)
         CiacolaLoggers.Present.info("Moving the slides to {} (moved: {})", connected.logDescription(), moved)
