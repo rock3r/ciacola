@@ -84,6 +84,9 @@ internal class StageGroupResize(private val controller: DocumentElementInspector
 
     val startLayouts: Map<String, Rect> = items.mapValues { it.value.start.layout }
 
+    /** The frame [nodeId] had on the active build at the start, in its container. */
+    fun storedFrame(nodeId: String): FrameSpec? = items.getValue(nodeId).start.node.frame
+
     /** Rounds a position or size of [nodeId] to write (see [ContainerSpace.snap]). */
     fun snapFor(nodeId: String): (Double) -> Double = items.getValue(nodeId).space::snap
 

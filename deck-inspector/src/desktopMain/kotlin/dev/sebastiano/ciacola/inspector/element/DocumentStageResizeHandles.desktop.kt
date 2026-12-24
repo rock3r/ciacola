@@ -205,6 +205,57 @@ internal fun withoutUnchangedThinSizes(next: FrameSpec, start: FrameSpec): Frame
     )
 }
 
+/**
+ * This frame without the values that a resize leaves as they were at its [start], when [stored], the
+ * frame that the build shows already, has them. All three are in stage units, and [snap] is how the
+ * resize rounds. A resize on a later build then sets only what it changes there, and a later edit of
+ * an earlier build still reaches the rest.
+ */
+internal fun FrameSpec.withoutUnchangedValues(start: FrameSpec, stored: FrameSpec?, snap: (Double) -> Double): FrameSpec {
+    fun changed(next: Double?, from: Double?, own: Double?): Double? {
+        val same = next != null && from != null && own != null &&
+            abs(own - from) < SAME_SIZE_SLACK && (abs(next - snap(from)) < SAME_SIZE_SLACK || abs(next - from) < SAME_SIZE_SLACK)
+        return next.takeUnless { same }
+    }
+    return FrameSpec(
+        x = changed(x, start.x, stored?.x),
+        y = changed(y, start.y, stored?.y),
+        w = changed(w, start.w, stored?.w),
+        h = changed(h, start.h, stored?.h),
+    )
+}
+
+/**
+ * Writes one step of a single-node resize: [next], in stage units, on the active build. On a later
+ * build it leaves out what the resize did not change since [start] (see [withoutUnchangedValues]).
+ */
+internal fun DocumentElementInspectorController.writeResizedFrame(
+    nodeId: String,
+    next: FrameSpec,
+    start: FrameSpec?,
+    parentOrigin: Offset,
+    space: ContainerSpace,
+): Boolean {
+    // As the resize began: the live document already has the last step of this drag.
+    val stored = activeGestureStartDocument().takeIf { activeBeat > 0 }
+        ?.let { slideIn(it) }
+        ?.let { DocumentThemeResolver.findNode(it.nodes, nodeId) }
+        ?.let { JsonMergePatch.resolveNodeAtBeat(it, activeBeat).frame }
+        ?.let { it.copy(x = it.x?.plus(parentOrigin.x), y = it.y?.plus(parentOrigin.y)) }
+    val written = if (start == null) next else next.withoutUnchangedValues(start, stored, space::snap)
+    // Back where it started: take the last step away again.
+    if (written == FrameSpec()) return applyMutation("Edit frame", useActiveGesture = true) { it }
+    return setFrame(
+        x = written.x?.let { it - parentOrigin.x },
+        y = written.y?.let { it - parentOrigin.y },
+        w = written.w,
+        h = written.h,
+        useActiveGesture = true,
+        nodeId = nodeId,
+        snap = space::snap,
+    )
+}
+
 internal fun formatHalfUnit(value: Double): String {
     val snapped = snapHalfUnit(value)
     val rounded = snapped.roundToInt().toDouble()
