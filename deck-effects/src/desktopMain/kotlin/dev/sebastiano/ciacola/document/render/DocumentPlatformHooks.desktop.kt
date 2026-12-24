@@ -506,7 +506,7 @@ actual fun DocumentImagePayloadView(
                 val painter = painterCache.resolve(active.src)
                 val srcSize = painter?.intrinsicSize ?: Size.Unspecified
                 val target = if (srcSize.width.isFinite() && srcSize.height.isFinite() && srcSize.width > 0f && srcSize.height > 0f) {
-                    val contentScale = DocumentAssetLoader.parseContentScale(active.fit ?: fit)
+                    val contentScale = DocumentAssetLoader.parseContentScale(active.fit)
                     val bounded = Size(
                         width = if (constraints.hasBoundedWidth) minOf(srcSize.width, constraints.maxWidth.toFloat()) else srcSize.width,
                         height = if (constraints.hasBoundedHeight) minOf(srcSize.height, constraints.maxHeight.toFloat()) else srcSize.height,
@@ -542,7 +542,8 @@ actual fun DocumentImagePayloadView(
                 )
                 return@Canvas
             }
-            val contentScale = DocumentAssetLoader.parseContentScale(active.fit ?: fit)
+            // No fallback to `fit`: in a Magic Move that is the incoming slide's, and no fit means contain.
+            val contentScale = DocumentAssetLoader.parseContentScale(active.fit)
             val resolvedTint = active.tint?.let { token ->
                 colorResolver?.resolveOrNull(token)
             } ?: if (active.tint == null) null else initialTint
