@@ -619,6 +619,32 @@ object LayerEffects {
     }
 
     /**
+     * The clip [Path] of [clip] for a node with frame [size] that also draws [overflowPx] past it on
+     * every side (a centred stroke, a line head), so the clip reveals that part with the rest.
+     */
+    fun buildClipPath(size: Size, clip: EffectClip, overflowPx: Float): Path {
+        val o = overflowPx.coerceAtLeast(0f)
+        val grown = Size(size.width + 2f * o, size.height + 2f * o)
+        // The same point of the frame, as a fraction of the grown area.
+        fun grownCenter(center: Offset): Offset = if (o == 0f) {
+            center
+        } else {
+            Offset(
+                (center.x.coerceIn(0f, 1f) * size.width + o) / grown.width,
+                (center.y.coerceIn(0f, 1f) * size.height + o) / grown.height,
+            )
+        }
+        val path = when (clip) {
+            is EffectClip.Wipe -> buildWipeClipPath(grown, clip)
+            is EffectClip.Iris -> buildIrisClipPath(grown, clip.copy(center = grownCenter(clip.center)))
+            is EffectClip.Mask -> buildMaskClipPath(grown, clip.copy(center = grownCenter(clip.center)))
+            EffectClip.None, is EffectClip.RestBounds -> Path().apply { addRect(Rect(0f, 0f, grown.width, grown.height)) }
+        }
+        if (o > 0f) path.translate(Offset(-o, -o))
+        return path
+    }
+
+    /**
      * Constructs an exact clip [Path] for [EffectClip.Wipe] over [size] for all 8 cardinal and
      * diagonal directions via Sutherland–Hodgman half-plane polygon clipping.
      */
