@@ -122,7 +122,8 @@ internal object DeckStructureAuthoringEdits {
         slideId: String,
         nodeId: String,
         removeReferences: Boolean,
-    ): DeckDocument = DeckStructureEdits.updateSlide(document, slideId) { slide ->
+    ): DeckDocument {
+        val slide = requireNotNull(document.slides.firstOrNull { it.id == slideId }) { "Slide '$slideId' not found." }
         val removed = if (removeReferences) idsRemovedWith(slide, nodeId) else setOf(nodeId)
         fun filterTree(nodes: List<NodeSpec>): List<NodeSpec> = nodes.mapNotNull { n ->
             if (n.id in removed) return@mapNotNull null
@@ -137,7 +138,7 @@ internal object DeckStructureAuthoringEdits {
         }
         val nodes = filterTree(slide.nodes)
         val goneIds = collectAllNodeIds(slide.nodes) - collectAllNodeIds(nodes)
-        slide.copy(nodes = nodes, beats = slide.beats.map { it.withoutManualDelays(goneIds) })
+        return DeckStructureEdits.updateSlide(document, slideId) { it.copy(nodes = nodes) }.withoutSettingsOf(slideId, goneIds)
     }
 
     fun duplicateNodes(
