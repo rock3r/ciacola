@@ -171,12 +171,12 @@ internal val THEME_CURVE_CHOICES: List<Curve> = listOf(
 internal fun isCustomThemeCurve(curve: Curve?): Boolean = curve != null && curve !in THEME_CURVE_CHOICES
 
 /**
- * Label for the theme's default curve: the renderer default reads `Standard (default)` when
+ * Label for the theme's default curve: the renderer default reads `Ease in-out (default)` when
  * unset, presets and standard shapes use their readable name, and anything else reads `Custom`
  * / `Custom spring`.
  */
 internal fun themeCurveLabel(curve: Curve?): String = when {
-    curve == null -> "${curveDisplayName(THEME_CURVE_CHOICES.first())} (default)"
+    curve == null -> "${curveDisplayName(Curve.EaseInOut)} (default)"
     !isCustomThemeCurve(curve) -> curveDisplayName(curve)
     curve is Curve.Spring -> "Custom spring"
     // A non-preset curve that still matches a standard shape keeps its readable name (`Ease in-out`).
