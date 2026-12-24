@@ -4,7 +4,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import dev.sebastiano.ciacola.document.Affine2D
 import dev.sebastiano.ciacola.document.CrossSlideGeometry
+import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.NodeDrawTransform
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.explicitPosition
@@ -99,4 +101,90 @@ internal fun DocumentElementInspectorController.alignedBoxInContainer(chain: Lis
     val left = (m.d * dx - m.c * dy) / det - padLeft
     val top = (m.a * dy - m.b * dx) / det - padTop
     return Rect(Offset(left.toFloat(), top.toFloat()), size)
+}
+
+/**
+ * What the containers around a node do to it: [contentOrigin] is where the content box of the nearest
+ * one starts before any container's transform, and [layers] is the product of those transforms on the
+ * stage, or `null` when there are none.
+ */
+internal class ContainerPlacement(val contentOrigin: Offset, val layers: Affine2D?)
+
+/** The [ContainerPlacement] of [chain]'s last node at [beat], walking its containers from the outermost one. */
+internal fun containerPlacement(
+    chain: List<NodeSpec>,
+    beat: Int,
+    stageBoundsProvider: ((String) -> Rect?)?,
+): ContainerPlacement {
+    var x = 0.0
+    var y = 0.0
+    var layers: Affine2D? = null
+    for (idx in 0 until chain.lastIndex) {
+        val container = JsonMergePatch.resolveNodeAtBeat(chain[idx], beat)
+        val frame = container.frame
+        // A row or a column places its children itself and ignores their frame.x and frame.y.
+        val inFlow = idx > 0 && (chain[idx - 1].row != null || chain[idx - 1].column != null)
+        val frameX = if (inFlow) null else frame?.x
+        val frameY = if (inFlow) null else frame?.y
+        val outerLayers = layers
+        val measured by lazy(LazyThreadSafetyMode.NONE) {
+            stageBoundsProvider?.invoke(container.id)?.let { boxBeforeLayers(it, outerLayers, frame) }
+        }
+        x = if (frameX != null) x + frameX else measured?.left?.toDouble() ?: x
+        y = if (frameY != null) y + frameY else measured?.top?.toDouble() ?: y
+        if (NodeDrawTransform.hasTransform(container) && (frame != null || measured != null)) {
+            val w = frame?.w ?: measured?.width?.toDouble() ?: DocumentElementArrangeOps.DEFAULT_W
+            val h = frame?.h ?: measured?.height?.toDouble() ?: DocumentElementArrangeOps.DEFAULT_H
+            // The container's layer, as a map of the stage about the container's own layout box.
+            val box = Rect(x.toFloat(), y.toFloat(), (x + w).toFloat(), (y + h).toFloat())
+            val layer = NodeDrawTransform.matrix(container, box) * Affine2D.translation(-box.left.toDouble(), -box.top.toDouble())
+            layers = if (outerLayers == null) layer else outerLayers * layer
+        }
+        val (padLeft, padTop) = DocumentElementArrangeOps.containerContentInset(container)
+        x += padLeft
+        y += padTop
+    }
+    return ContainerPlacement(Offset(x.toFloat(), y.toFloat()), layers)
+}
+
+/**
+ * The layout box that [layers] draws at the stage bounds [measured]. A known size in [frame] is kept.
+ * Returns [measured] when there are no layers, or when they cannot be inverted.
+ */
+private fun boxBeforeLayers(measured: Rect, layers: Affine2D?, frame: FrameSpec?): Rect {
+    if (layers == null) return measured
+    val det = layers.a * layers.d - layers.b * layers.c
+    if (abs(det) < 1e-9) return measured
+    val frameW = frame?.w
+    val frameH = frame?.h
+    val (w, h) = if (frameW != null && frameH != null) {
+        frameW to frameH
+    } else {
+        DocumentElementArrangeOps.unlayeredSize(layers, measured.width.toDouble(), measured.height.toDouble(), frameW, frameH) ?: return measured
+    }
+    // The centre of a box draws at the centre of its bounds, also when it is turned.
+    val dx = measured.center.x - layers.tx
+    val dy = measured.center.y - layers.ty
+    val left = (layers.d * dx - layers.c * dy) / det - w / 2.0
+    val top = (layers.a * dy - layers.b * dx) / det - h / 2.0
+    return Rect(left.toFloat(), top.toFloat(), (left + w).toFloat(), (top + h).toFloat())
+}
+
+/**
+ * The box for a copy of [chain]'s last node outside its containers: the node's own size, centred on
+ * the place where they draw it. `null` when they have no transform, so its layout box is that place.
+ */
+internal fun DocumentElementInspectorController.boxOutsideContainers(chain: List<NodeSpec>): Rect? {
+    val ops = DocumentElementArrangeOps
+    val provider = stageBoundsProvider
+    val layers = ops.ancestorLayers(this, chain, provider) ?: return null
+    val node = JsonMergePatch.resolveNodeAtBeat(chain.last(), activeBeat)
+    val layout = ops.nodeChromeLayoutBounds(this, node.id, provider) ?: return null
+    val size = ops.measuredLocalMap(this, chain, node, layout, provider)?.second ?: layout.size
+    val center = if (ops.isPlacedFromFrame(node, chain)) {
+        layers.mapPoint(layout.center.x.toDouble(), layout.center.y.toDouble()).let { Offset(it.x.toFloat(), it.y.toFloat()) }
+    } else {
+        layout.center // Measured on the stage: it is already where the containers draw it.
+    }
+    return Rect(center - Offset(size.width / 2f, size.height / 2f), size)
 }
