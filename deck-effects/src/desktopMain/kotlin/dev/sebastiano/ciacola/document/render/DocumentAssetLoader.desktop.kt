@@ -406,9 +406,12 @@ internal object DocumentAssetLoader {
             if (viewBox != null && viewBox.width > 0f && viewBox.height > 0f) {
                 // Skia scales the view box to the root's own width and height, and the painter scales
                 // it to the frame. One size for both, or the drawing is scaled twice.
-                root.width = SVGLength(viewBox.width, SVGLengthUnit.PX)
-                root.height = SVGLength(viewBox.height, SVGLengthUnit.PX)
-                Size(viewBox.width, viewBox.height)
+                val width = root.width.pixelsOrNull()
+                val height = root.height.pixelsOrNull()
+                val size = if (width != null && height != null) Size(width, height) else Size(viewBox.width, viewBox.height)
+                root.width = SVGLength(size.width, SVGLengthUnit.PX)
+                root.height = SVGLength(size.height, SVGLengthUnit.PX)
+                size
             } else {
                 val resolved = root.getIntrinsicSize(SVGLengthContext(1920f, 1080f))
                 if (resolved.x > 0f && resolved.y > 0f) {
@@ -422,6 +425,10 @@ internal object DocumentAssetLoader {
         }
         SkiaSvgPainter(dom, intrinsic)
     }.getOrNull()
+
+    /** This length in pixels, or null when the file gives none: a missing size reads as 100%. */
+    private fun SVGLength.pixelsOrNull(): Float? =
+        value.takeIf { it > 0f && (unit == SVGLengthUnit.NUMBER || unit == SVGLengthUnit.PX) }
 }
 
 /**
