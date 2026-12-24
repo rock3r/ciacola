@@ -59,7 +59,12 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalTestApi::class, InternalComposeUiApi::class, ExperimentalComposeUiApi::class)
 class InPlaceTextFormatTest {
 
-    private fun controller(beats: Int = 1, beat: Int = 0, value: RichTextValue = RichTextValue.Plain("Initial")): DocumentElementInspectorController {
+    private fun controller(
+        beats: Int = 1,
+        beat: Int = 0,
+        value: RichTextValue = RichTextValue.Plain("Initial"),
+        axes: Map<String, Double> = emptyMap(),
+    ): DocumentElementInspectorController {
         val doc = DeckDocument(
             id = "in-place-format",
             title = "In-place format",
@@ -73,7 +78,7 @@ class InPlaceTextFormatTest {
                         NodeSpec(
                             id = "s1:headline",
                             frame = FrameSpec(x = 120.0, y = 120.0, w = 420.0, h = 80.0),
-                            text = TextPayload(value = value),
+                            text = TextPayload(value = value, axes = axes),
                         ),
                     ),
                 ),
@@ -238,6 +243,21 @@ class InPlaceTextFormatTest {
 
         keys { primary(Key.B) }
         assertEquals(TextPayload(value = RichTextValue.Plain("Initial")), controller.headline(), "a second toggle removes it again")
+    }
+
+    @Test
+    fun boldAlsoReplacesTheWeightAxisThatTheWeightSliderSet() = runComposeUiTest {
+        val controller = controller(axes = mapOf("wght" to 300.0))
+        openEditor(controller)
+        keys { selectBack(3) }
+        keys { primary(Key.B) }
+        assertEquals(
+            RichTextValue.Runs(listOf(TextRun(text = "Init"), TextRun(text = "ial", weight = 700, axes = mapOf("wght" to 700.0)))),
+            controller.headline().value,
+        )
+
+        keys { primary(Key.B) }
+        assertEquals(TextPayload(value = RichTextValue.Plain("Initial"), axes = mapOf("wght" to 300.0)), controller.headline())
     }
 
     @Test

@@ -590,6 +590,7 @@ object DocumentMotionEvaluator {
             transitionSpec = transitionSpec,
             toSlideTransition = toSlideTransition,
             isDescendant = false,
+            colorResolver = colorResolver,
         )
 
         val shapeRefSize = resolveTravellingShapeReferenceSize(
@@ -677,6 +678,7 @@ object DocumentMotionEvaluator {
             transitionSpec = transitionSpec,
             toSlideTransition = toSlideTransition,
             isDescendant = true,
+            colorResolver = colorResolver,
         )
         return EvaluatedTravellingDescendant(
             fromNode = fromNode,
@@ -717,6 +719,7 @@ object DocumentMotionEvaluator {
         isDescendant: Boolean = false,
         fromEndpointLayoutWidthPx: Int? = null,
         toEndpointLayoutWidthPx: Int? = null,
+        colorResolver: DocumentColorResolver? = null,
     ): DocumentTextRenderState? {
         val fromTxt = fromNode.text ?: return null
         val toTxt = toNode.text ?: return null
@@ -739,7 +742,7 @@ object DocumentMotionEvaluator {
             val charDelivery = isCharacterDeliveryNode(fromNode, transitionSpec) ||
                 isCharacterDeliveryNode(toNode, toSlideTransition, transitionSpec)
             return DocumentTextRenderState.Rest(
-                payload = restPayloadAlongMove(fromTxt, toTxt, moveTrack, transitionSpec, clock),
+                payload = restPayloadAlongMove(fromTxt, toTxt, moveTrack, transitionSpec, clock, colorResolver),
                 characterDeliveryNode = charDelivery,
                 axesInFlight = fromTxt.axes != toTxt.axes,
             )

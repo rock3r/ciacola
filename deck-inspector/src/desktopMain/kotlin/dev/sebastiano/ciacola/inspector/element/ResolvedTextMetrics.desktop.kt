@@ -52,6 +52,7 @@ internal fun resolveTextRoleBase(payload: TextPayload, theme: DeckTheme, themeOv
     return TextRoleBase(
         weight = override?.weight ?: base.fontWeight?.weight ?: DEFAULT_TEXT_WEIGHT,
         italic = override?.italic ?: (base.fontStyle == FontStyle.Italic),
+        axisWeight = override?.axes?.get("wght"),
     )
 }
 

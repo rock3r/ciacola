@@ -275,7 +275,7 @@ internal fun DocumentTravellingOverlayNode(
         NodeKind.Text -> {
             val lazyTextRenderState: () -> DocumentTextRenderState = remember(
                 lookaheadStore, fromSlideId, toSlideId, pair, moveTrack, ctx.clockProvider,
-                transitionSpec, toSlideTransition, evalProvider,
+                transitionSpec, toSlideTransition, evalProvider, ctx.colorResolver,
             ) {
                 {
                     val fromGeo = lookaheadStore?.get(fromSlideId, pair.fromNodeId)
@@ -299,6 +299,7 @@ internal fun DocumentTravellingOverlayNode(
                         isDescendant = false,
                         fromEndpointLayoutWidthPx = fromGeo?.measuredTextLayoutWidthPx,
                         toEndpointLayoutWidthPx = toGeo?.measuredTextLayoutWidthPx,
+                        colorResolver = ctx.colorResolver,
                     ) ?: evalProvider().textState ?: DocumentTextRenderState.Rest(
                         payload = pair.toNode.text ?: pair.fromNode.text ?: TextPayload(RichTextValue.Plain("")),
                     )
