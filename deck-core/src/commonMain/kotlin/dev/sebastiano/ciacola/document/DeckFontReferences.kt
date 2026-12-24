@@ -54,7 +54,7 @@ object DeckFontReferences {
         val slidesById = document.slides.associateBy { it.id }
         for (slide in document.slides) {
             walk(slide.id, slide.nodes)
-            if (slide.reprise != null && slide.overrides.isNotEmpty()) addOverrides(slide, slidesById)
+            addAll(ofOverrides(slide, slidesById))
         }
         if (document.slides.any { slide -> anyNode(slide.nodes) { it.drawsText() } }) {
             document.fonts.filter { it.role == DeckFontDeclaration.ROLE_EMOJI }.map { it.family }.distinct().forEach {
@@ -109,8 +109,9 @@ object DeckFontReferences {
         }
     }
 
-    /** The families a reprise's `overrides` add to the hub's nodes: those the hub does not name there. */
-    private fun MutableList<DeckFontReference>.addOverrides(slide: SlideSpec, slidesById: Map<String, SlideSpec>) {
+    /** The families a reprise's `overrides` add to the hub's nodes: those the hub does not name there. Empty for any other slide. */
+    fun ofOverrides(slide: SlideSpec, slidesById: Map<String, SlideSpec>): List<DeckFontReference> = buildList {
+        if (slide.reprise == null || slide.overrides.isEmpty()) return@buildList
         fun shown(reprise: SlideSpec): Map<String, NodeSpec> = buildMap {
             fun collect(nodes: List<NodeSpec>): Unit = nodes.forEach { put(it.id, it); collect(it.children) }
             collect(ZoomNavigation.resolveReprise(reprise, slidesById).nodes)
