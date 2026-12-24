@@ -1,9 +1,11 @@
+// Changed by Ciacola: T and e15 suffixes, and the suffix is chosen after rounding. See ../compose-charts/README.md.
 package dev.c5inco.charts.core
 
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.log10
 
 /**
  * Turns a value into display text. Axis ticks and tooltips each take one.
@@ -53,7 +55,11 @@ public object Formats {
      */
     public val Readable: ValueFormat = ValueFormat { value ->
         val absValue = abs(value)
-        val (divisor, suffix) = if (absValue >= 1e6) suffixFor(absValue) else 1.0 to ""
+        val unit = if (absValue >= 1e6 && value.isFinite()) suffixFor(absValue) else 1.0 to ""
+        // A number that rounds up to the next suffix takes it: 999,999,999 is 1B, not 1,000M.
+        val roundsUpFrom = if (unit.second.isEmpty()) 999_999.5 else 999.5
+        val roundsUp = value.isFinite() && absValue / unit.first >= roundsUpFrom
+        val (divisor, suffix) = if (roundsUp) suffixFor(absValue * 1.001) else unit
         val scaled = value / divisor
         val decimals = if (abs(scaled) >= 100) 0 else if (abs(scaled) >= 10) 1 else 2
         grouped(scaled, decimals) + suffix
@@ -80,6 +86,9 @@ public object Formats {
     }
 
     private fun suffixFor(maxAbs: Double): Pair<Double, String> = when {
+        // No common letter from here on: 2.5e15, in steps of a thousand.
+        maxAbs >= 1e15 -> (log10(maxAbs).toInt() / 3 * 3).let { "1e$it".toDouble() to "e$it" }
+        maxAbs >= 1e12 -> 1e12 to "T"
         maxAbs >= 1e9 -> 1e9 to "B"
         maxAbs >= 1e6 -> 1e6 to "M"
         maxAbs >= 1e3 -> 1e3 to "k"
