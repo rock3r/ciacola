@@ -48,6 +48,7 @@ import dev.sebastiano.ciacola.document.LoupeModes
 import dev.sebastiano.ciacola.document.LoupePayload
 import dev.sebastiano.ciacola.document.LoupeShapes
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.Vec2
 import dev.sebastiano.ciacola.inspector.design.humanizeTokenKey
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
@@ -98,10 +99,76 @@ internal fun DocumentElementInspectorController.setLoupeAnchor(
  * Editing one axis keeps the other at this value, so the lens does not jump on the untouched axis.
  */
 internal fun DocumentElementInspectorController.displayedLoupeAnchor(loupe: LoupePayload): Pair<Double, Double> {
-    loupe.anchor?.let { return it.x to it.y }
+    val at = loupe.anchor ?: loupeTargetCentre(loupe)
+    return at.x to at.y
+}
+
+/** The centre of what [loupe] magnifies, else the slide centre: where a lens without an anchor draws. */
+private fun DocumentElementInspectorController.loupeTargetCentre(loupe: LoupePayload): Vec2 {
     val centre = nodeStageBounds(loupe.target)?.center
     val stage = store.document.stage
-    return (centre?.x?.toDouble() ?: (stage.width.toDouble() / 2)) to (centre?.y?.toDouble() ?: (stage.height.toDouble() / 2))
+    return Vec2(
+        x = centre?.x?.toDouble() ?: (stage.width.toDouble() / 2),
+        y = centre?.y?.toDouble() ?: (stage.height.toDouble() / 2),
+    )
+}
+
+/** [loupeTargetCentre] of each loupe in [nodeIds], by its id, as the stage shows them now. */
+internal fun DocumentElementInspectorController.loupeTargetCentres(nodeIds: List<String>): Map<String, Vec2> {
+    val slide = activeSlide() ?: return emptyMap()
+    return nodeIds.mapNotNull { id ->
+        val node = DocumentThemeResolver.findNode(slide.nodes, id) ?: return@mapNotNull null
+        JsonMergePatch.resolveNodeAtBeat(node, activeBeat).loupe?.let { id to loupeTargetCentre(it) }
+    }.toMap()
+}
+
+/**
+ * Sets one axis of the anchor of each loupe in [target], in one undo step: X when [horizontal], else Y.
+ * The other axis stays where each loupe has it, on each build. A lens without an anchor takes it from
+ * [centres], the place where that lens draws, because an anchor needs both axes.
+ */
+internal fun DocumentElementInspectorController.setLoupeAnchorAxis(
+    horizontal: Boolean,
+    value: Double,
+    useActiveGesture: Boolean = false,
+    target: NodeEditTarget? = nodeEditTarget(targetsFor(null)),
+    centres: Map<String, Vec2> = loupeTargetCentres(target?.nodeIds.orEmpty()),
+): Boolean {
+    if (target == null || target.nodeIds.isEmpty()) return false
+    return applyMutation("Edit loupe ${InspectorDisplayNames.fieldWords("anchor")}", useActiveGesture) { doc ->
+        val slide = doc.slides.firstOrNull { it.id == target.slideId }
+        target.nodeIds.fold(doc) { acc, id ->
+            val anchorBeats = slide?.let { JsonMergePatch.referencedNodeAnchorBeats(it, id) }.orEmpty()
+            DocumentThemeResolver.updateNodeInSlide(acc, target.slideId, id) { node ->
+                withLoupeAnchor(node, target.beat.takeUnless { target.allBuilds }, anchorBeats) { own ->
+                    (own ?: centres[id])?.let { if (horizontal) it.copy(x = value) else it.copy(y = value) }
+                }
+            }
+        }
+    }
+}
+
+/** Applies [edit] to the anchor of the loupe [node] on [onlyBeat], or on every build when it is `null`. */
+private fun withLoupeAnchor(node: NodeSpec, onlyBeat: Int?, anchorBeats: Set<Int>, edit: (Vec2?) -> Vec2?): NodeSpec {
+    if (node.loupe == null) return node
+    fun patch(anchor: Vec2) = JsonMergePatch.nestedPatch(
+        listOf("loupe", "anchor"),
+        buildJsonObject {
+            put("x", anchor.x)
+            put("y", anchor.y)
+        },
+    )
+    fun change(was: NodeSpec, now: NodeSpec) = edit(was.loupe?.anchor)?.takeIf { it != now.loupe?.anchor }?.let(::patch)
+    if (onlyBeat != null) {
+        val shown = JsonMergePatch.resolveNodeAtBeat(node, onlyBeat)
+        return change(shown, shown)?.let { JsonMergePatch.applyEditAtBeat(node, onlyBeat, it, anchorBeats) } ?: node
+    }
+    val wanted = node.eachBuildState().map { edit(it.loupe?.anchor) }
+    // The same anchor on every build: no build has to set it any more.
+    wanted.distinct().singleOrNull()?.takeIf { wanted.size > 1 }?.let {
+        return JsonMergePatch.applyToAllBeats(node, patch(it), anchorBeats)
+    }
+    return editEachBuild(node, anchorBeats) { was, now, _ -> change(was, now) }
 }
 
 /** Whether [field] is overridden by the author rather than following lift (zoom / size only). */
@@ -184,11 +251,13 @@ internal fun DocumentLoupeSection(controller: DocumentElementInspectorController
         val stageWidth = controller.store.document.stage.width.toDouble().coerceAtLeast(1.0)
         val stageHeight = controller.store.document.stage.height.toDouble().coerceAtLeast(1.0)
         val (anchorX, anchorY) = controller.displayedLoupeAnchor(loupe)
+        // Read now: a typed edit can be saved after the stage has moved to another build or slide.
+        val centres = controller.loupeTargetCentres(target?.nodeIds.orEmpty())
         number("anchorX", "Anchor X", anchorX, 0f..stageWidth.toFloat(), 1f, InspectorNumberFormat.Length, key = "anchor") { v, inTx ->
-            controller.setLoupeAnchor(v, anchorY, inTx, target)
+            controller.setLoupeAnchorAxis(horizontal = true, v, inTx, target, centres)
         }
         number("anchorY", "Anchor Y", anchorY, 0f..stageHeight.toFloat(), 1f, InspectorNumberFormat.Length, key = "anchor") { v, inTx ->
-            controller.setLoupeAnchor(anchorX, v, inTx, target)
+            controller.setLoupeAnchorAxis(horizontal = false, v, inTx, target, centres)
         }
         if (anchor != null) {
             Row(Modifier.fillMaxWidth().height(InspectorTokens.RowHeight), verticalAlignment = Alignment.CenterVertically) {
