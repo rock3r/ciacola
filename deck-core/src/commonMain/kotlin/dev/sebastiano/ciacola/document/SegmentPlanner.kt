@@ -75,8 +75,12 @@ object SegmentPlanner {
             }
         }
 
-        // Also include declared specimen tracks active on this beat.
-        val specimenTracks = collectSpecimenTracks(flatNodes, beat, specimens, reducedMotion, themeMotion)
+        // Also include declared specimen tracks active on this beat. A return slide shows them finished.
+        val specimenTracks = if (slide.settledFromBeat != null) {
+            emptyList()
+        } else {
+            collectSpecimenTracks(flatNodes, beat, specimens, reducedMotion, themeMotion)
+        }
 
         if (tasks.isEmpty() && specimenTracks.isEmpty()) {
             return SegmentPlan.Empty

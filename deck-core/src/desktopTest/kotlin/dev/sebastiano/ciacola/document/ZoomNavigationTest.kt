@@ -168,6 +168,36 @@ class ZoomNavigationTest {
     }
 
     @Test
+    fun `a return slide plans no time for specimen tracks, which it shows finished`() {
+        val specimens = DeckSpecimenRegistry(
+            listOf(
+                SpecimenDeclaration(
+                    id = "grower",
+                    label = "Grower",
+                    params = emptyList(),
+                    tracks = listOf(TrackHandle(name = "grow", beat = 0, durationMs = 300)),
+                    loops = emptyList(),
+                    content = {},
+                ),
+            ),
+        )
+        val d = ZoomNavigation.resolveReprises(
+            DeckDocument(
+                id = "specimen-return",
+                slides = listOf(
+                    SlideSpec(
+                        id = "hub",
+                        nodes = listOf(NodeSpec(id = "g", frame = FrameSpec(0.0, 0.0, 100.0, 100.0), specimen = SpecimenPayload(ref = "grower"))),
+                    ),
+                    SlideSpec(id = "back", reprise = "hub"),
+                ),
+            ),
+        )
+        assertEquals(300, SegmentPlanner.planSegment(d, "hub", beat = 0, specimens = specimens).segmentMs)
+        assertEquals(0, SegmentPlanner.planSegment(d, "back", beat = 0, specimens = specimens).segmentMs)
+    }
+
+    @Test
     fun `a reprise keeps clip and simulation timelines and records the hub's settled beat`() {
         val d = hubDeck().let { d ->
             d.copy(
