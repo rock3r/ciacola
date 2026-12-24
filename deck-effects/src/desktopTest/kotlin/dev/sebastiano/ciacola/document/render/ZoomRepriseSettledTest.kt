@@ -181,6 +181,45 @@ class ZoomRepriseSettledTest {
     }
 
     @Test
+    fun `a specimen without a match keeps its tracks settled while its reprise comes and goes`() =
+        assertUnmatchedTracksSettled(probeAt(20.0, 120.0), neighbour = box("other", 20.0, 120.0, "#64748B"))
+
+    @Test
+    fun `a specimen without a match in a matched container keeps its tracks settled while its reprise comes and goes`() {
+        fun card(child: NodeSpec) =
+            NodeSpec(id = "card", frame = FrameSpec(20.0, 120.0, 200.0, 120.0), stack = ContainerPayload(children = listOf(child)))
+        assertUnmatchedTracksSettled(card(probeAt(10.0, 10.0)), neighbour = card(box("other", 10.0, 10.0, "#64748B")))
+    }
+
+    /** Magic Moves from and to slides with only [neighbour], halfway: the tracks on the reprise of [node]'s slide. */
+    private fun assertUnmatchedTracksSettled(node: NodeSpec, neighbour: NodeSpec) {
+        val move = TransitionSpec(type = TransitionType.MagicMove, durationMs = 400)
+        val deck = doc.copy(
+            slides = listOf(
+                SlideSpec(id = "hub", beats = listOf(BeatSpec(), BeatSpec()), nodes = listOf(node), transition = move),
+                SlideSpec(id = "before", nodes = listOf(neighbour), transition = move),
+                SlideSpec(id = "hub-2", reprise = "hub", transition = move),
+                SlideSpec(id = "after", nodes = listOf(neighbour)),
+            ),
+        )
+        DocumentStageHarness(
+            deck,
+            initialConfig = DocumentRenderConfig(baseDensity = 1f, specimens = specimens, fontsDir = bundledFontsDirPath()),
+            purpose = RenderPurpose.Still,
+        ).use { h ->
+            fun tracksCrossingFrom(scene: Int): Set<Float> {
+                trackSeen.clear()
+                h.seekSegment(h.crossFromStateIndex(scene), 0.5f, rebuildScene = true)
+                return trackSeen.filter { it.first == "hub-2" }.map { it.second }.toSet()
+            }
+            assertEquals(
+                mapOf("arriving" to setOf(1f), "leaving" to setOf(1f)),
+                mapOf("arriving" to tracksCrossingFrom(1), "leaving" to tracksCrossingFrom(2)),
+            )
+        }
+    }
+
+    @Test
     fun `a reprise keeps what is under a loupe whose lens has left`() {
         val loupe = NodeSpec(
             id = "loupe",
