@@ -664,11 +664,13 @@ object FragmentProvenance {
         return nodeAfter.copy(text = updatedText, builds = updatedBuilds)
     }
 
-    /** The nodes that [slide] draws, by id. A return slide stores none: it draws those of its hub. */
-    private fun drawnNodesById(document: DeckDocument, slide: SlideSpec): Map<String, NodeSpec> {
-        val drawn = if (slide.reprise == null) slide else ZoomNavigation.resolveReprise(slide, document.slides.associateBy { it.id })
-        return collectNodesById(drawn.nodes)
-    }
+    /** [slide] as it is drawn. A return slide stores no nodes: it draws those of its hub's last step. */
+    private fun drawn(document: DeckDocument, slide: SlideSpec): SlideSpec =
+        if (slide.reprise == null) slide else ZoomNavigation.resolveReprise(slide, document.slides.associateBy { it.id })
+
+    /** The nodes that [slide] draws, by id. */
+    private fun drawnNodesById(document: DeckDocument, slide: SlideSpec): Map<String, NodeSpec> =
+        collectNodesById(drawn(document, slide).nodes)
 
     /** Whether a Magic Move ends on the first text of [nodeId] on [slideId] and uses that node's own morph. */
     internal fun arrivesWithOwnMorph(document: DeckDocument, slideId: String, nodeId: String): Boolean {
@@ -684,9 +686,27 @@ object FragmentProvenance {
     /**
      * Remaps cross-slide `transition.text[nodeId].stagger.manual` (and inherited cross-slide
      * `text.morph` delays when no transition override is present) whenever editing [nodeId] on
-     * [slideId] changes the slide's outgoing last-beat text or incoming beat-0 text.
+     * [slideId] changes the slide's outgoing last-beat text or incoming beat-0 text. The return slides
+     * of [slideId] show the same node, so the transitions next to them follow the text they show.
      */
     internal fun remapCrossSlideTransitionManualDelays(
+        documentBefore: DeckDocument,
+        documentAfter: DeckDocument,
+        slideId: String,
+        nodeId: String,
+        oldText: String,
+        newText: String,
+        remap: (manual: Map<String, Int>, by: FragmentUnit, isExit: Boolean) -> ManualDelayRemapResult,
+        noticesOut: MutableList<ManualDelayRemapNotice>,
+    ): DeckDocument =
+        // Last slide first: when a transition joins two of them, the pieces that arrive are remapped before
+        // those that leave, which need the new arriving text to tell the two apart.
+        documentAfter.slides.filter { it.id == slideId || it.reprise == slideId }.asReversed().fold(documentAfter) { document, slide ->
+            remapTransitionsNextTo(documentBefore, document, slide.id, nodeId, oldText, newText, remap, noticesOut)
+        }
+
+    /** [remapCrossSlideTransitionManualDelays] for the transitions into and out of one slide that shows [nodeId]. */
+    private fun remapTransitionsNextTo(
         documentBefore: DeckDocument,
         documentAfter: DeckDocument,
         slideId: String,
@@ -698,8 +718,8 @@ object FragmentProvenance {
     ): DeckDocument {
         val slideIdx = documentAfter.slides.indexOfFirst { it.id == slideId }
         if (slideIdx < 0) return documentAfter
-        val slideBefore = documentBefore.slides.firstOrNull { it.id == slideId } ?: return documentAfter
-        val slideAfter = documentAfter.slides[slideIdx]
+        val slideBefore = documentBefore.slides.firstOrNull { it.id == slideId }?.let { drawn(documentBefore, it) } ?: return documentAfter
+        val slideAfter = drawn(documentAfter, documentAfter.slides[slideIdx])
         val nodeBefore = collectNodesById(slideBefore.nodes)[nodeId] ?: return documentAfter
         val nodesAfter = collectNodesById(slideAfter.nodes)
         val nodeAfter = nodesAfter[nodeId] ?: return documentAfter
@@ -710,7 +730,7 @@ object FragmentProvenance {
         // `transition.text` has the arriving node's id, which differs from [nodeId] when a `match` key pairs them.
         val outgoingId = nextNode?.id ?: nodeId.takeIf { it !in nextNodes }
 
-        // The text the outgoing transition ends on. An edit of [nodeId] on [slideId] does not change it.
+        // The text the outgoing transition ends on.
         val arrivingText = nextNode
             ?.takeIf { it.kind == NodeKind.Text }
             ?.let { JsonMergePatch.resolveNodeAtBeat(it, 0).text?.value?.plainText }.orEmpty()
