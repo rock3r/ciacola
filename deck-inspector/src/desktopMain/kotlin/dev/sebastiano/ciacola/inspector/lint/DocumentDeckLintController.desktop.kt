@@ -10,10 +10,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import dev.sebastiano.ciacola.document.BuildEffectRegistry
+import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.DocumentIssue
 import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.NodeKeyEdits
 import dev.sebastiano.ciacola.document.render.DocumentImageReloads
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreDecodeResult
@@ -132,6 +134,12 @@ class DocumentDeckLintController(
      * matches one of them stays in [allIssues] but moves from [issues] to [hiddenIssues].
      */
     var hideRules: InsightsIgnoreDocument by mutableStateOf(InsightsIgnoreDocument.Empty)
+        private set
+
+    private val hideRuleFollower = HideRuleFollower()
+
+    /** Why the hide rules of a renamed element are not saved yet, for the Issues list; `null` when they are. */
+    var hideRulesNotice: String? by mutableStateOf(null)
         private set
 
     private val issuePartition by derivedStateOf {
@@ -274,7 +282,32 @@ class DocumentDeckLintController(
     }
 
     private fun loadHideRulesDocument(): InsightsIgnoreDocument =
-        (loadSuppressedIgnores() as? InsightsIgnoreDecodeResult.Loaded)?.document ?: InsightsIgnoreDocument.Empty
+        hideRuleFollower.withWaiting {
+            (loadSuppressedIgnores() as? InsightsIgnoreDecodeResult.Loaded)?.document ?: InsightsIgnoreDocument.Empty
+        }
+
+    /**
+     * Keeps the hidden Insights of an element that a committed change of the deck renamed
+     * ([DeckDocumentStore.onDocumentCommitted]). It returns at once: the file is written in this
+     * controller's scope. After [close] it is written here, because a field can save when it is disposed.
+     */
+    fun followDeckChange(before: DeckDocument, after: DeckDocument) {
+        val rename = NodeKeyEdits.renameBetween(before, after) ?: return
+        hideRuleFollower.add(rename)
+        if (closed) return saveFollowedHideRules()
+        ownScope.launch {
+            // The last checks named the element by its old id, and the rules no longer do.
+            allIssues = allIssues.map { if (it.slideId in rename.slideIds && it.nodeId == rename.from) it.copy(nodeId = rename.to) else it }
+            saveFollowedHideRules()
+        }
+    }
+
+    private fun saveFollowedHideRules() {
+        if (!hideRuleFollower.isWaiting) return
+        hideRulesNotice = hideRuleFollower.save(effectiveIgnoreStore())
+        ignoreRevision++
+        reloadHideRules()
+    }
 
     /** Returns `true` when [issue] is an Insight that a rule in [hideRules] hides. */
     fun isHidden(issue: DocumentLintIssue): Boolean = isHiddenBy(issue, hideRules)
@@ -295,6 +328,7 @@ class DocumentDeckLintController(
         scope: InsightsIgnoreScope,
         note: String? = null,
     ): InsightsIgnoreUpdateResult {
+        saveFollowedHideRules()
         val storeTarget = effectiveIgnoreStore()
             ?: return InsightsIgnoreUpdateResult.ReadOnly("Hiding is unavailable because this deck is read-only or has no sidecar path.")
         val entry = InsightsIgnoreEntry(
@@ -312,7 +346,7 @@ class DocumentDeckLintController(
         }
         if (result is InsightsIgnoreUpdateResult.Updated) {
             ignoreRevision++
-            hideRules = result.document
+            hideRules = hideRuleFollower.withWaiting { result.document }
         }
         return result
     }
@@ -322,6 +356,7 @@ class DocumentDeckLintController(
      * at once. Returns `false` when the sidecar is read-only or could not be saved.
      */
     fun unhideInsight(issue: DocumentLintIssue): Boolean {
+        saveFollowedHideRules()
         val storeTarget = effectiveIgnoreStore() ?: return false
         val removed = storeTarget.restoreWhere { entry ->
             entry.normalized().matches(issue.code, issue.slideId, issue.nodeId)
@@ -977,6 +1012,7 @@ class DocumentDeckLintController(
 
     override fun close() {
         closed = true
+        saveFollowedHideRules()
         isPaused = false
         val prevFullDeckJob = activeJob
         cancelAudit()

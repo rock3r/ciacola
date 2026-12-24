@@ -2,28 +2,41 @@ package dev.sebastiano.ciacola.review
 
 import androidx.compose.runtime.snapshots.Snapshot
 import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.NodeKeyEdits
+import dev.sebastiano.ciacola.document.NodeRename
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SlideStepMoves
 import java.io.IOException
 
-/** One slide before and after a committed change. [external] is true when Studio did not make the change. */
-internal class SlideEdit(val before: SlideSpec, val after: SlideSpec, val external: Boolean) {
+/**
+ * One slide before and after a committed change. [external] is true when Studio did not make the change.
+ * [rename] is set when the change only gave an element that this slide shows another id.
+ */
+internal class SlideEdit(val before: SlideSpec, val after: SlideSpec, val external: Boolean, val rename: NodeRename? = null) {
     val changesStepCount: Boolean get() = before.beats.size != after.beats.size
 }
 
 /** The slides that are in both documents and that the change touched. */
 internal fun slideEditsOf(before: DeckDocument, after: DeckDocument, external: Boolean): List<SlideEdit> {
     val old = before.slides.associateBy { it.id }
+    val rename = NodeKeyEdits.renameBetween(before, after)
     return after.slides.mapNotNull { slide ->
-        old[slide.id]?.takeIf { it !== slide }?.let { SlideEdit(it, slide, external) }
+        val was = old[slide.id]?.takeIf { it !== slide } ?: return@mapNotNull null
+        SlideEdit(was, slide, external, rename?.takeIf { slide.id in it.slideIds })
     }
 }
 
-/** The parts of a comment that depend on its step or on its animation's place. */
-private class CommentPlace(val step: Int, val animation: ReviewAnimationRef?, val targetLabel: String)
+/** The parts of a comment that depend on its step, on its animation's place or on the ids of its elements. */
+private data class CommentPlace(
+    val step: Int,
+    val animation: ReviewAnimationRef?,
+    val target: ReviewTargetHit,
+    val nodeId: String?,
+    val additionalTargets: List<ReviewTargetHit>,
+)
 
 /**
- * Moves comments with their Build Step and their animation.
+ * Moves comments with their Build Step and their animation, and with their elements when those get a new id.
  *
  * It keeps where the comments were on each slide that an edit replaced. Undo and redo bring back that
  * same slide object, and then each comment goes back to exactly where it was, also when its step had
@@ -46,12 +59,17 @@ internal class CommentStepFollower {
         while (remembered.size > MAX_REMEMBERED) remembered.removeFirst()
         return comments.map { comment ->
             if (comment.slideId != slideId) return@map comment
-            val place = back?.get(comment.id) ?: steps?.let { comment.placeAfter(edit, it) } ?: return@map comment
+            val place = back?.get(comment.id)
+                ?: edit.rename?.let { comment.place().renamed(it) }
+                ?: steps?.let { comment.placeAfter(edit, it) }
+                ?: return@map comment
             comment.copy(
                 frameIndex = place.step,
                 frameCount = edit.after.beats.size,
                 animation = place.animation,
-                target = comment.target.copy(label = place.targetLabel),
+                target = place.target,
+                nodeId = place.nodeId,
+                additionalTargets = place.additionalTargets,
             )
         }
     }
@@ -64,11 +82,33 @@ internal class CommentStepFollower {
         (remembered.firstOrNull { it.slide === slide }
             ?: if (external) remembered.filter { it.slide == slide }.singleOrNull() else null)?.places
 
-    private fun SlideReviewComment.place() = CommentPlace(frameIndex, animation, target.label)
+    private fun SlideReviewComment.place() = CommentPlace(frameIndex, animation, target, nodeId, additionalTargets)
+
+    /** This place with the new id of the element. A rename leaves the steps and the builds as they are. */
+    private fun CommentPlace.renamed(rename: NodeRename): CommentPlace {
+        fun idOf(id: String?) = if (id == rename.from) rename.to else id
+        val nextAnimation = animation?.let { it.copy(nodeId = idOf(it.nodeId)) }
+        fun hit(target: ReviewTargetHit): ReviewTargetHit {
+            if (target.nodeId != rename.from) return target
+            val label = when {
+                animation != null && target.label == animation.displayLabel -> nextAnimation?.displayLabel ?: target.label
+                // An element that has no name and no text is called by its id.
+                target.label == rename.from && target.textSnippet.isBlank() -> rename.to
+                else -> target.label
+            }
+            return target.copy(nodeId = rename.to, label = label)
+        }
+        return copy(
+            animation = nextAnimation,
+            target = hit(target),
+            nodeId = idOf(nodeId),
+            additionalTargets = additionalTargets.map(::hit),
+        )
+    }
 
     private fun SlideReviewComment.placeAfter(edit: SlideEdit, steps: List<Int>): CommentPlace {
         fun moved(step: Int) = steps[step.coerceIn(steps.indices)]
-        val ref = animation ?: return CommentPlace(moved(frameIndex), null, target.label)
+        val ref = animation ?: return place().copy(step = moved(frameIndex))
         val nodeId = ref.nodeId
         val buildIndex = ref.buildIndex
         val next = when (ref.kind) {
@@ -90,7 +130,7 @@ internal class CommentStepFollower {
         }
         // The target of such a comment has the animation's label, and that names the step or the build's number.
         val label = if (target.label == ref.displayLabel) next.displayLabel else target.label
-        return CommentPlace(next.beat, next, label)
+        return place().copy(step = next.beat, animation = next, target = target.copy(label = label))
     }
 
     private companion object {
@@ -101,7 +141,9 @@ internal class CommentStepFollower {
 
 /** Whether [edit] can move a comment of this store, a discarded one included. */
 internal fun ReviewCommentStore.concernsComments(edit: SlideEdit): Boolean =
-    (comments + trashedComments).any { it.slideId == edit.after.id && (edit.changesStepCount || it.animation != null) }
+    (comments + trashedComments).any {
+        it.slideId == edit.after.id && (edit.changesStepCount || edit.rename != null || it.animation != null)
+    }
 
 /**
  * Applies the waiting [ReviewCommentStore.pendingSlideEdits]. Must be called inside a queue transaction.
@@ -120,7 +162,7 @@ internal fun ReviewCommentStore.followSlideEditsInternal() {
     }
     if (movedQueue != queue) {
         val saved = persistCommentsInternal(movedQueue, stepsNotFollowedNotice(), trashedUpdate = updateTrash)
-        if (!saved) throw IOException("Could not save the new steps of the comments")
+        if (!saved) throw IOException("Could not save the new places of the comments")
     } else if (movedTrash.values.toList() != trash) {
         synchronized(trashLock) { Snapshot.withMutableSnapshot(updateTrash) }
     }

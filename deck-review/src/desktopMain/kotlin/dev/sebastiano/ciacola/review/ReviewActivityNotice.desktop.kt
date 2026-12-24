@@ -105,9 +105,9 @@ private const val REVIEW_FILE_NOT_SAVED =
 /** Shown: for a comment that is not on disk. The composer gets its text back. */
 internal fun commentNotSavedNotice(): Pair<String, String> = "Could not save the comment" to REVIEW_FILE_NOT_SAVED
 
-/** Shown: the deck has changed, but some comments still have their old step number. */
+/** Shown: the deck has changed, but some comments still have their old step number or element id. */
 internal fun stepsNotFollowedNotice(): Pair<String, String> =
-    "Could not move the comments with their Build Step" to
+    "Could not move the comments with their Build Step or element" to
         "The review file could not be saved. Studio tries again the next time a comment changes."
 
 /** Shown: the applied comments are all still there. */

@@ -654,7 +654,7 @@ class ReviewCommentStore(
     }
 
     /**
-     * Moves the comments with their Build Step or animation after a committed change of the open deck
+     * Moves the comments with their Build Step, animation or renamed element after a committed change of the open deck
      * ([dev.sebastiano.ciacola.document.DeckDocumentStore.onDocumentCommitted]). It returns at once.
      */
     fun followDeckChange(before: DeckDocument, after: DeckDocument, external: Boolean) {

@@ -27,6 +27,12 @@ data class MatchSuggestion(
 )
 
 /**
+ * Element [from] has the id [to] now. [slideIds] are the slides that show it: its own slide and every
+ * reprise of that slide.
+ */
+data class NodeRename(val slideIds: Set<String>, val from: String, val to: String)
+
+/**
  * Edits of a node's Magic Move keys: its `id` (renamed with every reference to it) and its `match`
  * pairing key (see DECK-SCHEMA, "Magic Move pairing"). Every function is pure; the caller wraps
  * it in one undoable store edit.
@@ -129,6 +135,29 @@ object NodeKeyEdits {
             loopPeriodsMs = document.loopPeriodsMs.mapKeys { (k, _) -> renameLoopKey(k) },
             loopConfigs = document.loopConfigs.mapKeys { (k, _) -> renameLoopKey(k) },
         )
+    }
+
+    /**
+     * The rename that turns [before] into [after], or `null` when the change is anything else. It also
+     * finds the undo of a rename.
+     *
+     * One id that went and one that came are only a hint. The change counts as a rename when
+     * [renameNode] makes exactly the same change, in one direction or the other. So an element that was
+     * replaced by another one is not a rename, unless the two differ in nothing but their id.
+     */
+    fun renameBetween(before: DeckDocument, after: DeckDocument): NodeRename? {
+        if (before.slides.size != after.slides.size) return null
+        for ((old, new) in before.slides.zip(after.slides)) {
+            if (old.id != new.id) return null
+            if (old.nodes === new.nodes) continue
+            val oldIds = allIds(old.nodes)
+            val newIds = allIds(new.nodes)
+            val from = (oldIds - newIds).singleOrNull() ?: continue
+            val to = (newIds - oldIds).singleOrNull() ?: continue
+            val isRename = renameNode(before, old.id, from, to) == after || renameNode(after, old.id, to, from) == before
+            return if (isRename) NodeRename(ShowingSlides(before, old.id).showing, from, to) else null
+        }
+        return null
     }
 
     /**
