@@ -195,6 +195,13 @@ class PresenterWindowAndStageAidsTest {
         onNodeWithText("NEXT BUILD", useUnmergedTree = true).assertDoesNotExist()
         onNodeWithTag("ciacola-presenter-notes-content").assertIsDisplayed()
 
+        // The stage draws no curtain while tools are open, so these cannot be set then.
+        for (tag in listOf("ciacola-presenter-blackout-button", "ciacola-presenter-whiteout-button")) {
+            onNodeWithTag(tag).assertIsNotEnabled().performClick()
+            waitForIdle()
+            assertEquals(StageCurtain.None, controller.curtain, "$tag does nothing while tools are open")
+        }
+
         // The readiness banner is a stock Jewel warning banner with a Close Tools link (#214). The link
         // closes Studio and Inspect, and the banner goes away.
         onNodeWithTag("ciacola-presenter-readiness-banner").assertIsDisplayed()
@@ -203,6 +210,11 @@ class PresenterWindowAndStageAidsTest {
         assertFalse(studioOpen, "Enter Clean Show Mode must close Studio")
         assertFalse(inspectOpen, "Enter Clean Show Mode must disable Inspect")
         onNodeWithTag("ciacola-presenter-readiness-banner").assertDoesNotExist()
+        for (expected in listOf(StageCurtain.Blackout, StageCurtain.None)) {
+            onNodeWithTag("ciacola-presenter-blackout-button").performClick()
+            waitForIdle()
+            assertEquals(expected, controller.curtain, "Blackout works again on the clean stage")
+        }
 
         // Font size shortcuts & buttons.
         onNodeWithTag("ciacola-presenter-notes-font-inc").performClick()
