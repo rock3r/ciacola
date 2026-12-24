@@ -4,6 +4,7 @@ import androidx.compose.ui.geometry.Size
 import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.CrossSlideGeometry
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.DeckClock
 import dev.sebastiano.ciacola.document.DeckDocument
@@ -15,6 +16,7 @@ import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SegmentPlanner
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.document.TextRun
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
 import kotlin.test.Test
@@ -191,5 +193,51 @@ class DocumentAxisChangeTest {
         )
         assertIs<DocumentTextRenderState.Rest>(state)
         assertEquals(mapOf("wght" to 500.0), state.payload.axes)
+    }
+
+    @Test
+    fun `a magic move to a slide that sets an axis starts from the weight the first slide renders at`() {
+        val plain = RichTextValue.Plain("Variable")
+        assertEquals(mapOf("wght" to 500.0), axesInMagicMove(plain, t = 100f))
+        assertEquals(mapOf("wght" to 600.0), axesInMagicMove(plain, t = 200f))
+        assertEquals(mapOf("wght" to 700.0), axesInMagicMove(plain, t = 300f))
+    }
+
+    @Test
+    fun `a magic move keeps the weight of a bold word until the block sets its axis`() {
+        val runs = RichTextValue.Runs(listOf(TextRun(text = "Very "), TextRun(text = "variable", weight = 700)))
+        assertEquals(emptyMap<String, Double>(), axesInMagicMove(runs, t = 100f))
+        assertEquals(mapOf("wght" to 800.0), axesInMagicMove(runs, t = 300f))
+    }
+
+    /** The axes [value] is drawn with at [t] of a 400 ms Magic Move from no axes (weight 400) to `wght` 800. */
+    private fun axesInMagicMove(value: RichTextValue, t: Float): Map<String, Double> {
+        val move = TransitionSpec(type = TransitionType.MagicMove, durationMs = 400, curve = Curve.Linear)
+        fun nodes(axes: Map<String, Double>) = listOf(
+            NodeSpec(
+                id = "word",
+                frame = FrameSpec(x = 20.0, y = 20.0, w = 300.0, h = 80.0),
+                text = TextPayload(value = value, size = 48.0, weight = 400, axes = axes),
+            ),
+        )
+        val doc = DeckDocument(
+            id = "axis-move",
+            stage = compactStage(400, 240),
+            themes = mapOf("t" to DeckThemeSpec()),
+            defaultTheme = "t",
+            slides = listOf(
+                SlideSpec(id = "a", transition = move, nodes = nodes(emptyMap())),
+                SlideSpec(id = "b", nodes = nodes(mapOf("wght" to 800.0))),
+            ),
+        )
+        val (a, b) = doc.slides
+        val state = DocumentMotionEvaluator.evaluateTravellingNode(
+            pair = CrossSlideGeometry.matchCrossSlidePairs(a, b, doc.stage).pairs.single(),
+            moveTrack = null,
+            clock = DeckClock(DocSegment.Cross("a", "b"), t = t, effMs = 400f),
+            transitionSpec = move,
+            colorResolver = DocumentColorResolver(themeSpec = doc.themes["t"], baseTheme = resolveDeckTheme(doc, "t")),
+        ).textState
+        return assertIs<DocumentTextRenderState.Rest>(state).payload.axes
     }
 }

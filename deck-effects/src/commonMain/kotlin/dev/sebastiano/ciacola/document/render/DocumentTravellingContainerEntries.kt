@@ -471,6 +471,7 @@ internal fun RenderTravellingChildEntry(
                                 isDescendant = true,
                                 fromEndpointLayoutWidthPx = fromGeo?.measuredTextLayoutWidthPx,
                                 toEndpointLayoutWidthPx = toGeo?.measuredTextLayoutWidthPx,
+                                colorResolver = ctx.colorResolver,
                             ) ?: eval.textState ?: DocumentTextRenderState.Rest(
                                 payload = eval.resolvedNode.text ?: eval.toNode.text ?: eval.fromNode.text
                                 ?: TextPayload(RichTextValue.Plain("")),

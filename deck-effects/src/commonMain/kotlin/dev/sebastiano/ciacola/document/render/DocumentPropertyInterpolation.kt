@@ -15,6 +15,7 @@ import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.PaddingSpec
+import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.ScaleValue
 import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.document.StrokeSpec
@@ -559,7 +560,8 @@ internal fun needsTextMorph(from: TextPayload, to: TextPayload): Boolean = from 
 
 /**
  * The payload a travelling text node renders at rest: [to], with axes interpolated along the move
- * when [from] differs from it only in axes.
+ * when [from] differs from it only in axes. [colorResolver] supplies the coordinate of a tag that one
+ * side leaves out (see [interpolateAxes]).
  */
 internal fun restPayloadAlongMove(
     from: TextPayload,
@@ -567,13 +569,27 @@ internal fun restPayloadAlongMove(
     moveTrack: TrackPlan?,
     transitionSpec: TransitionSpec,
     clock: DeckClock,
+    colorResolver: DocumentColorResolver? = null,
 ): TextPayload {
     if (from.axes == to.axes) return to
     val curve = moveTrack?.curve ?: transitionSpec.phases?.move?.curve ?: transitionSpec.curve ?: Curve.EaseInOut
     val durMs = (moveTrack?.durationMs ?: clock.effMs.toInt()).coerceAtLeast(1)
     val elapsedMs = (clock.t - (moveTrack?.startMs ?: 0).toFloat()).coerceIn(0f, durMs.toFloat())
     val progress = CurveEvaluator.evaluateFraction(curve, elapsedMs / durMs).toDouble()
-    return to.copy(axes = interpolateAxes(from.axes, to.axes, progress))
+    // A block `wght` would also replace the weight of a run that sets its own, so with such a run the
+    // tag is never filled in, and it switches at the midpoint.
+    val runsHaveWeights = (to.value as? RichTextValue.Runs)?.runs.orEmpty().any { it.weight != null && "wght" !in it.axes }
+    fun implicit(side: TextPayload, tag: String): Double? =
+        if (tag == "wght" && runsHaveWeights) null else colorResolver?.implicitAxisCoordinate(side, tag)
+    return to.copy(
+        axes = interpolateAxes(
+            a = from.axes,
+            b = to.axes,
+            progress = progress,
+            implicitA = { tag -> implicit(from, tag) },
+            implicitB = { tag -> implicit(to, tag) },
+        ),
+    )
 }
 
 /**

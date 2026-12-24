@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.document
 
+import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -49,9 +50,14 @@ enum class TextFormatToggle {
 
 /**
  * What a text block inherits from its theme role before its own fields apply. Only the weight and
- * the slant decide whether text is bold or italic, so only they are needed here.
+ * the slant decide whether text is bold or italic, so only they are needed here. [axisWeight] is the
+ * role's own `wght` font axis coordinate, which the text is drawn at instead of [weight].
  */
-data class TextRoleBase(val weight: Int = RichTextFormatEdits.REGULAR_WEIGHT, val italic: Boolean = false)
+data class TextRoleBase(
+    val weight: Int = RichTextFormatEdits.REGULAR_WEIGHT,
+    val italic: Boolean = false,
+    val axisWeight: Double? = null,
+)
 
 /**
  * Pure format edits on a text payload: bold, italic, underline, strike, colour, size and font,
@@ -63,6 +69,9 @@ data class TextRoleBase(val weight: Int = RichTextFormatEdits.REGULAR_WEIGHT, va
  * payload field and removes the same attribute from the runs. Underline and strike have no payload
  * field, so a whole-block underline or strike sets every run.
  *
+ * A `wght` font axis coordinate wins over a weight when text is drawn, so bold reads and writes that
+ * coordinate too wherever the block or its role sets one.
+ *
  * Format edits never change the plain text, so marks and manual fragment delays keep their offsets.
  */
 object RichTextFormatEdits {
@@ -72,6 +81,8 @@ object RichTextFormatEdits {
 
     /** A weight at or above this reads as bold, as in common font naming (SemiBold and heavier). */
     const val BOLD_THRESHOLD: Int = 600
+
+    private const val WEIGHT_AXIS = "wght"
 
     /**
      * Whether every character in `[start, end)` has [toggle]. An empty range asks about the
@@ -158,8 +169,13 @@ object RichTextFormatEdits {
         val length = payload.value.plainText.length
         val updated = when (format) {
             is TextFormat.Bold -> {
-                val target = boldTarget(format.on, role.weight)
-                payload.copy(weight = target.takeIf { it != role.weight }, value = stripRuns(payload.value) { it.copy(weight = null) })
+                val inherited = role.axisWeight?.roundToInt() ?: role.weight
+                val target = boldTarget(format.on, inherited)
+                payload.copy(
+                    weight = target.takeIf { it != inherited },
+                    axes = axesAtWeight(payload.axes, target, role.axisWeight),
+                    value = stripRuns(payload.value) { it.copy(weight = null, axes = it.axes - WEIGHT_AXIS) },
+                )
             }
             is TextFormat.Italic ->
                 payload.copy(italic = format.on.takeIf { it != role.italic }, value = stripRuns(payload.value) { it.copy(italic = null) })
@@ -302,6 +318,10 @@ object RichTextFormatEdits {
         if (before.color != after.color) fields["color"] = after.color?.let(::JsonPrimitive) ?: JsonNull
         if (before.size != after.size) fields["size"] = after.size?.let(::JsonPrimitive) ?: JsonNull
         if (before.font != after.font) fields["font"] = after.font?.let(::JsonPrimitive) ?: JsonNull
+        if (before.axes != after.axes) {
+            val tags = (before.axes.keys + after.axes.keys).filter { before.axes[it] != after.axes[it] }
+            fields["axes"] = JsonObject(tags.associateWith { tag -> after.axes[tag]?.let { JsonPrimitive(it) } ?: JsonNull })
+        }
         if (before.style != after.style) fields["style"] = after.style?.let(::JsonPrimitive) ?: JsonNull
         return if (fields.isEmpty()) null else JsonObject(fields)
     }
@@ -323,7 +343,12 @@ object RichTextFormatEdits {
     }
 
     private fun set(payload: TextPayload, run: TextRun, format: TextFormat, role: TextRoleBase): TextRun = when (format) {
-        is TextFormat.Bold -> run.copy(weight = boldTarget(format.on, blockWeight(payload, role)))
+        is TextFormat.Bold -> {
+            val blockAxis = blockAxisWeight(payload, role)
+            val inherited = blockAxis?.roundToInt() ?: blockWeight(payload, role)
+            val target = boldTarget(format.on, inherited)
+            run.copy(weight = target.takeIf { it != inherited }, axes = axesAtWeight(run.axes, target, blockAxis))
+        }
         is TextFormat.Italic -> run.copy(italic = format.on)
         is TextFormat.Underline -> run.copy(underline = format.on)
         is TextFormat.Strike -> run.copy(strike = format.on)
@@ -343,16 +368,26 @@ object RichTextFormatEdits {
 
     private fun blockWeight(payload: TextPayload, role: TextRoleBase): Int = payload.weight ?: role.weight
 
+    /** The `wght` axis coordinate the block's text is drawn at, or `null` when its weight decides. */
+    private fun blockAxisWeight(payload: TextPayload, role: TextRoleBase): Double? = payload.axes[WEIGHT_AXIS] ?: role.axisWeight
+
+    /** [axes] drawn at [weight]: only an [inherited] coordinate of another weight needs one of its own to replace it. */
+    private fun axesAtWeight(axes: Map<String, Double>, weight: Int, inherited: Double?): Map<String, Double> =
+        if (inherited == null || inherited.roundToInt() == weight) axes - WEIGHT_AXIS else axes + (WEIGHT_AXIS to weight.toDouble())
+
     private fun blockItalic(payload: TextPayload, role: TextRoleBase): Boolean = payload.italic ?: role.italic
 
     private fun blockHas(payload: TextPayload, toggle: TextFormatToggle, role: TextRoleBase): Boolean = when (toggle) {
-        TextFormatToggle.Bold -> blockWeight(payload, role) >= BOLD_THRESHOLD
+        TextFormatToggle.Bold -> (blockAxisWeight(payload, role)?.roundToInt() ?: blockWeight(payload, role)) >= BOLD_THRESHOLD
         TextFormatToggle.Italic -> blockItalic(payload, role)
         TextFormatToggle.Underline, TextFormatToggle.Strike -> false
     }
 
     private fun runHas(payload: TextPayload, run: TextRun, toggle: TextFormatToggle, role: TextRoleBase): Boolean = when (toggle) {
-        TextFormatToggle.Bold -> (run.weight ?: blockWeight(payload, role)) >= BOLD_THRESHOLD
+        TextFormatToggle.Bold -> {
+            val axis = run.axes[WEIGHT_AXIS] ?: blockAxisWeight(payload, role)
+            (axis?.roundToInt() ?: run.weight ?: blockWeight(payload, role)) >= BOLD_THRESHOLD
+        }
         TextFormatToggle.Italic -> run.italic ?: blockItalic(payload, role)
         TextFormatToggle.Underline -> run.underline == true
         TextFormatToggle.Strike -> run.strike == true
