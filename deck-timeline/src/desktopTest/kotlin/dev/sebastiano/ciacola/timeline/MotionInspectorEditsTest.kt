@@ -236,8 +236,8 @@ class MotionInspectorEditsTest {
         assertNull(direction(), "an iris only opens or closes")
     }
 
-    @Test
-    fun `an arc bent down stays down when its height is typed as 0`() = runComposeUiTest {
+    /** An element that moved by 400 when it got an arc down, 120 high; now it starts at [fromX] and ends at 400. */
+    private fun arcDown(fromX: Double): DocumentTimelineController {
         val down = assertNotNull(MagicMovePathPresets.build(MagicMovePathPreset.ArcDown, 400.0, 0.0, 120))
         val c = controller(
             deck(
@@ -248,16 +248,31 @@ class MotionInspectorEditsTest {
                         durationMs = 600,
                         elements = mapOf("shared" to MagicMoveElementSpec(path = down)),
                     ),
-                    nodes = listOf(box("shared", 0.0)),
+                    nodes = listOf(box("shared", fromX)),
                 ),
                 SlideSpec(id = "b", nodes = listOf(box("shared", 400.0))),
             ),
         )
         c.updatePresentedLocation("a", sceneIndex = 0, beatIndex = 0)
         c.selectTrack(c.bar("shared", TrackKind.TransitionMove).trackId)
+        return c
+    }
+
+    private fun DocumentTimelineController.sharedPath() = store.document.slides[0].transition?.elements?.get("shared")?.path
+
+    @Test
+    fun `an arc bent down stays down when its height is typed as 0`() = runComposeUiTest {
+        val c = arcDown(fromX = 0.0)
         show(c)
         enter("mm-element-arc-height", "0")
-        val path = c.store.document.slides[0].transition?.elements?.get("shared")?.path
-        assertEquals(MagicMovePathPreset.ArcDown, MagicMovePathPresets.read(path, 400.0, 0.0).preset)
+        assertEquals(MagicMovePathPreset.ArcDown, MagicMovePathPresets.read(c.sharedPath(), 400.0, 0.0).preset)
+    }
+
+    @Test
+    fun `the height of an arc can change when the element ends where it started`() = runComposeUiTest {
+        val c = arcDown(fromX = 400.0)
+        show(c)
+        enter("mm-element-arc-height", "200")
+        assertEquals(MagicMovePathShape(MagicMovePathPreset.ArcDown, 200), MagicMovePathPresets.read(c.sharedPath(), 400.0, 0.0))
     }
 }

@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import dev.sebastiano.ciacola.document.Curve
+import dev.sebastiano.ciacola.document.MotionPath
 import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import dev.sebastiano.ciacola.ui.InspectorNumberField
 import dev.sebastiano.ciacola.ui.InspectorRow
@@ -87,7 +88,7 @@ internal fun MagicMoveElementSection(controller: DocumentTimelineController, ref
                 }
             }
         }
-        val shape = MagicMovePathPresets.read(facts.path, dx, dy)
+        val shape = magicMovePathShape(facts.path, dx, dy)
         val canBend = dx != 0.0 || dy != 0.0
         InspectorRow("Path", labelStyle = studioLabelStyle()) {
             InspectorMenuComboBox(
@@ -117,7 +118,7 @@ internal fun MagicMoveElementSection(controller: DocumentTimelineController, ref
                 enabled = editable,
                 suffix = "px",
                 onValueChange = { v, g ->
-                    MagicMoveElementEdits.setPath(controller, ref, MagicMovePathPresets.build(shape.preset, dx, dy, v), g)
+                    MagicMoveElementEdits.setPath(controller, ref, magicMoveArc(facts.path, shape.preset, dx, dy, v), g)
                 },
                 onBeginGesture = { controller.beginGesture("Adjust arc height of $elementName") },
                 onCommitGesture = { controller.commitActiveGesture() },
@@ -163,6 +164,24 @@ private fun MagicMoveElementDelayField(
         textInputModifier = Modifier.studioTextInputFocus().trackAuthoringTextInputFocus(),
     )
 }
+
+/**
+ * The preset of [path], for an element that now moves by ([dx], [dy]). An arc is read against the
+ * move it was written for, which is its own end: playback keeps the bend when the element moves on
+ * either slide, so it is still an arc of the same height.
+ */
+internal fun magicMovePathShape(path: String?, dx: Double, dy: Double): MagicMovePathShape {
+    val end = path?.let(MotionPath::parse)?.end
+    return MagicMovePathPresets.read(path, end?.x ?: dx, end?.y ?: dy)
+}
+
+/**
+ * The arc [preset] with a new height, for the move ([dx], [dy]). An element that ends where it started
+ * still follows its arc, there and back, so without a move the arc keeps the one of the saved [path].
+ */
+internal fun magicMoveArc(path: String?, preset: MagicMovePathPreset, dx: Double, dy: Double, heightPx: Int): String? =
+    MagicMovePathPresets.build(preset, dx, dy, heightPx)
+        ?: path?.let(MotionPath::parse)?.end?.let { MagicMovePathPresets.build(preset, it.x, it.y, heightPx) }
 
 /** What the Magic Move section shows for a travelling element, apart from its delay. */
 @Immutable
