@@ -83,7 +83,7 @@ internal fun TransitionTypePickerField(
                     }
                 },
                 stagePreview = { type ->
-                    val next = transition.copy(type = type)
+                    val next = transition.withType(type)
                     StageTransitionPreview(fromSlideId, toSlideId, next, stageSweepMs(next))
                 },
                 onPick = { type ->
