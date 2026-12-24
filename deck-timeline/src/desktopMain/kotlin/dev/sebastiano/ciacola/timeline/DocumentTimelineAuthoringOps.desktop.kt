@@ -296,6 +296,7 @@ fun DocumentTimelineController.canAddBuildStep(slideId: String): Boolean =
 
 internal fun DocumentTimelineController.insertBeatImpl(slideId: String, atBeat: Int): Boolean {
     if (!canAddBuildStep(slideId)) return false
+    onBeforeBuildStepEdit?.invoke()
     val ok = applyDocumentMutation("Insert beat", useActiveGesture = false) { doc ->
         DeckStructureEdits.insertBeat(doc, slideId, atBeat)
     }
@@ -310,6 +311,7 @@ internal fun DocumentTimelineController.insertBeatImpl(slideId: String, atBeat: 
 internal fun DocumentTimelineController.deleteBeatImpl(slideId: String, beatIndex: Int): Boolean {
     val slide = store.document.slides.firstOrNull { it.id == slideId } ?: return false
     if (beatIndex !in 1..slide.beats.lastIndex) return false
+    onBeforeBuildStepEdit?.invoke()
     return applyDocumentMutation("Delete beat", useActiveGesture = false) { doc ->
         DeckStructureEdits.deleteBeat(doc, slideId, beatIndex)
     }

@@ -581,6 +581,7 @@ class StudioWorkspaceController(
         tl.onUndoRequest = { undo() }
         tl.onRedoRequest = { redo() }
         tl.onBeforeBeginGesture = { commitOtherActiveGestures(except = tl) }
+        tl.onBeforeBuildStepEdit = { pendingTextEdits.flushAll() }
         // A build, beat or transition clicked in the timeline is edited in Animate; stage
         // selections leave the tab alone (#171). When the click swaps the tab, the tab shows a cue (#514).
         tl.onPointerSelection = { if (mode == StudioMode.Edit) showTabWithCue(StudioInspectorTab.Animate) }
