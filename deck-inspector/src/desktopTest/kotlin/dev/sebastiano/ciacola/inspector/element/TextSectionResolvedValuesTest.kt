@@ -9,6 +9,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
@@ -63,7 +64,7 @@ class TextSectionResolvedValuesTest {
                 nodes = listOf(
                     text("themed", TextPayload(value = RichTextValue.Plain("Themed body"), style = "body", font = "JetBrains Mono")),
                     text("preset", TextPayload(value = RichTextValue.Plain("Preset subheading"), style = "subheading")),
-                    text("sized", TextPayload(value = RichTextValue.Plain("Own size"), style = "body", size = 50.0)),
+                    text("sized", TextPayload(value = RichTextValue.Plain("Own size"), style = "body", size = 50.0, align = "center")),
                 ),
             ),
         ),
@@ -86,15 +87,68 @@ class TextSectionResolvedValuesTest {
         return store
     }
 
-    private fun ComposeUiTest.weightShown(weight: String) =
-        onNode(hasText(weight) and hasAnyAncestor(hasTestTag("ciacola-doc-text-weight-dropdown")), useUnmergedTree = true).assertExists()
+    private fun ComposeUiTest.menuShows(row: String, value: String) =
+        onNode(hasText(value) and hasAnyAncestor(hasTestTag("ciacola-doc-text-$row-dropdown")), useUnmergedTree = true).assertExists()
+
+    private fun ComposeUiTest.pickFromMenu(row: String, value: String) {
+        // A MenuComboBox opens from the pointer or the keyboard, not from a semantics click.
+        onNodeWithTag("ciacola-doc-text-$row-dropdown", useUnmergedTree = true).performMouseInput { click() }
+        waitForIdle()
+        // The menu item merges its label, so the merged node carries the click.
+        onNodeWithText(value).performSemanticsAction(SemanticsActions.OnClick)
+        waitForIdle()
+    }
+
+    /** Checks that [ids] have [picked] now, and [before] again after one undo step. */
+    private fun <T> DeckDocumentStore.assertPickedInOneStep(ids: List<String>, picked: T, before: List<T>, read: (TextPayload) -> T) {
+        fun values() = ids.map { id -> read(checkNotNull(document.slides.single().nodes.first { it.id == id }.text)) }
+        assertEquals(ids.map { picked }, values(), "the pick reaches every selected text")
+        undo()
+        assertEquals(before, values(), "one undo step brings every value back")
+    }
+
+    @Test
+    fun `different styles show Mixed, and a pick reaches every text`() = runComposeUiTest {
+        val store = showInspectorFor("themed", "preset")
+        menuShows("style", "Mixed")
+        pickFromMenu("style", "Body")
+        store.assertPickedInOneStep(listOf("themed", "preset"), "body", listOf("body", "subheading")) { it.style }
+    }
+
+    @Test
+    fun `different fonts show Mixed, and the first text's font can be picked for every text`() = runComposeUiTest {
+        val store = showInspectorFor("themed", "preset")
+        menuShows("font", "Mixed")
+        pickFromMenu("font", "JetBrains Mono")
+        store.assertPickedInOneStep(listOf("themed", "preset"), "JetBrains Mono", listOf("JetBrains Mono", null)) { it.font }
+    }
+
+    @Test
+    fun `different weights show Mixed, and a pick reaches every text`() = runComposeUiTest {
+        val store = showInspectorFor("themed", "preset")
+        menuShows("weight", "Mixed")
+        pickFromMenu("weight", "600")
+        store.assertPickedInOneStep(listOf("themed", "preset"), 600, listOf(null, null)) { it.weight }
+    }
+
+    @Test
+    fun `different alignments select no button, and a pick reaches every text`() = runComposeUiTest {
+        val store = showInspectorFor("themed", "sized")
+        for (value in listOf("start", "center", "end")) {
+            onNodeWithTag("ciacola-doc-text-align-$value", useUnmergedTree = true).assertIsNotSelected()
+        }
+        // The button is below the test window, where a pointer click does not reach.
+        onNodeWithTag("ciacola-doc-text-align-start", useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick)
+        waitForIdle()
+        store.assertPickedInOneStep(listOf("themed", "sized"), "start", listOf(null, "center")) { it.align }
+    }
 
     @Test
     fun `a node styled by the theme shows the theme's line height and weight`() = runComposeUiTest {
         showInspectorFor("themed")
         onNodeWithTag("ciacola-scrub-input-ciacola-doc-text-size", useUnmergedTree = true).assertTextEquals("60")
         onNodeWithTag("ciacola-scrub-input-ciacola-doc-text-line-height", useUnmergedTree = true).assertTextEquals("80")
-        weightShown("600")
+        menuShows("weight", "600")
     }
 
     @Test
@@ -103,7 +157,7 @@ class TextSectionResolvedValuesTest {
         // stageDark subheading: 36sp / 44sp, Medium; the stage renders at density 2.
         onNodeWithTag("ciacola-scrub-input-ciacola-doc-text-size", useUnmergedTree = true).assertTextEquals("72")
         onNodeWithTag("ciacola-scrub-input-ciacola-doc-text-line-height", useUnmergedTree = true).assertTextEquals("88")
-        weightShown("500")
+        menuShows("weight", "500")
     }
 
     @Test
@@ -132,7 +186,6 @@ class TextSectionResolvedValuesTest {
     @Test
     fun `the font menu lists Theme default first, then the deck's fonts, and Theme default clears the node's font`() = runComposeUiTest {
         val store = showInspectorFor("themed")
-        // A MenuComboBox opens from the pointer or the keyboard, not from a semantics click.
         onNodeWithTag("ciacola-doc-text-font-dropdown", useUnmergedTree = true).performMouseInput { click() }
         waitForIdle()
         val items = listOf("Theme default", "Inter", "JetBrains Mono")
