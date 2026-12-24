@@ -36,10 +36,17 @@ internal class LintBackdropRenderCache(private val maxBytes: Long) {
         val width: Int,
         val height: Int,
         val glyphBoundsByNodeId: Map<String, Rect>,
+        val runAreasByNodeId: Map<String, List<List<RunLineArea>>>,
     ) {
-        /** Pixel runs, glyph bounds (id characters, a Rect and map overhead) and the entry, key and map node. */
+        /**
+         * Pixel runs, glyph bounds (id characters, a Rect and map overhead), run areas (the same, with a
+         * list for each run and an object for each area) and the entry, key and map node.
+         */
         val bytes: Long = runs.size * 4L + 16L +
-            glyphBoundsByNodeId.keys.sumOf { 2L * it.length + 40L + 32L + 48L } + 48L + 96L + 128L
+            glyphBoundsByNodeId.keys.sumOf { 2L * it.length + 40L + 32L + 48L } + 48L + 96L + 128L +
+            runAreasByNodeId.entries.sumOf { (id, areas) ->
+                2L * id.length + 40L + 48L + 48L + areas.sumOf { 56L + it.size * 48L }
+            } + 48L
 
         /** Writes the pixels, as the renderer's bitmap held them, to [target] from its index 0. */
         fun decodeInto(target: IntBuffer) {
@@ -76,8 +83,15 @@ internal class LintBackdropRenderCache(private val maxBytes: Long) {
 
     /** Stores [pixels] (one value per pixel, rows without padding, read from index 0). */
     @Synchronized
-    fun put(key: RenderInputDigest, pixels: IntBuffer, width: Int, height: Int, glyphBoundsByNodeId: Map<String, Rect>) {
-        val entry = Entry(encodeRuns(pixels, width * height), width, height, HashMap(glyphBoundsByNodeId))
+    fun put(
+        key: RenderInputDigest,
+        pixels: IntBuffer,
+        width: Int,
+        height: Int,
+        glyphBoundsByNodeId: Map<String, Rect>,
+        runAreasByNodeId: Map<String, List<List<RunLineArea>>> = emptyMap(),
+    ) {
+        val entry = Entry(encodeRuns(pixels, width * height), width, height, HashMap(glyphBoundsByNodeId), HashMap(runAreasByNodeId))
         if (entry.bytes > maxBytes) return
         entries.remove(key)?.let { storedBytes -= it.bytes }
         entries[key] = entry

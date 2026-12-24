@@ -8,6 +8,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsActions
@@ -28,7 +29,6 @@ import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
 import dev.sebastiano.ciacola.document.render.buildDocumentStoryboard
-import dev.sebastiano.ciacola.theme.contrastRatio
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
@@ -53,6 +53,14 @@ private val AUDIT_SCENE = LintBackdropSceneHost.SceneSpec(LINT_AUDIT_WIDTH, LINT
 internal data class RealSlideRenderResult(
     val buffer: StagePixelBuffer,
     val glyphBoundsByNodeId: Map<String, Rect>,
+    /** The areas of the letters of each run, by node id. A text whose areas are not known is left out. */
+    val runAreasByNodeId: Map<String, List<List<RunLineArea>>> = emptyMap(),
+)
+
+/** What a render says about where its texts are. */
+private class RenderedTextPlaces(
+    val glyphBounds: Map<String, Rect>,
+    val runAreas: Map<String, List<List<RunLineArea>>>,
 )
 
 /**
@@ -120,6 +128,7 @@ internal class DocumentDeckLintBackdropRenderer(
         deckDir: Path?,
         assetsDir: Path?,
         excludedOverlayNodeIds: Set<String> = emptySet(),
+        runTextsByNodeId: Map<String, List<String>> = emptyMap(),
     ): RealSlideRenderResult? {
         val request = buildRequest(document, slide, beat, themeName, deckDir, assetsDir, excludedOverlayNodeIds)
         val stageWidth = document.stage.width.toFloat().coerceAtLeast(1f)
@@ -129,22 +138,24 @@ internal class DocumentDeckLintBackdropRenderer(
         if (cache != null && key != null) {
             cache.get(key)?.let { kept ->
                 val buffer = loadSampleBuffer(kept) ?: return null
-                return RealSlideRenderResult(buffer, kept.glyphBoundsByNodeId)
+                return RealSlideRenderResult(buffer, kept.glyphBoundsByNodeId, kept.runAreasByNodeId)
             }
         }
         // The scene must be laid out on the AWT event thread: Compose posts its RectList callbacks
         // there, and they corrupt a scene that another thread is laying out at the same time.
-        val glyphBounds = OffscreenSceneThread.invokeAndWait {
-            renderOnSceneThread(request, stageWidth, stageHeight)
+        val places = OffscreenSceneThread.invokeAndWait {
+            renderOnSceneThread(request, stageWidth, stageHeight, runTextsByNodeId)
         } ?: return null
         // Audits sample the render bitmap itself, here on the check's thread, until the next render.
         val buffer = checkNotNull(pixelBuffer)
         if (cache != null && key != null) {
             pixelBitmap?.let { bitmap ->
-                withPixels(bitmap) { pixels -> cache.put(key, pixels, LINT_AUDIT_WIDTH, LINT_AUDIT_HEIGHT, glyphBounds) }
+                withPixels(bitmap) { pixels ->
+                    cache.put(key, pixels, LINT_AUDIT_WIDTH, LINT_AUDIT_HEIGHT, places.glyphBounds, places.runAreas)
+                }
             }
         }
-        return RealSlideRenderResult(buffer, glyphBounds)
+        return RealSlideRenderResult(buffer, places.glyphBounds, places.runAreas)
     }
 
     /**
@@ -229,7 +240,8 @@ internal class DocumentDeckLintBackdropRenderer(
         request: RealSlideRenderRequest,
         stageWidth: Float,
         stageHeight: Float,
-    ): Map<String, Rect>? {
+        runTextsByNodeId: Map<String, List<String>>,
+    ): RenderedTextPlaces? {
         return runCatching {
             val bitmap = pixelBitmap ?: Bitmap().apply {
                 allocPixels(ImageInfo(LINT_AUDIT_WIDTH, LINT_AUDIT_HEIGHT, ColorType.BGRA_8888, ColorAlphaType.PREMUL))
@@ -243,7 +255,7 @@ internal class DocumentDeckLintBackdropRenderer(
                 } finally {
                     image.close()
                 }
-                if (ok) extractNodeGlyphBoundsFromSemantics(scene, stageWidth, stageHeight) else null
+                if (ok) extractTextPlacesFromSemantics(scene, stageWidth, stageHeight, runTextsByNodeId) else null
             }
         }.getOrNull()
     }
@@ -267,14 +279,14 @@ internal class DocumentDeckLintBackdropRenderer(
 
     /**
      * Samples genuine backdrop pixels strictly inside [sampleRect] from the `480x270` framebuffer
-     * and returns the 10th-percentile (worst-case robust) WCAG contrast ratio against [foreground].
+     * and returns the 10th percentile (worst-case robust) of [ratioOver], the contrast ratio over a pixel.
      */
     fun sampleWorstBackdropContrastRatio(
         buffer: StagePixelBuffer,
         sampleRect: Rect,
         stageWidth: Float,
         stageHeight: Float,
-        foreground: Color,
+        ratioOver: (Color) -> Float,
     ): Float? {
         val bw = buffer.width
         val bh = buffer.height
@@ -305,15 +317,7 @@ internal class DocumentDeckLintBackdropRenderer(
             val y = if (rows == 1) minY else minY + (maxY - minY) * iy / (rows - 1)
             for (ix in 0 until cols) {
                 val x = if (cols == 1) minX else minX + (maxX - minX) * ix / (cols - 1)
-                val argb = buffer.getArgb(x, y)
-                val bg = Color(
-                    red = ((argb ushr 16) and 0xFF) / 255f,
-                    green = ((argb ushr 8) and 0xFF) / 255f,
-                    blue = (argb and 0xFF) / 255f,
-                    alpha = 1f,
-                )
-                val effFg = blendOver(foreground, bg)
-                ratios[idx++] = contrastRatio(effFg, bg)
+                ratios[idx++] = ratioOver(buffer.opaqueColor(x, y))
             }
         }
         ratios.sort()
@@ -333,11 +337,12 @@ internal class DocumentDeckLintBackdropRenderer(
     }
 
     @OptIn(ExperimentalComposeUiApi::class)
-    private fun extractNodeGlyphBoundsFromSemantics(
+    private fun extractTextPlacesFromSemantics(
         scene: ImageComposeScene,
         stageWidth: Float,
         stageHeight: Float,
-    ): Map<String, Rect> {
+        runTextsByNodeId: Map<String, List<String>>,
+    ): RenderedTextPlaces {
         val fitScale = min(LINT_AUDIT_WIDTH / stageWidth, LINT_AUDIT_HEIGHT / stageHeight)
             .coerceAtLeast(0.0001f)
         val offsetX = (LINT_AUDIT_WIDTH - stageWidth * fitScale) * 0.5f
@@ -351,6 +356,7 @@ internal class DocumentDeckLintBackdropRenderer(
         )
 
         val result = HashMap<String, Rect>()
+        val runAreas = HashMap<String, List<List<RunLineArea>>>()
         val layouts = ArrayList<TextLayoutResult>(2)
 
         fun walk(node: SemanticsNode, currentDocNodeId: String?) {
@@ -368,6 +374,19 @@ internal class DocumentDeckLintBackdropRenderer(
                     action.action?.invoke(layouts)
                     val nodeBox = node.boundsInRoot
                     val layout = layouts.firstOrNull()
+                    val runTexts = runTextsByNodeId[activeNodeId]
+                    if (layout != null && runTexts != null && layouts.size == 1) {
+                        val areas = runCatching {
+                            val coordinates = node.layoutInfo.coordinates
+                            layout.runLineAreas(runTexts) { point ->
+                                val root = coordinates.localToRoot(point)
+                                Offset((root.x - offsetX) / fitScale, (root.y - offsetY) / fitScale)
+                            }
+                        }.getOrNull()
+                        if (areas != null) {
+                            runAreas[activeNodeId] = runAreas[activeNodeId]?.zip(areas) { a, b -> a + b } ?: areas
+                        }
+                    }
                     if (layout != null && layout.lineCount > 0 && nodeBox.width > 0.5f && nodeBox.height > 0.5f) {
                         var minL = Float.POSITIVE_INFINITY
                         var minT = Float.POSITIVE_INFINITY
@@ -380,15 +399,17 @@ internal class DocumentDeckLintBackdropRenderer(
                             maxB = kotlin.math.max(maxB, layout.getLineBottom(line))
                         }
                         if (maxR > minL && maxB > minT) {
-                            val layoutW = layout.size.width.toFloat().coerceAtLeast(1f)
-                            val layoutH = layout.size.height.toFloat().coerceAtLeast(1f)
-                            val sx = nodeBox.width / layoutW
-                            val sy = nodeBox.height / layoutH
-                            val glyphRootRect = Rect(
-                                left = nodeBox.left + minL * sx,
-                                top = nodeBox.top + minT * sy,
-                                right = nodeBox.left + maxR * sx,
-                                bottom = nodeBox.top + maxB * sy,
+                            // Map the corners one by one: the text can fill only a part of a turned box.
+                            val corners = runCatching {
+                                val coordinates = node.layoutInfo.coordinates
+                                listOf(Offset(minL, minT), Offset(maxR, minT), Offset(minL, maxB), Offset(maxR, maxB))
+                                    .map { coordinates.localToRoot(it) }
+                            }.getOrNull()
+                            val glyphRootRect = if (corners == null) nodeBox else Rect(
+                                left = corners.minOf { it.x },
+                                top = corners.minOf { it.y },
+                                right = corners.maxOf { it.x },
+                                bottom = corners.maxOf { it.y },
                             )
                             val stageRect = toStageRect(glyphRootRect)
                             if (stageRect.width > 1f && stageRect.height > 1f) {
@@ -413,7 +434,7 @@ internal class DocumentDeckLintBackdropRenderer(
         for (owner in scene.semanticsOwners) {
             walk(owner.unmergedRootSemanticsNode, null)
         }
-        return result
+        return RenderedTextPlaces(result, runAreas)
     }
 
     private fun hideTextGlyphsInSlide(
@@ -490,18 +511,6 @@ internal class DocumentDeckLintBackdropRenderer(
             row = node.row?.let { c -> c.copy(children = c.children.map { hideTextGlyphsInNode(it, excludedOverlayNodeIds) }) },
             column = node.column?.let { c -> c.copy(children = c.children.map { hideTextGlyphsInNode(it, excludedOverlayNodeIds) }) },
             loupe = node.loupe?.let { l -> l.copy(children = l.children.map { hideTextGlyphsInNode(it, excludedOverlayNodeIds) }) },
-        )
-    }
-
-    private fun blendOver(fg: Color, bg: Color): Color {
-        val a = fg.alpha.coerceIn(0f, 1f)
-        if (a >= OPAQUE_ALPHA_EPSILON) return fg.copy(alpha = 1f)
-        val inv = 1f - a
-        return Color(
-            red = fg.red * a + bg.red * inv,
-            green = fg.green * a + bg.green * inv,
-            blue = fg.blue * a + bg.blue * inv,
-            alpha = 1f,
         )
     }
 }

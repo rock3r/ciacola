@@ -18,6 +18,7 @@ import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlidePaletteSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SurfaceSpec
+import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.document.ResolvedTypographyStyle
 import dev.sebastiano.ciacola.theme.contrastRatio
@@ -43,6 +44,10 @@ internal data class LaidOutNode(
     val hasNonSolidSurfaceOrFill: Boolean,
     val hasApproximateFlowLayout: Boolean = false,
 )
+
+/** A color of drawn text, the highlight behind it if it has one, and the indices of the runs that use both. */
+@Immutable
+internal data class DrawnTextColor(val foreground: Color, val highlight: Color?, val runs: List<Int>)
 
 @Immutable
 internal sealed interface StaticContrastDecision {
@@ -342,12 +347,13 @@ internal object DocumentDeckLintLayout {
         // earlier non-ancestor node (or any earlier unframed code node with estimated bounds)
         // disqualifies the fast path.
         if (entry.surfaceOpaqueFill == null) {
+            val drawnBounds = entry.bounds.drawnBounds(entry.node)
             for (other in allNodes) {
                 if (other.paintOrder >= entry.paintOrder) break
                 if (other.node.id in entry.ancestorIds) continue
                 val otherIsUnframedCode = other.node.kind == NodeKind.Code &&
                     (other.node.frame?.w == null || other.node.frame?.h == null)
-                if (otherIsUnframedCode || rectsIntersectStrictly(other.bounds, entry.bounds)) {
+                if (otherIsUnframedCode || rectsIntersectStrictly(other.bounds.drawnBounds(other.node), drawnBounds)) {
                     return StaticContrastDecision.RequiresPixelRender(
                         reason = if (otherIsUnframedCode) {
                             "Preceded by unframed code node '${other.node.id}' with estimated bounds"
@@ -543,13 +549,8 @@ internal object DocumentDeckLintLayout {
         return digest.joinToString(separator = "") { b -> "%02x".format(b) }
     }
 
-    internal fun isNodePresentAtBeat(node: NodeSpec, beat: Int): Boolean {
-        val enterBeat = node.builds.filterIsInstance<Build.Enter>().minOfOrNull { it.beat }
-        if (enterBeat != null && beat < enterBeat) return false
-        val exitBeat = node.builds.filterIsInstance<Build.Exit>().minOfOrNull { it.beat }
-        if (exitBeat != null && beat >= exitBeat) return false
-        return true
-    }
+    /** The stage's own rule, so a node that leaves and enters again is checked again. */
+    internal fun isNodePresentAtBeat(node: NodeSpec, beat: Int): Boolean = JsonMergePatch.isNodePresentAtBeat(node, beat)
 
     private fun hasActiveVisualEffectAtBeat(node: NodeSpec, beat: Int): Boolean =
         node.builds.any { build ->
@@ -783,6 +784,30 @@ internal object DocumentDeckLintLayout {
             DocumentThemeResolver.resolveColor(rawColor, palette, themeSpec)?.let { return it }
         }
         return DocumentThemeResolver.resolveDefaultInkColor(slide, document, themeSpec)
+    }
+
+    /**
+     * The colors that [text] is drawn in, one for each different pair of text color and highlight.
+     * [fallback] is used when no run is visible.
+     */
+    fun drawnTextColors(
+        text: TextPayload,
+        fallback: Color,
+        slide: SlideSpec,
+        document: DeckDocument,
+        themeSpec: DeckThemeSpec,
+    ): List<DrawnTextColor> {
+        val runs = (text.value as? RichTextValue.Runs)?.runs ?: return listOf(DrawnTextColor(fallback, null, listOf(0)))
+        val palette = slide.palette?.let { document.palettes[it] }
+        val roleColor = DocumentThemeResolver.resolveTypographyRole(text.style, themeSpec).color
+        val base = resolveTextColor(text.color ?: roleColor, slide, document, palette, themeSpec) ?: fallback
+        return runs.indices.filter { runs[it].text.isNotBlank() }.groupBy { index ->
+            val foreground = DocumentThemeResolver.resolveColor(runs[index].color, palette, themeSpec) ?: base
+            val highlight = runs[index].background?.let { DocumentThemeResolver.resolveColor(it, palette, themeSpec) }
+            foreground to highlight
+        }.filterKeys { (foreground, _) -> foreground.alpha > 0.05f }
+            .map { (colors, indices) -> DrawnTextColor(colors.first, colors.second, indices) }
+            .ifEmpty { listOf(DrawnTextColor(fallback, null, emptyList())) }
     }
 
     /** Returns true when at least one non-blank run resolves to a visible foreground alpha. */
