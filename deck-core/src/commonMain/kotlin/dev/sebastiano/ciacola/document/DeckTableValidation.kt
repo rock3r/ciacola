@@ -1,10 +1,12 @@
 package dev.sebastiano.ciacola.document
 
 import kotlin.math.roundToInt
+import kotlinx.serialization.json.JsonObject
 
 /**
  * Lint for `table` nodes, on the table as authored and as each `change` build that sets `table`
- * leaves it. Every code is a warning: the table still loads and draws. See `docs/TABLES.md`.
+ * leaves it. A build that sets only the frame's height is checked for the height of the rows.
+ * Every code is a warning: the table still loads and draws. See `docs/TABLES.md`.
  *
  * - `TABLE_EMPTY`: no rows, or no cells; nothing is drawn.
  * - `TABLE_RAGGED`: a row has fewer cells than the widest row; the missing cells draw empty.
@@ -24,11 +26,17 @@ internal object DeckTableValidation {
     fun validate(node: NodeSpec, table: TablePayload, address: String, issues: MutableList<DocumentIssue>) {
         check(table, node.frame?.h, "$address/table", issues)
         for ((index, build) in node.builds.withIndex()) {
-            if (build !is Build.Change || !build.set.containsKey("table")) continue
+            if (build !is Build.Change) continue
+            val setsHeight = (build.set["frame"] as? JsonObject)?.containsKey("h") == true
+            if (!setsHeight && !build.set.containsKey("table")) continue
             // A patch that does not decode is reported as SET_INVALID_PATCH by the build checks.
             val resolved = runCatching { JsonMergePatch.resolveNodeAfterBuild(node, index) }.getOrNull() ?: continue
             val after = resolved.table ?: continue
-            if (after != table) check(after, resolved.frame?.h, "$address/builds[$index]/set/table", issues)
+            if (after != table && build.set.containsKey("table")) {
+                check(after, resolved.frame?.h, "$address/builds[$index]/set/table", issues)
+            } else if (setsHeight) {
+                checkRowHeight(after, resolved.frame?.h, "$address/builds[$index]/set/frame", issues)
+            }
         }
     }
 
@@ -85,7 +93,12 @@ internal object DeckTableValidation {
                 issues += warning("TABLE_BAD_COLOR", "$address/$field", "'$value' is not a colour: use #RRGGBB, #AARRGGBB or a theme token.")
             }
         }
-        val size = textSize?.takeIf { it.isFinite() && it > 0.0 } ?: TablePayload.DEFAULT_TEXT_SIZE
+        checkRowHeight(table, frameHeight, address, issues)
+    }
+
+    private fun checkRowHeight(table: TablePayload, frameHeight: Double?, address: String, issues: MutableList<DocumentIssue>) {
+        if (table.rows.isEmpty() || table.columnCount == 0) return
+        val size = table.textSize?.takeIf { it.isFinite() && it > 0.0 } ?: TablePayload.DEFAULT_TEXT_SIZE
         if (frameHeight != null && frameHeight / table.rows.size < size * TablePayload.LINE_HEIGHT_FACTOR) {
             issues += warning(
                 "TABLE_ROWS_TOO_TIGHT",

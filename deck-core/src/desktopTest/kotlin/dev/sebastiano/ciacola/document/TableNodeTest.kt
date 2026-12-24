@@ -107,6 +107,20 @@ class TableNodeTest {
     }
 
     @Test
+    fun `a change that makes only the frame lower is checked for rows that are too tight`() {
+        fun codesWithHeight(h: Double): List<String> {
+            val change = Build.Change(beat = 1, set = buildJsonObject { put("frame", buildJsonObject { put("h", h) }) })
+            val d = deck(TablePayload(rows = rows), listOf(change))
+            val found = codes(d)
+            assertEquals(found.sorted(), IncrementalDeckValidator().validate(d).map { it.code }.sorted())
+            return found.filter { it.startsWith("TABLE_") }
+        }
+        // 3 rows in 60 slide units is 20 per row, less than one 28-unit line of text.
+        assertEquals(listOf("TABLE_ROWS_TOO_TIGHT"), codesWithHeight(60.0))
+        assertEquals(emptyList(), codesWithHeight(300.0))
+    }
+
+    @Test
     fun `malformed table patches are load errors, not exceptions`() {
         val patches = listOf(
             """{ "rows": "nope" }""",
