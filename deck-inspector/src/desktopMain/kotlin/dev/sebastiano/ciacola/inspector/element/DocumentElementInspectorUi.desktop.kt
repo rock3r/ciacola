@@ -33,6 +33,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.ui.DesktopClipboard
 import dev.sebastiano.ciacola.ui.InspectorHeader
 import dev.sebastiano.ciacola.ui.InspectorEmptyState
@@ -281,6 +282,12 @@ internal fun absentNodeNotice(name: String, typeLabel: String?, build: String): 
         "\u201C$name\u201D isn\u2019t on $build."
     }
 
+/** First beat on which [node] shows on the active slide, with the containers around it. */
+private fun firstBeatOnStage(controller: DocumentElementInspectorController, node: NodeSpec): Int {
+    val chain = controller.activeSlide()?.let { DocumentElementArrangeOps.findAncestorChain(it.nodes, node.id) }
+    return InspectorDisplayNames.firstBeatOnStage(chain ?: listOf(node))
+}
+
 /** The notice for selected nodes that are not on this build, which every edit leaves out (#177). */
 @Composable
 private fun AbsentNodesBanner(controller: DocumentElementInspectorController, absent: List<EditTarget>) {
@@ -292,7 +299,7 @@ private fun AbsentNodesBanner(controller: DocumentElementInspectorController, ab
     } else {
         "${absent.size} selected elements aren\u2019t on $build. They are left out of these fields."
     }
-    val firstBeat = absent.minOf { InspectorDisplayNames.firstPresentBeat(it.base) }
+    val firstBeat = absent.minOf { firstBeatOnStage(controller, it.base) }
     InlineWarningBanner(
         text = message,
         modifier = Modifier
@@ -310,7 +317,7 @@ private fun AbsentNodesBanner(controller: DocumentElementInspectorController, ab
 private fun NotPresentBanner(controller: DocumentElementInspectorController, nodeId: String) {
     val colors = JewelTheme.globalColors
     val base = controller.selectedBaseNode()
-    val firstBeat = base?.let(InspectorDisplayNames::firstPresentBeat) ?: 0
+    val firstBeat = base?.let { firstBeatOnStage(controller, it) } ?: 0
     Column(
         modifier = Modifier
             .fillMaxWidth()
