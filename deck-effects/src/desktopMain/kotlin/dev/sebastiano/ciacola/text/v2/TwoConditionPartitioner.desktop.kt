@@ -631,14 +631,19 @@ internal object TwoConditionPartitioner {
                 textDirection = pieceTextDirection,
                 lineHeightStyle = lineMatchedLineHeightStyle(style.lineHeightStyle, cand.line, wholeLayout.lineCount),
             )
-            val pieceLayout = measurer.measure(
+            fun measurePiece(minWidth: Int) = measurer.measure(
                 text = sub,
                 style = pieceStyle,
                 overflow = TextOverflow.Visible,
                 softWrap = false,
                 maxLines = 1,
-                constraints = Constraints(maxWidth = Int.MAX_VALUE),
+                constraints = Constraints(minWidth = minWidth, maxWidth = Int.MAX_VALUE),
             )
+            val tightLayout = measurePiece(minWidth = 0)
+            // When the text fills its layout exactly, the paragraph moves letter-spaced text right by
+            // half a space. The whole text is not moved, so the piece would not match it.
+            val isMoved = pieceTextDirection == TextDirection.Ltr && tightLayout.getLineLeft(0) > 0f
+            val pieceLayout = if (isMoved) measurePiece(minWidth = tightLayout.size.width + 1) else tightLayout
 
             val baseOriginX = when {
                 cand.isFullLine && mixedBidi -> wholeLayout.getLineLeft(cand.line) - pieceLayout.getLineLeft(0)
