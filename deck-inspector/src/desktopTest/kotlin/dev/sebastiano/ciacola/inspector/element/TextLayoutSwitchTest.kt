@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.inspector.element
 
+import androidx.compose.ui.geometry.Rect
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocument
@@ -8,12 +9,15 @@ import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.NodeDrawTransform
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
+import dev.sebastiano.ciacola.document.ScaleValue
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextLayouts
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TextVerticalAligns
+import dev.sebastiano.ciacola.document.Vec2
 import dev.sebastiano.ciacola.document.render.DocumentTextHeightMeasurer
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -195,6 +199,86 @@ class TextLayoutSwitchTest {
             assertTrue(controller.switchTextLayout(toBox = true))
             val node = store.document.slides.single().nodes.single()
             assertEquals(listOf(618.0, 818.0), node.builds.indices.map { JsonMergePatch.resolveNodeAfterBuild(node, it).frame?.y }, "all builds: $allBuilds")
+        }
+    }
+
+    /** Where the text's top-left corner draws, for a frame [height] tall whose text starts [shift] below its top. */
+    private fun textCorner(node: NodeSpec, height: Double, shift: Double = 0.0): Vec2 {
+        val frame = node.frame!!
+        val x = frame.x!!.toFloat()
+        val y = frame.y!!.toFloat()
+        return NodeDrawTransform.matrix(node, Rect(x, y, x + frame.w!!.toFloat(), y + height.toFloat())).mapPoint(0.0, shift)
+    }
+
+    private fun assertTextInPlace(area: NodeSpec, box: NodeSpec, what: String) {
+        val height = area.frame!!.h!!
+        val shift = when (area.text?.verticalAlign) {
+            TextVerticalAligns.MIDDLE -> (height - 64.0) / 2.0
+            TextVerticalAligns.BOTTOM -> height - 64.0
+            else -> 0.0
+        }
+        assertTrue(box.text!!.isTextBox, what)
+        val before = textCorner(area, height, shift)
+        val after = textCorner(box, 64.0)
+        // The position is on half units.
+        assertEquals(before.x, after.x, 0.3, "$what: x of the text's corner")
+        assertEquals(before.y, after.y, 0.3, "$what: y of the text's corner")
+    }
+
+    @Test
+    fun `a turned area moves so its text stays where it is drawn`() {
+        val area = movingArea.copy(
+            frame = FrameSpec(x = 0.0, y = 0.0, w = 400.0, h = 400.0),
+            rotation = 90.0,
+            text = movingArea.text!!.copy(verticalAlign = null),
+            builds = emptyList(),
+        )
+        val (store, controller) = builtController(area)
+        assertTrue(controller.switchTextLayout(toBox = true))
+        // The text is the right-hand 64 units of the turned area, centred on (368, 200).
+        assertEquals(FrameSpec(x = 168.0, y = 168.0, w = 400.0), store.document.slides.single().nodes.single().frame)
+        store.undo()
+        assertEquals(area, store.document.slides.single().nodes.single(), "one undo step")
+    }
+
+    @Test
+    fun `a turned or scaled area about any origin keeps its text where it is drawn`() {
+        val transforms = mapOf<String, (NodeSpec) -> NodeSpec>(
+            "turned 30" to { it.copy(rotation = 30.0) },
+            "scaled 2" to { it.copy(scale = ScaleValue.Uniform(2.0)) },
+            "stretched 1.5" to { it.copy(scale = ScaleValue.NonUniform(1.0, 1.5)) },
+            "turned about its top left corner" to { it.copy(rotation = 90.0, origin = Vec2(0.0, 0.0)) },
+            "turned and scaled about another origin" to {
+                it.copy(rotation = -120.0, scale = ScaleValue.NonUniform(0.5, 2.0), origin = Vec2(0.2, 0.9))
+            },
+        )
+        for ((name, transform) in transforms) {
+            for (align in listOf(null, TextVerticalAligns.MIDDLE, TextVerticalAligns.BOTTOM)) {
+                val area = transform(movingArea.copy(text = movingArea.text!!.copy(verticalAlign = align), builds = emptyList()))
+                val (store, controller) = builtController(area)
+                assertTrue(controller.switchTextLayout(toBox = true))
+                assertTextInPlace(area, store.document.slides.single().nodes.single(), "$name, align ${align ?: "top"}")
+            }
+        }
+    }
+
+    @Test
+    fun `an area that turns on a later build keeps its text in place on each build`() {
+        val turn = Build.Change(beat = 1, set = buildJsonObject { put("rotation", 90.0) })
+        // Centred text stays in place without a move, because the area turns about its centre.
+        val area = movingArea.copy(text = movingArea.text!!.copy(verticalAlign = null), builds = listOf(turn))
+        for (allBuilds in listOf(true, false)) {
+            val (store, controller) = builtController(area)
+            controller.editAllBuilds = allBuilds
+            assertTrue(controller.switchTextLayout(toBox = true))
+            val node = store.document.slides.single().nodes.single()
+            fun shown(spec: NodeSpec, beat: Int) = JsonMergePatch.resolveNodeAtBeat(spec, beat)
+            assertTextInPlace(shown(area, 1), shown(node, 1), "build 1, all builds: $allBuilds")
+            if (allBuilds) {
+                assertTextInPlace(shown(area, 0), shown(node, 0), "build 0")
+            } else {
+                assertEquals(shown(area, 0).frame, shown(node, 0).frame, "build 0 is unchanged")
+            }
         }
     }
 }

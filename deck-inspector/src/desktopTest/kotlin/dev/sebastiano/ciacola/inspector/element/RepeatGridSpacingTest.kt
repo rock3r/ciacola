@@ -26,6 +26,7 @@ import dev.sebastiano.ciacola.document.RepeatSpec
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.ScaleValue
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.TextLayouts
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.Vec2
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
@@ -82,6 +83,18 @@ class RepeatGridSpacingTest {
         )
         assertEquals(300.0, spacing.x, 1e-3)
         assertEquals(44.0, spacing.y, 1e-3, "The rows stay 1.1 times the drawn height apart")
+    }
+
+    @Test
+    fun `a height stored on a text box does not change its grid spacing`() = runComposeUiTest {
+        val box = textBox(100.0, 100.0)
+        val spacing = spacingAfterTyping(
+            root = box.copy(frame = box.frame?.copy(h = 300.0), text = box.text?.copy(layout = TextLayouts.BOX)),
+            measured = mapOf("a" to Rect(100f, 100f, 300f, 140f)),
+            tag = "ciacola-repeat-spacingX",
+            text = "300",
+        )
+        assertEquals(44.0, spacing.y, 1e-3)
     }
 
     @Test

@@ -10,6 +10,7 @@ import dev.sebastiano.ciacola.document.NodeDrawTransform
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.explicitPosition
+import dev.sebastiano.ciacola.document.layoutFrameHeight
 import dev.sebastiano.ciacola.inspector.document.snapHalfUnit
 import dev.sebastiano.ciacola.inspector.stageAncestorIdsOf
 import kotlin.math.abs
@@ -147,11 +148,14 @@ internal fun containerPlacement(
     return ContainerPlacement(Offset(x.toFloat(), y.toFloat()), layers)
 }
 
+/** The frame that layout uses: a height stored on a text box is left out (see [layoutFrameHeight]). */
+internal val NodeSpec.layoutFrame: FrameSpec? get() = frame?.copy(h = layoutFrameHeight)
+
 /**
  * The layout box that [layers] draws at the stage bounds [measured]. A known size in [frame] is kept.
  * Returns [measured] when there are no layers, or when they cannot be inverted.
  */
-private fun boxBeforeLayers(measured: Rect, layers: Affine2D?, frame: FrameSpec?): Rect {
+internal fun boxBeforeLayers(measured: Rect, layers: Affine2D?, frame: FrameSpec?): Rect {
     if (layers == null) return measured
     val det = layers.a * layers.d - layers.b * layers.c
     if (abs(det) < 1e-9) return measured

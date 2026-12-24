@@ -10,6 +10,8 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.TextLayouts
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TextVerticalAligns
+import dev.sebastiano.ciacola.document.Vec2
+import dev.sebastiano.ciacola.document.explicitPosition
 import dev.sebastiano.ciacola.document.render.DocumentTextHeightMeasurer
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.document.snapHalfUnit
@@ -17,7 +19,11 @@ import dev.sebastiano.ciacola.ui.InspectorChoiceControl
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.rememberInspectorRowSegmentedStyle
+import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
@@ -43,28 +49,61 @@ internal fun NodeSpec.switchedToTextArea(renderedWidth: Double?, renderedHeight:
 
 /**
  * This node as a text box: the frame drops its height, so it hugs the text again. The text keeps
- * its place on the stage: a bottom aligned area keeps its bottom edge, and a middle aligned one its
- * centre, using [textHeight], the height the text lays out to at the frame's width.
+ * its place on the stage, also when the frame is turned or scaled: a bottom aligned area keeps its
+ * bottom edge, and a middle aligned one its centre, using [textHeight], the height the text lays out
+ * to at the frame's width.
  */
 internal fun NodeSpec.switchedToTextBox(textHeight: Double?): NodeSpec {
     val text = text ?: return this
     if (text.isTextBox) return this
-    val frame = frame ?: FrameSpec()
-    val areaHeight = frame.h
-    val shift = if (areaHeight != null && textHeight != null) {
-        when (text.verticalAlign) {
-            TextVerticalAligns.BOTTOM -> areaHeight - textHeight
-            TextVerticalAligns.MIDDLE -> (areaHeight - textHeight) / 2.0
-            else -> 0.0
-        }
-    } else {
-        0.0
-    }
-    val y = frame.y?.let { snapHalfUnit(it + shift) } ?: frame.y
     return copy(
-        frame = frame.copy(y = y, h = null),
+        frame = textBoxFrame(frame ?: FrameSpec(), text.verticalAlign, textHeight),
         text = text.copy(layout = TextLayouts.BOX, verticalAlign = null, autofit = null),
     )
+}
+
+/**
+ * The frame of the text box that this text area with frame [area] becomes, see [switchedToTextBox].
+ *
+ * A frame with only one coordinate is placed with the other at 0 (see [explicitPosition]), so the
+ * missing one is written only when it changes. A frame with neither is placed by its parent's
+ * alignment and keeps no position.
+ */
+private fun NodeSpec.textBoxFrame(area: FrameSpec, verticalAlign: String?, textHeight: Double?): FrameSpec {
+    val box = area.copy(h = null)
+    val position = area.explicitPosition ?: return box
+    val areaHeight = area.h ?: return box
+    if (textHeight == null) return box
+    // How far down the text starts in the area, in the frame's own axes.
+    val shift = when (verticalAlign) {
+        TextVerticalAligns.BOTTOM -> areaHeight - textHeight
+        TextVerticalAligns.MIDDLE -> (areaHeight - textHeight) / 2.0
+        else -> 0.0
+    }
+    val moved = turnedBoxPosition(position, areaHeight, textHeight, shift) ?: Vec2(position.x, snapHalfUnit(position.y + shift))
+    return box.copy(
+        x = moved.x.takeUnless { area.x == null && it == position.x },
+        y = moved.y.takeUnless { area.y == null && it == position.y },
+    )
+}
+
+/**
+ * The position of a box that draws where the text of a turned (or scaled) area at [position] draws,
+ * or `null` for a level, unscaled frame. A node turns and scales about its origin (its centre by
+ * default), which sits at a share of the frame's height, so a new height moves the origin. This moves
+ * the frame so the box's top-left corner lands where the text's top-left corner is drawn now.
+ */
+private fun NodeSpec.turnedBoxPosition(position: Vec2, areaHeight: Double, textHeight: Double, shift: Double): Vec2? {
+    val scaleY = scale?.scaleY ?: 1.0
+    if (abs(rotation % 360.0) < 1e-9 && scaleY == 1.0) return null
+    val originY = origin?.y ?: 0.5
+    val radians = rotation * PI / 180.0
+    // The text's top-left corner, measured down the frame's y axis from the area's origin, minus
+    // where the box's own origin puts it: the origin must move by that much, turned and scaled.
+    val down = (shift + originY * (textHeight - areaHeight)) * scaleY
+    val x = position.x - sin(radians) * down
+    val y = position.y - originY * (textHeight - areaHeight) + cos(radians) * down
+    return Vec2(snapHalfUnit(x), snapHalfUnit(y))
 }
 
 /**
@@ -121,7 +160,7 @@ private fun withTextLayout(
 
 /**
  * The merge patch that turns [before] into [after] for the keys a layout switch changes: the
- * frame's y, width and height, and the text's layout, vertical alignment and autofit. A key the
+ * frame's position, width and height, and the text's layout, vertical alignment and autofit. A key the
  * switch clears becomes an explicit `null`. `null` when nothing changes.
  */
 internal fun textLayoutSwitchPatch(before: NodeSpec, after: NodeSpec): JsonObject? {
@@ -135,6 +174,7 @@ internal fun textLayoutSwitchPatch(before: NodeSpec, after: NodeSpec): JsonObjec
         }
     }
     val frame = buildJsonObject {
+        diff("x", before.frame?.x, after.frame?.x)
         diff("y", before.frame?.y, after.frame?.y)
         diff("w", before.frame?.w, after.frame?.w)
         diff("h", before.frame?.h, after.frame?.h)

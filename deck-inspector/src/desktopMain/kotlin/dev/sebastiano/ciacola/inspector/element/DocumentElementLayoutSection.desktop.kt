@@ -171,16 +171,50 @@ private fun framePatch(key: String, value: Double, minimum: Double? = null): Jso
 }
 
 /**
+ * Writes the heights [values], by node id, as one undo step. A text box is as high as its text, so a
+ * node that is one on the edited build is left out. With **All builds**, a node that is one only on
+ * other builds gets no height there. [at] is the slide and build to write to, or `null` for the active ones.
+ */
+private fun DocumentElementInspectorController.setFrameHeights(
+    label: String,
+    values: Map<String, Double>,
+    useActiveGesture: Boolean,
+    at: NodeEditTarget?,
+): Boolean {
+    val target = at ?: nodeEditTarget(values.keys.toList()) ?: return false
+    val slide = store.document.slides.firstOrNull { it.id == target.slideId } ?: return false
+    val sized = values.keys.mapNotNull { DocumentThemeResolver.findNode(slide.nodes, it) }
+        .filterNot { JsonMergePatch.resolveNodeAtBeat(it, target.beat).isTextBox }
+    if (sized.isEmpty()) return false
+    val heights = sized.associate { it.id to snapHalfUnit(values.getValue(it.id).coerceAtLeast(1.0)) }
+    val patches = heights.mapValues { (_, height) -> framePatch("h", height) }
+    val switching = if (target.allBuilds) sized.filter { node -> node.eachBuildState().any { it.isTextBox } }.map { it.id } else emptyList()
+    val writeOthers = patchNodesTransform(patches - switching.toSet(), target)
+    return applyMutation(label, useActiveGesture) { doc ->
+        switching.fold(writeOthers?.invoke(doc) ?: doc) { acc, id ->
+            val anchorBeats = JsonMergePatch.referencedNodeAnchorBeats(slide, id)
+            DocumentThemeResolver.updateNodeInSlide(acc, target.slideId, id) { node ->
+                editEachBuild(node, anchorBeats) { was, now, _ ->
+                    patches.getValue(id).takeUnless { was.isTextBox || now.frame?.h == heights.getValue(id) }
+                }
+            }
+        }
+    }
+}
+
+private val NodeSpec.isTextBox: Boolean get() = text?.isTextBox == true
+
+/**
  * A node's stage bounds, moved by a stage drag in progress so the fields follow it before release,
  * on the half-unit position the drag readout shows and the release commits.
  */
 private fun bounds(c: DocumentElementInspectorController, t: EditTarget): Rect? {
-    val rest = c.nodeStageBounds(t.id) ?: return null
+    val rest = DocumentElementArrangeOps.nodeFrameBounds(c, t.id) ?: return null
     val slide = c.activeSlide() ?: return rest
     // The outermost dragged element moves; what is inside it moves along.
     val movedId = (stageAncestorIdsOf(slide.nodes, t.id) + t.id).firstOrNull { it in c.dragPreviewNodeIds } ?: return rest
-    val move = c.layoutMoveOf(t.id, Offset(c.dragPreviewDeltaX.toFloat(), c.dragPreviewDeltaY.toFloat()), movedId)
     val space = ContainerSpace.of(slide, c.activeBeat, movedId)
+    val move = space.toFrame(Offset(c.dragPreviewDeltaX.toFloat(), c.dragPreviewDeltaY.toFloat()))
     val left = space.snap(rest.left.toDouble() + move.x).toFloat()
     val top = space.snap(rest.top.toDouble() + move.y).toFloat()
     return Rect(left, top, left + rest.width, top + rest.height)
@@ -211,6 +245,7 @@ internal val LayoutHProperty = GridProperty(
     label = "H", accessibleName = "Height", tag = "ciacola-doc-frame-h", undoLabel = "Edit height", keyPath = listOf("frame", "h"), resetAtBase = false,
     tooltip = "Height (stage units)", range = 1.0..1e6,
     read = { c, t -> bounds(c, t)?.height?.toDouble() }, write = { framePatch("h", it, minimum = 1.0) },
+    apply = { c, label, values, inGesture, at -> c.setFrameHeights(label, values, inGesture, at) },
 )
 internal val LayoutRotationProperty = GridProperty(
     label = "Rotation", labelIcon = InspectorIcons.Rotate, accessibleName = "Rotation", tag = "ciacola-doc-rotation", undoLabel = "Edit rotation", keyPath = listOf("rotation"),
@@ -465,6 +500,8 @@ internal fun DocumentLayoutSection(
     val nonUniform = targets.any { it.resolved.scale is ScaleValue.NonUniform }
     val anyPositionable = targets.any { !DocumentElementArrangeOps.isFlowChild(controller, it.id) }
     val flowPositionTooltip = if (anyPositionable) null else "Position is controlled by the parent row or column"
+    val onlyTextBoxes = targets.all { it.resolved.isTextBox }
+    val textBoxHeightTooltip = if (onlyTextBoxes) "A text box is as high as its text" else null
     InspectorSection(
         title = "Layout",
         testTag = "ciacola-doc-inspector-frame-section",
@@ -477,7 +514,7 @@ internal fun DocumentLayoutSection(
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             GridPropertyField(controller, LayoutWProperty, targets, Modifier.weight(1f))
-            GridPropertyField(controller, LayoutHProperty, targets, Modifier.weight(1f))
+            GridPropertyField(controller, LayoutHProperty, targets, Modifier.weight(1f), enabled = !onlyTextBoxes, tooltipOverride = textBoxHeightTooltip)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             GridPropertyField(controller, LayoutRotationProperty, targets, Modifier.weight(1f))

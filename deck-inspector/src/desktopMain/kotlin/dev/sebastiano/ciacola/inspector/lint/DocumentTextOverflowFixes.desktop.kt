@@ -6,24 +6,17 @@ import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.RichTextValueEdits
 import dev.sebastiano.ciacola.document.TextLayouts
 import dev.sebastiano.ciacola.document.TextPayload
-import dev.sebastiano.ciacola.document.explicitPosition
 import dev.sebastiano.ciacola.document.render.DocumentTextFitter
 import dev.sebastiano.ciacola.document.render.DocumentTextHeightMeasurer
-import dev.sebastiano.ciacola.inspector.document.snapHalfUnit
 import dev.sebastiano.ciacola.inspector.element.switchedToTextBox
 import dev.sebastiano.ciacola.inspector.element.textFrameOverflow
 import dev.sebastiano.ciacola.inspector.element.textLayoutSwitchPatch
-import kotlin.math.PI
-import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.floor
-import kotlin.math.sin
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 
 /**
@@ -70,72 +63,11 @@ internal object TextOverflowFixes {
         }
     }
 
-    /**
-     * The text box [node] becomes. Its text stays where it is drawn: the box starts where the text
-     * starts (see [switchedToTextBox]), and for a turned or scaled frame the position moves so the
-     * turned box lands on the text too, not just its unturned frame.
-     *
-     * A frame with only one coordinate is placed with the other at 0 (see [explicitPosition]), so
-     * the fix works from that position and writes the missing coordinate only when it changes. A
-     * frame with neither is placed by its parent's alignment and keeps no position.
-     */
+    /** The text box [node] becomes. Its text stays where it is drawn, see [switchedToTextBox]. */
     private fun fitFramePatch(node: NodeSpec, text: TextPayload, measurer: DocumentTextHeightMeasurer): JsonObject? {
-        val frame = node.frame ?: return null
-        val width = frame.w ?: return null
-        val areaHeight = frame.h ?: return null
+        val width = node.frame?.w ?: return null
         val textHeight = measurer.heightAt(text.copy(layout = TextLayouts.BOX, verticalAlign = null, autofit = null), width)
-        val position = frame.explicitPosition
-        val placed = position?.let { frame.copy(x = it.x, y = it.y) } ?: frame
-        val level = node.copy(frame = placed).switchedToTextBox(textHeight)
-        // How far down the box's top edge sits from the area's, in the frame's own axes.
-        val shift = (level.frame?.y ?: 0.0) - (placed.y ?: 0.0)
-        val turned = turnedBoxPosition(node, placed, areaHeight, textHeight, shift)
-        val levelFrame = level.frame ?: return null
-        val moved = if (turned == null) levelFrame else levelFrame.copy(x = turned.first, y = turned.second)
-        // A coordinate the author left out stays out unless the fix moves it.
-        val afterFrame = moved.copy(
-            x = moved.x.takeUnless { frame.x == null && it == placed.x },
-            y = moved.y.takeUnless { frame.y == null && it == placed.y },
-        )
-        val after = level.copy(frame = afterFrame)
-        val base = textLayoutSwitchPatch(node, after) ?: return null
-        if (afterFrame.x == frame.x) return base
-        return buildJsonObject {
-            base.forEach { (key, value) ->
-                if (key == "frame") {
-                    put(key, JsonObject(value.jsonObject + ("x" to JsonPrimitive(afterFrame.x))))
-                } else {
-                    put(key, value)
-                }
-            }
-        }
-    }
-
-    /**
-     * The x and y of a box that draws where the text of a turned (or scaled) area draws, or `null`
-     * for a level, unscaled frame. A node turns and scales about its origin (its centre by default),
-     * which sits at a share of the frame's height, so a new height moves the origin. This moves the
-     * frame so the box's top-left corner lands where the text's top-left corner is drawn now.
-     */
-    private fun turnedBoxPosition(
-        node: NodeSpec,
-        frame: FrameSpec,
-        areaHeight: Double,
-        textHeight: Double,
-        shift: Double,
-    ): Pair<Double, Double>? {
-        val x = frame.x ?: return null
-        val y = frame.y ?: return null
-        val scaleY = node.scale?.scaleY ?: 1.0
-        if (abs(node.rotation % 360.0) < 1e-9 && scaleY == 1.0) return null
-        val originY = node.origin?.y ?: 0.5
-        val radians = node.rotation * PI / 180.0
-        // The text's top-left corner, measured down the frame's y axis from the area's origin, minus
-        // where the box's own origin puts it: the origin must move by that much, turned and scaled.
-        val down = (shift + originY * (textHeight - areaHeight)) * scaleY
-        val newX = x - sin(radians) * down
-        val newY = y - originY * (textHeight - areaHeight) + cos(radians) * down
-        return snapHalfUnit(newX) to snapHalfUnit(newY)
+        return textLayoutSwitchPatch(node, node.switchedToTextBox(textHeight))
     }
 
     /**
