@@ -131,7 +131,7 @@ internal fun ReviewSidecarPanel(windowController: SlideReviewWindow) {
             convIdState.setTextAndPlaceCursorAtEnd(current)
         }
     }
-    LaunchedEffect(windowController.highlightAgentConfigBanner) {
+    LaunchedEffect(windowController.agentConfigRequests) {
         if (windowController.highlightAgentConfigBanner) {
             runCatching { convIdFocusRequester.requestFocus() }
         }

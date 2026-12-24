@@ -20,6 +20,9 @@ import androidx.compose.ui.unit.dp
 import dev.bnorm.storyboard.easel.Easel
 import dev.bnorm.storyboard.easel.overview.EaselOverview
 import dev.bnorm.storyboard.easel.rememberAnimatic
+import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.requestFocus
 import dev.sebastiano.ciacola.buildFoundationTestStoryboard
 import dev.sebastiano.ciacola.ui.decorateInTheme
 import java.nio.file.Files
@@ -146,5 +149,13 @@ class ReviewUnconfiguredConversationTest {
         assertTrue(reviewWindow.visible, "HUD queued button must open the F4 Review configuration panel when unconfigured")
         onNode(hasText("No agent connection", substring = true)).assertIsDisplayed()
         assertEquals(ReviewCommentStatus.Queued, store.comments.single().status)
+        onNodeWithTag("ciacola-review-panel-conv-id-input").assertIsFocused()
+
+        // The settings stay open: a second press brings the keyboard back to the field.
+        onNodeWithTag("ciacola-review-panel-save-conv-button").requestFocus()
+        onNodeWithTag("ciacola-review-panel-conv-id-input").assertIsNotFocused()
+        onAllNodes(hasText("Set agent…")).onFirst().performClick()
+        waitForIdle()
+        onNodeWithTag("ciacola-review-panel-conv-id-input").assertIsFocused()
     }
 }
