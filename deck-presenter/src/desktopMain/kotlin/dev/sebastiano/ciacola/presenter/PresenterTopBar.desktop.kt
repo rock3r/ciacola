@@ -265,6 +265,9 @@ internal fun PresenterTopControlBar(
                             testTag = "ciacola-presenter-jump-button",
                             onClick = { controller.openJumpDialog(JumpDialogHost.Presenter) },
                         )
+                        // Like the menu and the keys: while tools or the Overview are open, the stage draws no
+                        // curtain, and one set now would drop on the audience when they close.
+                        val curtainsEnabled = controller.isStageClean()
                         PresenterToolbarToggle(
                             label = if (wideBar) "Blackout" else "Black",
                             tooltip = "Blackout audience stage",
@@ -272,6 +275,7 @@ internal fun PresenterTopControlBar(
                             showTooltip = showTooltips,
                             testTag = "ciacola-presenter-blackout-button",
                             active = controller.curtain == StageCurtain.Blackout,
+                            enabled = curtainsEnabled,
                             onToggle = { controller.toggleCurtain(StageCurtain.Blackout) },
                         )
                         PresenterToolbarToggle(
@@ -281,6 +285,7 @@ internal fun PresenterTopControlBar(
                             showTooltip = showTooltips,
                             testTag = "ciacola-presenter-whiteout-button",
                             active = controller.curtain == StageCurtain.Whiteout,
+                            enabled = curtainsEnabled,
                             onToggle = { controller.toggleCurtain(StageCurtain.Whiteout) },
                         )
 
@@ -796,6 +801,7 @@ internal fun PresenterToolbarToggle(
     testTag: String,
     active: Boolean,
     shortcut: String? = null,
+    enabled: Boolean = true,
     showTooltip: Boolean = true,
     onToggle: () -> Unit,
 ) {
@@ -803,6 +809,7 @@ internal fun PresenterToolbarToggle(
         ToggleableIconButton(
             value = active,
             onValueChange = { onToggle() },
+            enabled = enabled,
             modifier = Modifier
                 .height(PresenterToolbarButtonHeight)
                 .semantics { contentDescription = tooltip }

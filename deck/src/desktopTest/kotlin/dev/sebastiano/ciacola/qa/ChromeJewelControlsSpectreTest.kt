@@ -137,7 +137,8 @@ class ChromeJewelControlsSpectreTest {
                 focusAndPress("ciacola-review-mode-hud", KeyEvent.VK_SPACE)
                 assertEquals(ToggleableState.On, toggleState("ciacola-review-mode-inspect"), "Space turns Inspect back on")
                 saveCrop("$theme-review-hud-inspect-highlighted.png", checkNotNull(tagBounds("ciacola-review-mode-hud")))
-                onUi { studioWorkspace.switchMode(StudioMode.Edit) }
+                // The curtains work only on the clean stage.
+                onUi { studioWorkspace.switchMode(StudioMode.Present) }
                 settle()
 
                 // Presenter: Blackout is a real toggle, and Space flips it on and off. The Presenter
