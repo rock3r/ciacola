@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.inspector.lint
 
 import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
+import dev.sebastiano.ciacola.document.ConnectorPayload
 import dev.sebastiano.ciacola.document.ContainerPayload
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
@@ -13,6 +14,8 @@ import dev.sebastiano.ciacola.document.ScaleValue
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TextStyleOverride
+import dev.sebastiano.ciacola.document.TransitionSpec
+import dev.sebastiano.ciacola.document.TransitionType
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -112,5 +115,33 @@ class OutdatedIssuesLeaveTheListTest {
         )
         assertTrue(before.any { it.detail.startsWith("from->to/") }, "got: $before")
         assertEquals(emptyList(), after)
+    }
+
+    @Test
+    fun `the issue of the last slide follows a slide added after it or deleted`() {
+        val one = slide("one")
+        val leaving = slide("leaving").copy(transition = TransitionSpec(type = TransitionType.Dissolve))
+        val new = slide("new")
+        val code = "TRANSITION_ON_LAST_SLIDE"
+
+        val (before, after) = issues(code, deck(listOf(one, leaving)), deck(listOf(one, leaving, new)), checkedSlide = 2)
+        assertEquals(listOf("leaving"), before.map { it.slideId })
+        assertEquals(emptyList(), after, "the slide is no longer the last one")
+
+        val (none, listed) = issues(code, deck(listOf(one, leaving, new)), deck(listOf(one, leaving)), checkedSlide = 0)
+        assertEquals(emptyList(), none)
+        assertEquals(listOf("leaving"), listed.map { it.slideId }, "the slide is the last one again")
+    }
+
+    @Test
+    fun `a finding that only a check of its own slide makes stays when another slide is checked`() {
+        val connected = SlideSpec(
+            id = "connected",
+            nodes = listOf(NodeSpec(id = "arrow", connector = ConnectorPayload(from = "a", to = "b", style = "zigzag"))),
+        )
+        val document = deck(listOf(slide("one"), connected))
+        val (before, after) = issues("CONNECTOR_UNKNOWN_NAME", document, document.copy(title = "New title"), checkedSlide = 0)
+        assertEquals(listOf("connected"), before.map { it.slideId })
+        assertEquals(before, after)
     }
 }

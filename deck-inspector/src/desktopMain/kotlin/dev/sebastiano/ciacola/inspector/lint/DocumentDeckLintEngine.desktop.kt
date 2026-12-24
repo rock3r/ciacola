@@ -96,6 +96,8 @@ data class DocumentDeckLintStats(
 data class DocumentLintReport(
     val issues: List<DocumentLintIssue>,
     val stats: DocumentDeckLintStats,
+    /** From a check of one slide: the static findings on every slide (see [staticIssuesOnSlides]). */
+    val staticIssuesOnSlides: List<DocumentLintIssue> = emptyList(),
 )
 
 /**
@@ -357,6 +359,7 @@ class DocumentDeckLintEngine(
                 totalDurationMs = elapsedMs,
                 estimatedCacheMemoryBytes = estimateCacheMemoryBytes(),
             ),
+            staticIssuesOnSlides = staticIssuesOnSlides(staticIssues, document),
         )
     }
 
