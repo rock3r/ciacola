@@ -207,6 +207,7 @@ internal object MagicTextV2Drawing {
             val baselineY = lerp(sizeAsset.fromCalibratedBaselineY, sizeAsset.toCalibratedBaselineY, t)
             val scaleX = lerp(sizeAsset.fromScaleX, sizeAsset.toScaleX, t).coerceAtLeast(1e-4f)
             val scaleY = lerp(sizeAsset.fromScaleY, sizeAsset.toScaleY, t).coerceAtLeast(1e-4f)
+            val blend = sizeAsset.spacingBlendAt(t, scaleX)
 
             if (group.styleChanged && sizeAsset.toLargeLayout != null && clampedT > 0f && clampedT < 1f) {
                 val scaledBounds = sizeAsset.additiveLayerBounds?.let { b ->
@@ -232,6 +233,8 @@ internal object MagicTextV2Drawing {
                             scaleX = scaleX,
                             scaleY = scaleY,
                             largePaintedBaselinePx = sizeAsset.fromLargePaintedBaselinePx,
+                            spacing = sizeAsset.fromSpacing,
+                            blend = blend,
                         )
                     },
                     drawTo = {
@@ -243,6 +246,8 @@ internal object MagicTextV2Drawing {
                             scaleX = scaleX,
                             scaleY = scaleY,
                             largePaintedBaselinePx = sizeAsset.toLargePaintedBaselinePx,
+                            spacing = sizeAsset.toSpacing,
+                            blend = blend,
                         )
                     },
                 )
@@ -259,6 +264,8 @@ internal object MagicTextV2Drawing {
                     scaleX = scaleX,
                     scaleY = scaleY,
                     largePaintedBaselinePx = activeBase,
+                    spacing = if (useTo) sizeAsset.toSpacing else sizeAsset.fromSpacing,
+                    blend = blend,
                 )
             }
         } else {
@@ -788,6 +795,8 @@ internal object MagicTextV2Drawing {
         scaleX: Float,
         scaleY: Float,
         largePaintedBaselinePx: Float,
+        spacing: SizeMorphSpacing?,
+        blend: Float,
     ) {
         drawIntoCanvas { canvas ->
             val native = canvas.nativeCanvas
@@ -800,25 +809,24 @@ internal object MagicTextV2Drawing {
                 paint.isAntiAlias = true
                 for (ri in 0 until vectorRuns.size) {
                     val run = vectorRuns[ri]
-                    val bgRect = run.backgroundRect
-                    if (bgRect != null) {
+                    if (run.backgroundRect != null) {
                         paint.color = run.backgroundArgbColor
-                        native.drawRect(bgRect, paint)
+                        run.drawBackground(native, blend, paint)
                     }
                     paint.color = run.argbColor
                     val glyphs = run.glyphs
                     for (gi in 0 until glyphs.size) {
                         val g = glyphs[gi]
                         native.save()
-                        native.translate(g.x, g.y)
+                        native.translate(g.xAt(blend), g.y)
                         native.drawPath(g.path, paint)
                         native.restore()
                     }
-                    run.decorationPath?.let { native.drawPath(it, paint) }
+                    run.drawDecoration(native, blend, paint)
                 }
             } else {
                 native.translate(0f, -largePaintedBaselinePx)
-                TextPainter.paint(canvas, layout)
+                TextPainter.paint(canvas, spacing?.layoutAt(blend) ?: layout)
             }
             native.restore()
         }

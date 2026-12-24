@@ -282,7 +282,8 @@ internal object PieceInkBounds {
     /**
      * Measures the subpixel 50%-coverage ink bounding box of pure vector [runs] rendered at
      * [scale] and fractional pixel phase `(fracX, fracBaselineY)` in scaled baseline-anchored
-     * coordinates (`x = 0` at run origin, `y = 0` on the alphabetic baseline).
+     * coordinates (`x = 0` at run origin, `y = 0` on the alphabetic baseline). [blend] picks the
+     * letter spacing: 0 for the start of the move, 1 for the end.
      */
     fun measureVectorRunsSubpixelInkBox(
         runs: List<VectorGlyphRun>,
@@ -292,6 +293,7 @@ internal object PieceInkBounds {
         scale: Float = 1f,
         fracX: Float = 0f,
         fracBaselineY: Float = 0f,
+        blend: Float = 0f,
     ): SubpixelInkBox? {
         if (runs.isEmpty()) return null
         val s = scale.coerceAtLeast(1e-3f)
@@ -324,11 +326,11 @@ internal object PieceInkBounds {
                 for (gi in 0 until glyphs.size) {
                     val g = glyphs[gi]
                     native.save()
-                    native.translate(g.x, g.y)
+                    native.translate(g.xAt(blend), g.y)
                     native.drawPath(g.path, paint)
                     native.restore()
                 }
-                run.decorationPath?.let { native.drawPath(it, paint) }
+                run.drawDecoration(native, blend, paint)
             }
             native.restore()
             val info = ImageInfo(w, h, ColorType.RGBA_8888, ColorAlphaType.PREMUL)
