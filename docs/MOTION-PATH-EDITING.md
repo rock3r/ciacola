@@ -178,8 +178,10 @@ starts a new step.
   the path and the end frame always agree, and lint `MOTION_PATH_ENDPOINT_MISMATCH` stays quiet.
 - When the build aligns to the path, every edit also re-aims the end rotation (as the inspector
   already does), so lint `PATH_ALIGN_END_ROTATION` stays quiet.
-- Moving the element itself on the stage moves where the path starts, because the path is
-  relative.
+- Moving the element itself moves the path too. On the step of the build, it moves the end. On an
+  earlier step, it moves the start, and the end stays where it is on the stage. In both cases the
+  last anchor moves with its own control, as when you drag it. This also holds for a value typed in
+  the inspector, and for a later path that starts where an edited path ends.
 
 ## Magic Move paths
 

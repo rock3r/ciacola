@@ -579,6 +579,8 @@ object JsonMergePatch {
      * - Beat `b > 0`: merges [patch] into the **last** `change` build of [node] on beat `b`, or
      *   inserts a new `Build.Change(beat = b, set = patch)` before the first `change` build on a
      *   later beat so chronological override order is preserved.
+     *
+     * A patch of `frame` or `rotation` also updates the end of the node's motion paths ([MotionPathEnds]).
      */
     fun applyEditAtBeat(
         node: NodeSpec,
@@ -598,7 +600,7 @@ object JsonMergePatch {
                 preservedAnchorBeats = preservedAnchorBeats,
                 mergedBaseJson = merged,
             )
-            return patchedBase.copy(builds = reconciledBuilds)
+            return withPathEnds(node, patchedBase.copy(builds = reconciledBuilds), patch, turns = true)
         }
         val lastChangeIdx = node.builds.indexOfLast { it is Build.Change && it.beat == beat }
         val updatedBuilds = node.builds.toMutableList()
@@ -623,8 +625,15 @@ object JsonMergePatch {
                 updatedBuilds.add(newChange)
             }
         }
-        return node.copy(builds = updatedBuilds)
+        return withPathEnds(node, node.copy(builds = updatedBuilds), patch, turns = true)
     }
+
+    /**
+     * [after] with its motion paths still ending where their moves end, when [patch] moves the node or,
+     * with [turns], rotates it. One rotation for all beats is what the author asked for: it stays.
+     */
+    private fun withPathEnds(before: NodeSpec, after: NodeSpec, patch: JsonObject, turns: Boolean = false): NodeSpec =
+        if ("frame" in patch || (turns && "rotation" in patch)) MotionPathEnds.follow(before, after) else after
 
     /**
      * Applies [patch] across all beats (*Apply to all beats*):
@@ -648,7 +657,7 @@ object JsonMergePatch {
             preservedAnchorBeats = preservedAnchorBeats,
             mergedBaseJson = mergedBase,
         )
-        return patchedBase.copy(builds = cleanedBuilds)
+        return withPathEnds(node, patchedBase.copy(builds = cleanedBuilds), patch)
     }
 
     /**

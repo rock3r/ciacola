@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.timeline
 
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.MotionPathEnds
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ScaleValue
 import dev.sebastiano.ciacola.ui.InspectorNumberFormat
@@ -213,7 +214,8 @@ internal object ChangePropertyEdits {
         val build = node.builds.getOrNull(buildIndex) as? Build.Change ?: return node
         val updated = build.copy(set = transform(build.set))
         if (updated == build) return node
-        return node.copy(builds = node.builds.toMutableList().also { it[buildIndex] = updated })
+        // A motion path of this build, or of a later one, still ends where its move ends.
+        return MotionPathEnds.follow(node, node.copy(builds = node.builds.toMutableList().also { it[buildIndex] = updated }))
     }
 
     private const val FRAME = "frame"

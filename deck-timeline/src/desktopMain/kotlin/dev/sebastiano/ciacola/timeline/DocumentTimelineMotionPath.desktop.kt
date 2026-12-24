@@ -9,6 +9,7 @@ import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.MotionPath
 import dev.sebastiano.ciacola.document.MotionPathEditing
+import dev.sebastiano.ciacola.document.MotionPathEnds
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.PathAlignment
 import dev.sebastiano.ciacola.ui.InspectorSection
@@ -143,7 +144,8 @@ internal object DocumentTimelineMotionPathEdits {
         val build = node.builds.getOrNull(buildIndex) as? Build.Change ?: return@updateNodeOnSlide node
         val builds = node.builds.toMutableList()
         builds[buildIndex] = transform(node, build)
-        node.copy(builds = builds)
+        // A later path of the same element starts where this build ends.
+        MotionPathEnds.follow(node, node.copy(builds = builds))
     }
 }
 

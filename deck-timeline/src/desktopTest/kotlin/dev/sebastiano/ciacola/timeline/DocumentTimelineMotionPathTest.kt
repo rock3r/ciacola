@@ -96,6 +96,34 @@ class DocumentTimelineMotionPathTest {
     }
 
     @Test
+    fun `dragging the end of one path keeps the end of the next path in place`() {
+        val base = doc()
+        val slide = base.slides.single()
+        val car = slide.nodes.single()
+        val second = Build.Change(
+            beat = 2,
+            set = buildJsonObject { put("frame", buildJsonObject { put("x", 500); put("y", 300) }) },
+            path = "M 0 0 L 200 0",
+        )
+        val twoPaths = base.copy(
+            slides = listOf(
+                slide.copy(
+                    beats = listOf(BeatSpec(), BeatSpec(), BeatSpec()),
+                    nodes = listOf(car.copy(builds = car.builds + second)),
+                ),
+            ),
+        )
+        val end = MotionPath.parse(base.change().path!!)!!.handles().last()
+        val moved = DocumentTimelineMotionPathEdits.movePoint(twoPaths, "s0", "car", 0, end.index, MotionPath.Point(250.0, 120.0))
+        val builds = moved.slides.single().nodes.single().builds.map { it as Build.Change }
+        assertEquals("M 0 0 C 100 0 200 100 250 120", builds[0].path)
+        // The first move now ends at (350, 220), and the second still ends at (500, 300).
+        assertEquals("M 0 0 L 150 80", builds[1].path)
+        assertEquals(second.set, builds[1].set)
+        assertTrue(DeckDocumentCodec.validate(moved).none { it.code == "MOTION_PATH_ENDPOINT_MISMATCH" })
+    }
+
+    @Test
     fun `path edits go through the controller and undo`() {
         val store = DeckDocumentStore(doc(), initialLoad = DeckLoadState.Loaded)
         val controller = DocumentTimelineController(store = store)
