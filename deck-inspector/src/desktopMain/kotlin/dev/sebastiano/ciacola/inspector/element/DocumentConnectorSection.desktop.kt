@@ -251,20 +251,17 @@ internal fun DocumentElementInspectorController.setConnectorWidths(
         widths.entries.fold(doc) { acc, (id, width) ->
             val anchorBeats = slide?.let { JsonMergePatch.referencedNodeAnchorBeats(it, id) }.orEmpty()
             DocumentThemeResolver.updateNodeInSlide(acc, target.slideId, id) { node ->
-                val beats = if (target.allBuilds) buildBeats(node) else listOf(target.beat)
-                withConnectorWidth(node, width.coerceAtLeast(0.0), beats, anchorBeats)
+                withConnectorWidth(node, width.coerceAtLeast(0.0), target.beat.takeUnless { target.allBuilds }, anchorBeats)
             }
         }
     }
 }
 
-private fun withConnectorWidth(node: NodeSpec, width: Double, beats: List<Int>, anchorBeats: Set<Int>): NodeSpec {
+private fun withConnectorWidth(node: NodeSpec, width: Double, onlyBeat: Int?, anchorBeats: Set<Int>): NodeSpec {
     val patch = JsonMergePatch.nestedPatch(listOf("connector", "stroke", "width"), JsonPrimitive(width))
-    // Beats in order: a width written on one build reaches the later builds, which are checked next.
-    return beats.fold(node) { result, beat ->
-        val stroke = JsonMergePatch.resolveNodeAtBeat(result, beat).connector?.stroke
-        if (stroke == null || stroke.width == width) result else JsonMergePatch.applyEditAtBeat(result, beat, patch, anchorBeats)
-    }
+    val editable = if (onlyBeat == null || onlyBeat == 0) withFirstStrokeInBase(node, "connector", { it.connector?.stroke }, anchorBeats) else node
+    val edited = editBuilds(editable, onlyBeat, anchorBeats) { _, now -> patch.takeIf { now.connector?.stroke?.let { it.width != width } == true } }
+    return if (edited === editable) node else edited
 }
 
 /**
@@ -285,25 +282,22 @@ internal fun DocumentElementInspectorController.setConnectorHead(start: Boolean,
     }
 }
 
-private fun withConnectorHead(node: NodeSpec, start: Boolean, style: HeadStyle, at: NodeEditTarget, anchorBeats: Set<Int>): NodeSpec {
-    val beats = if (at.allBuilds) buildBeats(node) else listOf(at.beat) + buildBeats(node).filter { it > at.beat }
-    // Beats in order: heads written on one build reach the later builds, which are checked next.
-    return beats.fold(node) { result, beat ->
-        val drawn = JsonMergePatch.resolveNodeAtBeat(node, beat).connector?.let(::connectorHeadsOf) ?: return@fold result
-        val current = JsonMergePatch.resolveNodeAtBeat(result, beat).connector ?: return@fold result
-        val now = connectorHeadsOf(current)
+private fun withConnectorHead(node: NodeSpec, start: Boolean, style: HeadStyle, at: NodeEditTarget, anchorBeats: Set<Int>): NodeSpec =
+    editEachBuild(node, anchorBeats, firstBeat = if (at.allBuilds) 0 else at.beat) { was, current, isFirst ->
+        val drawn = was.connector?.let(::connectorHeadsOf) ?: return@editEachBuild null
+        val connector = current.connector ?: return@editEachBuild null
+        val now = connectorHeadsOf(connector)
         // A later build takes the picked head from the edited one, unless it sets its own.
-        val picked = if (at.allBuilds || beat == at.beat) style else if (start) now.start else now.end
+        val picked = if (at.allBuilds || isFirst) style else if (start) now.start else now.end
         val want = if (start) drawn.copy(start = picked) else drawn.copy(end = picked)
-        if (now == want) return@fold result
-        val stored = current.heads
+        if (now == want) return@editEachBuild null
+        val stored = connector.heads
         val heads = buildJsonObject {
             if (stored?.start != want.start) put("start", want.start.name.lowercase())
             if (stored?.end != want.end) put("end", want.end.name.lowercase())
         }
-        JsonMergePatch.applyEditAtBeat(result, beat, JsonMergePatch.nestedPatch(listOf("connector", "heads"), heads), anchorBeats)
+        JsonMergePatch.nestedPatch(listOf("connector", "heads"), heads)
     }
-}
 
 /** The line's colour, and its width once it has a stroke (a stroke needs a colour). */
 @Composable

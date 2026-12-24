@@ -91,21 +91,16 @@ internal fun DocumentElementInspectorController.setShapeGeometry(geometry: Shape
  * stroke.
  */
 internal fun withGeometryOnAllBuilds(node: NodeSpec, target: ShapeGeometry, anchorBeats: Set<Int>): NodeSpec {
-    val beats = buildBeats(node)
-    val wanted = beats.associateWith { beat -> JsonMergePatch.resolveNodeAtBeat(node, beat).shape?.withGeometry(target) }
-    val geometryOnly = buildJsonObject { put("shape", buildJsonObject { put("geometry", target.key()) }) }
-    var result = JsonMergePatch.applyToAllBeats(node, geometryOnly, anchorBeats)
-    // Beats in order: a stroke written on one build reaches the later builds, which are checked next.
-    for (beat in beats) {
-        val want = wanted[beat] ?: continue
-        val stroke = JsonMergePatch.resolveNodeAtBeat(result, beat).shape?.stroke
-        if (stroke == want.stroke) continue
-        val strokeEdit = buildJsonObject {
-            put("shape", buildJsonObject { put("stroke", want.stroke?.let(::strokePatch) ?: JsonNull) })
+    val edited = editEachBuild(node, anchorBeats) { was, now, _ ->
+        val want = was.shape?.withGeometry(target) ?: return@editEachBuild null
+        val shape = buildJsonObject {
+            put("geometry", target.key())
+            if (now.shape?.stroke != want.stroke) put("stroke", want.stroke?.let(::strokePatch) ?: JsonNull)
         }
-        result = JsonMergePatch.applyEditAtBeat(result, beat, strokeEdit, anchorBeats)
+        buildJsonObject { put("shape", shape) }
     }
-    return result
+    // Every build has the geometry now, so the later builds do not have to set it any more.
+    return JsonMergePatch.applyToAllBeats(edited, buildJsonObject { put("shape", buildJsonObject { put("geometry", target.key()) }) }, anchorBeats)
 }
 
 /** The merge patch that turns [current] into `current.withGeometry(target)`. */
@@ -189,31 +184,26 @@ internal fun withStrokeEdit(
     edit: (StrokeSpec) -> StrokeSpec,
     anchorBeats: Set<Int>,
 ): NodeSpec {
-    val beats = onlyBeat?.let(::listOf) ?: buildBeats(node)
-    val shapes = beats.associateWith { beat -> JsonMergePatch.resolveNodeAtBeat(node, beat).shape }
-    var result = node
-    // Beats in order: a field written on one build reaches the later builds, which are checked next.
-    for (beat in beats) {
-        val shape = shapes[beat] ?: continue
-        val want = shape.effectiveStroke?.let(edit)
-        val current = JsonMergePatch.resolveNodeAtBeat(result, beat).shape?.stroke
-        if (current == want) continue
+    val editable = if (onlyBeat == null || onlyBeat == 0) withFirstStrokeInBase(node, "shape", { it.shape?.stroke }, anchorBeats) else node
+    val edited = editBuilds(editable, onlyBeat, anchorBeats) { was, now ->
+        val want = (was.shape ?: return@editBuilds null).effectiveStroke?.let(edit)
+        val current = now.shape?.stroke
+        if (current == want) return@editBuilds null
         val change = when {
             want == null -> JsonNull
             current == null -> strokePatch(want)
             else -> changedStrokeFields(current, want)
         }
-        if (beat == 0) result = withFirstStrokeInBase(result, "shape", { it.shape?.stroke }, anchorBeats)
-        result = JsonMergePatch.applyEditAtBeat(result, beat, buildJsonObject { put("shape", buildJsonObject { put("stroke", change) }) }, anchorBeats)
+        JsonMergePatch.nestedPatch(listOf("shape", "stroke"), change)
     }
-    return result
+    return if (edited === editable) node else edited
 }
 
 /**
  * [node] with the stroke of its first step in its base values, when only a change on that step sets it.
  * An edit of the first step goes to the base, and one stroke field without a colour there is no stroke.
  */
-private fun withFirstStrokeInBase(
+internal fun withFirstStrokeInBase(
     node: NodeSpec,
     payloadKey: String,
     strokeOf: (NodeSpec) -> StrokeSpec?,
@@ -249,17 +239,13 @@ internal fun DocumentElementInspectorController.setShapeStrokeColor(
 }
 
 private fun withStrokeColor(node: NodeSpec, color: String, at: NodeEditTarget, anchorBeats: Set<Int>): NodeSpec {
-    val beats = if (at.allBuilds) buildBeats(node) else listOf(at.beat)
-    val wanted = beats.associateWith { beat ->
-        JsonMergePatch.resolveNodeAtBeat(node, beat).shape?.let { it.effectiveStroke?.copy(color = color) ?: StrokeSpec(color, NEW_STROKE_WIDTH) }
-    }
-    // Beats in order: a colour written on one build reaches the later builds, which are checked next.
-    val colored = beats.fold(node) { result, beat ->
-        val want = wanted[beat] ?: return@fold result
-        val current = JsonMergePatch.resolveNodeAtBeat(result, beat).shape?.stroke
-        if (current == want) return@fold result
+    val colored = editBuilds(node, at.beat.takeUnless { at.allBuilds }, anchorBeats) { was, now ->
+        val shape = was.shape ?: return@editBuilds null
+        val want = shape.effectiveStroke?.copy(color = color) ?: StrokeSpec(color, NEW_STROKE_WIDTH)
+        val current = now.shape?.stroke
+        if (current == want) return@editBuilds null
         val change = if (current == null) strokePatch(want) else changedStrokeFields(current, want)
-        JsonMergePatch.applyEditAtBeat(result, beat, JsonMergePatch.nestedPatch(listOf("shape", "stroke"), change), anchorBeats)
+        JsonMergePatch.nestedPatch(listOf("shape", "stroke"), change)
     }
     if (!at.allBuilds) return colored
     // Every build has the colour now, so the later builds do not have to set it any more.

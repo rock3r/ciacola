@@ -26,13 +26,9 @@ internal fun growFrameToFitText(
     val slide = doc.slides.firstOrNull { it.id == slideId } ?: return doc
     val base = DocumentThemeResolver.findNode(slide.nodes, nodeId) ?: return doc
     val anchorBeats = JsonMergePatch.referencedNodeAnchorBeats(slide, nodeId)
-    // Each build has its own size, so each one grows only when its text does not fit. In order: a
-    // height written on one build reaches the later builds, which are checked next.
-    val beats = if (allBuilds) buildBeats(base) else listOf(beat)
-    val grown = beats.fold(base) { node, at ->
-        val needed = neededHeight(JsonMergePatch.resolveNodeAtBeat(node, at), measurer) ?: return@fold node
-        val patch = buildJsonObject { put("frame", buildJsonObject { put("h", needed) }) }
-        JsonMergePatch.applyEditAtBeat(node, at, patch, anchorBeats)
+    // Each build has its own size, so each one grows only when its text does not fit.
+    val grown = editBuilds(base, beat.takeUnless { allBuilds }, anchorBeats) { _, now ->
+        neededHeight(now, measurer)?.let { needed -> buildJsonObject { put("frame", buildJsonObject { put("h", needed) }) } }
     }
     return if (grown === base) doc else DocumentThemeResolver.updateNodeInSlide(doc, slideId, nodeId) { grown }
 }

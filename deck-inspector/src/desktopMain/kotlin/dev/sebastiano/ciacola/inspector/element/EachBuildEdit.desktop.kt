@@ -31,6 +31,18 @@ internal fun editEachBuild(
     }
 }
 
+/** Edits [node] on [onlyBeat], or on every build when it is `null`: see [editEachBuild]. */
+internal fun editBuilds(
+    node: NodeSpec,
+    onlyBeat: Int?,
+    anchorBeats: Set<Int>,
+    patch: (was: NodeSpec, now: NodeSpec) -> JsonObject?,
+): NodeSpec {
+    if (onlyBeat == null) return editEachBuild(node, anchorBeats) { was, now, _ -> patch(was, now) }
+    val shown = JsonMergePatch.resolveNodeAtBeat(node, onlyBeat)
+    return patch(shown, shown)?.let { JsonMergePatch.applyEditAtBeat(node, onlyBeat, it, anchorBeats) } ?: node
+}
+
 /** The index of each `change` build on a step after [beat], in the order they play. */
 private fun NodeSpec.changesAfter(beat: Int): List<Int> =
     builds.indices.filter { builds[it] is Build.Change && builds[it].beat > beat }.sortedBy { builds[it].beat }
