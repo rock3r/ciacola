@@ -225,13 +225,40 @@ internal object SlidePlanCacheKeys {
     ): String {
         val baseKey = slidePlanCacheKey(document, slideIndex, themeName, specimens)
         val slide = document.slides.getOrNull(slideIndex) ?: return baseKey
+        val zoomed = document.zoomedSlides(slide)
+        val images = zoomed.flatMapTo(slide.imageSources().toMutableSet()) { it.imageSources() }
         val extra = buildString {
             append(baseKey).append('|').append(fontResolverTag)
-            for (asset in slide.imageSources().sorted()) {
+            for (asset in images.sorted()) {
                 append('|').append(asset).append('=').append(assetFingerprints[asset].orEmpty())
             }
+            for (target in zoomed) append("|zoom:").append(zoomedSlideKey(document, target, specimens))
         }
         return fnv1a128Hex(extra)
+    }
+
+    /** What a zoom thumbnail of [target] draws: its content, palette and specimens, but not its notes or transition. */
+    private fun zoomedSlideKey(document: DeckDocument, target: SlideSpec, specimens: DeckSpecimenRegistry): String {
+        val drawn = target.copy(title = null, skipped = false, transition = null, beats = target.beats.map { it.copy(notes = null) })
+        val refs = linkedSetOf<String>()
+        fun collectSpecs(nodes: List<NodeSpec>) {
+            for (n in nodes) {
+                n.specimen?.let { refs += it.ref }
+                collectSpecs(n.children)
+            }
+        }
+        collectSpecs(target.nodes)
+        val payload = buildJsonObject {
+            put("slide", JsonMergePatch.strictJson.encodeToJsonElement(SlideSpec.serializer(), drawn))
+            put("settledFromBeat", JsonPrimitive(target.settledFromBeat))
+            target.palette?.let { document.palettes[it] }?.let {
+                put("palette", JsonMergePatch.strictJson.encodeToJsonElement(SlidePaletteSpec.serializer(), it))
+            }
+            for (ref in refs.sorted()) {
+                put("specimen:$ref", JsonPrimitive(specimens.find(ref)?.let { specimenDeclarationFingerprint(it) } ?: "<missing>"))
+            }
+        }
+        return fnv1a128Hex(CanonicalJson.print(payload, rootDescriptor = null))
     }
 
     private fun specimenDeclarationFingerprint(decl: SpecimenDeclaration): String = buildString {

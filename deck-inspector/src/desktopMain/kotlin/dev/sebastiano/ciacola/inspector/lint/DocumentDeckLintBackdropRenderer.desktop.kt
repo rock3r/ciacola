@@ -29,6 +29,7 @@ import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
 import dev.sebastiano.ciacola.document.render.buildDocumentStoryboard
+import dev.sebastiano.ciacola.document.zoomedSlides
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
@@ -74,7 +75,7 @@ private class RenderedTextPlaces(
  *
  * When [renderCacheMaxBytes] is above zero, a [LintBackdropRenderCache] keeps each render's pixels and
  * glyph bounds, keyed by a digest of all inputs of the render (see [renderInputDigest]), so a state that
- * was rendered before is not rendered again. [assetFingerprints] gives the content fingerprints of the assets that a one-slide document uses;
+ * was rendered before is not rendered again. [assetFingerprints] gives the content fingerprints of the assets that the first slide of a document draws;
  * they are part of the key, so a changed asset file is rendered again.
  */
 /** The 256-bit digest of a render's inputs: the only key the render cache keeps. */
@@ -160,7 +161,7 @@ internal class DocumentDeckLintBackdropRenderer(
 
     /**
      * A SHA-256 digest of every input of a render, so the cache keeps no document. It covers the masked
-     * one-slide document (serialized with defaults, plus the one field that serialization skips,
+     * document of one slide and the slides in its zoom thumbnails (serialized with defaults, plus the one field that serialization skips,
      * [SlideSpec.settledFromBeat]), the beat, the render configuration and the asset fingerprints. Each
      * part is length-prefixed, so two different inputs cannot produce the same byte stream. The specimen
      * registry is not hashed: it is fixed for this renderer, and so for its cache.
@@ -194,7 +195,10 @@ internal class DocumentDeckLintBackdropRenderer(
         excludedOverlayNodeIds: Set<String>,
     ): RealSlideRenderRequest {
         val backdropSlide = hideTextGlyphsInSlide(slide, excludedOverlayNodeIds).copy(skipped = false)
-        val backdropDoc = document.copy(slides = listOf(backdropSlide))
+        // A zoom thumbnail draws another slide, so that slide must be in the document too. It is marked as skipped,
+        // so it is not a scene. Its content is already filled in from its hub, so it no longer needs one.
+        val zoomed = document.zoomedSlides(slide).filter { it.id != slide.id }.map { it.copy(skipped = true, reprise = null) }
+        val backdropDoc = document.copy(slides = listOf(backdropSlide) + zoomed)
         val assetsRootDir = lintAssetsRootDir(deckDir, assetsDir)
         val fontsDir = deckDir?.toAbsolutePath()?.toString()
         val renderConfig = DocumentRenderConfig(
