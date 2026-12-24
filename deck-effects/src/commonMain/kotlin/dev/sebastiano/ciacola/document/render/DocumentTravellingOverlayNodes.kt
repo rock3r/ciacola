@@ -67,8 +67,10 @@ internal fun DocumentStaticRootOverlayNode(
         // The static subtree below registers each descendant with this node's alpha already in it.
         contentAlphaProvider = NO_EXTRA_CONTENT_ALPHA,
     )
-    // Particles and repeat copies draw outside the node frame, so such a node fades without a bounded layer.
-    val holdsNestedParticles = remember(node) { node.particles == null && (containsParticles(node) || containsRepeater(node)) }
+    // Particles, repeat copies and glass lenses draw outside the node frame, so such a node fades without a bounded layer.
+    val holdsNestedParticles = remember(node) {
+        node.particles == null && (containsParticles(node) || containsRepeater(node) || containsGlassLoupe(node))
+    }
     val overflow = remember(node, rawNode) { NodeVisualOverflow.of(node, rawNode) }
     val isMark = node.kind == NodeKind.Mark
     val rootMod = Modifier
@@ -198,10 +200,13 @@ internal fun DocumentTravellingOverlayNode(
     val fromRepeat = pair.fromNode.repeat
     val toRepeat = pair.toNode.repeat
     val drawsRepeat = baseNode.kind != NodeKind.Loupe && (fromRepeat != null || toRepeat != null)
-    // Particles and repeat copies draw outside the node frame, so such a node fades without a bounded layer.
+    // Particles, repeat copies and glass lenses draw outside the node frame, so such a node fades without a bounded layer.
     val holdsNestedParticles = remember(pair) {
         baseNode.particles == null &&
-            (containsParticles(baseNode) || containsRepeater(pair.fromNode) || containsRepeater(pair.toNode))
+            (
+                containsParticles(baseNode) || containsRepeater(pair.fromNode) || containsRepeater(pair.toNode) ||
+                    containsGlassLoupe(pair.fromNode) || containsGlassLoupe(pair.toNode)
+                )
     }
     val overflow = remember(pair) { NodeVisualOverflow.of(pair.fromNode, pair.toNode) }
     val overlayTransformMod = Modifier

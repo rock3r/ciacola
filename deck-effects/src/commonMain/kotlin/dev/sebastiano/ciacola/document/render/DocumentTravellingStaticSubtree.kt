@@ -601,7 +601,7 @@ private fun staticOverlayNodeModifier(
     val sy = (node.scale?.scaleY ?: 1.0).toFloat()
     val alpha = node.opacity.toFloat().coerceIn(0f, 1f)
     if (tx != 0f || ty != 0f || rot != 0f || sx != 1f || sy != 1f || alpha < 0.9999f) {
-        val holdsParticles = alpha < 0.9999f && (containsParticles(node) || containsRepeater(node))
+        val fadesUnbounded = alpha < 0.9999f && (containsParticles(node) || containsRepeater(node) || containsGlassLoupe(node))
         val origin = node.origin?.let { TransformOrigin(it.x.toFloat(), it.y.toFloat()) } ?: TransformOrigin.Center
         val overflow = if (alpha < 0.9999f) NodeVisualOverflow.of(node) else NodeVisualOverflow.None
         mod = mod.graphicsLayer {
@@ -611,10 +611,10 @@ private fun staticOverlayNodeModifier(
             scaleX = sx
             scaleY = sy
             transformOrigin = origin
-            // A node that is or holds a particles system or repeat copies fades without cutting them to its frame.
-            this.alpha = if (holdsParticles) 1f else alpha
+            // A node that is or holds a particles system, repeat copies or a glass loupe fades without a cut at its frame.
+            this.alpha = if (fadesUnbounded) 1f else alpha
             overflow.applyTo(this)
-        }.unboundedFade(holdsParticles) { alpha }
+        }.unboundedFade(fadesUnbounded) { alpha }
     }
     // Inside the node's own transform, as on its slide, so a loupe stays on the node where it is drawn.
     mod = mod.decorateLoupeTarget(ctx.loupeTargets, node.id)
