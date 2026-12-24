@@ -258,12 +258,18 @@ object DeckSlideEdits {
      * the next slide, not on this one. A reprise copy's `overrides` patch the hub's nodes by the
      * hub's ids. Magic Move `match` keys are kept, so keyed nodes still morph with the neighbouring
      * slides; nodes that paired by `id` alone no longer do.
+     *
+     * The new slide id is none of [reservedIds] (see [DeckStructureEdits.insertSlide]).
      */
-    fun duplicateSlide(document: DeckDocument, slideId: String): Pair<DeckDocument, String> {
+    fun duplicateSlide(
+        document: DeckDocument,
+        slideId: String,
+        reservedIds: Set<String> = emptySet(),
+    ): Pair<DeckDocument, String> {
         val index = document.slides.indexOfFirst { it.id == slideId }
         require(index >= 0) { "Slide '$slideId' not found." }
         val source = document.slides[index]
-        val newSlideId = nextCopyId(slideId, document.slides.mapTo(HashSet()) { it.id })
+        val newSlideId = nextCopyId(slideId, document.slides.mapTo(HashSet(reservedIds)) { it.id })
 
         val usedNodeIds = HashSet<String>()
         fun collect(nodes: List<NodeSpec>) {

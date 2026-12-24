@@ -439,7 +439,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
     }.also {
         it.swapControllers(store, timelineController, elementController, themeController, lintController, syncController, keyboardController)
     }
-    SideEffect { studioWorkspace.bindControllerHooks() }
+    SideEffect { studioWorkspace.bindControllerHooks().also { studioWorkspace.reviewStore = reviewStore } }
     // Studio's window-global commands, bound in every window that serves them (#329).
     val studioCommandKeys = remember(studioWorkspace) { Modifier.studioCommandBindings(studioWorkspace) }
     val insightsController = dev.sebastiano.ciacola.studio.rememberStudioInsightsController(lintController, studioWorkspace)

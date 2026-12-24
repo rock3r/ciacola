@@ -317,8 +317,9 @@ internal object DeckStructureAuthoringEdits {
         document: DeckDocument,
         afterSlideId: String?,
         title: String?,
+        reservedIds: Set<String>,
     ): Pair<DeckDocument, String> {
-        val usedSlideIds = document.slides.mapTo(HashSet()) { it.id }
+        val usedSlideIds = document.slides.mapTo(HashSet(reservedIds)) { it.id }
         val newSlideId = nextUniqueId("slide", usedSlideIds)
         val newSlide = SlideSpec(
             id = newSlideId,
