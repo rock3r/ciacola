@@ -98,4 +98,30 @@ class DeletedElementSettingsTest {
         assertEquals(setOf("s/one-more/spin", "one/spin"), deleted.loopPeriodsMs.keys)
         assertEquals(setOf("t/one/spin"), deleted.loopConfigs.keys)
     }
+
+    @Test
+    fun `a container's animation loses the delay of a deleted child`() {
+        fun container(vararg builds: Build) = NodeSpec(
+            id = "list",
+            frame = FrameSpec(0.0, 0.0, 200.0, 200.0),
+            stack = ContainerPayload(children = listOf(box("one"), box("two"))),
+            builds = builds.toList(),
+        )
+        val delays = Stagger(manual = mapOf("one" to 400, "two" to 90))
+        val doc = deck(
+            slide(
+                "s",
+                null,
+                container(
+                    Build.Enter(beat = 0, effect = "rise", by = DeliveryBy.Child, stagger = delays),
+                    Build.Emphasis(beat = 0, effect = "pulse", by = DeliveryBy.Child, stagger = Stagger(manual = mapOf("one" to 400))),
+                    Build.Exit(beat = 0, effect = "rise", by = DeliveryBy.Child, stagger = delays.copy(ms = 30)),
+                ),
+            ),
+        )
+        val (enter, emphasis, exit) = doc.delete("s", "one").slides.single().nodes.single().builds
+        assertEquals(Stagger(manual = mapOf("two" to 90)), (enter as Build.Enter).stagger)
+        assertNull((emphasis as Build.Emphasis).stagger)
+        assertEquals(Stagger(ms = 30, manual = mapOf("two" to 90)), (exit as Build.Exit).stagger)
+    }
 }
