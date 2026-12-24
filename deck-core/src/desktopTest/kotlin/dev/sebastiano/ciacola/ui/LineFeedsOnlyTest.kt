@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -15,8 +16,8 @@ import androidx.compose.ui.unit.dp
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/** Text from an app that copies `\r` or `\r\n` line breaks. */
-@OptIn(ExperimentalTestApi::class)
+/** Text from an app that copies line breaks other than `\n`. */
+@OptIn(ExperimentalTestApi::class, ExperimentalFoundationApi::class)
 class LineFeedsOnlyTest {
 
     @Test
@@ -30,10 +31,14 @@ class LineFeedsOnlyTest {
                 modifier = Modifier.size(200.dp, 160.dp).testTag("field"),
             )
         }
-        onNodeWithTag("field").performTextInput("one\r\ntwo\rthree\nfour\r\n\r\n")
+        onNodeWithTag("field").performTextInput("one\r\ntwo\rthree\nfour\u000Bfive\u2028six\u2029seven\r\n\r\n")
         waitForIdle()
-        val inserted = "one\ntwo\nthree\nfour\n\n"
+        val inserted = "one\ntwo\nthree\nfour\nfive\nsix\nseven\n\n"
         assertEquals("start ${inserted}end", state.text.toString())
         assertEquals(TextRange("start $inserted".length), state.selection)
+
+        runOnIdle { state.undoState.undo() }
+        assertEquals("start end", state.text.toString(), "one undo takes the whole insert back")
+        assertEquals(TextRange("start ".length), state.selection)
     }
 }
