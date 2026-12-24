@@ -10,6 +10,8 @@ import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.GradientSpec
 import dev.sebastiano.ciacola.document.GradientStop
+import dev.sebastiano.ciacola.document.MarkPayload
+import dev.sebastiano.ciacola.document.MarkStyles
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.ShapeGeometry
@@ -121,6 +123,20 @@ class MagicMovePaletteColorTest {
             shape = ShapePayload(geometry = ShapeGeometry.Rect, stroke = StrokeSpec(color = "accent", width = 20.0)),
         )
         assertBlends(deck(listOf(node)), "stroke", pick = this::inkColor)
+    }
+
+    @Test
+    fun `a mark without a colour blends from the old accent to the new one`() {
+        // Black text, so the only colour on the slide is the underline's.
+        val text = NodeSpec(
+            id = "label",
+            frame = FrameSpec(20.0, 40.0, 360.0, 120.0),
+            text = TextPayload(RichTextValue.Plain("MMM"), color = "#000000", size = 60.0),
+        )
+        val mark = NodeSpec(id = "mark", mark = MarkPayload(anchor = "label", style = MarkStyles.UNDERLINE, thickness = 0.4))
+        assertBlends(deck(listOf(text, mark)), "mark", pick = this::inkColor)
+        val box = NodeSpec(id = "box", frame = FrameSpec(0.0, 0.0, 400.0, 240.0), stack = ContainerPayload(children = listOf(text, mark)))
+        assertBlends(deck(listOf(box)), "mark in a stack", pick = this::inkColor)
     }
 
     @Test

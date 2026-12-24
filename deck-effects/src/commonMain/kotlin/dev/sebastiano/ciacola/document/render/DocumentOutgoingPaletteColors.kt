@@ -4,6 +4,8 @@ import androidx.compose.ui.graphics.Color
 import dev.sebastiano.ciacola.document.ContainerPayload
 import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.MarkPayload
+import dev.sebastiano.ciacola.document.MarkStyles
 import dev.sebastiano.ciacola.document.MatchedPair
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
@@ -70,6 +72,7 @@ private class OutgoingPaletteColors(
         row = node.row?.let(this::container),
         column = node.column?.let(this::container),
         loupe = node.loupe?.let { it.copy(children = it.children.map(this::node), lensFill = it.lensFill?.let(this::fill)) },
+        mark = node.mark?.let(this::mark),
         repeat = node.repeat?.let { r -> r.copy(colors = r.colors?.let { it.copy(from = color(it.from), to = color(it.to)) }) },
     )
 
@@ -87,6 +90,13 @@ private class OutgoingPaletteColors(
             fill = shape.fill?.let(this::fill),
             stroke = if (recolored == drawn) shape.stroke else recolored,
         )
+    }
+
+    private fun mark(mark: MarkPayload): MarkPayload {
+        // A mark without a colour draws the one of its style, which can be a token.
+        val drawn = MarkStyles.drawnColor(mark)
+        val recolored = color(drawn)
+        return if (recolored == drawn) mark else mark.copy(color = recolored)
     }
 
     private fun stroke(stroke: StrokeSpec): StrokeSpec = stroke.copy(color = color(stroke.color))

@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.offset
 import dev.sebastiano.ciacola.document.autofitFrameHeight
 import dev.sebastiano.ciacola.document.DeckClock
 import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.MarkStyles
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.PaddingSpec
@@ -617,7 +618,9 @@ internal fun RenderTravellingChildEntry(
                 )
                 NodeKind.Zoom -> DocumentZoomPayloadView(payload = settledNode.zoom!!, ctx = ctx, modifier = childMod)
                 NodeKind.Chart -> DocumentChartPayloadView(rawNode = entry.toNode, payload = settledNode.chart!!, ctx = ctx, modifier = childMod)
-                NodeKind.Mark -> StaticMarkView(settledNode.mark!!, ctx.colorResolver, { ctx.clockProvider() }, childMod)
+                NodeKind.Mark -> StaticMarkView(settledNode.mark!!, ctx.colorResolver, { ctx.clockProvider() }, childMod) {
+                    ev().resolvedNode.mark?.let(MarkStyles::drawnColor)
+                }
                 NodeKind.Table -> DocumentTablePayloadView(
                     rawNode = entry.toNode,
                     payload = settledNode.table!!,
