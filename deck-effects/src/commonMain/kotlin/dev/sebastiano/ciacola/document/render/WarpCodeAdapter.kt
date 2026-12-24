@@ -814,21 +814,12 @@ private fun collectKeyRowMap(diff: DiffContents): Map<String, Int> {
 
 private fun Token.docStyleIn(palette: DeckCodePalette): SpanStyle = palette.styleForWarpScope(scope)
 
-private fun String.isPlainWarpScope(): Boolean = startsWith("source.") || startsWith("text.")
-
-private fun WarpTokenState.docResolveColorToken(): Token = if (
-    this is WarpTokenState.Match &&
-    current.scope.isPlainWarpScope() &&
-    !previous.scope.isPlainWarpScope()
-) {
-    previous
-} else {
-    when (this) {
-        is WarpTokenState.Match -> current
-        is WarpTokenState.Insert -> token
-        is WarpTokenState.Delete -> token
-        WarpTokenState.Empty -> error("State.Empty does not hold a token")
-    }
+/** The token that colours this one. A word that stays takes the colour it has in the code it goes to. */
+private fun WarpTokenState.docResolveColorToken(): Token = when (this) {
+    is WarpTokenState.Match -> current
+    is WarpTokenState.Insert -> token
+    is WarpTokenState.Delete -> token
+    WarpTokenState.Empty -> error("State.Empty does not hold a token")
 }
 
 private fun WarpTokenState.Match.docSharedKey(rowIdx: Int, colIdx: Int): String =

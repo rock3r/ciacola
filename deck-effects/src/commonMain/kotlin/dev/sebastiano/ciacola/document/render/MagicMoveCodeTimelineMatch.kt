@@ -21,8 +21,7 @@ private val TimelineFreeCodeFits: Set<String?> = setOf(null, "default", "fillWid
  * When the fit is in [TimelineFreeCodeFits], the builds and beat counts may differ, but the
  * timeline that `buildCodeStateTimeline` derives from them must still match: the code text and
  * the highlighted lines of every state. The static rows come from `buildDiffList` over those
- * states, and `docResolveColorToken` can take a token's colour from the neighbouring state, so
- * the states themselves, not only the current one, decide the pixels.
+ * states, so the states themselves, not only the current one, decide what is drawn.
  *
  * For any other fit (for example `shrinkToWidth`) the raw nodes must be equal, builds included,
  * and when there are builds both slides must have the same beat count.

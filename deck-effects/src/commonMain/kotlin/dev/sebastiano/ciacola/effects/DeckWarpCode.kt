@@ -405,7 +405,7 @@ fun DeckWarpCodeCard(
                                                     maxLines = 1,
                                                 )
                                             } else {
-                                                val colorToken = state.resolveWarpColorToken()
+                                                val colorToken = state.warpToken()
                                                 Text(
                                                     text = text,
                                                     style = fittedStyle.merge(colorToken.styleIn(palette)),
@@ -461,7 +461,7 @@ fun DeckWarpCodeCard(
                                                     val isRetained = (fromIdx == toIdx) ||
                                                         (stableKey != null && stableKey in sharedKeys) ||
                                                         (state is WarpTokenState.Match && stableKey == null)
-                                                    val colorToken = state.resolveWarpColorToken()
+                                                    val colorToken = state.warpToken()
                                                     if (isRetained) {
                                                         val sharedKey = stableKey
                                                             ?: (state as? WarpTokenState.Match)?.sharedWarpKey(rowIdx, colIdx)
@@ -627,16 +627,6 @@ private fun TextStyle.scaleFontSize(scale: Float): TextStyle {
 
 private fun Token.styleIn(palette: DeckCodePalette): SpanStyle =
     palette.styleForWarpScope(scope)
-
-private fun WarpTokenState.resolveWarpColorToken(): Token = if (
-    this is WarpTokenState.Match &&
-    current.scope.startsWith("source.") &&
-    !previous.scope.startsWith("source.")
-) {
-    previous
-} else {
-    warpToken()
-}
 
 private fun WarpTokenState.warpToken(): Token = when (this) {
     is WarpTokenState.Match -> current
