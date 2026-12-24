@@ -5,6 +5,7 @@ import dev.bnorm.storyboard.easel.Animatic
 import dev.bnorm.storyboard.easel.DesktopExportActions
 import dev.bnorm.storyboard.easel.export.exportFileName
 import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.inspector.element.saveOpenTextEdits
 
 /**
  * File > Export > Current Slide as Image…: saves the slide on stage, at its current build step, as a
@@ -46,4 +47,20 @@ internal fun slideImageFileName(deckName: String, slideNumber: Int, buildNumber:
         append(deck).append(" - Slide ").append(slideNumber)
         if (buildCount > 1) append(" - Build ").append(buildNumber)
     }
+}
+
+/**
+ * Runs [export] once every text still being typed is in the document. A field saves when it loses the
+ * keyboard, and the system menu bar does not take the keyboard from it, so without this the file would
+ * show the value from before. Does nothing without [actions] or while another export runs.
+ */
+internal fun exportWithTypedText(
+    workspace: StudioWorkspaceController,
+    actions: DesktopExportActions?,
+    export: (DesktopExportActions) -> Unit,
+) {
+    if (actions == null || actions.isExporting()) return
+    workspace.elementController.saveOpenTextEdits()
+    workspace.pendingTextEdits.flushAll()
+    export(actions)
 }
