@@ -136,6 +136,9 @@ class DocumentThemeInspectorController(
     /** Draws the deck's fonts in their own face and finds their files, for the Deck fonts list. */
     var deckFontFaces: DeckFontFaces = DeckFontFaces.None
 
+    /** The folder that holds the `.deck.json`, where copied themes put their font files; `null` when there is none. */
+    var deckDir: () -> Path? = { null }
+
     /** Opens the Pair Fonts and Browse Google Fonts sheets from the Type tab's Font picker, or `null` to hide them. */
     var fontSheets: FontSheetLauncher? by mutableStateOf(null)
 
@@ -606,22 +609,27 @@ class DocumentThemeInspectorController(
 
     /**
      * Copies `themes` (and optionally `palettes`) from [sourceDocument] into this deck as ONE
-     * undoable edit on [DeckDocumentStore].
+     * undoable edit on [DeckDocumentStore], with the fonts that the themes name ([CopiedThemeFonts]).
+     * [sourceDir] is the folder of the source deck, where its font files are.
      */
     fun copyThemesFromDocument(
         sourceDocument: DeckDocument,
         includePalettes: Boolean = false,
         replaceExisting: Boolean = false,
+        sourceDir: Path? = null,
     ): Boolean {
         if (sourceDocument.themes.isEmpty() && (!includePalettes || sourceDocument.palettes.isEmpty())) {
             lastCopyStatus = "Source deck '${sourceDocument.id}' contains no themes to copy."
             return false
         }
+        val copiedFonts = CopiedThemeFonts(sourceDocument, sourceDir, store.document, deckDir()).prepare()
         val ok = applyMutation("Copy themes", useActiveGesture = false) { doc ->
+            val nextFonts = copiedFonts.addTo(doc.fonts)
+            val copiedThemes = sourceDocument.themes.mapValues { (_, theme) -> copiedFonts.respell(theme, nextFonts) }
             val nextThemes = if (replaceExisting) {
-                LinkedHashMap(sourceDocument.themes)
+                LinkedHashMap(copiedThemes)
             } else {
-                LinkedHashMap(doc.themes).apply { putAll(sourceDocument.themes) }
+                LinkedHashMap(doc.themes).apply { putAll(copiedThemes) }
             }
             val nextPalettes = if (!includePalettes) {
                 doc.palettes
@@ -635,13 +643,17 @@ class DocumentThemeInspectorController(
                 ?: sourceDocument.defaultTheme?.takeIf { it in nextThemes }
                 ?: nextThemes.keys.firstOrNull()
             doc.copy(
+                fonts = nextFonts,
                 themes = nextThemes,
                 defaultTheme = nextDefault,
                 palettes = nextPalettes,
             )
         }
         if (ok) {
-            lastCopyStatus = "Copied ${sourceDocument.themes.size} theme(s) from '${sourceDocument.id}'."
+            lastCopyStatus = "Copied ${sourceDocument.themes.size} theme(s) from '${sourceDocument.id}'." +
+                copiedFonts.statusNote(store.document)
+        } else {
+            copiedFonts.discard()
         }
         return ok
     }
@@ -666,6 +678,7 @@ class DocumentThemeInspectorController(
                     sourceDocument = decoded.document,
                     includePalettes = includePalettes,
                     replaceExisting = replaceExisting,
+                    sourceDir = deckPath.toAbsolutePath().normalize().parent,
                 )
                 if (copied) Result.success(decoded.document.themes.size)
                 else Result.failure(IllegalStateException(lastCopyStatus ?: "No themes copied."))

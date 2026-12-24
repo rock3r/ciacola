@@ -41,6 +41,8 @@ internal fun WireStudioFontAxisCatalog(
     element.fontAxisCatalog = catalog
     theme.fontAxisCatalog = catalog
     theme.deckFontFaces = remember(store) { documentDeckFontFaces({ store.document }, { deckDir }) }
+    // Copy themes from another deck puts the themes' font files next to this deck.
+    theme.deckDir = remember(store) { { deckDir } }
     timeline.fontAxisCatalog = catalog
     remember(store, timeline) {
         timeline.googleFonts = DeckGoogleFontsPickerSource(location = { deckDir?.let { GoogleFontsDeckLocation(it, store.document.id) } })

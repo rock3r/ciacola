@@ -10,7 +10,11 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.core.fonts.BundledFontCatalog
+import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
+import dev.sebastiano.ciacola.document.CanonicalJson
 import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckDocumentCodec
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.DeckThemeSpec
@@ -18,10 +22,17 @@ import dev.sebastiano.ciacola.document.SlidePaletteSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextStyleOverride
 import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
+import dev.sebastiano.ciacola.document.render.documentFontFile
 import dev.sebastiano.ciacola.document.render.resolveDeckTheme
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.element.setKeymapContent
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.io.path.createDirectories
+import kotlin.io.path.readText
+import kotlin.io.path.writeText
+import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -151,6 +162,208 @@ class ThemeEditingTest {
         val controller = DocumentThemeInspectorController(store)
         assertTrue(controller.copyThemesFromDocument(deck(themes = mapOf("light" to light), defaultTheme = "light")))
         assertEquals("dark", DocumentThemeResolver.resolveActiveThemeName(store.document))
+    }
+
+    // --- Fonts of copied themes ---------------------------------------------------------------------
+
+    private val root: Path = Files.createTempDirectory("ciacola-copy-themes")
+
+    @AfterTest
+    fun cleanUp() {
+        root.toFile().deleteRecursively()
+    }
+
+    private val acme = DeckFontDeclaration(family = "Acme", src = "fonts/acme/Acme.ttf")
+
+    /** A deck whose one theme, `light`, names [families], one per role. */
+    private fun source(vararg families: String, fonts: List<DeckFontDeclaration>) = deck(
+        themes = mapOf(
+            "light" to light.copy(
+                typography = listOf("title", "body", "code").zip(families) { role, family -> role to TextStyleOverride(font = family) }.toMap(),
+            ),
+        ),
+        defaultTheme = "light",
+    ).copy(id = "other", fonts = fonts)
+
+    private fun fontIssues(document: DeckDocument) =
+        DeckDocumentCodec.validate(document).filter { it.code == "UNKNOWN_FONT" || it.code.startsWith("FONT_") }
+
+    private fun copiedFont(store: DeckDocumentStore, role: String) =
+        store.document.themes.getValue("light").typography.getValue(role).font
+
+    /** Writes the Acme font file, with its license, next to the deck [id] in [dir]. */
+    private fun writeAcme(dir: String, id: String, text: String): Path {
+        val folder = root.resolve("$dir/$id.assets/fonts/acme").createDirectories()
+        folder.resolve("OFL.txt").writeText("SIL OPEN FONT LICENSE")
+        return folder.resolve("Acme.ttf").also { it.writeText(text) }
+    }
+
+    @Test
+    fun `copied themes bring the fonts of every role in one undo step`() {
+        val before = deck().copy(fonts = BundledFontCatalog.Inter)
+        val store = store(before)
+        val fonts = BundledFontCatalog.JetBrainsMono + BundledFontCatalog.Fredoka + BundledFontCatalog.Roboto
+        assertTrue(DocumentThemeInspectorController(store).copyThemesFromDocument(source("Fredoka", "Inter", "JetBrains Mono", fonts = fonts)))
+
+        assertEquals(BundledFontCatalog.Inter + BundledFontCatalog.Fredoka + BundledFontCatalog.JetBrainsMono, store.document.fonts)
+        assertEquals(emptyList(), fontIssues(store.document))
+
+        store.undo()
+        assertEquals(before, store.document)
+        assertFalse(store.canUndo, "one undo step")
+    }
+
+    @Test
+    fun `a family the deck declares is kept, and the theme takes its spelling`() {
+        val own = listOf(DeckFontDeclaration(family = "JetBrains Mono", src = "fonts/JetBrainsMono-Bold.ttf", weight = 700))
+        val store = store(deck().copy(fonts = own))
+        val theirs = listOf(DeckFontDeclaration(family = "JetBrainsMono", src = "fonts/JetBrainsMono-Regular.ttf", weight = 400))
+        assertTrue(DocumentThemeInspectorController(store).copyThemesFromDocument(source("JetBrainsMono", fonts = theirs)))
+        assertEquals(own, store.document.fonts)
+        assertEquals("JetBrains Mono", copiedFont(store, "title"))
+        assertEquals(emptyList(), fontIssues(store.document))
+    }
+
+    @Test
+    fun `an installed font comes with its whole fallback chain`() {
+        val store = store(deck().copy(fonts = BundledFontCatalog.Inter))
+        val oscine = DeckFontDeclaration(family = "Oscine", system = true, fallback = "Georgia")
+        val georgia = DeckFontDeclaration(family = "Georgia", system = true, fallback = "Fredoka")
+        val fonts = listOf(oscine, georgia, BundledFontCatalog.Fredoka)
+        assertTrue(DocumentThemeInspectorController(store).copyThemesFromDocument(source("Oscine", fonts = fonts)))
+        assertEquals((BundledFontCatalog.Inter + fonts).toSet(), store.document.fonts.toSet())
+        assertEquals(emptyList(), fontIssues(store.document))
+    }
+
+    @Test
+    fun `an installed font without a working fallback is named and not declared`() {
+        val store = store(deck().copy(fonts = BundledFontCatalog.Inter))
+        val controller = DocumentThemeInspectorController(store)
+        val fonts = listOf(DeckFontDeclaration(family = "Oscine", system = true, fallback = "Gone"))
+        assertTrue(controller.copyThemesFromDocument(source("Oscine", fonts = fonts)))
+        assertEquals(BundledFontCatalog.Inter, store.document.fonts)
+        assertTrue("could not be copied: Oscine." in controller.lastCopyStatus.orEmpty(), controller.lastCopyStatus)
+    }
+
+    @Test
+    fun `a deck without fonts gets the fonts of the themes and hears about its own missing ones`() {
+        val own = dark.copy(typography = mapOf("title" to TextStyleOverride(font = "Roboto")))
+        val store = store(deck(themes = mapOf("dark" to own)))
+        val controller = DocumentThemeInspectorController(store)
+        assertTrue(controller.copyThemesFromDocument(source("Fredoka", fonts = listOf(BundledFontCatalog.Fredoka))))
+        assertEquals(listOf(BundledFontCatalog.Fredoka), store.document.fonts, "Roboto stays undeclared, so the deck's own text looks the same")
+        assertTrue("does not declare: Roboto." in controller.lastCopyStatus.orEmpty(), controller.lastCopyStatus)
+    }
+
+    @Test
+    fun `themes copied between two decks without fonts declare nothing`() {
+        val store = store(deck())
+        assertTrue(DocumentThemeInspectorController(store).copyThemesFromDocument(source("Fredoka", fonts = emptyList())))
+        assertEquals(emptyList(), store.document.fonts)
+        assertEquals(emptyList(), fontIssues(store.document))
+    }
+
+    @Test
+    fun `an embedded font file is copied next to the deck with its license`() {
+        writeAcme("theirs", "other", "acme")
+        val deckFile = root.resolve("theirs/other.deck.json")
+        deckFile.writeText(CanonicalJson.print(source("Acme", fonts = listOf(acme))))
+        val mine = root.resolve("mine").createDirectories()
+        val store = store(deck().copy(fonts = BundledFontCatalog.Inter))
+        val controller = DocumentThemeInspectorController(store).apply { deckDir = { mine } }
+
+        assertTrue(controller.copyThemesFromDeckFile(deckFile).isSuccess, controller.lastCopyStatus)
+        assertEquals(BundledFontCatalog.Inter + acme, store.document.fonts)
+        assertEquals("acme", mine.resolve("d.assets/fonts/acme/Acme.ttf").readText())
+        assertTrue(Files.exists(mine.resolve("d.assets/fonts/acme/OFL.txt")))
+        assertEquals(emptyList(), fontIssues(store.document))
+    }
+
+    @Test
+    fun `an embedded font never replaces a different file`() {
+        writeAcme("theirs", "other", "theirs")
+        val ownFile = writeAcme("mine", "d", "mine")
+        val store = store(deck().copy(fonts = listOf(DeckFontDeclaration(family = "Acme Old", src = acme.src))))
+        val controller = DocumentThemeInspectorController(store).apply { deckDir = { root.resolve("mine") } }
+        assertTrue(controller.copyThemesFromDocument(source("Acme", fonts = listOf(acme)), sourceDir = root.resolve("theirs")))
+        assertEquals("mine", ownFile.readText())
+        assertEquals("fonts/acme-2/Acme-2.ttf", store.document.fonts.last().src)
+        assertEquals("theirs", root.resolve("mine/d.assets/fonts/acme-2/Acme-2.ttf").readText())
+    }
+
+    @Test
+    fun `a copied font file does not take the place of a font the deck loads by its file name`() {
+        root.resolve("theirs/other.assets").createDirectories().resolve("Acme.ttf").writeText("theirs")
+        val mine = root.resolve("mine")
+        mine.resolve("fonts/old").createDirectories().resolve("Acme.ttf").writeText("mine")
+        val own = DeckFontDeclaration(family = "Acme Old", src = "fonts/old/Acme.ttf")
+        val store = store(deck().copy(fonts = listOf(own)))
+        val controller = DocumentThemeInspectorController(store).apply { deckDir = { mine } }
+        val theirs = DeckFontDeclaration(family = "Acme", src = "Acme.ttf")
+        assertTrue(controller.copyThemesFromDocument(source("Acme", fonts = listOf(theirs)), sourceDir = root.resolve("theirs")))
+        assertEquals(listOf("mine", "theirs"), loadedFonts(store, mine))
+    }
+
+    @Test
+    fun `a font is copied when another file with its name is at the top of the deck's folder`() {
+        writeAcme("theirs", "other", "theirs")
+        val mine = root.resolve("mine")
+        mine.resolve("d.assets").createDirectories().resolve("Acme.ttf").writeText("mine")
+        val own = DeckFontDeclaration(family = "Acme Old", src = "Acme.ttf")
+        val store = store(deck().copy(fonts = listOf(own)))
+        val controller = DocumentThemeInspectorController(store).apply { deckDir = { mine } }
+        assertTrue(controller.copyThemesFromDocument(source("Acme", fonts = listOf(acme)), sourceDir = root.resolve("theirs")))
+        assertEquals(listOf("mine", "theirs"), loadedFonts(store, mine))
+    }
+
+    @Test
+    fun `a copied font does not fill in for a missing file of the deck`() {
+        writeAcme("theirs", "other", "theirs")
+        val mine = root.resolve("mine").createDirectories()
+        val store = store(deck().copy(fonts = listOf(DeckFontDeclaration(family = "Acme Old", src = acme.src))))
+        val controller = DocumentThemeInspectorController(store).apply { deckDir = { mine } }
+        assertTrue(controller.copyThemesFromDocument(source("Acme", fonts = listOf(acme)), sourceDir = root.resolve("theirs")))
+        assertEquals(listOf(null, "theirs"), loadedFonts(store, mine))
+    }
+
+    /** What each font of the deck in [dir] loads, in the order the deck declares them. */
+    private fun loadedFonts(store: DeckDocumentStore, dir: Path): List<String?> =
+        store.document.fonts.map { documentFontFile(store.document, dir.toString(), it.src!!)?.readText() }
+
+    @Test
+    fun `an embedded font that cannot be copied is named and not declared`() {
+        writeAcme("theirs", "other", "acme")
+        val store = store(deck().copy(fonts = BundledFontCatalog.Inter))
+        // The deck has no folder to put the file in.
+        val controller = DocumentThemeInspectorController(store)
+        assertTrue(controller.copyThemesFromDocument(source("Acme", fonts = listOf(acme)), sourceDir = root.resolve("theirs")))
+        assertEquals(BundledFontCatalog.Inter, store.document.fonts)
+        assertTrue("could not be copied: Acme." in controller.lastCopyStatus.orEmpty(), controller.lastCopyStatus)
+    }
+
+    @Test
+    fun `a font that cannot be added leaves nothing of its good fallback`() {
+        writeAcme("theirs", "other", "acme")
+        val mine = root.resolve("mine").createDirectories()
+        val store = store(deck().copy(fonts = BundledFontCatalog.Inter))
+        val controller = DocumentThemeInspectorController(store).apply { deckDir = { mine } }
+        val oscine = DeckFontDeclaration(family = "Oscine", system = true, fallback = "Acme")
+        val fonts = listOf(oscine, oscine.copy(weight = 700, fallback = "Gone"), acme)
+        assertTrue(controller.copyThemesFromDocument(source("Oscine", fonts = fonts), sourceDir = root.resolve("theirs")))
+        assertEquals(BundledFontCatalog.Inter, store.document.fonts)
+        assertFalse(Files.exists(mine.resolve("d.assets/fonts/acme/Acme.ttf")))
+    }
+
+    @Test
+    fun `a refused copy leaves no font files behind`() {
+        writeAcme("theirs", "other", "acme")
+        val mine = root.resolve("mine").createDirectories()
+        val store = store(deck())
+        val controller = DocumentThemeInspectorController(store).apply { deckDir = { mine } }
+        val open = store.begin("Another edit")
+        assertFalse(controller.copyThemesFromDocument(source("Acme", fonts = listOf(acme)), sourceDir = root.resolve("theirs")))
+        open?.cancel()
+        assertFalse(Files.exists(mine.resolve("d.assets/fonts/acme/Acme.ttf")))
     }
 
     @Test
