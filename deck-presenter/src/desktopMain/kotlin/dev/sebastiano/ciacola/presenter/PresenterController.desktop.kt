@@ -486,6 +486,24 @@ class PresenterController(
         editingNoteDraft = text
     }
 
+    /**
+     * The note changed elsewhere (Studio's notes field, an undo) while the editor shows [text]. Returns
+     * the new note for the editor to show, or `null` to leave it alone: the author changed the text
+     * here, the note is the same, or it is gone or in another deck.
+     */
+    fun followStoredNote(text: String): String? {
+        val target = editingNoteTarget ?: return null
+        val doc = documentProvider?.invoke() ?: return null
+        if (target.deckId.isNotEmpty() && doc.id != target.deckId) return null
+        val beat = doc.slides.firstOrNull { it.id == target.slideId }?.beats?.getOrNull(target.beatIndex) ?: return null
+        val stored = beat.notes.orEmpty()
+        val normalized = stored.normalizedNote()
+        if (text.normalizedNote() != editingNoteInitial || normalized == editingNoteInitial) return null
+        editingNoteInitial = normalized
+        editingNoteDraft = stored
+        return stored
+    }
+
     private fun currentEditingDraft(): String = activeDraftProvider?.invoke() ?: editingNoteDraft
 
     private fun clearEditingState() {

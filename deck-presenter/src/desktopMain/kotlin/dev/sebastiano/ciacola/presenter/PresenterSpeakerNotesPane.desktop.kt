@@ -24,6 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -33,6 +34,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -351,6 +353,12 @@ private fun SpeakerNotesEditor(
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(target) {
         runCatching { focusRequester.requestFocus() }
+    }
+    // Until the author types here, the editor follows the note, as Studio's notes field does.
+    LaunchedEffect(target, session) {
+        snapshotFlow { controller.storedNote(target) }.collect {
+            controller.followStoredNote(state.text.toString())?.let { state.setTextAndPlaceCursorAtEnd(it) }
+        }
     }
     DisposableEffect(target, session) {
         controller.activeDraftProvider = { state.text.toString() }

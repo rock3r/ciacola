@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -206,6 +207,36 @@ class PresenterStageReadyTest {
         waitForIdle()
         assertEquals("Original", store.document.slides.first().beats[0].notes)
         assertTrue(onAllNodesWithTag("ciacola-presenter-notes-editor").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun anOpenEditorPicksUpANoteChangedInStudioUntilTheAuthorTypesInIt() = runComposeUiTest {
+        val store = createLoadedTestDeckStore()
+        val slideId = store.document.slides.first().id
+        fun note() = store.document.slides.first().beats[0].notes
+        mountPresenter(store)
+        waitForIdle()
+        runOnIdle { saveSpeakerNote(store, slideId, 0, "Original") }
+        waitForIdle()
+        onNodeWithTag("ciacola-presenter-notes-edit").performClick()
+        waitForIdle()
+
+        // Studio saves twice while the editor is open and untouched.
+        runOnIdle { saveSpeakerNote(store, slideId, 0, "Original plus") }
+        waitForIdle()
+        runOnIdle { saveSpeakerNote(store, slideId, 0, "Original plus Studio text") }
+        waitForIdle()
+        val input = onNodeWithTag("ciacola-presenter-notes-input")
+        input.assertTextContains("Original plus Studio text")
+        input.performTextInput(", then more")
+
+        // The author's own text stays when the note changes again.
+        runOnIdle { saveSpeakerNote(store, slideId, 0, "Something else") }
+        waitForIdle()
+        input.assertTextContains("Original plus Studio text, then more")
+        onNodeWithTag("ciacola-presenter-notes-save").performClick()
+        waitForIdle()
+        assertEquals("Original plus Studio text, then more", note())
     }
 
     @Test
