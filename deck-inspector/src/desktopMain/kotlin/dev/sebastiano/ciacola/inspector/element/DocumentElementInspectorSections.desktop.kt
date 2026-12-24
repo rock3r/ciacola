@@ -537,7 +537,7 @@ internal fun DocumentFillStrokeSurfaceSection(
                         label = "Stroke width",
                         tag = "ciacola-doc-shape-stroke-width",
                         undoLabel = "Edit stroke width",
-                        keyPath = listOf("shape", "stroke"),
+                        keyPath = listOf("shape", "stroke", "width"),
                         labelWidth = 72.dp,
                         step = 0.5,
                         format = InspectorNumberFormat.Length,
@@ -555,6 +555,7 @@ internal fun DocumentFillStrokeSurfaceSection(
                             val edits = values.mapValues { (_, v) -> { s: StrokeSpec -> s.copy(width = v.coerceAtLeast(0.0)) } }
                             c.editShapeStrokes(label, edits, useActiveGesture = inGesture, at = at)
                         },
+                        reset = { c, label -> c.resetStrokeWidths(label, "shape") { it.shape?.stroke } },
                     )
                 }
                 GridPropertyField(controller, widthProperty, controller.editTargets().filter { it.resolved.shape != null })

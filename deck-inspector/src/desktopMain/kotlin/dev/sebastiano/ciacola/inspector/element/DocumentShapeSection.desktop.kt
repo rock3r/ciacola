@@ -203,9 +203,25 @@ internal fun withStrokeEdit(
             current == null -> strokePatch(want)
             else -> changedStrokeFields(current, want)
         }
+        if (beat == 0) result = withFirstStrokeInBase(result, "shape", { it.shape?.stroke }, anchorBeats)
         result = JsonMergePatch.applyEditAtBeat(result, beat, buildJsonObject { put("shape", buildJsonObject { put("stroke", change) }) }, anchorBeats)
     }
     return result
+}
+
+/**
+ * [node] with the stroke of its first step in its base values, when only a change on that step sets it.
+ * An edit of the first step goes to the base, and one stroke field without a colour there is no stroke.
+ */
+private fun withFirstStrokeInBase(
+    node: NodeSpec,
+    payloadKey: String,
+    strokeOf: (NodeSpec) -> StrokeSpec?,
+    anchorBeats: Set<Int>,
+): NodeSpec {
+    if (strokeOf(node) != null) return node
+    val first = strokeOf(JsonMergePatch.resolveNodeAtBeat(node, 0)) ?: return node
+    return JsonMergePatch.applyEditAtBeat(node, 0, JsonMergePatch.nestedPatch(listOf(payloadKey, "stroke"), strokePatch(first)), anchorBeats)
 }
 
 /** The width of the stroke a shape without one gets when its stroke colour is picked. */
@@ -248,6 +264,51 @@ private fun withStrokeColor(node: NodeSpec, color: String, at: NodeEditTarget, a
     if (!at.allBuilds) return colored
     // Every build has the colour now, so the later builds do not have to set it any more.
     return JsonMergePatch.applyToAllBeats(colored, JsonMergePatch.nestedPatch(listOf("shape", "stroke", "color"), JsonPrimitive(color)), anchorBeats)
+}
+
+/**
+ * Resets the stroke width of the selected nodes to the default, in one undo step: on this build, or on
+ * every build with **All builds**. The colour, cap and dash stay. [strokeOf] reads the stroke that
+ * [payloadKey] stores. A build without a stroke is left alone, because a stroke needs a colour.
+ */
+internal fun DocumentElementInspectorController.resetStrokeWidths(
+    label: String,
+    payloadKey: String,
+    strokeOf: (NodeSpec) -> StrokeSpec?,
+): Boolean {
+    val at = nodeEditTarget(targetsFor(null)) ?: return false
+    if (at.nodeIds.isEmpty()) return false
+    return applyMutation(label, useActiveGesture = false) { doc ->
+        val slide = doc.slides.firstOrNull { it.id == at.slideId }
+        at.nodeIds.fold(doc) { acc, id ->
+            val anchorBeats = slide?.let { JsonMergePatch.referencedNodeAnchorBeats(it, id) }.orEmpty()
+            DocumentThemeResolver.updateNodeInSlide(acc, at.slideId, id) { node ->
+                withDefaultStrokeWidth(node, payloadKey, strokeOf, at, anchorBeats)
+            }
+        }
+    }
+}
+
+private fun withDefaultStrokeWidth(
+    node: NodeSpec,
+    payloadKey: String,
+    strokeOf: (NodeSpec) -> StrokeSpec?,
+    at: NodeEditTarget,
+    anchorBeats: Set<Int>,
+): NodeSpec {
+    val widthPath = listOf(payloadKey, "stroke", "width")
+    val noWidth = JsonMergePatch.nestedPatch(widthPath, JsonNull)
+    fun isDefault(stroke: StrokeSpec) = stroke.width == StrokeSpec(stroke.color).width
+    if (!at.allBuilds) {
+        val stroke = strokeOf(JsonMergePatch.resolveNodeAtBeat(node, at.beat)) ?: return node
+        if (isDefault(stroke) && !isKeyPatchedAtBeat(node, at.beat, widthPath)) return node
+        val editable = if (at.beat == 0) withFirstStrokeInBase(node, payloadKey, strokeOf, anchorBeats) else node
+        return JsonMergePatch.applyEditAtBeat(editable, at.beat, noWidth, anchorBeats)
+    }
+    val editable = withFirstStrokeInBase(node, payloadKey, strokeOf, anchorBeats)
+    // A stroke on every build: no build has to set a width any more.
+    if (editable.eachBuildState().all { strokeOf(it) != null }) return JsonMergePatch.applyToAllBeats(editable, noWidth, anchorBeats)
+    return editEachBuild(editable, anchorBeats) { _, now, _ -> noWidth.takeIf { strokeOf(now)?.let(::isDefault) == false } }
 }
 
 /**

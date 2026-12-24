@@ -339,6 +339,7 @@ private fun ConnectorStroke(controller: DocumentElementInspectorController, conn
             },
             // Only on the builds that have a stroke: a width alone, without a colour, is no stroke.
             apply = { c, label, values, inGesture, at -> c.setConnectorWidths(label, values, inGesture, at) },
+            reset = { c, label -> c.resetStrokeWidths(label, "connector") { it.connector?.stroke } },
         )
     }
     if (stroke != null) GridPropertyField(controller, width, controller.editTargets().filter { it.resolved.connector?.stroke != null })

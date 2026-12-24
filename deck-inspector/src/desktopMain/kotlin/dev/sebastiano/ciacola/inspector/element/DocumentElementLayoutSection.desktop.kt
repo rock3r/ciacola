@@ -153,6 +153,11 @@ internal class GridProperty(
      * written as one merge patch per node. One undo step.
      */
     val apply: ((DocumentElementInspectorController, String, Map<String, Double>, Boolean, NodeEditTarget?) -> Boolean)? = null,
+    /**
+     * Resets the property on the selected nodes (with the undo label), in place of removing [keyPath],
+     * for a property that some builds or nodes can't reset alone. One undo step.
+     */
+    val reset: ((DocumentElementInspectorController, String) -> Boolean)? = null,
 )
 
 internal fun GridProperty.patchFor(
@@ -287,7 +292,9 @@ internal class GridPropertyEditor(
     }
 
     fun reset() {
-        controller.resetPropertyAtCurrentBeat("Reset ${property.label}", property.keyPath)
+        val label = "Reset ${property.label}"
+        property.reset?.let { it(controller, label); return }
+        controller.resetPropertyAtCurrentBeat(label, property.keyPath)
     }
 
     fun isModified(): Boolean = property.isModified(controller, targets)
