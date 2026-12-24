@@ -415,6 +415,11 @@ internal fun StageSelectionHandlesOverlay(
     val latestTextFloor by rememberUpdatedState(
         if (textHeights != null && floorPayload != null) { width: Double -> textHeights.heightAt(floorPayload, width) } else null,
     )
+    // A text box is as tall as its text at the frame's width, so a new width can change its height too.
+    val boxPayload = textPayload?.takeIf { it.isTextBox }
+    val latestTextBoxHeight by rememberUpdatedState(
+        if (textHeights != null && boxPayload != null) { width: Double -> textHeights.heightAt(boxPayload, width) } else null,
+    )
 
     // Keyed: side handles come and go as a drag reshapes the frame, and the dragged handle keeps its gesture.
     // A turned frame's edges are its own sides, not the axis-aligned box around it.
@@ -474,15 +479,15 @@ internal fun StageSelectionHandlesOverlay(
                             val turned = latestTurned.takeIf { group == null }?.let { frame ->
                                 measured?.let { StageTurnedFrame(frame.quad, it.layout, it::turnedQuad) } ?: frame
                             }
-                            // Drawn bounds to authored frame; a text box's frame has no height to map.
+                            // Drawn bounds to authored frame; a text box's frame has no height, so it maps with [boxHeight], the height it draws at.
                             val toLayout: ((Rect) -> Rect)? = if (measured != null) {
                                 { drawn -> NodeDrawTransform.layoutForDrawn(measured::drawnBounds, measured.layout, drawn) }
                             } else {
                                 latestDrawnToLayout.takeIf { group == null }
                             }
-                            fun layoutFrameOf(drawn: FrameSpec): FrameSpec {
+                            fun layoutFrameOf(drawn: FrameSpec, boxHeight: Double? = startFrame.h): FrameSpec {
                                 val map = toLayout ?: return drawn
-                                val r = map(drawn.copy(h = drawn.h ?: startFrame.h).toRect())
+                                val r = map(drawn.copy(h = drawn.h ?: boxHeight).toRect())
                                 val x = r.left.toDouble()
                                 val y = r.top.toDouble()
                                 val w = r.width.toDouble()
@@ -497,13 +502,13 @@ internal fun StageSelectionHandlesOverlay(
                             val minDrawnW = maxOf(24.0, LEAST_WRITTEN_SIZE * drawnPerLayoutX)
                             val minDrawnH = maxOf(24.0, LEAST_WRITTEN_SIZE * drawnPerLayoutY)
                             val space = ContainerSpace.of(controller.activeSlide(), controller.activeBeat, nodeId)
-                            val textFloor = latestTextFloor?.let { floor ->
-                                if (toLayout == null) {
-                                    floor
-                                } else {
-                                    { drawnWidth: Double -> floor(layoutFrameOf(startFrame.copy(w = drawnWidth)).w ?: drawnWidth) * drawnPerLayoutY }
-                                }
+                            fun drawnHeights(heightAt: (Double) -> Double): (Double) -> Double = if (toLayout == null) {
+                                heightAt
+                            } else {
+                                { drawnWidth -> heightAt(layoutFrameOf(startFrame.copy(w = drawnWidth)).w ?: drawnWidth) * drawnPerLayoutY }
                             }
+                            val textFloor = latestTextFloor?.let { drawnHeights(it) }
+                            val textBoxHeight = latestTextBoxHeight?.let { drawnHeights(it) }
                             val startUnion = Rect(
                                 (startFrame.x ?: 0.0).toFloat(),
                                 (startFrame.y ?: 0.0).toFloat(),
@@ -587,6 +592,7 @@ internal fun StageSelectionHandlesOverlay(
                                             forward = turned.forward,
                                             deltaStage = Offset(accumStageX.toFloat(), accumStageY.toFloat()),
                                             minHeightForWidth = latestTextFloor,
+                                            heightForWidth = latestTextBoxHeight,
                                             symmetric = symmetric,
                                             widthOnly = latestIsTextBox,
                                             snap = space::snap,
@@ -629,7 +635,8 @@ internal fun StageSelectionHandlesOverlay(
                                         val nextUnion = Rect(nx, ny, nx + (next.w ?: 0.0).toFloat(), ny + (next.h ?: 0.0).toFloat())
                                         controller.updateGroupResizeGesture(startUnion, nextUnion, group)
                                     } else {
-                                        controller.updateResizeGesture(nodeId, withoutUnchangedThinSizes(layoutFrameOf(next), startLayout))
+                                        val boxHeight = next.w?.let { textBoxHeight?.invoke(it) } ?: startFrame.h
+                                        controller.updateResizeGesture(nodeId, withoutUnchangedThinSizes(layoutFrameOf(next, boxHeight), startLayout))
                                     }
                                 }
                             }

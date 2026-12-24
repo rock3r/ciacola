@@ -176,6 +176,9 @@ internal class StageTurnedFrame(
  * [startLayout] is the authored frame in stage units and [forward] maps a layout rect to the
  * turned frame it draws at. Returns the new authored frame in stage units, or `null` when the
  * map cannot be inverted. With [widthOnly], the result has no height, like [computeResizedFrame].
+ * The node then draws as tall as its text at the new width, which [heightForWidth] gives. The node
+ * turns about the centre of that height, so the position depends on it. The top edge stays on its
+ * line, and the text adds or removes lines at the bottom.
  * [snap] rounds the size (see [ContainerSpace.snap]).
  */
 internal fun computeTurnedResizedFrame(
@@ -184,6 +187,7 @@ internal fun computeTurnedResizedFrame(
     forward: (Rect) -> StageQuad?,
     deltaStage: Offset,
     minHeightForWidth: ((Double) -> Double)? = null,
+    heightForWidth: ((Double) -> Double)? = null,
     symmetric: Boolean = false,
     widthOnly: Boolean = false,
     snap: (Double) -> Double = ::snapHalfUnit,
@@ -209,7 +213,7 @@ internal fun computeTurnedResizedFrame(
         snap = snap,
     )
     val nextW = local.w ?: w0
-    val nextH = local.h ?: h0
+    val nextH = local.h ?: heightForWidth?.invoke(nextW) ?: h0
     // Where the new box's top-left corner must land: the same point of the old turned frame.
     val target = start.pointAt(((local.x ?: 0.0) / w0).toFloat(), ((local.y ?: 0.0) / h0).toFloat())
     // The turned frame's corner moves linearly with the frame's position: solve for the position.
