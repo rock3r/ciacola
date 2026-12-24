@@ -81,6 +81,7 @@ import dev.sebastiano.ciacola.ui.multiLineTextFieldTabKeys
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.yieldShortcutsToEditor
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
+import dev.sebastiano.ciacola.ui.withLineFeedsOnly
 import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.UnsupportedFlavorException
 import java.io.IOException
@@ -765,15 +766,11 @@ private val ModifierKeys = setOf(
 private val OnceUntilRelease = ShortcutRepeatPolicy.OnceUntilRelease
 private val IsMac = DocumentElementAuthoringOps.isMacOs()
 
-// `\r\n` and `\r`, the vertical tab PowerPoint and Word copy for a soft line break, and Unicode's line and
-// paragraph separators, which Keynote and Pages copy. Builds and magic text split lines only at `\n`.
-private val OtherLineBreaks = Regex("\r\n|[\r\u000B\u2028\u2029]")
-
-/** The clipboard's plain text with `\n` for every line break ([OtherLineBreaks]), or null when it has none. */
+/** The clipboard's plain text with `\n` for every line break, or null when it has none. */
 @OptIn(ExperimentalComposeUiApi::class)
 private fun ClipEntry.plainText(): String? = try {
     (asAwtTransferable?.takeIf { it.isDataFlavorSupported(DataFlavor.stringFlavor) }?.getTransferData(DataFlavor.stringFlavor) as? String)
-        ?.replace(OtherLineBreaks, "\n")
+        ?.withLineFeedsOnly()
 } catch (_: UnsupportedFlavorException) {
     null
 } catch (_: IOException) {

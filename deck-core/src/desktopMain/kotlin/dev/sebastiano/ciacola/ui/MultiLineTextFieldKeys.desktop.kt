@@ -90,25 +90,33 @@ private class MultiLineTabKeysNode(
     override fun onKeyEvent(event: KeyEvent): Boolean = false
 }
 
-/**
- * Keeps `\n` as the only line break in a multi-line text field. Some apps copy `\r` or `\r\n`, and a
- * paste puts them in the field as they are. The stage's text editor makes the same change to a paste.
- */
-object LineFeedsOnly : InputTransformation {
-    override fun TextFieldBuffer.transformInput() {
-        val typed = asCharSequence().toString()
-        if ('\r' !in typed) return
-        val caret = TextRange(typed.withLineFeeds(selection.start), typed.withLineFeeds(selection.end))
-        // From the end, so the indices still to visit stay right.
-        for (i in typed.indices.reversed()) {
-            if (typed[i] == '\r') replace(i, i + 1, if (typed.getOrNull(i + 1) == '\n') "" else "\n")
-        }
-        selection = caret
-    }
+// `\r\n` and `\r`, the vertical tab PowerPoint and Word copy for a soft line break, and Unicode's line and
+// paragraph separators, which Keynote and Pages copy. Builds and magic text split lines only at `\n`.
+private val OtherLineBreaks = Regex("\r\n|[\r\u000B\u2028\u2029]")
+private val CarriageReturns = Regex("\r\n?")
 
-    /** Where [index] of this text is once each `\r\n` is one character. */
-    private fun String.withLineFeeds(index: Int): Int =
-        index - (0 until index).count { this[it] == '\r' && getOrNull(it + 1) == '\n' }
+/** This text with `\n` for every other line break an app may copy, as [LineFeedsOnly] leaves a field. */
+fun String.withLineFeedsOnly(): String = replace(OtherLineBreaks, "\n")
+
+/** Keeps `\n` as the only line break in a multi-line text field: a paste brings those of the app it comes from. */
+object LineFeedsOnly : InputTransformation {
+    override fun TextFieldBuffer.transformInput() = replaceWithLineFeeds(OtherLineBreaks)
+}
+
+/** [LineFeedsOnly] for code, where a vertical tab or a Unicode separator can be meant and stays. */
+object CodeLineFeedsOnly : InputTransformation {
+    override fun TextFieldBuffer.transformInput() = replaceWithLineFeeds(CarriageReturns)
+}
+
+private fun TextFieldBuffer.replaceWithLineFeeds(lineBreaks: Regex) {
+    val found = lineBreaks.findAll(asCharSequence().toString()).map { it.range }.toList()
+    if (found.isEmpty()) return
+    // Each `\r\n` before an index moves it back by one.
+    fun moved(index: Int) = index - found.filter { it.first < index }.sumOf { it.last - it.first }
+    val caret = TextRange(moved(selection.start), moved(selection.end))
+    // From the end, so the ranges still to replace stay right.
+    for (range in found.asReversed()) replace(range.first, range.last + 1, "\n")
+    selection = caret
 }
 
 /** Replaces the selection of this field with one tab character and puts the caret after it. */
