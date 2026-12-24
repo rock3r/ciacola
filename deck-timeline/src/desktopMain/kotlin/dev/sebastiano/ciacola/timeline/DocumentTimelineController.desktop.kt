@@ -1011,10 +1011,10 @@ class DocumentTimelineController(
     // ── Intra-Text Fragment Stagger & Morph Phases ────────────────────────────────────────────────
 
     fun currentFragmentManualDelays(ref: DocumentTimelineTrackRef): Map<String, Int> =
-        DocumentTimelineMutationSupport.currentFragmentManualDelays(store.document, ref)
+        DocumentTimelineMutationSupport.currentFragmentManualDelays(store.document, themeNameProvider(), ref)
 
     fun currentTextMorphSpec(ref: DocumentTimelineTrackRef): TextMorphSpec? =
-        DocumentTimelineMutationSupport.currentTextMorphSpec(store.document, ref)
+        DocumentTimelineMutationSupport.currentTextMorphSpec(store.document, themeNameProvider(), ref)
 
     fun setFragmentManualDelay(
         ref: DocumentTimelineTrackRef,

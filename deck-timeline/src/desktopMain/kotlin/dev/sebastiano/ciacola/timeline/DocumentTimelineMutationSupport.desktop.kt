@@ -186,7 +186,7 @@ internal object DocumentTimelineMutationSupport {
         themeName: String?,
         ref: DocumentTimelineTrackRef,
     ): ResolvedPhaseTimings {
-        val morph = currentTextMorphSpec(doc, ref)
+        val morph = currentTextMorphSpec(doc, themeName, ref)
         val parentPhases = when (ref) {
             is DocumentTimelineTrackRef.SlideBuildTrack ->
                 doc.slides.firstOrNull { it.id == ref.slideId }?.beats?.getOrNull(ref.beatIndex)?.phases
@@ -293,10 +293,10 @@ internal object DocumentTimelineMutationSupport {
         ManualDelayKeys.byPieceAddress(manual, ManualDelayKeys.leavingAddresses(piecesOf(ref)).filter { it == address })
 
     /** The hand-set delays of [ref]'s pieces, by the address each piece has in the plan. */
-    fun currentFragmentManualDelays(doc: DeckDocument, ref: DocumentTimelineTrackRef): Map<String, Int> =
-        ManualDelayKeys.byPieceAddress(savedFragmentManualDelays(doc, ref), ManualDelayKeys.leavingAddresses(piecesOf(ref)))
+    fun currentFragmentManualDelays(doc: DeckDocument, themeName: String?, ref: DocumentTimelineTrackRef): Map<String, Int> =
+        ManualDelayKeys.byPieceAddress(savedFragmentManualDelays(doc, themeName, ref), ManualDelayKeys.leavingAddresses(piecesOf(ref)))
 
-    private fun savedFragmentManualDelays(doc: DeckDocument, ref: DocumentTimelineTrackRef): Map<String, Int> = when (ref) {
+    private fun savedFragmentManualDelays(doc: DeckDocument, themeName: String?, ref: DocumentTimelineTrackRef): Map<String, Int> = when (ref) {
         is DocumentTimelineTrackRef.SlideBuildTrack -> {
             val node = findNodeOnSlide(doc, ref.slideId, ref.nodeId)
             val build = node?.builds?.getOrNull(ref.buildIndex)
@@ -309,15 +309,14 @@ internal object DocumentTimelineMutationSupport {
             }
         }
         is DocumentTimelineTrackRef.TransitionTrackBar -> {
-            val fromSlide = doc.slides.firstOrNull { it.id == ref.fromSlideId }
-            val spec = fromSlide?.transition?.text?.get(ref.nodeId)
+            val spec = effectiveTransitionSpec(doc, themeName, ref.fromSlideId).text[ref.nodeId]
                 ?: pairedTextMorph(doc, ref)
             spec?.stagger?.manual.orEmpty()
         }
         else -> emptyMap()
     }
 
-    fun currentTextMorphSpec(doc: DeckDocument, ref: DocumentTimelineTrackRef): TextMorphSpec? = when (ref) {
+    fun currentTextMorphSpec(doc: DeckDocument, themeName: String?, ref: DocumentTimelineTrackRef): TextMorphSpec? = when (ref) {
         is DocumentTimelineTrackRef.SlideBuildTrack -> {
             if (!ref.isTextMorph) return null
             findNodeOnSlide(doc, ref.slideId, ref.nodeId)
@@ -326,8 +325,7 @@ internal object DocumentTimelineMutationSupport {
         }
         is DocumentTimelineTrackRef.TransitionTrackBar -> {
             if (!ref.isTextMorph) return null
-            val fromSlide = doc.slides.firstOrNull { it.id == ref.fromSlideId }
-            fromSlide?.transition?.text?.get(ref.nodeId)
+            effectiveTransitionSpec(doc, themeName, ref.fromSlideId).text[ref.nodeId]
                 ?: pairedTextMorph(doc, ref)
                 ?: TextMorphSpec()
         }

@@ -22,12 +22,14 @@ import dev.sebastiano.ciacola.document.ConnectorPayload
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
+import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.NodeKeyEdits
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.ThemeMotionDefaults
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
@@ -243,5 +245,29 @@ class MagicMoveSectionTest {
         assertEquals("logo", store.node("a", "logo")!!.match)
         assertEquals(listOf("Pair for Magic Move"), store.undoHistoryLabels())
         assertTrue(NodeKeyEdits.matchSuggestions(store.document, "b", "card").none { it.key == "logo" })
+    }
+
+    @Test
+    fun thePairPickerNamesAMagicMoveThatComesFromTheThemeOnStage() = runComposeUiTest {
+        val doc = DeckDocument(
+            id = "mm-theme",
+            defaultTheme = "dark",
+            themes = mapOf(
+                "dark" to DeckThemeSpec(preset = "stageDark"),
+                "light" to DeckThemeSpec(
+                    preset = "stageLight",
+                    motion = ThemeMotionDefaults(transition = TransitionSpec(type = TransitionType.MagicMove)),
+                ),
+            ),
+            slides = listOf(SlideSpec(id = "a", nodes = listOf(box("title", match = "hero"))), SlideSpec(id = "b", nodes = listOf(box("card")))),
+        )
+        val c = DocumentElementInspectorController(DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded))
+        c.stageThemeName = { "light" }
+        c.selectLocation("b", 0)
+        c.selectNode("card")
+        show(c)
+        onNodeWithTag(MagicMoveSectionTags.PAIR_PICKER, useUnmergedTree = true).performMouseInput { click() }
+        waitForIdle()
+        onNodeWithText("Slide 1 (previous, Magic Move) · match key", useUnmergedTree = true).assertExists()
     }
 }

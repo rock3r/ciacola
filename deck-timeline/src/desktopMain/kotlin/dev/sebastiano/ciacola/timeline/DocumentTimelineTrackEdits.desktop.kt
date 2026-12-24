@@ -284,7 +284,8 @@ internal object DocumentTimelineTrackEdits {
             return DocumentTimelineMutationSupport.buildDurationForTotalSpan(snapshot, ref, spanMs)
         }
         // A piece starts after the pieces before it, or at its manual start; the last to end sets the span.
-        val manual = DocumentTimelineMutationSupport.currentFragmentManualDelays(doc, ref)
+        // A build keeps its own delays, so no theme is needed.
+        val manual = DocumentTimelineMutationSupport.currentFragmentManualDelays(doc, themeName = null, ref = ref)
         val pieceMs = slots.withIndex().minOf { (rank, slot) ->
             val before = if (slot.durationMs > 0) slot.startMs / slot.durationMs else rank
             manual[slot.address]?.let { spanMs - it } ?: (spanMs / (before + 1))

@@ -28,7 +28,7 @@ internal object TransitionValidation {
 
     fun validate(document: DeckDocument, issues: MutableList<DocumentIssue>) {
         val slides = document.slides.filterNot { it.skipped }
-        val themeTransition = (document.defaultTheme?.let { document.themes[it] } ?: document.themes.values.firstOrNull())?.motion?.transition
+        val themeTransition = document.themeTransition(themeName = null)
         fun outgoingIsMagicMove(slide: SlideSpec) = (slide.transition ?: themeTransition)?.type == TransitionType.MagicMove
 
         for (slide in document.slides) {
@@ -199,3 +199,10 @@ internal object TransitionValidation {
     private fun lintWarning(code: String, address: String, message: String) =
         DocumentIssue(IssueSeverity.LintWarning, code, address, message)
 }
+
+/**
+ * The transition a slide with none of its own plays: the one in the motion defaults of [themeName],
+ * or of the deck's default theme when it is `null`.
+ */
+internal fun DeckDocument.themeTransition(themeName: String?): TransitionSpec? =
+    ((themeName ?: defaultTheme)?.let { themes[it] } ?: themes.values.firstOrNull())?.motion?.transition

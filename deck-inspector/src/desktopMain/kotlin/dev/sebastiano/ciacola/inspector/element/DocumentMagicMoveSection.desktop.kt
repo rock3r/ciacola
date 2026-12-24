@@ -95,7 +95,7 @@ fun DocumentElementInspectorController.pairNodeWith(slideId: String, nodeId: Str
 /** Neighbour pairing keys for [nodeId] on the active slide. */
 fun DocumentElementInspectorController.matchSuggestionsFor(nodeId: String): List<MatchSuggestion> {
     val slideId = activeSlide()?.id ?: return emptyList()
-    return NodeKeyEdits.matchSuggestions(store.document, slideId, nodeId)
+    return NodeKeyEdits.matchSuggestions(store.document, slideId, nodeId, stageThemeName())
 }
 
 /** One line for a suggestion in the picker: its key and where it is. */
@@ -207,7 +207,7 @@ private fun NodeMatchField(controller: DocumentElementInspectorController, slide
 
 @Composable
 private fun PairPicker(controller: DocumentElementInspectorController, slideId: String, node: NodeSpec) {
-    val suggestions = NodeKeyEdits.matchSuggestions(controller.store.document, slideId, node.id)
+    val suggestions = NodeKeyEdits.matchSuggestions(controller.store.document, slideId, node.id, controller.stageThemeName())
     InspectorLabeledRow("Pair with") {
         InspectorMenuComboBox(
             labelContent = {

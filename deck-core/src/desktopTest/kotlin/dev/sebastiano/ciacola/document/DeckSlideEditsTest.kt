@@ -124,6 +124,14 @@ class DeckSlideEditsTest {
     }
 
     @Test
+    fun deletingTheLastSlideReportsNoMagicMoveThatOnlyTheThemeSets() {
+        // The new last slide has no transition of its own, like every last slide: nothing to fix there.
+        val magicMove = ThemeMotionDefaults(transition = TransitionSpec(type = TransitionType.MagicMove))
+        val doc = deck().copy(themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark", motion = magicMove)))
+        assertNull(DeckSlideEdits.deleteReport(doc, "hub-return").relinkedMagicMove)
+    }
+
+    @Test
     fun theLastPlayingSlideCannotBeDeletedOrSkipped() {
         val single = DeckDocument(id = "one", slides = listOf(SlideSpec(id = "only"), SlideSpec(id = "hidden", skipped = true)))
         assertFalse(DeckSlideEdits.canDeleteSlide(single, "only"))

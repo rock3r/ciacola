@@ -16,6 +16,7 @@ import dev.sebastiano.ciacola.document.SlotPhase
 import dev.sebastiano.ciacola.document.Stagger
 import dev.sebastiano.ciacola.document.TextMorphSpec
 import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.document.ThemeMotionDefaults
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
 import kotlinx.serialization.json.buildJsonObject
@@ -27,7 +28,8 @@ import kotlin.test.assertTrue
 /**
  * A Magic Move text bar takes its morph from the leaving element when neither the transition nor the
  * arriving element sets one. The inspector and every edit read the morph that plays: the one of the
- * paired element, as the last step of its slide leaves it.
+ * paired element, as the last step of its slide leaves it. A transition can be the slide's own or the
+ * active theme's default.
  */
 class MagicMoveMorphSourceTest {
 
@@ -88,6 +90,32 @@ class MagicMoveMorphSourceTest {
         to = textNode("new-title", "one three", match = "hero"),
     )
 
+    /** No slide has a transition: the active theme, which is not the deck's default one, sets [morph]. */
+    private fun setByTheTheme(morph: TextMorphSpec) = DocumentTimelineController(
+        store = DeckDocumentStore(
+            DeckDocument(
+                id = "mm-theme-morph",
+                title = "Magic Move morph from the theme",
+                defaultTheme = "dark",
+                themes = mapOf(
+                    "dark" to DeckThemeSpec(preset = "stageDark"),
+                    "light" to DeckThemeSpec(
+                        preset = "stageLight",
+                        motion = ThemeMotionDefaults(
+                            transition = TransitionSpec(type = TransitionType.MagicMove, durationMs = 600, text = mapOf("title" to morph)),
+                        ),
+                    ),
+                ),
+                slides = listOf(
+                    SlideSpec(id = "s1", nodes = listOf(textNode("title", "one two"))),
+                    SlideSpec(id = "s2", nodes = listOf(textNode("title", "one three"))),
+                ),
+            ),
+            initialLoad = DeckLoadState.Loaded,
+        ),
+        themeNameProvider = { "light" },
+    )
+
     private fun DocumentTimelineController.bar(nodeId: String) = snapshot.trackRefsByTrackId.values
         .filterIsInstance<DocumentTimelineTrackRef.TransitionTrackBar>()
         .single { it.nodeId == nodeId && it.isTextMorph }
@@ -117,6 +145,20 @@ class MagicMoveMorphSourceTest {
     fun theBarOfAMatchKeyPairShowsTheMorphOfItsOwnSource() {
         val c = pairedByMatchKey()
         assertEquals(TextMorphSpec(by = MorphBy.Character, stagger = Stagger(ms = 10)), c.currentTextMorphSpec(c.bar("new-title")))
+    }
+
+    @Test
+    fun theBarShowsTheMorphAndPieceDelaysOfTheActiveThemesTransition() {
+        val byCharacter = TextMorphSpec(by = MorphBy.Character, stagger = Stagger(ms = 10))
+        val address = setByTheTheme(byCharacter).let { it.fragmentSlotsFor(it.bar("title")).last().address }
+        val delayed = byCharacter.copy(stagger = Stagger(ms = 10, manual = mapOf(address to 120)))
+
+        val c = setByTheTheme(delayed)
+
+        assertEquals(
+            delayed to mapOf(address to 120),
+            c.currentTextMorphSpec(c.bar("title")) to c.currentFragmentManualDelays(c.bar("title")),
+        )
     }
 
     @Test

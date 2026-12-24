@@ -110,8 +110,9 @@ internal fun StudioWorkspaceController.deleteSlide(slideId: String? = presentedS
     val index = before.slides.indexOfFirst { it.id == target }
     val issuesBefore = store.lintIssues.mapTo(HashSet()) { it.code to it.address }
     val specimens = elementController.specimens
-    var report = DeckSlideEdits.deleteReport(before, target, specimens)
-    val ok = slideEdit("Delete slide") { doc -> DeckSlideEdits.deleteSlide(doc, target, specimens).also { report = it.second }.first }
+    val themeName = themeController.activeThemeName
+    var report = DeckSlideEdits.deleteReport(before, target, specimens, themeName)
+    val ok = slideEdit("Delete slide") { doc -> DeckSlideEdits.deleteSlide(doc, target, specimens, themeName).also { report = it.second }.first }
     if (!ok) return false
     val after = store.document.slides
     val next = after.drop(index).firstOrNull { !it.skipped } ?: after.take(index).lastOrNull { !it.skipped }

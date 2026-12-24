@@ -20,7 +20,8 @@ import kotlinx.serialization.json.contentOrNull
  *   (`ZOOM_TARGET_UNKNOWN`).
  * - [removedLoopKeys]: the deleted slide's keys in `loopPeriodsMs` and `loopConfigs`.
  * - [relinkedMagicMove]: `(previous, next)` when the slide before the deleted one leaves with Magic
- *   Move: it now morphs into `next` (or into nothing, when `next` is `null`).
+ *   Move: it now morphs into `next` (or into nothing, when `next` is `null`). A Magic Move that is
+ *   only the theme's default counts when there is a `next`.
  * - [relinkedZoomOut]: `(previous, next)` when the slide before the deleted one zooms out: its `via`
  *   names a node on the slide after it, which is now `next`. Lint reports a `via` that `next` lacks
  *   (`ZOOM_VIA_UNKNOWN`).
@@ -78,7 +79,8 @@ object DeckSlideEdits {
         document: DeckDocument,
         slideId: String,
         specimens: DeckSpecimenRegistry = DeckSpecimenRegistry.Empty,
-    ): SlideDeleteReport = deleteSlide(document, slideId, specimens).second
+        themeName: String? = null,
+    ): SlideDeleteReport = deleteSlide(document, slideId, specimens, themeName).second
 
     /**
      * Turns the reprise [slide] into an ordinary slide that looks like the reprise does: the hub's
@@ -148,11 +150,15 @@ object DeckSlideEdits {
      * Two references depend on slide order rather than naming the slide, and are reported, not
      * changed: a Magic Move from the previous slide, and a zoom out from the previous slide (its
      * `via` names a node on the slide that follows it).
+     *
+     * [themeName] is the active theme, `null` for the deck's default one: the report counts its
+     * default transition for a slide without its own.
      */
     fun deleteSlide(
         document: DeckDocument,
         slideId: String,
         specimens: DeckSpecimenRegistry = DeckSpecimenRegistry.Empty,
+        themeName: String? = null,
     ): Pair<DeckDocument, SlideDeleteReport> {
         val index = document.slides.indexOfFirst { it.id == slideId }
         require(index >= 0) { "Slide '$slideId' not found." }
@@ -207,8 +213,10 @@ object DeckSlideEdits {
 
         val relinked = if (!deleted.skipped) {
             val previous = document.slides.take(index).lastOrNull { !it.skipped }
-            if (previous?.transition?.type == TransitionType.MagicMove) {
-                previous.id to document.slides.drop(index + 1).firstOrNull { !it.skipped }?.id
+            val next = document.slides.drop(index + 1).firstOrNull { !it.skipped }
+            val transition = previous?.transition ?: next?.let { document.themeTransition(themeName) }
+            if (previous != null && transition?.type == TransitionType.MagicMove) {
+                previous.id to next?.id
             } else {
                 null
             }
