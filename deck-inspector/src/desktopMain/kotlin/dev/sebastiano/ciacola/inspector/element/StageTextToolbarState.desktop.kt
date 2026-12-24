@@ -362,6 +362,7 @@ internal data class TextToolbarValues(
             role: TextRoleBase,
             blockSize: Double,
             blockFont: String?,
+            blockColor: String?,
             pendingAt: (TextFormatToggle) -> Boolean? = { null },
             pendingValue: (Class<out TextFormat>) -> TextFormat? = { null },
         ): TextToolbarValues {
@@ -389,7 +390,7 @@ internal data class TextToolbarValues(
                 underline = state(TextFormatToggle.Underline),
                 strike = state(TextFormatToggle.Strike),
                 style = payload.style,
-                colors = values(TextFormat.Color::class.java, { (it as TextFormat.Color).value ?: payload.color }) { it.color ?: payload.color },
+                colors = values(TextFormat.Color::class.java, { (it as TextFormat.Color).value ?: blockColor }) { it.color ?: blockColor },
                 sizes = values(TextFormat.Size::class.java, { (it as TextFormat.Size).value ?: blockSize }) { it.size ?: blockSize },
                 fonts = values(TextFormat.Font::class.java, { (it as TextFormat.Font).value ?: blockFont }) { it.font ?: blockFont },
             )
@@ -397,7 +398,7 @@ internal data class TextToolbarValues(
     }
 }
 
-/** What the toolbar shows for [payload] over `[start, end)`, with the size and font its role resolves to. */
+/** What the toolbar shows for [payload] over `[start, end)`, with the size, font and colour its role resolves to. */
 internal fun toolbarValuesFor(
     doc: DeckDocument,
     payload: TextPayload,
@@ -411,7 +412,7 @@ internal fun toolbarValuesFor(
     val overrides = DocumentThemeResolver.resolveThemeSpec(doc, themeName).typography
     val metrics = resolveTextMetrics(payload, theme, overrides)
     val role = resolveTextRoleBase(payload, theme, overrides)
-    return TextToolbarValues.of(payload, start, end, role, metrics.size, metrics.font, pendingAt, pendingValue)
+    return TextToolbarValues.of(payload, start, end, role, metrics.size, metrics.font, metrics.color, pendingAt, pendingValue)
 }
 
 /**
