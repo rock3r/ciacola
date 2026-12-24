@@ -44,6 +44,7 @@ internal class ReviewStoryboardWatcher(
     private val debounceMs: Long = DEFAULT_DEBOUNCE_MS,
     private val fallbackPollIntervalMs: Long = DEFAULT_FALLBACK_POLL_INTERVAL_MS,
     private val useWatchService: Boolean = true,
+    private val newWatchService: () -> WatchService = { FileSystems.getDefault().newWatchService() },
     private val onDebouncing: (suspend () -> Unit)? = null,
     private val onReconcile: suspend () -> Unit,
 ) : AutoCloseable {
@@ -100,7 +101,8 @@ internal class ReviewStoryboardWatcher(
 
         reconcilerJob = scope.launch(ioDispatcher) {
             if (closed.get()) return@launch
-            val service = if (useWatchService) FileSystems.getDefault().newWatchService() else null
+            // The system can refuse one (Linux limits them per user). The fallback poll then works alone.
+            val service = if (useWatchService) runCatching { newWatchService() }.getOrNull() else null
             watchService = service
             if (closed.get()) {
                 runCatching { service?.close() }
