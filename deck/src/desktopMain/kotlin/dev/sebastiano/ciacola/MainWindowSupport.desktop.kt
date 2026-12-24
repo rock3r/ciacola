@@ -159,7 +159,7 @@ internal fun rememberDirectEditStageDecorator(
                 content()
                 DocumentTimelineStageOverlay(
                     controller = timelineController,
-                    enabled = studioWorkspace.isStudioOpen,
+                    enabled = studioWorkspace.isStudioOnStage,
                     stageSelectedNodeIds = elementController.selectedNodeIds,
                 )
                 DocumentDeckLintStageOverlay(
@@ -215,19 +215,19 @@ internal fun rememberMainRenderPipelines(
         store = store,
         freeClockMillis = { freeClockState.longValue },
         masterPlayheadMillis = {
-            if (isLiveLoopPreviewActive(studioWorkspace.isStudioOpen, timelineController)) {
+            if (isLiveLoopPreviewActive(studioWorkspace.isStudioOnStage, timelineController)) {
                 null
-            } else if (studioWorkspace.isStudioOpen || timelineController.hasActiveGesture) {
+            } else if (studioWorkspace.isStudioOnStage || timelineController.hasActiveGesture) {
                 timelineController.playheadMs.toLong()
             } else {
                 null
             }
         },
-        subCompositionScrubMillis = { loopTimelineScrubMillis(studioWorkspace.isStudioOpen, timelineController, it) },
+        subCompositionScrubMillis = { loopTimelineScrubMillis(studioWorkspace.isStudioOnStage, timelineController, it) },
         loopActivationOriginMillis = { loopId, rawMs ->
-            timelineLoopActivationOriginMillis(studioWorkspace.isStudioOpen, timelineController, loopId, rawMs)
+            timelineLoopActivationOriginMillis(studioWorkspace.isStudioOnStage, timelineController, loopId, rawMs)
         },
-        playheadResting = { isTimelinePlayheadResting(studioWorkspace.isStudioOpen, timelineController) },
+        playheadResting = { isTimelinePlayheadResting(studioWorkspace.isStudioOnStage, timelineController) },
         playheadSlideTiming = { slideId ->
             timelineController.snapshot.playheadSlideTiming(slideId, timelineController.playheadMs)
         },
@@ -264,7 +264,7 @@ internal fun rememberMainRenderPipelines(
         reducedMotion = effectiveReducedMotion,
         assetsRootDir = assetsRootDir,
         fontsDir = deckFontsDir,
-        isEditMode = studioWorkspace.isStudioOpen,
+        isEditMode = studioWorkspace.isStudioOnStage,
         clipScrubbing = studioWorkspace.mode == StudioMode.Present,
         keyboardController = keyboardController,
         onNodeClick = { _, nodeId -> if (studioWorkspace.isElementPickingEnabled) elementController.selectNode(nodeId) },

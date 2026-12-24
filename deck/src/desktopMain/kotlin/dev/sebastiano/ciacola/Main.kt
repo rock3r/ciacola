@@ -456,11 +456,11 @@ private fun ApplicationScope.CiacolaStudioApplication(
     // Free-running ambient loop clock for Show Mode or Edit-mode live loop preview. Every window that
     // shows loops ticks it from its own frame clock: the Story window (freeClockWindow) and the
     // Presenter window (presenterClockTicker), so loops keep moving while either one is drawing.
-    val liveLoopsActive = isLiveLoopPreviewActive(studioWorkspace.isStudioOpen, timelineController)
+    val liveLoopsActive = isLiveLoopPreviewActive(studioWorkspace.isStudioOnStage, timelineController)
     val freeLoopClock = rememberFreeLoopClock(activeDeck.id)
     val freeClockState = freeLoopClock.millis
     val loopClockAnimates =
-        !ambientLoopsPaused && !effectiveReducedMotion && (!studioWorkspace.isStudioOpen || liveLoopsActive)
+        !ambientLoopsPaused && !effectiveReducedMotion && (!studioWorkspace.isStudioOnStage || liveLoopsActive)
     val freeClockWindow = rememberFreeLoopClockWindow(clock = freeLoopClock, animate = loopClockAnimates)
     val presenterClockTicker = rememberFreeLoopClockDecorator(clock = freeLoopClock, animate = loopClockAnimates)
 
@@ -538,7 +538,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
     StageAutoAdvanceEffect(
         animatic, renderPipelines.liveSession,
         presenter = { presenterWindowHolder?.controller },
-        enabled = !studioWorkspace.isStudioOpen,
+        workspace = studioWorkspace,
         isScrubbing = timelineController.hasActiveGesture || timelineController.isScrubbingRuler,
     )
 
@@ -949,7 +949,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         onSelectDeck = { requestSwitchToDeck(it) },
         animaticProvider = { animatic },
         isTextInputActiveProvider = isAnyTextInputActive,
-        isStudioOpenProvider = { studioWorkspace.isStudioOpen },
+        isStudioOpenProvider = { studioWorkspace.isStudioOnStage },
         keyboardController = keyboardController,
         onBeforeNavigate = { presenterWindowHolder?.controller?.clearCurtain() },
         shortcutBindings = rememberStoryShortcutBindings(studioWorkspace, presenterWindow, { animaticRef[0] }, appScope),

@@ -615,6 +615,13 @@ class StudioWorkspaceController(
     val isStudioOpen: Boolean
         get() = timelineWindow?.authoringActive == true
 
+    /**
+     * Whether the stage is Studio's: the timeline drives it and clicks select on it. Full screen opened
+     * from Edit keeps the authoring chrome open but hidden, and the stage then plays as in Present.
+     */
+    val isStudioOnStage: Boolean
+        get() = isStudioOpen && !isFullscreenPresenting
+
     /** Whether full timeline tracks are open (expanded docked tracks or detached F6 window). */
     val isTimelineTracksOpen: Boolean
         get() = (timelineWindow?.dockedInStoryWindow == true &&

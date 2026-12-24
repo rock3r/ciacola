@@ -471,8 +471,9 @@ fun StudioWorkspaceSyncEffects(
         }
     }
 
+    val studioOnStage = workspace.isStudioOnStage
+    LaunchedEffect(studioOnStage) { workspace.keyboardController?.isEditMode = studioOnStage }
     LaunchedEffect(studioOpen) {
-        workspace.keyboardController?.isEditMode = studioOpen
         if (studioOpen) {
             workspace.syncModeWithOpenTools()
             if (workspace.designSidecarVisibleProvider()) {
