@@ -10,6 +10,7 @@ import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.hidesRepeatOriginal
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.DocumentIssue
+import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SegmentPlanner
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.imageSources
@@ -722,9 +723,10 @@ class DocumentDeckLintEngine(
             for (entry in laidOut) {
                 val n = entry.node
                 // 1. Out-of-bounds & safe-area checks for non-full-bleed leaf content.
-                val isFullBleed = entry.bounds.width >= stageW * 0.96f && entry.bounds.height >= stageH * 0.96f
+                val drawnBounds = entry.bounds.drawnBounds(n)
+                val isFullBleed = entry.bounds.overlapBounds(n).let { it.width >= stageW * 0.96f && it.height >= stageH * 0.96f }
                 if (!isFullBleed && (n.text != null || n.code != null)) {
-                    checkBounds(slide, slideIndex, beat, entry, stageW, stageH, issues)
+                    checkBounds(slide, slideIndex, beat, entry.copy(bounds = drawnBounds), stageW, stageH, issues)
                 }
 
                 textOverflow.check(entry, beat)?.let { issues += it }
@@ -789,9 +791,9 @@ class DocumentDeckLintEngine(
                     val a = textEntries[i]
                     val b = textEntries[j]
                     if (a.node.id in b.ancestorIds || b.node.id in a.ancestorIds || a.node.hidesRepeatOriginal || b.node.hidesRepeatOriginal) continue
-                    // Compare what is drawn: a scaled node occupies its frame scaled about its origin.
-                    val aBounds = a.bounds.scaledAboutOrigin(a.node)
-                    val bBounds = b.bounds.scaledAboutOrigin(b.node)
+                    // Compare what is drawn: a node occupies its frame scaled and turned about its origin.
+                    val aBounds = a.bounds.overlapBounds(a.node)
+                    val bBounds = b.bounds.overlapBounds(b.node)
                     val inter = aBounds.intersect(bBounds)
                     if (inter.width > 1f && inter.height > 1f) {
                         val area = inter.width * inter.height
@@ -821,6 +823,7 @@ class DocumentDeckLintEngine(
                 onBeforePixelRender()
                 currentCoroutineContext().ensureActive()
 
+                val runTexts = laidOut.mapNotNull { it.node.text?.let { text -> it.node.id to text.value.runTexts() } }.toMap()
                 val rendered = backdropRenderer.renderRealSlideBackdropBuffer(
                     document = document,
                     slide = slide,
@@ -828,6 +831,7 @@ class DocumentDeckLintEngine(
                     themeName = themeName,
                     deckDir = deckDir,
                     assetsDir = assetsDir,
+                    runTextsByNodeId = runTexts,
                 )
                 pixelRenders++
                 onAfterPixelRender()
@@ -841,6 +845,28 @@ class DocumentDeckLintEngine(
                 )
 
                 val deferredOverlaySamples = mutableListOf<DeferredOverlaySample>()
+
+                // Runs can have their own colors, so the worst one counts, not the color of the whole text.
+                fun worstSampledRatio(
+                    entry: LaidOutNode,
+                    fg: androidx.compose.ui.graphics.Color,
+                    sampleRect: Rect,
+                    buffer: StagePixelBuffer,
+                ): Float? {
+                    val text = entry.node.text ?: return null
+                    // The box around turned plain text is mostly empty, so its own area counts there too.
+                    val areas = rendered?.runAreasByNodeId?.get(entry.node.id)
+                        ?.takeIf { runs -> text.value is RichTextValue.Runs || runs.any { lines -> lines.any { it.isTurned } } }
+                    return backdropRenderer.worstTextContrast(
+                        buffer = buffer,
+                        colors = DocumentDeckLintLayout.drawnTextColors(text, fg, slide, document, themeSpec),
+                        runAreas = areas,
+                        textRect = sampleRect,
+                        stageWidth = stageW,
+                        stageHeight = stageH,
+                        opacity = entry.effectiveOpacity.toFloat(),
+                    )
+                }
 
                 fun recordSampledContrast(
                     entry: LaidOutNode,
@@ -912,7 +938,7 @@ class DocumentDeckLintEngine(
                                 other.node.id !in entry.ancestorIds &&
                                 entry.node.id !in other.ancestorIds &&
                                 other.node.text == null &&
-                                DocumentDeckLintAssets.rectsIntersectStrictly(other.bounds, sampleRect)
+                                DocumentDeckLintAssets.rectsIntersectStrictly(other.bounds.drawnBounds(other.node), sampleRect)
                         }
                         .map { it.node.id }
                         .toSet()
@@ -922,14 +948,7 @@ class DocumentDeckLintEngine(
                         continue
                     }
 
-                    val effectiveAlpha = (fg.alpha * entry.effectiveOpacity.toFloat()).coerceIn(0f, 1f)
-                    val sampledRatio = backdropRenderer.sampleWorstBackdropContrastRatio(
-                        buffer = rendered.buffer,
-                        sampleRect = sampleRect,
-                        stageWidth = stageW,
-                        stageHeight = stageH,
-                        foreground = fg.copy(alpha = effectiveAlpha),
-                    )
+                    val sampledRatio = worstSampledRatio(entry, fg, sampleRect, rendered.buffer)
                     recordSampledContrast(entry, req, sampleRect, sampledRatio)
                 }
 
@@ -944,6 +963,7 @@ class DocumentDeckLintEngine(
                         deckDir = deckDir,
                         assetsDir = assetsDir,
                         excludedOverlayNodeIds = deferred.overlayIds,
+                        runTextsByNodeId = runTexts,
                     )
                     if (unoccluded == null) {
                         unknownCount++
@@ -957,14 +977,7 @@ class DocumentDeckLintEngine(
                         )
                         continue
                     }
-                    val effectiveAlpha = (deferred.fg.alpha * deferred.entry.effectiveOpacity.toFloat()).coerceIn(0f, 1f)
-                    val sampledRatio = backdropRenderer.sampleWorstBackdropContrastRatio(
-                        buffer = unoccluded.buffer,
-                        sampleRect = deferred.sampleRect,
-                        stageWidth = stageW,
-                        stageHeight = stageH,
-                        foreground = deferred.fg.copy(alpha = effectiveAlpha),
-                    )
+                    val sampledRatio = worstSampledRatio(deferred.entry, deferred.fg, deferred.sampleRect, unoccluded.buffer)
                     recordSampledContrast(deferred.entry, deferred.req, deferred.sampleRect, sampledRatio)
                 }
             }

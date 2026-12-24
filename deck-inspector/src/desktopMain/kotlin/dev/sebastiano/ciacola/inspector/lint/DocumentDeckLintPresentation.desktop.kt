@@ -285,10 +285,11 @@ internal fun lintFixPatch(
             if (DocumentElementArrangeOps.isFlowChild(slide, nodeId)) return null
             val margin = if (issue.code == "SAFE_AREA_BLEED") SAFE_AREA_MARGIN_PX.toDouble() + 1.0 else 0.0
             val f = node.frame ?: return null
-            val w = f.w ?: issue.stageBounds.width.toDouble()
-            val h = f.h ?: issue.stageBounds.height.toDouble()
             val parentOrigin = DocumentElementArrangeOps.parentContentStageOrigin(slide, issue.beatIndex, nodeId)
             val hasMeasuredStageBounds = issue.stageBounds.width > 0f || issue.stageBounds.height > 0f
+            // The measured box is the drawn one: a scaled or turned node has another size than its frame.
+            val w = f.w?.takeUnless { hasMeasuredStageBounds } ?: issue.stageBounds.width.toDouble()
+            val h = f.h?.takeUnless { hasMeasuredStageBounds } ?: issue.stageBounds.height.toDouble()
             val stageX = when {
                 hasMeasuredStageBounds -> issue.stageBounds.left.toDouble()
                 f.x != null -> parentOrigin.x + f.x!!
