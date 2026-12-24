@@ -311,8 +311,7 @@ internal object DocumentTimelineMutationSupport {
         is DocumentTimelineTrackRef.TransitionTrackBar -> {
             val fromSlide = doc.slides.firstOrNull { it.id == ref.fromSlideId }
             val spec = fromSlide?.transition?.text?.get(ref.nodeId)
-                ?: findNodeOnSlide(doc, ref.toSlideId, ref.nodeId)?.text?.morph
-                ?: findNodeOnSlide(doc, ref.fromSlideId, ref.nodeId)?.text?.morph
+                ?: pairedTextMorph(doc, ref)
             spec?.stagger?.manual.orEmpty()
         }
         else -> emptyMap()
@@ -329,8 +328,7 @@ internal object DocumentTimelineMutationSupport {
             if (!ref.isTextMorph) return null
             val fromSlide = doc.slides.firstOrNull { it.id == ref.fromSlideId }
             fromSlide?.transition?.text?.get(ref.nodeId)
-                ?: findNodeOnSlide(doc, ref.toSlideId, ref.nodeId)?.text?.morph
-                ?: findNodeOnSlide(doc, ref.fromSlideId, ref.nodeId)?.text?.morph
+                ?: pairedTextMorph(doc, ref)
                 ?: TextMorphSpec()
         }
         else -> null
@@ -360,8 +358,7 @@ internal object DocumentTimelineMutationSupport {
         }
         is DocumentTimelineTrackRef.TransitionTrackBar -> updateSlideTransition(doc, themeName, ref.fromSlideId) { tr ->
             val baseMorph = tr.text[ref.nodeId]
-                ?: findNodeOnSlide(doc, ref.toSlideId, ref.nodeId)?.text?.morph
-                ?: findNodeOnSlide(doc, ref.fromSlideId, ref.nodeId)?.text?.morph
+                ?: pairedTextMorph(doc, ref)
                 ?: TextMorphSpec()
             val nextStagger = transform(baseMorph.stagger ?: Stagger())
             val nextMap = LinkedHashMap(tr.text)
@@ -392,8 +389,7 @@ internal object DocumentTimelineMutationSupport {
         }
         is DocumentTimelineTrackRef.TransitionTrackBar -> updateSlideTransition(doc, themeName, ref.fromSlideId) { tr ->
             val baseMorph = tr.text[ref.nodeId]
-                ?: findNodeOnSlide(doc, ref.toSlideId, ref.nodeId)?.text?.morph
-                ?: findNodeOnSlide(doc, ref.fromSlideId, ref.nodeId)?.text?.morph
+                ?: pairedTextMorph(doc, ref)
                 ?: TextMorphSpec()
             val nextMorph = baseMorph.copy(
                 phases = updatePhases(baseMorph.phases, phase, delayMs, durationMs, curve),
@@ -696,12 +692,7 @@ internal object DocumentTimelineMutationSupport {
         val pieces = planned.pieces ?: return TextMorphResizePlan(fallbackDurationMs = clamped)
 
         val tr = effectiveTransitionSpec(doc, themeName, ref.fromSlideId)
-        val fromSlide = doc.slides.firstOrNull { it.id == ref.fromSlideId }
-        val fromLastBeat = (fromSlide?.beats?.lastIndex ?: 0).coerceAtLeast(0)
-        val fromNode = findNodeOnSlide(doc, ref.fromSlideId, ref.nodeId)
-            ?.let { JsonMergePatch.resolveNodeAtBeat(it, fromLastBeat) }
-        val toNode = findNodeOnSlide(doc, ref.toSlideId, ref.nodeId)
-        val resolvedMorph = tr.text[ref.nodeId] ?: toNode?.text?.morph ?: fromNode?.text?.morph
+        val resolvedMorph = tr.text[ref.nodeId] ?: pairedTextMorph(doc, ref)
         // A Magic Move element's own duration and curve (`transition.elements`) are its morph base.
         val element = tr.elements[ref.nodeId].takeIf { ref.trackPlan.kind == TrackKind.TransitionMove }
         val relativeParentPhases = MagicMoveElementTiming.textParentPhases(element, relativeTransitionParentPhases(tr.phases))
@@ -789,13 +780,8 @@ internal object DocumentTimelineMutationSupport {
         ref: DocumentTimelineTrackRef.TransitionTrackBar,
         plan: TextMorphResizePlan,
     ): DeckDocument {
-        val fromSlide = doc.slides.firstOrNull { it.id == ref.fromSlideId }
-        val fromLastBeat = (fromSlide?.beats?.lastIndex ?: 0).coerceAtLeast(0)
-        val fromNode = findNodeOnSlide(doc, ref.fromSlideId, ref.nodeId)
-            ?.let { JsonMergePatch.resolveNodeAtBeat(it, fromLastBeat) }
-        val toNode = findNodeOnSlide(doc, ref.toSlideId, ref.nodeId)
         return updateSlideTransition(doc, themeName, ref.fromSlideId) { tr ->
-            val baseMorph = tr.text[ref.nodeId] ?: toNode?.text?.morph ?: fromNode?.text?.morph ?: TextMorphSpec()
+            val baseMorph = tr.text[ref.nodeId] ?: pairedTextMorph(doc, ref) ?: TextMorphSpec()
             // The same parent phases the planner used: an element's own duration or curve drops the
             // shared move phase's, so writing them back here would retime the element.
             val element = tr.elements[ref.nodeId].takeIf { ref.trackPlan.kind == TrackKind.TransitionMove }
