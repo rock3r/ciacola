@@ -4,6 +4,7 @@ import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
+import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
 import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.FrameSpec
@@ -15,6 +16,7 @@ import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.render.DocumentTextHeightMeasurer
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -103,5 +105,99 @@ class TextFrameAutoGrowTest {
 
         controller.applyWholeTextReplacement("FOUNDATION")
         assertEquals(44.0, frameHeight(store))
+    }
+
+    /** One line that lays out as tall as its size, 40 when the text has none. */
+    private val bySize = DocumentTextHeightMeasurer { payload, _ -> payload.size ?: 40.0 }
+
+    private fun sizeController(store: DeckDocumentStore, beat: Int = 0) =
+        DocumentElementInspectorController(store).apply {
+            textHeightMeasurer = bySize
+            selectLocation("s1", beat)
+            selectNode("eyebrow")
+        }
+
+    private fun sizeProperty() = GridProperty(
+        label = "Size", tag = "size", undoLabel = "Edit Size", keyPath = listOf("text", "size"),
+        read = { _, t -> t.resolved.text?.size ?: 40.0 },
+        write = { v -> JsonMergePatch.nestedPatch(listOf("text", "size"), JsonPrimitive(v)) },
+    )
+
+    @Test
+    fun `a bigger size in the inspector grows the frame, in one undo step`() {
+        val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
+        val controller = sizeController(store)
+
+        GridPropertyEditor(controller, sizeProperty(), controller.editTargets()).commit(120.0)
+        assertEquals(120.0, frameHeight(store))
+
+        GridPropertyEditor(controller, sizeProperty(), controller.editTargets()).commit(50.0)
+        assertEquals(120.0, frameHeight(store), "a smaller size keeps the frame, as in the stage toolbar")
+
+        store.undo()
+        store.undo()
+        assertEquals(doc, store.document)
+    }
+
+    @Test
+    fun `dragging the size up and back down leaves the frame as it was`() {
+        val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
+        val controller = sizeController(store)
+        val editor = GridPropertyEditor(controller, sizeProperty(), controller.editTargets())
+
+        editor.scrubStart()
+        editor.scrub(100.0)
+        assertEquals(140.0, frameHeight(store), "the frame follows the drag")
+        editor.scrub(2.0)
+        editor.scrubEnd()
+
+        assertEquals(42.0, store.document.slides.single().nodes.single().text?.size)
+        assertEquals(44.0, frameHeight(store))
+    }
+
+    @Test
+    fun `a size for this build grows the frame of this build only`() {
+        val steps = doc.copy(slides = doc.slides.map { it.copy(beats = List(3) { BeatSpec() }) })
+        val store = DeckDocumentStore(steps, initialLoad = DeckLoadState.Loaded)
+        val controller = sizeController(store, beat = 2)
+        controller.editAllBuilds = false
+
+        GridPropertyEditor(controller, sizeProperty(), controller.editTargets()).commit(120.0)
+        val node = store.document.slides.single().nodes.single()
+        assertEquals(listOf(44.0, 44.0, 120.0), (0..2).map { JsonMergePatch.resolveNodeAtBeat(node, it).frame?.h })
+    }
+
+    @Test
+    fun `a font that the pick adds to the deck is the one that is measured`() {
+        val tall = DocumentTextHeightMeasurer { _, _ -> 130.0 }
+        val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
+        val controller = sizeController(store)
+        controller.textHeightMeasurer = object : DocumentTextHeightMeasurer {
+            override fun heightAt(payload: TextPayload, frameWidth: Double) = 40.0
+            override fun forDocument(edited: DeckDocument) = if (edited.fonts.any { it.family == "Tall" }) tall else this
+        }
+
+        controller.setTextFont("Tall", declare = listOf(DeckFontDeclaration(family = "Tall", src = "Tall.ttf", weight = 400)))
+        assertEquals("Tall", store.document.slides.single().nodes.single().text?.font)
+        assertEquals(130.0, frameHeight(store))
+    }
+
+    @Test
+    fun `resetting to a bigger size grows the frame, and other text edits leave it alone`() {
+        val small = doc.copy(slides = doc.slides.map { s ->
+            s.copy(nodes = s.nodes.map { it.copy(frame = it.frame?.copy(h = 20.0), text = it.text?.copy(size = 20.0)) })
+        })
+        val store = DeckDocumentStore(small, initialLoad = DeckLoadState.Loaded)
+        val controller = sizeController(store)
+
+        controller.resetPropertyAtCurrentBeat("Reset Size", listOf("text", "size"))
+        assertEquals(40.0, frameHeight(store))
+
+        val overflowing = DeckDocumentStore(
+            small.copy(slides = small.slides.map { s -> s.copy(nodes = s.nodes.map { it.copy(text = it.text?.copy(size = 90.0)) }) }),
+            initialLoad = DeckLoadState.Loaded,
+        )
+        sizeController(overflowing).applyPatchAtCurrentBeat("Color", JsonMergePatch.nestedPatch(listOf("text", "color"), JsonPrimitive("accent")))
+        assertEquals(20.0, frameHeight(overflowing), "a color needs no more room")
     }
 }
