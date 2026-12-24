@@ -208,6 +208,48 @@ internal fun withStrokeEdit(
     return result
 }
 
+/** The width of the stroke a shape without one gets when its stroke colour is picked. */
+private const val NEW_STROKE_WIDTH = 2.0
+
+/**
+ * Sets the stroke colour of each shape in [at], in one undo step. Each shape keeps the width it has on
+ * each build; a build without a stroke gets one.
+ */
+internal fun DocumentElementInspectorController.setShapeStrokeColor(
+    color: String,
+    at: NodeEditTarget?,
+    useActiveGesture: Boolean = false,
+): Boolean {
+    if (at == null || at.nodeIds.isEmpty()) return false
+    return applyMutation("Edit stroke", useActiveGesture) { doc ->
+        val slide = doc.slides.firstOrNull { it.id == at.slideId }
+        at.nodeIds.fold(doc) { acc, id ->
+            val anchorBeats = slide?.let { JsonMergePatch.referencedNodeAnchorBeats(it, id) }.orEmpty()
+            DocumentThemeResolver.updateNodeInSlide(acc, at.slideId, id) { node ->
+                if (node.shape == null) node else withStrokeColor(node, color, at, anchorBeats)
+            }
+        }
+    }
+}
+
+private fun withStrokeColor(node: NodeSpec, color: String, at: NodeEditTarget, anchorBeats: Set<Int>): NodeSpec {
+    val beats = if (at.allBuilds) buildBeats(node) else listOf(at.beat)
+    val wanted = beats.associateWith { beat ->
+        JsonMergePatch.resolveNodeAtBeat(node, beat).shape?.let { it.effectiveStroke?.copy(color = color) ?: StrokeSpec(color, NEW_STROKE_WIDTH) }
+    }
+    // Beats in order: a colour written on one build reaches the later builds, which are checked next.
+    val colored = beats.fold(node) { result, beat ->
+        val want = wanted[beat] ?: return@fold result
+        val current = JsonMergePatch.resolveNodeAtBeat(result, beat).shape?.stroke
+        if (current == want) return@fold result
+        val change = if (current == null) strokePatch(want) else changedStrokeFields(current, want)
+        JsonMergePatch.applyEditAtBeat(result, beat, JsonMergePatch.nestedPatch(listOf("shape", "stroke"), change), anchorBeats)
+    }
+    if (!at.allBuilds) return colored
+    // Every build has the colour now, so the later builds do not have to set it any more.
+    return JsonMergePatch.applyToAllBeats(colored, JsonMergePatch.nestedPatch(listOf("shape", "stroke", "color"), JsonPrimitive(color)), anchorBeats)
+}
+
 /**
  * Removes the stroke of each shape in [at], in one undo step. A later build that changes only the
  * width or the cap of that stroke loses it too: without a colour it is no stroke, and the store
