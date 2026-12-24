@@ -311,7 +311,7 @@ private fun IssuesPanelRoot(
         LintStatusRows(
             controller = controller,
             isCheckingCopyInsights = isCheckingCopyInsights,
-            hideError = hideError,
+            hideError = hideError ?: controller.hideRulesNotice,
             copyInsightsError = copyInsightsError,
             onOpenInsightsSettings = onOpenInsightsSettings,
         )

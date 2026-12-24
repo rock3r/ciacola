@@ -115,6 +115,40 @@ class NodeKeyEditsTest {
     }
 
     @Test
+    fun `a rename and its undo are recognised, with the reprises that show the element`() {
+        val doc = referenceDeck()
+        for ((from, to) in listOf("old" to "hero", "old-zoom" to "to-section", "inner" to "detail")) {
+            val renamed = NodeKeyEdits.renameNode(doc, "hub", from, to)
+            assertEquals(NodeRename(setOf("hub", "hub-2"), from, to), NodeKeyEdits.renameBetween(doc, renamed))
+            assertEquals(NodeRename(setOf("hub", "hub-2"), to, from), NodeKeyEdits.renameBetween(renamed, doc))
+        }
+    }
+
+    @Test
+    fun `the undo of a rename is recognised when a reference already had the new id`() {
+        val base = referenceDeck()
+        // A delay that a deleted element left behind: the way back does not make this document again.
+        val doc = base.copy(
+            slides = base.slides.map { s ->
+                if (s.id == "hub") s.copy(beats = s.beats + BeatSpec(stagger = Stagger(ms = 40, manual = mapOf("hero" to 7)))) else s
+            },
+        )
+        val renamed = NodeKeyEdits.renameNode(doc, "hub", "old", "hero")
+        assertEquals(NodeRename(setOf("hub", "hub-2"), "hero", "old"), NodeKeyEdits.renameBetween(renamed, doc))
+    }
+
+    @Test
+    fun `one id that goes while another comes is not always a rename`() {
+        val doc = referenceDeck()
+        fun DeckDocument.withHub(edit: (SlideSpec) -> SlideSpec) = copy(slides = slides.map { if (it.id == "hub") edit(it) else it })
+        val replaced = doc.withHub { s -> s.copy(nodes = s.nodes.filter { it.id != "third" } + box("new")) }
+        assertNull(NodeKeyEdits.renameBetween(doc, replaced), "another element took its place")
+        val renamedAndMore = NodeKeyEdits.renameNode(doc, "hub", "old", "hero").withHub { it.copy(title = "New title") }
+        assertNull(NodeKeyEdits.renameBetween(doc, renamedAndMore), "the change did more than rename")
+        assertNull(NodeKeyEdits.renameBetween(doc, doc))
+    }
+
+    @Test
     fun `rename is one undoable store edit`() {
         val store = DeckDocumentStore(initialDocument = referenceDeck(), initialLoad = DeckLoadState.Loaded)
         assertTrue(store.edit("Rename element id") { NodeKeyEdits.renameNode(it, "hub", "old", "hero") })

@@ -131,8 +131,14 @@ internal fun BindStudioRootCallbacks(
         studioWorkspace.setDesignSidecarVisible = { themeWindow.visible = it }
         studioWorkspace.lintSidecarVisibleProvider = { lintWindow.visible }
         studioWorkspace.setLintSidecarVisible = { lintWindow.visible = it }
-        // Comments stay with their Build Step when an edit, undo or redo renumbers the steps.
-        studioWorkspace.store.onDocumentCommitted = reviewWindowRef.current?.store?.let { it::followDeckChange }
+        // Comments stay with their Build Step when an edit, undo or redo renumbers the steps. Comments and
+        // hidden problems stay with an element that gets another id.
+        val comments = reviewWindowRef.current?.store
+        val issues = studioWorkspace.lintController
+        studioWorkspace.store.onDocumentCommitted = { before, after, external ->
+            comments?.followDeckChange(before, after, external)
+            issues.followDeckChange(before, after)
+        }
         wireReviewAndWorkspaceCallbacks(
             reviewStageCoordinator = reviewStageCoordinator,
             stageInspectionRegistry = stageInspectionRegistry,
