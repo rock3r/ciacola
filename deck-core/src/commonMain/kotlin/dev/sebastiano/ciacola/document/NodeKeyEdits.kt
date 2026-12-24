@@ -83,14 +83,17 @@ object NodeKeyEdits {
         // A transition's keys can name elements on the slide it leaves and on the slide it enters: its
         // `text` keys and its moving pairs' stagger keys name the arriving node (SegmentPlanner looks them
         // up by the destination's id), its exit stagger keys the leaving nodes. So for each slide: the
-        // next slide, and which slides lead into a showing slide.
+        // next slide, and which slides lead into a showing slide. A skipped slide leads to the slide it would
+        // lead to if it played again, so its transition is still right when the author stops skipping it.
         val nextOf = HashMap<String, SlideSpec>()
         val leadingInto = HashSet<String>()
-        val active = document.slides.filter { !it.skipped }
-        for ((i, slide) in active.withIndex()) {
-            val next = active.getOrNull(i + 1) ?: continue
-            nextOf[slide.id] = next
-            if (next.id in showing) leadingInto += slide.id
+        var playsNext: SlideSpec? = null
+        for (slide in document.slides.asReversed()) {
+            playsNext?.let {
+                nextOf[slide.id] = it
+                if (it.id in showing) leadingInto += slide.id
+            }
+            if (!slide.skipped) playsNext = slide
         }
 
         val slides = document.slides.map { slide ->
