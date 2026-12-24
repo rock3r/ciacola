@@ -101,4 +101,22 @@ class HistoryActionNamesTest {
         assertTrue(store.edit("Nudge", "burst-2") { it.copy(defaultTheme = "F") })
         assertEquals(5, store.undoHistoryLabels().size)
     }
+
+    @Test
+    fun aBurstThatEndsWhereItStartedLeavesNothingToUndo() {
+        val store = loadedStore()
+        assertTrue(store.edit("Rename") { it.copy(title = "Renamed") })
+        val before = store.document
+        assertTrue(store.edit("Nudge", "burst-1") { it.copy(defaultTheme = "A") })
+        assertTrue(store.edit("Nudge", "burst-1") { before })
+        assertEquals(listOf("Rename"), store.undoHistoryLabels(), "undoing the burst would change nothing")
+        assertEquals("Rename", store.undoLabel)
+
+        // The burst can go on: it is one step again, back to where it started.
+        assertTrue(store.edit("Nudge", "burst-1") { it.copy(defaultTheme = "B") })
+        assertTrue(store.edit("Nudge", "burst-1") { it.copy(defaultTheme = "C") })
+        assertEquals(listOf("Rename", "Nudge"), store.undoHistoryLabels())
+        store.undo()
+        assertEquals(before, store.document)
+    }
 }

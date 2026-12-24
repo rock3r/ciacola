@@ -725,8 +725,13 @@ class DeckDocumentStore(
                 lastRejectedEditLabel = null
                 val top = undoStack.lastOrNull()
                 if (mergeKey != null && top != null && top.mergeKey == mergeKey && top.revisionAfter == revision) {
-                    // The same burst: the entry keeps the document from before its first edit.
-                    undoStack[undoStack.lastIndex] = top.copy(revisionAfter = revision + 1)
+                    // The same burst: the entry keeps the document from before its first edit. A burst
+                    // that is back where it started leaves nothing to undo.
+                    if (candidate == top.document) {
+                        undoStack.removeLast()
+                    } else {
+                        undoStack[undoStack.lastIndex] = top.copy(revisionAfter = revision + 1)
+                    }
                 } else {
                     pushCapped(undoStack, HistoryEntry(label, snapshotAtBegin, mergeKey, revision + 1, target))
                 }
