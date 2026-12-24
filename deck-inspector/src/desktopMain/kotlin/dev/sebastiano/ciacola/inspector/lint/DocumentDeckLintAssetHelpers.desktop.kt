@@ -370,6 +370,26 @@ private fun endsSlideId(address: String, end: Int): Boolean =
     end == address.length || address[end] in "/@#[." || address.startsWith("->", end)
 
 /**
+ * These findings without those that a check of one slide of [document] makes out of date, on whichever
+ * slide they are listed:
+ * - the findings of a slide that is no longer in the deck;
+ * - the findings about a pair of slides that no longer follow each other;
+ * - the static findings about the whole deck, because each slide check lists the current ones again.
+ */
+internal fun List<DocumentLintIssue>.withoutOutdated(document: DeckDocument): List<DocumentLintIssue> {
+    val slideIds = document.slides.mapTo(HashSet()) { it.id }
+    val pairs = document.slides.filter { !it.skipped }.zipWithNext { from, to -> "${from.id}->${to.id}/" }
+    return filter { issue ->
+        issue.slideId in slideIds && when (issue.source) {
+            DocumentLintSource.CrossSlide -> pairs.any { issue.detail.startsWith(it) }
+            // The detail starts with the address: see [DocumentDeckLintAssets.mapDocumentIssue].
+            DocumentLintSource.StaticValidation -> !issue.detail.startsWith("<root>")
+            else -> true
+        }
+    }
+}
+
+/**
  * Whether this issue is about the deck as a whole, not one slide: its address is `<root>` or under it
  * (`<root>/themes/…`, `<root>/fonts/…`, `<root>/loopConfigs/…`).
  */
