@@ -23,6 +23,7 @@ import java.nio.file.Files
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNotSame
 import kotlin.test.assertNull
@@ -130,6 +131,25 @@ class DeckAssetsFontResolutionTest {
         } finally {
             outside.deleteRecursively()
         }
+    }
+
+    /** The first lookup must not hide a font file that the author adds or replaces later. */
+    @Test
+    fun aFontFileThatChangesIsLoadedAgain() {
+        val src = "fonts/embedded/Embedded.ttf"
+        val document = doc("changing", src)
+        fun faces() = assertNotNull(createDocumentFontResolver(document, deckDir.absolutePath))
+            .resolveFamily("Embedded Face")?.faces.orEmpty()
+        assertTrue(faces().isEmpty(), "the file is missing at first")
+
+        val file = embed("changing.assets/$src")
+        val added = faces().firstOrNull()?.inspection?.contentSha256
+        assertNotNull(added, "the added file loads")
+
+        file.writeBytes(File(assertNotNull(bundledFontsDirPath()), "Assistant-VariableFont_wght.ttf").readBytes())
+        val replaced = faces().firstOrNull()?.inspection?.contentSha256
+        assertNotNull(replaced, "the replacement loads")
+        assertNotEquals(added, replaced, "the replacement is not the old face")
     }
 
     /** Two decks in one folder with the same declarations each get the resolver for their own assets folder. */

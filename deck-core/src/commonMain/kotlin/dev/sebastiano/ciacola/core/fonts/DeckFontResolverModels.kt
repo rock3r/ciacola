@@ -123,14 +123,28 @@ data class ResolvedFontFamily(
         FontWeight(clampWeight(requested.weight, style))
 
     /**
-     * Resolves the exact loaded face for ([weight], [style]) after clamping [weight] to the
-     * family's supported range. Returns `null` when that `(clampedWeight, style)` has no loaded
-     * face (for example, requesting `FontStyle.Italic` on a family with no italic font file).
+     * Resolves the loaded face that Compose draws ([weight], [style]) with, after clamping [weight]
+     * to the family's supported range. A weight with no face of its own, such as 600 in a family
+     * with 400 and 700, gets the nearest one by the CSS font matching rule. Returns `null` when
+     * [style] has no loaded face (for example, requesting `FontStyle.Italic` on a family with no
+     * italic font file).
      */
     fun resolveFace(weight: FontWeight = FontWeight.Normal, style: FontStyle = FontStyle.Normal): ResolvedFontFace? {
         val italic = style == FontStyle.Italic
         val clamped = clampWeight(weight.weight, style)
-        return facesByKey[FontFaceKey(clamped, italic)]
+        return facesByKey[FontFaceKey(clamped, italic)] ?: nearestFace(clamped, italic)
+    }
+
+    /** The same choice as Compose's `FontMatcher`, for a [weight] that no face has. */
+    private fun nearestFace(weight: Int, italic: Boolean): ResolvedFontFace? {
+        val candidates = faces.filter { it.italic == italic }
+        val lighter = candidates.filter { it.weight < weight }.maxByOrNull { it.weight }
+        val heavier = candidates.filter { it.weight > weight }.minByOrNull { it.weight }
+        return when {
+            weight < 400 -> lighter ?: heavier
+            weight > 500 -> heavier ?: lighter
+            else -> heavier?.takeIf { it.weight <= 500 } ?: lighter ?: heavier
+        }
     }
 
     /**

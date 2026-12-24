@@ -406,8 +406,8 @@ class DeckFontResolver(
     }
 
     /**
-     * Resolves the exact loaded face for ([familyName], [weight], [style]) after clamping [weight].
-     * Returns `null` if the family is unknown or lacks a loaded entry for that clamped weight/style.
+     * Resolves the loaded face for ([familyName], [weight], [style]); see [ResolvedFontFamily.resolveFace].
+     * Returns `null` if the family is unknown or has no loaded face in that style.
      */
     fun resolveFace(
         familyName: String,
