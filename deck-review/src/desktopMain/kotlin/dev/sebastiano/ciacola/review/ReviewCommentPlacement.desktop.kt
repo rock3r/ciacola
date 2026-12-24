@@ -8,9 +8,14 @@ import dev.bnorm.storyboard.Storyboard
  * The slide's id decides. Its number is only the one it had when the comment was written, and it
  * changes when slides are added, moved, skipped or deleted before it. A comment without a slide id,
  * or a deck that does not give one, still goes by the number.
+ *
+ * A slide can lose steps after the comment was written. Its comments then belong to its last step.
  */
-internal fun SlideReviewWindow.stageIndexOf(comment: SlideReviewComment): Storyboard.Index? =
-    sceneIndexOf(comment)?.let { Storyboard.Index(it, comment.frameIndex) }
+internal fun SlideReviewWindow.stageIndexOf(comment: SlideReviewComment): Storyboard.Index? {
+    val sceneIndex = sceneIndexOf(comment) ?: return null
+    val lastFrame = animatic.storyboard.scenes.getOrNull(sceneIndex)?.frames?.lastIndex?.takeIf { it >= 0 }
+    return Storyboard.Index(sceneIndex, comment.frameIndex.coerceAtMost(lastFrame ?: comment.frameIndex))
+}
 
 /** The slide number to show for [comment]: the current one, or the original when its slide is gone. */
 internal fun SlideReviewWindow.slideNumberOf(comment: SlideReviewComment): Int =
