@@ -74,11 +74,23 @@ private fun StudioWorkspaceController.slideEdit(label: String, transform: (DeckD
     return ok
 }
 
+/**
+ * The slide ids that review comments and hidden problems name. They are saved outside the deck and
+ * stay when their slide is deleted, so a new slide with the same id would show them as its own.
+ */
+private fun StudioWorkspaceController.slideIdsInUseOutsideDeck(): Set<String> = buildSet {
+    reviewStore?.let { reviews ->
+        // Undo brings a dismissed comment back.
+        (reviews.comments + reviews.trashedComments).mapNotNullTo(this) { it.slideId }
+    }
+    lintController.effectiveIgnoreStore()?.load()?.ignores?.mapNotNullTo(this) { it.slideId }
+}
+
 /** Inserts an empty slide after [afterSlideId] and shows it. */
 internal fun StudioWorkspaceController.insertSlideAfter(afterSlideId: String? = presentedSlideId): String? {
     var created: String? = null
     val ok = slideEdit("Insert slide") { doc ->
-        DeckStructureEdits.insertSlide(doc, afterSlideId = afterSlideId).also { created = it.second }.first
+        DeckStructureEdits.insertSlide(doc, afterSlideId, reservedIds = slideIdsInUseOutsideDeck()).also { created = it.second }.first
     }
     return created?.takeIf { ok }?.also(::showSlide)
 }
@@ -87,7 +99,9 @@ internal fun StudioWorkspaceController.insertSlideAfter(afterSlideId: String? = 
 internal fun StudioWorkspaceController.duplicateSlide(slideId: String? = presentedSlideId): String? {
     val source = slideId ?: return null
     var created: String? = null
-    val ok = slideEdit("Duplicate slide") { doc -> DeckSlideEdits.duplicateSlide(doc, source).also { created = it.second }.first }
+    val ok = slideEdit("Duplicate slide") { doc ->
+        DeckSlideEdits.duplicateSlide(doc, source, slideIdsInUseOutsideDeck()).also { created = it.second }.first
+    }
     val copy = created?.takeIf { ok } ?: return null
     // The copy is now the presented slide, and Edit ▸ Undo names the change: no message is needed.
     showSlide(copy)

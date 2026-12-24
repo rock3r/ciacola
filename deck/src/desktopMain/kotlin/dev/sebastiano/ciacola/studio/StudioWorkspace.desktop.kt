@@ -30,6 +30,7 @@ import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
 import dev.sebastiano.ciacola.inspector.sync.DocumentSyncController
 import dev.sebastiano.ciacola.review.ReviewAgentRequester
 import dev.sebastiano.ciacola.review.ReviewAnimationRequest
+import dev.sebastiano.ciacola.review.ReviewCommentStore
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.timeline.DocumentTimelineWindow
 import dev.sebastiano.ciacola.ui.InspectorSectionState
@@ -353,6 +354,9 @@ class StudioWorkspaceController(
 
     /** Whether the Review panel window is open, for View ▸ Review Panel. */
     var isReviewPanelOpenProvider: () -> Boolean = { false }
+
+    /** The review comments of the open deck. A new slide does not take the id of a slide they are about. */
+    var reviewStore: ReviewCommentStore? = null
 
     var onToggleDockedTimeline: (() -> Unit)? = null
     var onToggleDetachedTimeline: (() -> Unit)? = null

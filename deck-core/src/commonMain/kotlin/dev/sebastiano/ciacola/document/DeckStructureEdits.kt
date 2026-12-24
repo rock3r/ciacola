@@ -502,13 +502,15 @@ object DeckStructureEdits {
 
     /**
      * Inserts a clean new slide after [afterSlideId] (or at the end when `null`), returning
-     * `(updatedDoc, newSlideId)`.
+     * `(updatedDoc, newSlideId)`. The new id is none of [reservedIds], such as the ids of deleted
+     * slides that something outside the deck still names.
      */
     fun insertSlide(
         document: DeckDocument,
         afterSlideId: String? = null,
         title: String? = null,
-    ): Pair<DeckDocument, String> = DeckStructureAuthoringEdits.insertSlide(document, afterSlideId, title)
+        reservedIds: Set<String> = emptySet(),
+    ): Pair<DeckDocument, String> = DeckStructureAuthoringEdits.insertSlide(document, afterSlideId, title, reservedIds)
 
     /**
      * Gives [nodeId] on [slideId] the author's [name] (see [NodeSpec.name]), trimmed. A blank or
