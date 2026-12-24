@@ -970,6 +970,7 @@ internal fun DocumentNodeItem(
                     } else {
                         null
                     },
+                    elementId = rawNode.id.takeUnless { isGhost },
                 )
             }
             NodeKind.Specimen -> {

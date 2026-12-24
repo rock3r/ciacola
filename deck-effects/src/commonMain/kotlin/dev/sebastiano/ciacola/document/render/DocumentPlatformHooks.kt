@@ -333,7 +333,10 @@ internal expect fun loadDocumentImagePainter(
 /** Goes up each time the file of [src] is reloaded: what was loaded before is then out of date. */
 internal expect fun documentImageVersion(deckId: String, src: String, assetsRootDir: String?): IntState
 
-/** Renders a document `connector` node between registered anchors with optional Path-tier `lineDraw`. */
+/**
+ * Renders a document `connector` node between registered anchors with optional Path-tier `lineDraw`.
+ * With an [elementId], it reports the line it draws to the stage inspection registry.
+ */
 @Composable
 expect fun DocumentConnectorPayloadView(
     payload: ConnectorPayload,
@@ -343,4 +346,5 @@ expect fun DocumentConnectorPayloadView(
     modifier: Modifier,
     pathTrimProvider: (() -> PathTrimState?)? = null,
     payloadProvider: (() -> ConnectorPayload)? = null,
+    elementId: String? = null,
 )

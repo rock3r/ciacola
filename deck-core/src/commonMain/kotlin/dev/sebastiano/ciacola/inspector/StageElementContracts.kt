@@ -168,6 +168,7 @@ class StageInspectionRegistry {
     private val drawnBoundsProviders = mutableMapOf<String, () -> Rect?>()
     private val contentSizeProviders = mutableMapOf<String, () -> Size?>()
     private val textLayouts = StageTextLayoutRecords()
+    private val drawnLines = HashMap<String, Pair<Any, () -> StageDrawnLine?>>()
 
     private fun bumpBoundsVersion() {
         plainBoundsVersion += 1L
@@ -331,6 +332,19 @@ class StageInspectionRegistry {
     /** Drops the text layout [owner] reported for [elementId]. */
     fun removeTextLayout(elementId: String, owner: Any) = textLayouts.remove(elementId, owner)
 
+    /** The line that connector [elementId] draws now, or `null` when it draws none. */
+    fun drawnLineOf(elementId: String): StageDrawnLine? = drawnLines[elementId]?.second?.invoke()
+
+    /** Called by the connector renderer: [line] gives what it drew last. */
+    fun recordDrawnLine(elementId: String, owner: Any, line: () -> StageDrawnLine?) {
+        drawnLines[elementId] = owner to line
+    }
+
+    /** Drops the line [owner] reported for [elementId]. */
+    fun removeDrawnLine(elementId: String, owner: Any) {
+        if (drawnLines[elementId]?.first === owner) drawnLines.remove(elementId)
+    }
+
     fun recordMetadata(meta: StageElementMetadata, owner: Any? = null) {
         if (owner != null) {
             metadataOwners[meta.elementId] = owner
@@ -356,6 +370,7 @@ class StageInspectionRegistry {
         drawnBoundsProviders.remove(elementId)
         contentSizeProviders.remove(elementId)
         textLayouts.remove(elementId)
+        drawnLines.remove(elementId)
         nodes.remove(elementId)
         metadata.remove(elementId)
         if (recordedBounds.remove(elementId) != null) {
@@ -411,6 +426,7 @@ class StageInspectionRegistry {
         drawnBoundsProviders.clear()
         contentSizeProviders.clear()
         textLayouts.clear()
+        drawnLines.clear()
         nodes.clear()
         metadata.clear()
         if (recordedBounds.isNotEmpty()) {
