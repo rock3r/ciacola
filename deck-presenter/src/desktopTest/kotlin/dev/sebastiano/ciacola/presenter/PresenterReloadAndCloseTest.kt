@@ -272,6 +272,20 @@ class PresenterReloadAndCloseTest {
     }
 
     @Test
+    fun theJumpDialogFindsATitleByTheWordBeforeItsDot() = runComposeUiTest {
+        showStageAndPresenter(slide("intro", title = "Intro"), slide("node", title = "node.js"), slide("end", title = "Thanks"))
+        runOnIdle { controller.openJumpDialog(JumpDialogHost.Presenter) }
+        settle()
+        onNodeWithTag("ciacola-presenter-jump-input").performTextReplacement("node")
+        settle()
+        onNodeWithTag("ciacola-presenter-jump-option-2").assertIsDisplayed()
+        onNodeWithTag("ciacola-presenter-jump-confirm").performClick()
+        settle()
+
+        assertEquals("node", controller.currentNoteTarget()?.slideId)
+    }
+
+    @Test
     fun enterOnTheCancelButtonOfTheJumpDialogLeavesTheStageAlone() = runComposeUiTest {
         showStageAndPresenter(slide("a", beats = 2), slide("b"))
         runOnIdle { scope.launch { animatic.jumpTo(Storyboard.Index(0, 1)) } }

@@ -779,15 +779,16 @@ class PresenterController(
         const val NOTES_FONT_STEP_SP = 2f
 
         private val WALL_CLOCK_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
-        private val RAW_SPECIMEN_KEY_REGEX = Regex("^[a-z][a-z0-9_-]*\\.([A-Za-z][A-Za-z0-9_]*)$")
+        // A camelCase name or a slide number ("s01") after the dot marks a raw key: "node.js" and "build.gradle" are titles.
+        private val RAW_SPECIMEN_KEY_REGEX = Regex("^[a-z][a-z0-9_-]*\\.([a-z][A-Za-z0-9_]*[A-Z][A-Za-z0-9_]*|s[0-9]+)$")
 
         /** Strips redundant `Slide N · ` prefixes and humanizes raw `prefix.camelCase` specimen keys. */
         fun humanizePresenterSlideTitle(rawTitle: String, sceneIndex: Int): String {
             val trimmed = rawTitle.trim()
             val oneBased = sceneIndex + 1
             if (trimmed.isEmpty()) return "Slide $oneBased"
-            // The number must end there: "Slide 10" on slide 1 is a title, not a prefix.
-            val prefixRegex = Regex("^Slide\\s+0?$oneBased(?![\\p{L}\\p{N}])\\s*(?:[·:\\-–—]+\\s*)?", RegexOption.IGNORE_CASE)
+            // The number must end there: "Slide 10" and "Slide 1.5" on slide 1 are titles, not prefixes.
+            val prefixRegex = Regex("^Slide\\s+0?$oneBased(?![\\p{L}\\p{N}]|[.,]\\p{N})\\s*(?:[·:\\-–—]+\\s*)?", RegexOption.IGNORE_CASE)
             val stripped = trimmed.replace(prefixRegex, "").trim()
             if (stripped.isEmpty()) return "Slide $oneBased"
             val match = RAW_SPECIMEN_KEY_REGEX.matchEntire(stripped)

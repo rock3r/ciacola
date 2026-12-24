@@ -81,6 +81,24 @@ class PresenterStageReadyLayoutTest {
     }
 
     @Test
+    fun aSlideTitleWithADotInItIsShownInFull() {
+        for (title in listOf("node.js", "build.gradle", "main.kt", "kotlinx.coroutines", "clip.mp4")) {
+            assertEquals(title, PresenterController.humanizePresenterSlideTitle(title, 0))
+        }
+        assertEquals("node.js", PresenterController.humanizePresenterSlideTitle("Slide 1 · node.js", 0))
+        // Raw keys still turn into words.
+        assertEquals("S 01", PresenterController.humanizePresenterSlideTitle("njpt.s01", 0))
+        assertEquals("Adaptive Demo Wizard", PresenterController.humanizePresenterSlideTitle("jewel.adaptiveDemoWizard", 0))
+        assertEquals("Jewel Markdown Split Demo", PresenterController.humanizePresenterSlideTitle("njpt.jewelMarkdownSplitDemo", 0))
+    }
+
+    @Test
+    fun aDecimalNumberAfterSlideIsPartOfTheTitle() {
+        assertEquals("Slide 1.5 improvements", PresenterController.humanizePresenterSlideTitle("Slide 1.5 improvements", 0))
+        assertEquals("Intro", PresenterController.humanizePresenterSlideTitle("Slide 1: Intro", 0))
+    }
+
+    @Test
     fun stageStatusCollapsesToTheDotBelow720dp() {
         assertTrue(presenterStageStatusCompact(640.dp))
         assertTrue(presenterStageStatusCompact(719.dp))
