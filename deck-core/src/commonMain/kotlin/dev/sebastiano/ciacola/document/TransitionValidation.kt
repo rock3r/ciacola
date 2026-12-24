@@ -46,11 +46,20 @@ internal object TransitionValidation {
         ZoomNavigationValidation.validate(document, issues)
         MagicMoveElementValidation.validate(document, issues)
 
+        // Where each slide's nodes play: on the slide itself, and on every reprise of it. A node that
+        // leaves the hub before its last step is not on the reprise.
+        val shownSlides = ZoomNavigation.resolveReprises(document).slides.filterNot { it.skipped }
+        val nodeIdsAt = shownSlides.map { shown -> buildSet { walkNodes(shown.nodes) { add(it.id) } } }
+        val slidesWithNodesOf = slides.indices.groupBy { slides[it].reprise ?: slides[it].id }
+        fun placesOf(slideIndex: Int, nodeId: String): List<Int> =
+            (slidesWithNodesOf[slides[slideIndex].id] ?: listOf(slideIndex)).filter { nodeId in nodeIdsAt[it] }
+
         for ((i, slide) in slides.withIndex()) {
-            val entersByMagicMove = slides.getOrNull(i - 1)?.let(::outgoingIsMagicMove) == true
-            val leavesByMagicMove = outgoingIsMagicMove(slide) && i + 1 < slides.size
             walkNodes(slide.nodes) { node ->
                 val motion = node.magicMove ?: return@walkNodes
+                val places = placesOf(i, node.id)
+                val entersByMagicMove = places.any { p -> slides.getOrNull(p - 1)?.let(::outgoingIsMagicMove) == true }
+                val leavesByMagicMove = places.any { p -> outgoingIsMagicMove(slides[p]) && p + 1 < slides.size }
                 for ((side, spec, applies) in listOf(
                     Triple("enter", motion.enter, entersByMagicMove),
                     Triple("exit", motion.exit, leavesByMagicMove),
@@ -83,9 +92,9 @@ internal object TransitionValidation {
             }
         }
 
-        val keysBySlide = slides.associate { it.id to keyedNodes(it) }
+        val keysAt = shownSlides.map(::keyedNodes)
         for ((i, slide) in slides.withIndex()) {
-            val keyed = keysBySlide.getValue(slide.id)
+            val keyed = keyedNodes(slide)
             val seen = HashSet<String>()
             for ((key, node) in keyed) {
                 val addr = "${slide.id}/${node.id}/match"
@@ -101,15 +110,21 @@ internal object TransitionValidation {
                     )
                 }
             }
-            val prev = slides.getOrNull(i - 1)?.takeIf(::outgoingIsMagicMove)
-            val next = slides.getOrNull(i + 1)?.takeIf { outgoingIsMagicMove(slide) }
-            val neighbourKeys = listOfNotNull(prev, next).flatMap { s -> keysBySlide.getValue(s.id).map { it.first } }.toSet()
             for ((key, node) in keyed) {
-                if (key.isBlank() || key in neighbourKeys) continue
+                if (key.isBlank()) continue
+                // An override of a reprise can give the node another key there.
+                val places = placesOf(i, node.id).filter { p -> keysAt[p].any { it.first == key && it.second.id == node.id } }
+                val neighbours = places.flatMap { p ->
+                    listOfNotNull(
+                        (p - 1).takeIf { it >= 0 && outgoingIsMagicMove(slides[it]) },
+                        (p + 1).takeIf { it < slides.size && outgoingIsMagicMove(slides[p]) },
+                    )
+                }
+                if (neighbours.any { n -> keysAt[n].any { it.first == key } }) continue
                 issues += lintWarning(
                     "MATCH_KEY_UNPAIRED",
                     "${slide.id}/${node.id}/match",
-                    if (prev == null && next == null) {
+                    if (neighbours.isEmpty()) {
                         "Match key '$key' pairs nothing: no Magic Move transition enters or leaves '${slide.id}'."
                     } else {
                         "No node on the neighbouring Magic Move slide uses match key '$key', so '${node.id}' fades instead of travelling."
