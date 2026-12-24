@@ -5,6 +5,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowState
+import dev.bnorm.storyboard.easel.export.writeExportFile
 import dev.bnorm.storyboard.easel.internal.WindowStateSerializer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
@@ -14,11 +15,9 @@ import kotlinx.serialization.json.Json
 import java.io.IOException
 import java.nio.file.Path
 import java.nio.file.Paths
-import java.nio.file.StandardOpenOption.*
 import kotlin.io.path.createParentDirectories
 import kotlin.io.path.exists
 import kotlin.io.path.readText
-import kotlin.io.path.writeText
 
 /** First-run size of the Story window: 16:9, matching the stage. */
 val DefaultStoryWindowSize: DpSize = DpSize(1280.dp, 720.dp)
@@ -99,7 +98,9 @@ private fun LaunchedStateWriter(state: WindowState?, path: Path, format: StringF
             runInterruptible(Dispatchers.IO) {
                 path.createParentDirectories()
                 val text = format.encodeToString(WindowStateSerializer, state)
-                path.writeText(text, options = arrayOf(WRITE, CREATE, TRUNCATE_EXISTING))
+                // Replaces the file in one step. Emptying it first loses the bounds when the app stops
+                // before the write ends, and lets a save that a newer one cancelled mix with it.
+                writeExportFile(path, text.encodeToByteArray())
             }
             onWritten()
         } catch (e: IOException) {
