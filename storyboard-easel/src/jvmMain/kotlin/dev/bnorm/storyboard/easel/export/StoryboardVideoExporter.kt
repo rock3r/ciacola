@@ -53,7 +53,12 @@ private const val DEFAULT_FPS = 60
 private const val DEFAULT_BEAT_HOLD_MILLIS = 400L
 private const val MAX_LAYOUT_SETTLE_PASSES = 3
 private const val MAX_MEASUREMENT_FRAMES = 50_000
-private const val MAX_SEGMENT_FRAMES = 3_600
+
+/**
+ * The longest animation between two beats, in time of the video. It only stops an animation that never
+ * ends, so it is well above any real one, such as a five minute countdown.
+ */
+private const val MAX_SEGMENT_MINUTES = 10
 private const val ENCODER_EXIT_WAIT_SECONDS = 2L
 
 /**
@@ -319,8 +324,9 @@ class StoryboardVideoExporter(
                 }
                 var emittedCompletionFrame = false
                 try {
-                    var safetyFrames = 0
-                    while (!advanceJob.isCompleted && safetyFrames++ < MAX_SEGMENT_FRAMES) {
+                    val maxFrames = MAX_SEGMENT_MINUTES * 60L * fps
+                    var safetyFrames = 0L
+                    while (!advanceJob.isCompleted && safetyFrames++ < maxFrames) {
                         val image = scene.render(nextTimeNanos())
                         if (activeAnimatic.scrubSettling) {
                             // Play-time-0 settle frames are not presentable video frames; do not
@@ -336,7 +342,7 @@ class StoryboardVideoExporter(
                     }
                     sceneFailure.throwIfFailed()
                     if (!advanceJob.isCompleted) {
-                        throw IOException("Animation segment before beat $beatIdx did not settle within $MAX_SEGMENT_FRAMES frames")
+                        throw IOException("The animation before beat $beatIdx did not end within $MAX_SEGMENT_MINUTES minutes")
                     }
                 } finally {
                     advanceJob.cancel()
