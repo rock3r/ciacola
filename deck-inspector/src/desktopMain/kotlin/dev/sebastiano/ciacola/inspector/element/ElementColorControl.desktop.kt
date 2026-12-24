@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import dev.sebastiano.ciacola.document.ZoomNavigation
 import dev.sebastiano.ciacola.inspector.design.CheckerboardBackground
 import dev.sebastiano.ciacola.inspector.design.HsvChannelPickers
 import dev.sebastiano.ciacola.inspector.design.HsvColor
@@ -150,7 +151,7 @@ internal fun InspectorColorRow(
     val colors = JewelTheme.globalColors
     val doc = controller.store.document
     val themeSpec = DocumentThemeResolver.resolveThemeSpec(doc, controller.stageThemeName())
-    val slidePalette = controller.activeSlide()?.palette?.let { doc.palettes[it] }
+    val slidePalette = controller.activeSlide()?.let { ZoomNavigation.drawnPalette(it, doc) }
     val resolved = DocumentThemeResolver.resolveColor(currentValue, slidePalette, themeSpec)
     var open by remember(tagPrefix) { mutableStateOf(false) }
 

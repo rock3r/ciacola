@@ -71,6 +71,15 @@ object ZoomNavigation {
         )
     }
 
+    /**
+     * The palette that [slide] of [document] is drawn with, or `null` for the theme's own colours: a
+     * reprise without one takes its hub's, as [resolveReprise] does.
+     */
+    fun drawnPalette(slide: SlideSpec, document: DeckDocument): SlidePaletteSpec? {
+        val hub = slide.reprise?.let { id -> document.slides.firstOrNull { it.id == id } }?.takeIf { it.reprise == null }
+        return (slide.palette ?: hub?.palette)?.let { document.palettes[it] }
+    }
+
     private fun settle(raw: NodeSpec, beat: Int, overrides: Map<String, JsonObject>): NodeSpec? {
         // A loupe's enter and exit drive only its lens: what is under it stays on the slide.
         val lensGone = !JsonMergePatch.isNodePresentAtBeat(raw, beat)

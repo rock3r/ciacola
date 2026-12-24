@@ -42,8 +42,8 @@ object ThemeColorTokens {
             ?: document.themes.keys.firstOrNull()
         val theme = themeKey?.let { document.themes[it] }
         val palette = slideId
-            ?.let { id -> document.slides.firstOrNull { it.id == id }?.palette }
-            ?.let { document.palettes[it] }
+            ?.let { id -> document.slides.firstOrNull { it.id == id } }
+            ?.let { ZoomNavigation.drawnPalette(it, document) }
         val base = theme?.let(::baseColors) ?: DeckThemes.StageDarkColors
         return resolve(key(token), theme?.colors.orEmpty(), palette, base, depth = 0)
     }
