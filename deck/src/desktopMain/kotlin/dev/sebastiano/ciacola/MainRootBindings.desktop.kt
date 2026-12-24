@@ -9,6 +9,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import dev.bnorm.storyboard.easel.Animatic
 import dev.bnorm.storyboard.easel.EaselWindow
+import dev.sebastiano.ciacola.decks.DECKS_DIR_SYSTEM_PROPERTY
+import dev.sebastiano.ciacola.decks.DeckSource
+import dev.sebastiano.ciacola.decks.resolveDeckSource
+import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.inspector.StageInspectionRegistry
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintWindow
@@ -16,6 +20,8 @@ import dev.sebastiano.ciacola.presenter.PresenterController
 import dev.sebastiano.ciacola.presenter.PresenterWindow
 import dev.sebastiano.ciacola.review.ReviewStageCoordinator
 import dev.sebastiano.ciacola.review.SlideReviewWindow
+import dev.sebastiano.ciacola.studio.ActiveDeckSession
+import dev.sebastiano.ciacola.studio.StudioDeckSessionHolder
 import dev.sebastiano.ciacola.studio.StudioSurface
 import dev.sebastiano.ciacola.studio.StudioWorkspaceController
 import dev.sebastiano.ciacola.studio.followDeckUsability
@@ -24,6 +30,7 @@ import dev.sebastiano.ciacola.studio.studioCommandBindings
 import dev.sebastiano.ciacola.studio.studioStageBindings
 import dev.sebastiano.ciacola.studio.wireReviewAndWorkspaceCallbacks
 import dev.sebastiano.ciacola.ui.AuthoringTextInputFocusTracker
+import java.nio.file.Files
 import kotlinx.coroutines.CoroutineScope
 
 /**
@@ -140,3 +147,42 @@ internal fun BindStudioRootCallbacks(
 /** Whether [a] and [b] open the same deck: the same id and the same external file, if any. */
 internal fun isSameDeckTarget(a: DeckEntry, b: DeckEntry): Boolean =
     a.id == b.id && a.externalFilePath == b.externalFilePath
+
+/**
+ * Whether choosing [target] means the deck that is [open] now.
+ *
+ * Two entries can name one file: a catalog deck has no path of its own, and Open… gives the same file
+ * with a path. An open, writable deck holds the lock on its file. Opening that file a second time
+ * would find the lock taken by this same app, and show the deck read-only. When the open deck did not
+ * load or is read-only, the answer is false for another entry, so the user can try its file again.
+ */
+internal fun opensActiveDeck(
+    target: DeckEntry,
+    open: ActiveDeckSession,
+    decksDirProperty: String? = System.getProperty(DECKS_DIR_SYSTEM_PROPERTY),
+): Boolean {
+    if (isSameDeckTarget(target, open.entry)) return true
+    if (open.store.load != DeckLoadState.Loaded || open.store.isReadOnly) return false
+    val openFile = (open.source as? DeckSource.File)?.file ?: return false
+    val targetFile = (resolveDeckSource(target, decksDirProperty) as? DeckSource.File)?.file ?: return false
+    return runCatching { Files.isSameFile(openFile, targetFile) }.getOrDefault(openFile == targetFile)
+}
+
+/**
+ * Keeps the open deck when the user chooses it again, and returns true. A switch to another deck that
+ * is still loading then stops: its token gets old, and [stopSwitch] cancels it.
+ */
+internal fun keepOpenDeck(
+    target: DeckEntry,
+    sessions: StudioDeckSessionHolder,
+    isSwitching: Boolean,
+    decksDirProperty: String?,
+    stopSwitch: () -> Unit,
+): Boolean {
+    if (!opensActiveDeck(target, sessions.active, decksDirProperty)) return false
+    if (isSwitching) {
+        sessions.nextSwitchToken()
+        stopSwitch()
+    }
+    return true
+}

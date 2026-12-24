@@ -117,6 +117,13 @@ class DeckCliTest {
     }
 
     @Test
+    fun `gradle task name accepts the deck prefix without the first colon`() {
+        val invocation = resolve("deck:lintDeck", "-Pciacola.deck=foundation")
+        assertEquals(listOf("--lint", "--dir=$decksDir", "--deck=foundation"), invocation.args)
+        assertEquals(resolve(":deck:lintDeck", "-Pciacola.deck=foundation"), invocation)
+    }
+
+    @Test
     fun `format and verify always use the repository decks folder`() {
         assertEquals(listOf("--format", "--dir=$decksDir"), resolve("formatDecks").args)
         assertEquals(listOf("--verify", "--dir=$decksDir"), resolve("verify-canonical").args)

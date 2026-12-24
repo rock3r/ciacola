@@ -54,6 +54,7 @@ import dev.sebastiano.ciacola.review.SlideReviewWindow
 import dev.sebastiano.ciacola.review.rememberReviewStageCoordinator
 import dev.sebastiano.ciacola.review.rememberSlideReviewWindow
 import dev.sebastiano.ciacola.studio.ActiveDeckFileSyncEffect
+import dev.sebastiano.ciacola.studio.ActiveDeckSession
 import dev.sebastiano.ciacola.studio.CiacolaVisualSmokeWindow
 import dev.sebastiano.ciacola.studio.DebugFrameTimeRecorderEffect
 import dev.sebastiano.ciacola.studio.DeckSessionNavigationEffect
@@ -566,8 +567,18 @@ private fun ApplicationScope.CiacolaStudioApplication(
     SideEffect { studioWorkspace.pendingTextEdits.leavingProvider = leavingDeck }
     SideEffect { launch.safeExit.prepareToLeave = { prepareToLeaveDeck(studioWorkspace, elementController, presenterWindowHolder?.controller) } }
 
+    fun keepActiveDeck(target: DeckEntry, decksDirOverride: String?): Boolean = keepOpenDeck(
+        target = target,
+        sessions = sessions,
+        isSwitching = switchingToDeckId != null,
+        decksDirProperty = decksDirOverride ?: System.getProperty(DECKS_DIR_SYSTEM_PROPERTY),
+    ) {
+        switchJob?.cancel()
+        switchingToDeckId = null
+    }
+
     fun performSwitchToDeck(target: DeckEntry, decksDirOverride: String? = null) {
-        if (isSameDeckTarget(target, activeSession.entry) && switchingToDeckId == null) return
+        if (keepActiveDeck(target, decksDirOverride)) return
         if (target.id == switchingToDeckId && target.externalFilePath == null) return
         switchJob?.cancel()
         val token = sessions.nextSwitchToken()
@@ -576,6 +587,8 @@ private fun ApplicationScope.CiacolaStudioApplication(
         switchingToDeckId = target.id
         deckSwitchTimer.markRequested(activeSession.entry.id, target.id)
         switchJob = appScope.launch {
+            // The opened deck until Studio shows it. Its file lock is released on every other way out.
+            var unusedSession: ActiveDeckSession? = null
             try {
                 val nextSession = preOpenDeckSession(
                     entry = target,
@@ -583,21 +596,15 @@ private fun ApplicationScope.CiacolaStudioApplication(
                     loadToken = token,
                     decksDirProperty = decksDirOverride ?: System.getProperty(DECKS_DIR_SYSTEM_PROPERTY),
                 )
+                unusedSession = nextSession
                 deckSwitchTimer.markPreOpened()
-                if (!sessions.isLatestSwitchToken(token)) {
-                    runCatching { nextSession.fileSync?.close() }
-                    return@launch
-                }
+                if (!sessions.isLatestSwitchToken(token)) return@launch
                 prepareToLeaveDeck(studioWorkspace, elementController, presenterWindowHolder?.controller)
                 if (!flushOutgoingBeforeSwap(syncController, outgoingRevision, outgoingDirty)) {
-                    runCatching { nextSession.fileSync?.close() }
                     pendingCloseAction = { performSwitchToDeck(target, decksDirOverride) }
                     return@launch
                 }
-                if (!sessions.isLatestSwitchToken(token)) {
-                    runCatching { nextSession.fileSync?.close() }
-                    return@launch
-                }
+                if (!sessions.isLatestSwitchToken(token)) return@launch
                 elementController.selectNode(null)
                 timelineController.clearSelection()
                 keyboardController.exitInteractive()
@@ -605,6 +612,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
                 reviewStageCoordinator.dismissActivePopups()
                 presenterWindowHolder?.controller?.cancelEditingNotes()
                 sessions.switchTo(nextSession) { switchingToDeckId = null }
+                unusedSession = null
                 awaitNextDrawnFrame()
                 deckSwitchTimer.markFirstFrameDrawn()
             } catch (c: CancellationException) {
@@ -612,13 +620,14 @@ private fun ApplicationScope.CiacolaStudioApplication(
             } catch (t: Throwable) {
                 studioWorkspace.showDeckOpenFailed(target.title, t)
             } finally {
+                unusedSession?.fileSync?.let { sync -> runCatching { sync.close() } }
                 if (sessions.isLatestSwitchToken(token)) switchingToDeckId = null
             }
         }
     }
 
     fun requestSwitchToDeck(target: DeckEntry, decksDirOverride: String? = null) {
-        if (isSameDeckTarget(target, activeSession.entry) && switchingToDeckId == null) return
+        if (keepActiveDeck(target, decksDirOverride)) return
         if (target.id == switchingToDeckId && target.externalFilePath == null) return
         // Cancel uncommitted gestures and commit an open speaker-notes draft BEFORE flushing/closing.
         prepareToLeaveDeck(studioWorkspace, elementController, presenterWindowHolder?.controller)
@@ -645,6 +654,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
     fun requestOpenDeckFile() {
         val file = pickDeckJsonFile() ?: return
         val entry = externalDeckEntryFor(file) ?: return
+        if (keepActiveDeck(entry, decksDirOverride = null)) return
         sessionOpenedExternalDecks.removeAll { it.externalFilePath == entry.externalFilePath }
         sessionOpenedExternalDecks.add(entry)
         requestSwitchToDeck(entry)

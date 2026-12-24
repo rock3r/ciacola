@@ -30,6 +30,7 @@ import dev.sebastiano.ciacola.inspector.sync.DocumentSyncController
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -54,7 +55,8 @@ data class ActiveDeckSession(
 
 /**
  * Decodes and opens [entry] completely before returning so callers can swap UI state in a single
- * atomic Compose snapshot update. Releases the file lock if cancelled mid-open.
+ * atomic Compose snapshot update. Releases the file lock if cancelled before it returns, also when
+ * the deck was already open and only the way back to the caller was cancelled.
  */
 suspend fun preOpenDeckSession(
     entry: DeckEntry,
@@ -63,9 +65,12 @@ suspend fun preOpenDeckSession(
     decksDirProperty: String? = System.getProperty(DECKS_DIR_SYSTEM_PROPERTY),
 ): ActiveDeckSession {
     val startNanos = System.nanoTime()
+    val opened = AtomicReference<ActiveDeckSession?>(null)
     val session = try {
-        openDeckSession(entry, recoveryRootDir, loadToken, decksDirProperty)
+        openDeckSession(entry, recoveryRootDir, loadToken, decksDirProperty, onOpened = opened::set)
     } catch (c: CancellationException) {
+        // The session never reached the caller, so nobody else can release its file lock.
+        opened.get()?.fileSync?.let { sync -> runCatching { sync.close() } }
         throw c
     } catch (t: Throwable) {
         CiacolaLoggers.Deck.warn(
@@ -125,6 +130,7 @@ private suspend fun openDeckSession(
     recoveryRootDir: Path,
     loadToken: Int,
     decksDirProperty: String?,
+    onOpened: (ActiveDeckSession) -> Unit,
 ): ActiveDeckSession = withContext(Dispatchers.IO) {
     currentCoroutineContext().ensureActive()
     val source = resolveDeckSource(entry, decksDirProperty)
@@ -169,7 +175,7 @@ private suspend fun openDeckSession(
                 store = store,
                 fileSync = sync,
                 loadToken = loadToken,
-            )
+            ).also(onOpened)
         }
         is DeckSource.Resource -> {
             val store = openReadOnlyResourceDeckStore(entry)
