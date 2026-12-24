@@ -19,6 +19,7 @@ import dev.sebastiano.ciacola.document.SlidePaletteSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SurfaceSpec
 import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.document.explicitPosition
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.document.ResolvedTypographyStyle
 import dev.sebastiano.ciacola.theme.contrastRatio
@@ -114,6 +115,7 @@ internal object DocumentDeckLintLayout {
             inheritedApproxFlow: Boolean = false,
             assignedRect: Rect? = null,
             containers: List<TransformedContainer> = emptyList(),
+            defaultAlign: String? = null,
         ) {
             if (!isNodePresentAtBeat(rawNode, beat)) return
             val resolved = JsonMergePatch.resolveNodeAtBeat(rawNode, beat)
@@ -121,7 +123,7 @@ internal object DocumentDeckLintLayout {
             if (effectiveOpacity <= INVISIBLE_ALPHA_THRESHOLD) return
 
             val nodeHasEffect = inheritedEffect || hasActiveVisualEffectAtBeat(rawNode, beat)
-            val bounds = assignedRect ?: computeRectInStack(resolved, parentContentRect, themeSpec)
+            val bounds = assignedRect ?: computeRectInStack(resolved, parentContentRect, themeSpec, defaultAlign)
             val (surfaceColor, surfaceNonSolid, surfaceTransparent) = inspectNodeSurfaceFill(resolved, palette, themeSpec)
 
             val thisSolidChain = inheritedSolidChain && !surfaceNonSolid &&
@@ -164,6 +166,7 @@ internal object DocumentDeckLintLayout {
                             inheritedSolidChain = thisSolidChain,
                             inheritedApproxFlow = inheritedApproxFlow,
                             containers = childContainers,
+                            defaultAlign = resolved.stack!!.alignItems,
                         )
                     }
                 }
@@ -635,10 +638,16 @@ internal object DocumentDeckLintLayout {
         }
     }
 
+    /**
+     * Where the stage places [node] in a stack: at its frame's position, with a missing `x` or `y` as 0
+     * (see [explicitPosition]). Only a frame without both is aligned, with [defaultAlign] when the node
+     * has no `align` of its own.
+     */
     private fun computeRectInStack(
         node: NodeSpec,
         parentContentRect: Rect,
         themeSpec: DeckThemeSpec,
+        defaultAlign: String?,
     ): Rect {
         val f = node.frame
         val estimated = estimateIntrinsicSize(node, parentContentRect, themeSpec)
@@ -647,25 +656,27 @@ internal object DocumentDeckLintLayout {
         val offX = node.offset?.x?.toFloat() ?: 0f
         val offY = node.offset?.y?.toFloat() ?: 0f
 
-        val left = if (f?.x != null) {
-            parentContentRect.left + f.x!!.toFloat()
-        } else {
-            when (node.align?.lowercase()) {
-                "center", "topcenter", "bottomcenter" -> parentContentRect.left + (parentContentRect.width - w) / 2f
-                "topright", "centerright", "bottomright", "end" -> parentContentRect.right - w
-                else -> parentContentRect.left
-            }
-        }
-        val top = if (f?.y != null) {
-            parentContentRect.top + f.y!!.toFloat()
-        } else {
-            when (node.align?.lowercase()) {
-                "center", "centerleft", "centerright" -> parentContentRect.top + (parentContentRect.height - h) / 2f
-                "bottomleft", "bottomcenter", "bottomright", "bottom" -> parentContentRect.bottom - h
-                else -> parentContentRect.top
-            }
-        }
+        val position = f.explicitPosition
+        val (alignX, alignY) = boxAlignFractions(node.align ?: defaultAlign)
+        val left = parentContentRect.left + (position?.x?.toFloat() ?: ((parentContentRect.width - w) * alignX))
+        val top = parentContentRect.top + (position?.y?.toFloat() ?: ((parentContentRect.height - h) * alignY))
         return Rect(left + offX, top + offY, left + offX + w, top + offY + h)
+    }
+
+    /**
+     * How far along the free width and height a box alignment places a node: 0 is the start, 1 the end.
+     * The names are those that the renderer accepts (`parseBoxAlignment`); any other name is the top start.
+     */
+    private fun boxAlignFractions(align: String?): Pair<Float, Float> = when (align?.lowercase()) {
+        "topcenter", "top" -> 0.5f to 0f
+        "topend", "topright" -> 1f to 0f
+        "centerstart", "centerleft", "left", "start" -> 0f to 0.5f
+        "center" -> 0.5f to 0.5f
+        "centerend", "centerright", "right", "end" -> 1f to 0.5f
+        "bottomstart", "bottomleft" -> 0f to 1f
+        "bottomcenter", "bottom" -> 0.5f to 1f
+        "bottomend", "bottomright" -> 1f to 1f
+        else -> 0f to 0f
     }
 
     private fun layoutLinearContainer(
