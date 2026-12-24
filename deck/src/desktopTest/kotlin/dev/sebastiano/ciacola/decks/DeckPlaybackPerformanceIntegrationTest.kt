@@ -138,7 +138,7 @@ class DeckPlaybackPerformanceIntegrationTest {
                         "--lint",
                         "--deck=${deckFile.toAbsolutePath()}",
                         "--playback-check",
-                        "--frame-budget-ms=0.01",
+                        "--frame-budget-ms=0.0001",
                         "--insights=structure",
                         "--json",
                         "--fail-on=insight",
@@ -187,7 +187,7 @@ class DeckPlaybackPerformanceIntegrationTest {
                         "--lint",
                         "--deck=${deckFile.toAbsolutePath()}",
                         "--playback-check",
-                        "--frame-budget-ms=0.01",
+                        "--frame-budget-ms=0.0001",
                         "--insights=structure",
                         "--json",
                     ),
@@ -213,7 +213,7 @@ class DeckPlaybackPerformanceIntegrationTest {
             fun measuredThemes(vararg extra: String): Set<String?> {
                 val (_, out) = captureStdout {
                     DeckAgentCli.runCli(
-                        arrayOf("--lint", "--deck=${deckFile.toAbsolutePath()}", "--playback-check", "--frame-budget-ms=0.01", "--json", *extra),
+                        arrayOf("--lint", "--deck=${deckFile.toAbsolutePath()}", "--playback-check", "--frame-budget-ms=0.0001", "--json", *extra),
                     )
                 }
                 return json.parseToJsonElement(out).jsonObject["issues"]!!.jsonArray.map { it.jsonObject }
@@ -241,7 +241,7 @@ class DeckPlaybackPerformanceIntegrationTest {
                         "--lint",
                         "--deck=${deckFile.toAbsolutePath()}",
                         "--playback-check",
-                        "--frame-budget-ms=0.01",
+                        "--frame-budget-ms=0.0001",
                         "--insights=structure",
                         "--json",
                         *extra,
@@ -540,8 +540,9 @@ class DeckPlaybackPerformanceIntegrationTest {
             decksDir = null,
             ignoreStore = null,
             targetFps = 60,
-            // No frame is this fast, so every slide that is measured gives a finding.
-            frameBudgetMs = 0.01,
+            // 100 ns: no frame is this fast, so every slide that is measured gives a finding. This slide is
+            // almost empty, so a fast machine can draw it in about 0.01 ms.
+            frameBudgetMs = 0.0001,
             widthPx = 320,
             heightPx = 180,
             backend = PlaybackBackend.Raster,
