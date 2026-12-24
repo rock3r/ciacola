@@ -14,6 +14,7 @@ import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.LoupePayload
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ParticleEmitterSpec
 import dev.sebastiano.ciacola.document.ParticlesPayload
@@ -136,6 +137,28 @@ class ZoomRepriseSettledTest {
             h.seekSegment(h.crossFromStateIndex(1), 0.5f, rebuildScene = true)
             val arriving = trackSeen.filter { it.first == "hub-2" }
             assertTrue(arriving.isNotEmpty() && arriving.all { it.second == 1f }, "specimen tracks on the arriving reprise: $arriving")
+        }
+    }
+
+    @Test
+    fun `a reprise keeps what is under a loupe whose lens has left`() {
+        val loupe = NodeSpec(
+            id = "loupe",
+            opacity = 0.8,
+            loupe = LoupePayload(target = "under", children = listOf(box("under", 100.0, 100.0, "#22C55E"))),
+            builds = listOf(Build.Exit(beat = 1, effect = "dissolve")),
+        )
+        val deck = doc.copy(
+            slides = listOf(
+                SlideSpec(id = "hub", background = Fill.Solid("#0B0D12"), beats = listOf(BeatSpec(), BeatSpec()), nodes = listOf(loupe)),
+                SlideSpec(id = "hub-2", reprise = "hub"),
+            ),
+        )
+        DocumentStageHarness(deck, purpose = RenderPurpose.Still).use { h ->
+            val hubFrame = h.jumpAndSettle(Storyboard.Index(0, 1), settleFrames = 6)
+            val repriseFrame = h.jumpAndSettle(Storyboard.Index(1, 0), settleFrames = 6)
+            assertTrue(hubFrame.pixelRgba(130, 120)[1] > 120, "the hub draws the box under the loupe")
+            assertFramesEqual(hubFrame, repriseFrame, "the reprise looks like the hub at its last beat", tolerance = 8)
         }
     }
 }

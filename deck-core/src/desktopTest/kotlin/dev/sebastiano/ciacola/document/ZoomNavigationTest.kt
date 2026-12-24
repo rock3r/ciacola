@@ -216,4 +216,20 @@ class ZoomNavigationTest {
         )
         assertTrue("ZOOM_VIA_HIDDEN" in DeckDocumentCodec.validate(d).map { it.code })
     }
+
+    @Test
+    fun `a loupe whose lens has left keeps its children on the reprise`() {
+        fun hubWith(builds: List<Build>): NodeSpec {
+            val child = NodeSpec(id = "under", frame = FrameSpec(0.0, 0.0, 80.0, 40.0), shape = ShapePayload(geometry = ShapeGeometry.Rect))
+            val loupe = NodeSpec(id = "loupe", loupe = LoupePayload(target = "under", children = listOf(child)), builds = builds)
+            val hub = SlideSpec(id = "hub", beats = listOf(BeatSpec(), BeatSpec()), nodes = listOf(loupe))
+            val reprise = SlideSpec(id = "hub-2", reprise = "hub")
+            return ZoomNavigation.resolveReprise(reprise, listOf(hub, reprise).associateBy { it.id }).nodes.single()
+        }
+        val withLens = hubWith(emptyList())
+        assertEquals(NodeKind.Loupe, withLens.kind)
+        val withoutLens = hubWith(listOf(Build.Exit(beat = 1, effect = "melt")))
+        assertEquals(NodeKind.Stack, withoutLens.kind, "no lens")
+        assertEquals(withLens.children, withoutLens.children)
+    }
 }
