@@ -26,7 +26,14 @@ Vendoring pins an exact upstream commit, including changes not yet released, wit
   `src/commonMain/kotlin` and `src/jvmMain/kotlin` (Kotlin sources only, packages unchanged), plus
   `LICENSE` and `NOTICE` into both module directories. Not copied: the Android and other platform
   implementations, sample apps, tests, benchmarks and documentation site.
-- Upstream files are byte-identical to that commit. There are no local patches.
+- Upstream files are byte-identical to that commit, except for the local change below.
+
+## Local change
+
+`../compose-charts-core/src/main/kotlin/dev/c5inco/charts/core/Format.kt`: large numbers get a `T`
+suffix, then `e15`, `e18` and so on, and a value that rounds up to 1,000 takes the next suffix
+(`1B`, not `1,000M`). `update.sh` overwrites it: apply it again after an update, unless upstream has
+it by then. `ChartNumberFormatTest` in `deck-effects` fails without it.
 
 ## Local addition
 
