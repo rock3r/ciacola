@@ -10,6 +10,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
@@ -19,10 +20,15 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.ContainerPayload
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeliveryBy
+import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.Stagger
 import dev.sebastiano.ciacola.document.StaggerOrder
+import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -188,5 +194,44 @@ class PieceDeliveryStaggerTest {
         waitForIdle()
         assertTrue(controller.prose().stagger?.manual.orEmpty().isEmpty(), "Reset clears the manual offsets")
         assertEquals(25, controller.prose().stagger?.ms, "and keeps the stagger")
+    }
+
+    @Test
+    fun `only text offers fragment bars`() = runComposeUiTest {
+        val doc = TimelineFixtures.deck().let { doc ->
+            val list = NodeSpec(
+                id = "list",
+                frame = FrameSpec(0.0, 0.0, 400.0, 200.0),
+                stack = ContainerPayload(
+                    children = listOf("one", "two").map { NodeSpec(id = it, text = TextPayload(value = RichTextValue.Plain(it))) },
+                ),
+                builds = listOf(Build.Enter(beat = 1, effect = "rise", by = DeliveryBy.Child)),
+            )
+            doc.copy(slides = doc.slides.map { if (it.id == "s001") it.copy(nodes = it.nodes + list) else it })
+        }
+        val controller = TimelineFixtures.controller(doc)
+        controller.updatePresentedLocation("s001", sceneIndex = 0, beatIndex = 1)
+        val listTrack = controller.snapshot.trackRefsByTrackId.values
+            .filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
+            .single { it.nodeId == "list" }
+        controller.selectTrack(listTrack.trackId)
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(420.dp, 700.dp)) { DocumentTimelineMotionInspector(controller = controller) }
+            }
+        }
+        waitForIdle()
+        onNodeWithTag("ciacola-fragment-summary", useUnmergedTree = true).assertTextEquals("2 elements · together")
+        onNodeWithTag("ciacola-fragment-toggle-subrows", useUnmergedTree = true).assertDoesNotExist()
+        onNodeWithText("Text fragments", useUnmergedTree = true).assertDoesNotExist()
+        onNodeWithText("Pieces", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun `text delivered by word offers its fragment bars`() = runComposeUiTest {
+        val controller = showProse()
+        onNodeWithTag("ciacola-fragment-toggle-subrows", useUnmergedTree = true).performScrollTo().performClick()
+        waitForIdle()
+        assertEquals(controller.proseTrack().trackId, controller.expandedTextTrackId)
     }
 }

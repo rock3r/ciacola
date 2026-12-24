@@ -555,6 +555,8 @@ fun IntraTextFragmentStaggerEditor(
     val manualMap = controller.currentFragmentManualDelays(trackRef)
     val morphSpec = controller.currentTextMorphSpec(trackRef)
     val deliveryBuild = if (morphSpec == null) controller.pieceDeliveryBuild(trackRef) else null
+    // Containers, charts and tables have pieces too, but no bars of their own in the timeline.
+    val hasBars = controller.isExpandableTextTrack(trackRef)
     val summary = if (deliveryBuild != null) {
         deliverySummaryLabel(slots.size, BuildEffectEdits.byOf(deliveryBuild), pieceStaggerOf(deliveryBuild))
     } else {
@@ -562,7 +564,7 @@ fun IntraTextFragmentStaggerEditor(
     }
 
     Column(modifier = modifier.fillMaxWidth().testTag("ciacola-intra-text-stagger-editor")) {
-        InspectorSection(title = "Text fragments", testTag = "ciacola-animate-section-text-fragments") {
+        InspectorSection(title = if (hasBars || morphSpec != null) "Text fragments" else "Pieces", testTag = "ciacola-animate-section-text-fragments") {
             Text(
                 text = summary,
                 style = studioLabelStyle(),
@@ -601,13 +603,15 @@ fun IntraTextFragmentStaggerEditor(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val expanded = controller.expandedTextTrackId == trackRef.trackId
-                CompactTextButton(
-                    label = if (expanded) "Hide fragment bars" else "Show fragment bars",
-                    onClick = { controller.toggleExpandTextTrack(trackRef.trackId) },
-                    editsDeck = false,
-                    tag = "ciacola-fragment-toggle-subrows",
-                )
+                if (hasBars) {
+                    val expanded = controller.expandedTextTrackId == trackRef.trackId
+                    CompactTextButton(
+                        label = if (expanded) "Hide fragment bars" else "Show fragment bars",
+                        onClick = { controller.toggleExpandTextTrack(trackRef.trackId) },
+                        editsDeck = false,
+                        tag = "ciacola-fragment-toggle-subrows",
+                    )
+                }
                 if (manualMap.isNotEmpty()) {
                     CompactTextButton(
                         label = "Reset ${manualMap.size} manual",
