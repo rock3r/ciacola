@@ -401,12 +401,14 @@ internal fun DocumentTextSection(
         }
         GridPropertyField(controller, tracking, textTargets, Modifier.fillMaxWidth())
 
+        val mixedColor = mixed { resolveTextMetrics(it, deckTheme, themeSpec.typography).color ?: "foreground" }
         InspectorColorRow(
             label = "Color",
-            currentValue = metrics.color ?: "foreground",
+            currentValue = if (mixedColor) null else metrics.color ?: "foreground",
+            mixed = mixedColor,
             controller = controller,
             tagPrefix = "doc-text-color",
-            modified = modified("color") || (beat == 0 && textPayload.color != null),
+            modified = modified("color") || (beat == 0 && textTargets.any { it.resolved.text?.color != null }),
             onChanged = { value, inGesture ->
                 if (value == null) {
                     controller.applyPatchAtCurrentBeat("Reset text color", JsonMergePatch.nestedPatch(listOf("text", "color"), JsonNull))
