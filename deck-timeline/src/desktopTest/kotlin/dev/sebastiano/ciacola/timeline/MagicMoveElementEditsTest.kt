@@ -136,6 +136,18 @@ class MagicMoveElementEditsTest {
     }
 
     @Test
+    fun anArcKeepsItsPresetAndHeightWhenTheElementMovesAfterwards() {
+        for (preset in listOf(MagicMovePathPreset.ArcUp, MagicMovePathPreset.ArcDown)) {
+            val path = assertNotNull(MagicMovePathPresets.build(preset, 400.0, 0.0, 150))
+            assertEquals(MagicMovePathShape(preset, 150), magicMovePathShape(path, 400.0, 0.0))
+            assertEquals(MagicMovePathShape(preset, 150), magicMovePathShape(path, 600.0, 200.0), "The element moved later")
+        }
+        assertEquals(MagicMovePathPreset.Straight, magicMovePathShape(null, 600.0, 200.0).preset)
+        assertEquals(MagicMovePathPreset.Custom, magicMovePathShape("M 0 0 L 200 50 L 400 0", 600.0, 200.0).preset)
+        assertEquals(MagicMovePathPreset.Custom, magicMovePathShape("garbage", 600.0, 200.0).preset)
+    }
+
+    @Test
     fun pathsThePaneDidNotWriteReadAsCustom() {
         assertEquals(MagicMovePathPreset.Straight, MagicMovePathPresets.read(null, 400.0, 0.0).preset)
         assertEquals(MagicMovePathPreset.Custom, MagicMovePathPresets.read("M 0 0 L 200 50 L 400 0", 400.0, 0.0).preset)
