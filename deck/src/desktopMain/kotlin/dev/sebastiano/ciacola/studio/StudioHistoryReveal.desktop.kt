@@ -21,8 +21,9 @@ internal fun StudioWorkspaceController.currentHistoryTarget(): HistoryTarget = H
 /**
  * What an Undo or Redo from [before] to [after] should show, as Keynote and Figma do:
  * - the slide: the one the edit was made on ([target]) when the step changed it, else the first
- *   slide the step changed, else the edit's slide when only the slide order changed. A step that
- *   changed no slide (the theme) shows nothing new.
+ *   slide the step added, else the first it changed, else the edit's slide when only the slide order
+ *   changed. A slide that plays goes before one that is skipped. A step that changed no slide (the
+ *   theme) shows nothing new.
  * - the Build Step: the one the edit was made on, on that slide; else the first.
  * - the elements: those the step added or changed on that slide; when it only removed elements,
  *   those selected when the edit was made. Only elements that exist after the step count.
@@ -30,10 +31,11 @@ internal fun StudioWorkspaceController.currentHistoryTarget(): HistoryTarget = H
 internal fun historyReveal(target: HistoryTarget?, before: DeckDocument, after: DeckDocument): HistoryReveal? {
     val beforeSlides = before.slides.associateBy { it.id }
     val changed = after.slides.filter { beforeSlides[it.id] != it }
+    val addedFirst = changed.sortedBy { it.id in beforeSlides }
     val recorded = target?.slideId?.let { id -> after.slides.firstOrNull { it.id == id } }
     val slide = when {
         recorded != null && recorded in changed -> recorded
-        changed.isNotEmpty() -> changed.first()
+        changed.isNotEmpty() -> addedFirst.firstOrNull { !it.skipped } ?: addedFirst.first()
         before.slides.map { it.id } != after.slides.map { it.id } -> recorded
         else -> null
     } ?: return null
