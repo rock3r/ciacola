@@ -22,19 +22,26 @@ enum class BuildStart(val label: String) {
  * Reads and sets a build's [BuildStart] on top of steps (`beat`) and `after`.
  *
  * The slide's build order is step by step, then node order (depth first), then each node's own build
- * order; "previous" is the build just before in that order. Setting a start is one document edit:
+ * order, except that a build comes after the one its `after` names; "previous" is the build just before
+ * in that order. Setting a start is one document edit:
  * - **On click** opens a new step right after the build's own and moves the build there with every
  *   build after it in its step (its click group), as Keynote does. Later steps shift up through
  *   [DeckStructureEdits.insertBeat]. An `after` that would point across the new step boundary is
- *   cleared.
+ *   cleared. A node's manual delay (`stagger.manual`) goes with the build that it delays.
  * - **With previous** / **After previous** on a build that opens its step merges that step into the
  *   one before ([DeckStructureEdits.deleteBeat], which also merges notes and shifts later steps). After
  *   previous then sets `after` to the previous build: `node#id`, or `node` when it is that node's
  *   last build on the step, giving it a free `bN` id when it needs one. The merged step keeps the
  *   removed step's `autoAdvanceMs`, so the deck still leaves it the way it left the removed step.
  *
+ * Two builds that play together have no order of their own in the document, so the node order decides. When a
+ * build takes **With previous** and its node is earlier on the slide, it reads as **On click** afterwards, and
+ * the other build reads as **With previous**. Both still play on the same click. **On click** on the other build
+ * separates them again.
+ *
  * Exits and emphasis merged into step 0 play in the slide's entrance, timed like on any other step.
  * A change cannot join step 0: there it is part of the slide's resting state and never animates.
+ * Nothing can wait for a clip playback or particle simulation build, so **After previous** looks past them.
  *
  * A build that opens step N, where step N - 1 has `autoAdvanceMs`, plays by itself when presenting:
  * it reads as **After previous**, with that wait ([autoAdvanceWaitMs]). **On click** then clears step
@@ -45,7 +52,10 @@ object BuildStartEdits {
     /** One build in the slide's order. */
     data class Entry(val nodeId: String, val index: Int, val build: Build)
 
-    /** The slide's builds in order: by step, then node order (depth first), then build order. */
+    /**
+     * The slide's builds in order: by step, then node order (depth first), then build order. A build
+     * that waits for another one (`after`) comes behind it, also when its node is earlier on the slide.
+     */
     fun order(slide: SlideSpec): List<Entry> {
         val entries = ArrayList<Entry>()
         fun visit(nodes: List<NodeSpec>) {
@@ -55,7 +65,28 @@ object BuildStartEdits {
             }
         }
         visit(slide.nodes)
-        return entries.sortedBy { it.build.beat }
+        val sorted = entries.sortedBy { it.build.beat }
+        if (sorted.none { it.build.after != null }) return sorted
+        val nodes = allNodes(slide)
+        return sorted.groupBy { it.build.beat }.values.flatMap { behindWhatTheyWaitFor(it, nodes) }
+    }
+
+    /** [step], the builds of one step, with each build behind the ones it waits for. A cycle keeps its order. */
+    private fun behindWhatTheyWaitFor(step: List<Entry>, nodes: Map<String, NodeSpec>): List<Entry> {
+        if (step.none { it.build.after != null }) return step
+        val waiting = step.toMutableList()
+        val ordered = ArrayList<Entry>(step.size)
+        fun isReady(entry: Entry): Boolean {
+            val target = entry.build.after?.let { resolveAfter(nodes, it, entry.build.beat) }
+            return waiting.none { other ->
+                if (other.nodeId == entry.nodeId) other.index < entry.index else target == (other.nodeId to other.index)
+            }
+        }
+        while (waiting.isNotEmpty()) {
+            val next = waiting.indexOfFirst(::isReady).coerceAtLeast(0)
+            ordered += waiting.removeAt(next)
+        }
+        return ordered
     }
 
     fun startOf(slide: SlideSpec, nodeId: String, buildIndex: Int): BuildStart? {
@@ -124,7 +155,8 @@ object BuildStartEdits {
             add(BuildStart.OnClick)
             // Builds of one node on one step always play one after another, so "with" needs another node.
             if (prev != null && prev.nodeId != target.nodeId) add(BuildStart.WithPrevious)
-            if (prev != null || autoAdvanced) add(BuildStart.AfterPrevious)
+            val canWait = prev != null && waitedFor(order, i) != null
+            if (canWait || autoAdvanced || current == BuildStart.AfterPrevious) add(BuildStart.AfterPrevious)
         }
     }
 
@@ -150,7 +182,7 @@ object BuildStartEdits {
             return setStepAutoAdvance(document, slideId, target.build.beat - 1, null) to buildIndex
         }
         if ((if (auto != null) BuildStart.AfterPrevious else startAt(order, i)) == start) return document to buildIndex
-        val prev = order.getOrNull(i - 1)
+        val prev = if (start == BuildStart.AfterPrevious) waitedFor(order, i) else order.getOrNull(i - 1)
         return when (start) {
             BuildStart.OnClick -> splitOff(document, slide, order, i) to buildIndex
             BuildStart.WithPrevious, BuildStart.AfterPrevious -> {
@@ -215,6 +247,18 @@ object BuildStartEdits {
         }
     }
 
+    /**
+     * The build `order[i]` waits for as "After previous": the last one before it, on the step of the
+     * previous build, that can be waited for.
+     */
+    private fun waitedFor(order: List<Entry>, i: Int): Entry? {
+        val beat = order.getOrNull(i - 1)?.build?.beat ?: return null
+        return order.subList(0, i).lastOrNull { it.build.beat == beat && it.build.playsOnStep }
+    }
+
+    /** Clip playback and particle simulation builds have no start and end on the step's timeline. */
+    private val Build.playsOnStep: Boolean get() = this !is Build.Playback && this !is Build.Sim
+
     /** Moves `order[i]` and the builds after it on its step to a new step right after it. */
     private fun splitOff(document: DeckDocument, slide: SlideSpec, order: List<Entry>, i: Int): DeckDocument {
         val beat = order[i].build.beat
@@ -226,6 +270,19 @@ object BuildStartEdits {
             val ref = resolveAfter(nodes, build.after ?: return false, beat) ?: return false
             return (nodeId to index in moved) != (ref in moved)
         }
+        fun losesAfter(nodeId: String, index: Int, build: Build) = nodeId to index == target || crossesBoundary(nodeId, index, build)
+
+        // A manual delay is stored per node and step, and only delays the node's first build there. It
+        // leaves the step with that build. One that `after` kept from counting must not start to count.
+        val manual = slide.beats.getOrNull(beat)?.stagger?.manual.orEmpty()
+        val leaving = group.map { nodes.getValue(it.nodeId) }.distinctBy { it.id }.filter { node ->
+            val staying = node.builds.filterIndexed { idx, b -> node.id to idx !in moved && b.playsOnStep }
+            node.id in manual && !SegmentPlanner.hasBuildOn(node.copy(builds = staying), beat, slide.beats.lastIndex)
+        }.map { it.id }.toSet()
+        val arriving = manual.filterKeys { id ->
+            val first = group.firstOrNull { it.nodeId == id && it.build.playsOnStep }
+            id in leaving && first != null && (first.build.after == null || !losesAfter(id, first.index, first.build))
+        }
         // The new step ends where the split one did, so it takes over its auto-advance; the split step
         // now waits for the click.
         val inserted = DeckStructureEdits.insertBeat(document, slide.id, beat + 1).let { doc ->
@@ -233,14 +290,21 @@ object BuildStartEdits {
             setStepAutoAdvance(setStepAutoAdvance(doc, slide.id, beat + 1, auto), slide.id, beat, null)
         }
         return DeckStructureEdits.updateSlide(inserted, slide.id) { s ->
-            s.copy(nodes = s.nodes.map { n ->
+            val beats = s.beats.mapIndexed { index, spec ->
+                when {
+                    index == beat -> spec.withoutManualDelays(leaving)
+                    index == beat + 1 && arriving.isNotEmpty() -> spec.copy(stagger = Stagger(manual = arriving))
+                    else -> spec
+                }
+            }
+            s.copy(beats = beats, nodes = s.nodes.map { n ->
                 rewrite(n) { node ->
                     node.copy(builds = node.builds.mapIndexed { idx, b ->
                         val key = node.id to idx
                         // insertBeat shifted later steps; this build's original is at the same index.
                         val original = nodes.getValue(node.id).builds[idx]
                         var next = if (key in moved) b.withBeat(beat + 1) else b
-                        if (original.beat == beat && (key == target || crossesBoundary(node.id, idx, original))) next = next.withAfter(null)
+                        if (original.beat == beat && losesAfter(node.id, idx, original)) next = next.withAfter(null)
                         next
                     })
                 }
@@ -248,15 +312,15 @@ object BuildStartEdits {
         }
     }
 
-    /** The build an `after` on [beat] points at: `node#id`, or the node's last build on [beat]. */
+    /** The build an `after` on [beat] points at: `node#id`, or the node's last build on [beat] that can be waited for. */
     private fun resolveAfter(nodes: Map<String, NodeSpec>, after: String, beat: Int): Pair<String, Int>? {
         val nodeId = after.substringBefore('#')
         val builds = nodes[nodeId]?.builds ?: return null
         val index = if ('#' in after) {
             val id = after.substringAfter('#')
-            builds.indexOfFirst { it.id == id && it.beat == beat }
+            builds.indexOfFirst { it.id == id && it.beat == beat && it.playsOnStep }
         } else {
-            builds.indexOfLast { it.beat == beat }
+            builds.indexOfLast { it.beat == beat && it.playsOnStep }
         }
         return if (index >= 0) nodeId to index else null
     }

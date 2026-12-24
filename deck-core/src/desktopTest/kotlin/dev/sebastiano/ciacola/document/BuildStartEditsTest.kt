@@ -55,15 +55,126 @@ class BuildStartEditsTest {
 
     @Test
     fun `on click clears an after that would point across the new step`() {
-        // a waits for c; when b's click group (b, c) moves on, a would wait for a later step.
+        // b and c both wait for a; when b's click group (b, c) moves on, c would wait for an earlier step.
         val doc = BuildStartEdits.setStart(
-            deck(text("a", enter(1, after = "c")), text("b", enter(1)), text("c", enter(1)), text("d", enter(2))),
+            deck(text("a", enter(1)), text("b", enter(1, after = "a")), text("c", enter(1, after = "a")), text("d", enter(2))),
             "s", "b", 0, BuildStart.OnClick,
         )
         assertEquals(listOf(1, 2, 2, 3), doc.beats("a", "b", "c", "d"))
-        assertNull(doc.build("a").after)
-        assertEquals(emptyList(), DeckDocumentCodec.validate(doc).filter { it.code.startsWith("AFTER_") || it.code.startsWith("DANGLING") })
+        assertNull(doc.build("c").after)
+        assertEquals(emptyList(), afterIssues(doc))
     }
+
+    @Test
+    fun `on click takes along a build that waits for the moved one, wherever its node is`() {
+        // a waits for c, so the order on the step is b, c, a.
+        val doc = BuildStartEdits.setStart(
+            deck(text("a", enter(1, after = "c")), text("b", enter(1)), text("c", enter(1)), text("d", enter(2))),
+            "s", "c", 0, BuildStart.OnClick,
+        )
+        assertEquals(listOf(2, 1, 2, 3), doc.beats("a", "b", "c", "d"))
+        assertEquals("c", doc.build("a").after)
+        assertEquals(emptyList(), afterIssues(doc))
+    }
+
+    @Test
+    fun `after previous on a node that is earlier on the slide reads back and splits again`() {
+        val original = deck(text("back", enter(2)), text("front", enter(1)))
+        val doc = BuildStartEdits.setStart(original, "s", "back", 0, BuildStart.AfterPrevious)
+        assertEquals("front", doc.build("back").after)
+        assertEquals(200, startMs(doc, 1, "back"), "back plays when front ends")
+        assertEquals(BuildStart.AfterPrevious, BuildStartEdits.startOf(doc.slide(), "back", 0))
+        assertEquals(BuildStart.OnClick, BuildStartEdits.startOf(doc.slide(), "front", 0))
+        assertEquals(BuildStart.entries.toSet() - BuildStart.WithSlide, BuildStartEdits.available(doc.slide(), "back", 0))
+
+        val split = BuildStartEdits.setStart(doc, "s", "back", 0, BuildStart.OnClick)
+        assertEquals(listOf(1, 2), split.beats("front", "back"))
+        assertNull(split.build("back").after)
+    }
+
+    @Test
+    fun `with previous on a node that is earlier on the slide plays both on one click, and they separate again`() {
+        val waiting = deck(text("back", enter(1, after = "front")), text("front", enter(1)))
+        assertEquals(BuildStart.AfterPrevious, BuildStartEdits.startOf(waiting.slide(), "back", 0))
+
+        val together = BuildStartEdits.setStart(waiting, "s", "back", 0, BuildStart.WithPrevious)
+        assertNull(together.build("back").after)
+        assertEquals(startMs(together, 1, "front"), startMs(together, 1, "back"))
+        // Without a wait the node order decides which of the two is first.
+        assertEquals(BuildStart.OnClick, BuildStartEdits.startOf(together.slide(), "back", 0))
+        assertEquals(BuildStart.WithPrevious, BuildStartEdits.startOf(together.slide(), "front", 0))
+
+        val apart = BuildStartEdits.setStart(together, "s", "front", 0, BuildStart.OnClick)
+        assertEquals(listOf(1, 2), apart.beats("back", "front"))
+    }
+
+    @Test
+    fun `after previous never makes two builds wait for each other`() {
+        // back already waits for front, so front has nothing before it on the step.
+        val doc = deck(text("back", enter(1, after = "front")), text("front", enter(1)))
+        assertEquals(setOf(BuildStart.OnClick), BuildStartEdits.available(doc.slide(), "front", 0))
+        val edited = BuildStartEdits.setStart(doc, "s", "front", 0, BuildStart.AfterPrevious)
+        assertNull(edited.build("front").after)
+        assertEquals(emptyList(), afterIssues(edited))
+    }
+
+    @Test
+    fun `after previous looks past a clip playback build, which nothing can wait for`() {
+        val play = Build.Playback(beat = 1, action = PlaybackAction.Play)
+        val alone = deck(text("clip", play), text("caption", enter(2)))
+        assertEquals(setOf(BuildStart.OnClick, BuildStart.WithPrevious), BuildStartEdits.available(alone.slide(), "caption", 0))
+
+        val withTitle = deck(text("title", enter(1)), text("clip", play), text("caption", enter(2)))
+        val doc = BuildStartEdits.setStart(withTitle, "s", "caption", 0, BuildStart.AfterPrevious)
+        assertEquals("title", doc.build("caption").after)
+        assertEquals(200, startMs(doc, 1, "caption"))
+        assertEquals(emptyList(), afterIssues(doc))
+    }
+
+    @Test
+    fun `on click moves the manual delays of the builds that move`() {
+        val doc = BuildStartEdits.setStart(
+            deck(text("a", enter(1)), text("b", enter(1)), text("c", enter(1))).withManualDelays("a" to 50, "b" to 400, "c" to 150),
+            "s", "b", 0, BuildStart.OnClick,
+        )
+        assertEquals(mapOf("a" to 50), doc.slide().beats[1].stagger?.manual)
+        assertEquals(mapOf("b" to 400, "c" to 150), doc.slide().beats[2].stagger?.manual)
+        assertEquals(400, startMs(doc, 2, "b"))
+        assertEquals(150, startMs(doc, 2, "c"))
+    }
+
+    @Test
+    fun `on click leaves a manual delay with the node's first build on the step`() {
+        // The delay holds back b's enter; its pulse follows the enter and never had a delay.
+        val doc = BuildStartEdits.setStart(
+            deck(text("a", enter(1)), text("b", enter(1), Build.Emphasis(beat = 1, effect = "pulse"))).withManualDelays("b" to 400),
+            "s", "b", 1, BuildStart.OnClick,
+        )
+        assertEquals(listOf(1, 2), doc.slide().nodes.first { it.id == "b" }.builds.map { it.beat })
+        assertEquals(mapOf("b" to 400), doc.slide().beats[1].stagger?.manual)
+        assertNull(doc.slide().beats[2].stagger)
+        assertEquals(400, startMs(doc, 1, "b"))
+        assertEquals(0, startMs(doc, 2, "b"))
+    }
+
+    @Test
+    fun `on click drops a manual delay that an after kept from counting`() {
+        val doc = BuildStartEdits.setStart(deck().withManualDelays("b" to 400), "s", "b", 0, BuildStart.OnClick)
+        assertNull(doc.slide().beats[1].stagger)
+        assertEquals(0, startMs(doc, 2, "b"))
+    }
+
+    private fun DeckDocument.withManualDelays(vararg delays: Pair<String, Int>) = copy(
+        slides = slides.map { s ->
+            s.copy(beats = s.beats.mapIndexed { i, b -> if (i == 1) b.copy(stagger = Stagger(manual = mapOf(*delays))) else b })
+        },
+    )
+
+    private fun startMs(doc: DeckDocument, beat: Int, nodeId: String) =
+        SegmentPlanner.planSegment(doc, "s", beat).tracks.first { it.nodeId == nodeId }.startMs
+
+    private fun afterIssues(doc: DeckDocument) =
+        DeckDocumentCodec.validate(doc).filter { it.code.startsWith("AFTER_") || it.code.startsWith("DANGLING") }
 
     @Test
     fun `with previous merges the step into the one before, with its notes, and renumbers the later steps`() {
