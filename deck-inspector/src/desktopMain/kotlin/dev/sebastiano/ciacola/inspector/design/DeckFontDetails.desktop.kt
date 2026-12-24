@@ -57,7 +57,7 @@ data class DeckFontLicense(val name: String, val url: String) {
             }
         }
 
-        private val LICENSE_FILES = listOf("OFL.txt", "UFL.txt", "LICENSE.txt", "LICENSE")
+        internal val LICENSE_FILES = listOf("OFL.txt", "UFL.txt", "LICENSE.txt", "LICENSE")
     }
 }
 
