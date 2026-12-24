@@ -74,6 +74,38 @@ class MagicMoveUnmatchedTimingTest {
     }
 
     @Test
+    fun `the children of a container take no place in the stagger order`() {
+        val card = NodeSpec(
+            id = "card",
+            frame = FrameSpec(100.0, 100.0, 300.0, 300.0),
+            column = ContainerPayload(children = listOf("one", "two", "three").map { NodeSpec(id = it, shape = ShapePayload(geometry = ShapeGeometry.Rect)) }),
+        )
+        fun plan(from: List<NodeSpec>, to: List<NodeSpec>, stagger: Stagger) = SegmentPlanner.planTransition(
+            DeckDocument(
+                format = CURRENT_DECK_FORMAT_VERSION,
+                id = "nested-stagger",
+                slides = listOf(
+                    SlideSpec(id = "s64", transition = transition.copy(stagger = stagger), nodes = from),
+                    SlideSpec(id = "s65", nodes = to),
+                ),
+            ),
+            "s64",
+            "s65",
+        )
+        val withCard = listOf(card, box("after", 900.0))
+        for (stagger in listOf(Stagger(ms = 100), Stagger(totalMs = 100))) {
+            for ((kind, planned) in listOf(
+                TrackKind.TransitionEnter to plan(emptyList(), withCard, stagger),
+                TrackKind.TransitionExit to plan(withCard, emptyList(), stagger),
+            )) {
+                val start = planned.track("card", kind).startMs
+                assertEquals(start + 100, planned.track("after", kind).startMs, "$kind, $stagger")
+                for (child in listOf("one", "two", "three")) assertEquals(start, planned.track(child, kind).startMs, "$kind of $child")
+            }
+        }
+    }
+
+    @Test
     fun `own delay duration and curve replace the phase for that node only`() {
         val own = UnmatchedMotion(delayMs = 500, durationMs = 900, curve = Curve.EaseOut)
         val bare = plan(deck())

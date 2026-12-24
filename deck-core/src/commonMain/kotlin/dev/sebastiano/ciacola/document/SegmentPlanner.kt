@@ -251,7 +251,7 @@ object SegmentPlanner {
         val resolveCacheA = SegmentStaggerOrdering.BeatResolveCache()
         val resolveCacheB = SegmentStaggerOrdering.BeatResolveCache()
         val exitRanks = SegmentStaggerOrdering.computeGeometryRanks(
-            items = exitNodes.map { it.node.id to SegmentStaggerOrdering.computeDocumentSortKey(it, fromLastBeat, resolveCacheA) },
+            items = MagicMoveUnmatchedTiming.withOwnStagger(exitNodes).map { it.node.id to SegmentStaggerOrdering.computeDocumentSortKey(it, fromLastBeat, resolveCacheA) },
             stagger = stagger,
         )
         val toFlatNodes = SegmentStaggerOrdering.flattenSlideNodes(toSlide.nodes)
@@ -264,7 +264,7 @@ object SegmentPlanner {
             stagger = stagger,
         )
         val enterRanks = SegmentStaggerOrdering.computeGeometryRanks(
-            items = enterNodes.map { it.node.id to SegmentStaggerOrdering.computeDocumentSortKey(it, 0, resolveCacheB) },
+            items = MagicMoveUnmatchedTiming.withOwnStagger(enterNodes).map { it.node.id to SegmentStaggerOrdering.computeDocumentSortKey(it, 0, resolveCacheB) },
             stagger = stagger,
         )
 

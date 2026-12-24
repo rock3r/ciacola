@@ -82,6 +82,15 @@ object MagicMoveUnmatchedTiming {
     }
 
     /**
+     * The [entries] that take a place in the stagger order: all but those that a container in [entries]
+     * carries ([sideTracks]). Those move with it, so they must not hold up what comes after it.
+     */
+    internal fun withOwnStagger(entries: List<SegmentStaggerOrdering.FlatNodeEntry>): List<SegmentStaggerOrdering.FlatNodeEntry> {
+        val roots = entries.filter { it.ancestors.isEmpty() }.mapTo(HashSet()) { it.node.id }
+        return entries.filter { entry -> entry.ancestors.firstOrNull()?.id !in roots }
+    }
+
+    /**
      * The exit or enter tracks of one side's unmatched [entries], in order. A top-level object gets
      * [track] with its stagger offset ([staggerMsFor]). A descendant of an unmatched top-level
      * container is carried by it in playback, so its track is a copy of the container's (its delay,
