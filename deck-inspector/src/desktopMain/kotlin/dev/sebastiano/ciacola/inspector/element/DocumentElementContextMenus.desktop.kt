@@ -191,13 +191,22 @@ internal object DocumentElementAuthoringOps {
         return shifted.copy(frame = normalizedFrame)
     }
 
+    /**
+     * A command calls this once it knows that it can run, before it reads the document. The typed value
+     * then goes into a copy, and is an undo step of its own before the command's.
+     */
+    private fun saveTypedValues(controller: DocumentElementInspectorController) {
+        hostCallbacksFor(controller)?.onSaveTypedValues?.invoke()
+    }
+
     fun copySelectedNodes(
         controller: DocumentElementInspectorController,
         overrideTargetIds: Set<String>? = null,
     ): Boolean {
-        val slide = controller.activeSlide() ?: return false
         val targetSet = resolveTargetIds(controller, overrideTargetIds).toSet()
         if (targetSet.isEmpty()) return false
+        saveTypedValues(controller)
+        val slide = controller.activeSlide() ?: return false
         val inPaintOrder = ArrayList<NodeSpec>(targetSet.size)
         collectNodesInPaintOrder(slide.nodes, targetSet, inPaintOrder)
         val copied = inPaintOrder.map { normalizeNodeToStageCoordinates(controller, slide, it) }
@@ -282,6 +291,7 @@ internal object DocumentElementAuthoringOps {
         val slide = controller.activeSlide() ?: return false
         val targetIds = resolveTargetIds(controller, overrideTargetIds)
         if (targetIds.isEmpty()) return false
+        saveTypedValues(controller)
         val label = if (targetIds.size == 1) "Delete ${controller.displayNameOf(targetIds.first())}" else "Delete ${targetIds.size} elements"
         val ok = controller.applyMutation(label, useActiveGesture = false) { doc ->
             targetIds.fold(doc) { acc, id ->
@@ -301,6 +311,7 @@ internal object DocumentElementAuthoringOps {
         val slide = controller.activeSlide() ?: return false
         val targetIds = resolveTargetIds(controller, overrideTargetIds)
         if (targetIds.isEmpty()) return false
+        saveTypedValues(controller)
         var createdIds: List<String> = emptyList()
         val label = if (targetIds.size == 1) "Duplicate ${controller.displayNameOf(targetIds.first())}" else "Duplicate ${targetIds.size} elements"
         val ok = controller.applyMutation(label, useActiveGesture = false) { doc ->
@@ -421,6 +432,7 @@ internal object DocumentElementAuthoringOps {
         overrideTargetIds: Set<String>? = null,
     ): Boolean {
         if (!canBringSelectedNodesForward(controller, overrideTargetIds)) return false
+        saveTypedValues(controller)
         val slide = controller.activeSlide() ?: return false
         val targetSet = resolveTargetIds(controller, overrideTargetIds).toSet()
         return controller.applyMutation("Bring forward", useActiveGesture = false) { doc ->
@@ -434,6 +446,7 @@ internal object DocumentElementAuthoringOps {
         overrideTargetIds: Set<String>? = null,
     ): Boolean {
         if (!canSendSelectedNodesBackward(controller, overrideTargetIds)) return false
+        saveTypedValues(controller)
         val slide = controller.activeSlide() ?: return false
         val targetSet = resolveTargetIds(controller, overrideTargetIds).toSet()
         return controller.applyMutation("Send backward", useActiveGesture = false) { doc ->
@@ -447,6 +460,7 @@ internal object DocumentElementAuthoringOps {
         overrideTargetIds: Set<String>? = null,
     ): Boolean {
         if (!canBringSelectedNodesToFront(controller, overrideTargetIds)) return false
+        saveTypedValues(controller)
         val slide = controller.activeSlide() ?: return false
         val targetSet = resolveTargetIds(controller, overrideTargetIds).toSet()
         return controller.applyMutation("Bring to front", useActiveGesture = false) { doc ->
@@ -460,6 +474,7 @@ internal object DocumentElementAuthoringOps {
         overrideTargetIds: Set<String>? = null,
     ): Boolean {
         if (!canSendSelectedNodesToBack(controller, overrideTargetIds)) return false
+        saveTypedValues(controller)
         val slide = controller.activeSlide() ?: return false
         val targetSet = resolveTargetIds(controller, overrideTargetIds).toSet()
         return controller.applyMutation("Send to back", useActiveGesture = false) { doc ->

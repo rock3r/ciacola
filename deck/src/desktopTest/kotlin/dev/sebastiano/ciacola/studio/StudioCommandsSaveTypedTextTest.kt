@@ -24,6 +24,7 @@ import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
+import dev.sebastiano.ciacola.inspector.element.DocumentElementArrangeOps
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorUi
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
@@ -42,7 +43,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * Slide and Build Step commands run while a field still holds typed text: speaker notes wait for a
+ * Slide, Build Step and element commands run while a field still holds typed text: speaker notes wait for a
  * pause, and an inspector field waits for Enter or a lost focus. The text is saved first, to the slide
  * and step it was typed for, as its own undo step.
  */
@@ -85,6 +86,9 @@ class StudioCommandsSaveTypedTextTest {
 
     private fun StudioWorkspaceController.x(slide: Int): Double? =
         store.document.slides[slide].nodes.first().frame?.x
+
+    private fun StudioWorkspaceController.x(node: String): Double? =
+        store.document.slides.first().nodes.firstOrNull { it.id == node }?.frame?.x
 
     /** Types [text] in the notes of [step] on `s1`; the pause that saves them has not passed. */
     private fun ComposeUiTest.typeNotes(ws: StudioWorkspaceController, step: Int, text: String, above: @Composable () -> Unit = {}) {
@@ -131,6 +135,7 @@ class StudioCommandsSaveTypedTextTest {
         ws.elementController.selectNode("title")
         setContent {
             CompositionLocalProvider(LocalPendingTextEdits provides ws.pendingTextEdits) {
+                StudioWorkspaceSyncEffects(ws, activeSlideId = "s1", activeBeatIndex = 0)
                 CiacolaJewelTheme(isDark = true) {
                     Column(Modifier.then(rememberStudioShortcutHost().resolverRootModifier).size(380.dp, 1_400.dp)) {
                         DocumentElementInspectorUi(controller = ws.elementController, onCopyText = { true })
@@ -139,11 +144,12 @@ class StudioCommandsSaveTypedTextTest {
             }
         }
         waitForIdle()
+        val before = ws.x("title")
         val field = onNodeWithTag("ciacola-scrub-input-ciacola-doc-frame-x", useUnmergedTree = true)
         field.performClick()
         field.performTextReplacement(value)
         waitForIdle()
-        assertEquals(100.0, ws.x(0), "the typed value is not confirmed yet")
+        assertEquals(before, ws.x("title"), "the typed value is not confirmed yet")
     }
 
     @Test
@@ -263,5 +269,117 @@ class StudioCommandsSaveTypedTextTest {
         val ws = typeNotesThenSetStart(subtitleStep = 0, start = "onclick")
 
         assertEquals(listOf("First", null, "Typed", "Third"), ws.notes())
+    }
+
+    @Test
+    fun duplicateElementCopiesTheNumberJustTyped() = runComposeUiTest {
+        val ws = workspace()
+        typeX(ws, "321")
+
+        assertTrue(runCommand { DocumentElementArrangeOps.duplicateSelectedNodes(ws.elementController) })
+
+        val copy = assertNotNull(ws.elementController.selectedNodeId)
+        assertEquals(321.0 + 24.0, ws.x(copy), "the copy is offset from the typed value")
+        assertEquals(321.0, ws.x("title"))
+        assertEquals(listOf("Edit X", "Duplicate Hello"), ws.store.undoHistoryLabels())
+    }
+
+    @Test
+    fun undoOfDeleteElementBringsBackTheNumberJustTyped() = runComposeUiTest {
+        val ws = workspace()
+        typeX(ws, "321")
+
+        assertTrue(runCommand { DocumentElementArrangeOps.deleteSelectedNodes(ws.elementController) })
+        runCommand { ws.undo() }
+
+        assertEquals(321.0, ws.x("title"))
+    }
+
+    @Test
+    fun undoOfCutElementBringsBackTheNumberJustTyped() = runComposeUiTest {
+        val ws = workspace()
+        typeX(ws, "321")
+
+        assertTrue(runCommand { DocumentElementArrangeOps.cutSelectedNodes(ws.elementController) })
+        runCommand { ws.undo() }
+
+        assertEquals(321.0, ws.x("title"))
+    }
+
+    @Test
+    fun copyElementTakesTheNumberJustTyped() = runComposeUiTest {
+        val ws = workspace()
+        typeX(ws, "321")
+
+        assertTrue(runCommand { DocumentElementArrangeOps.copySelectedNodes(ws.elementController) })
+        assertTrue(runCommand { DocumentElementArrangeOps.pasteNodes(ws.elementController) })
+
+        val pasted = assertNotNull(ws.elementController.selectedNodeId)
+        assertEquals(321.0 + 24.0, ws.x(pasted), "the pasted element is offset from the typed value")
+    }
+
+    @Test
+    fun undoOfBringForwardKeepsTheNumberJustTyped() = undoOfALayerMoveKeepsTheTypedNumber(titleInFront = false) {
+        DocumentElementArrangeOps.bringSelectedNodesForward(it)
+    }
+
+    @Test
+    fun undoOfBringToFrontKeepsTheNumberJustTyped() = undoOfALayerMoveKeepsTheTypedNumber(titleInFront = false) {
+        DocumentElementArrangeOps.bringSelectedNodesToFront(it)
+    }
+
+    @Test
+    fun undoOfSendBackwardKeepsTheNumberJustTyped() = undoOfALayerMoveKeepsTheTypedNumber(titleInFront = true) {
+        DocumentElementArrangeOps.sendSelectedNodesBackward(it)
+    }
+
+    @Test
+    fun undoOfSendToBackKeepsTheNumberJustTyped() = undoOfALayerMoveKeepsTheTypedNumber(titleInFront = true) {
+        DocumentElementArrangeOps.sendSelectedNodesToBack(it)
+    }
+
+    /** The first undo takes back the layer move, not the number typed before it. */
+    private fun undoOfALayerMoveKeepsTheTypedNumber(
+        titleInFront: Boolean,
+        move: (DocumentElementInspectorController) -> Boolean,
+    ) = runComposeUiTest {
+        val slide = document.slides.first()
+        val title = slide.nodes.single()
+        val order = listOf(title, title.copy(id = "subtitle")).let { if (titleInFront) it.reversed() else it }
+        val ws = workspace(document.copy(slides = listOf(slide.copy(nodes = order))))
+        typeX(ws, "321")
+
+        assertTrue(runCommand { move(ws.elementController) })
+        assertEquals(order.reversed().map { it.id }, ws.store.document.slides.single().nodes.map { it.id })
+        runCommand { ws.undo() }
+
+        assertEquals(order.map { it.id }, ws.store.document.slides.single().nodes.map { it.id })
+        assertEquals(321.0, ws.x("title"))
+    }
+
+    @Test
+    fun aRefusedElementCommandDoesNotSaveTheTypedNumber() = runComposeUiTest {
+        val ws = workspace()
+        typeX(ws, "321")
+        val el = ws.elementController
+        val missing = setOf("gone")
+
+        // The only element has nothing to pass, and the others name an element that is not there.
+        val ran = runOnUiThread {
+            listOf(
+                DocumentElementArrangeOps.bringSelectedNodesForward(el),
+                DocumentElementArrangeOps.bringSelectedNodesToFront(el),
+                DocumentElementArrangeOps.sendSelectedNodesBackward(el),
+                DocumentElementArrangeOps.sendSelectedNodesToBack(el),
+                DocumentElementArrangeOps.copySelectedNodes(el, missing),
+                DocumentElementArrangeOps.cutSelectedNodes(el, missing),
+                DocumentElementArrangeOps.deleteSelectedNodes(el, missing),
+                DocumentElementArrangeOps.duplicateSelectedNodes(el, missing),
+            )
+        }
+
+        assertFalse(ran.any { it }, "every command is refused: $ran")
+        assertEquals(100.0, ws.x("title"))
+        assertEquals(emptyList(), ws.store.undoHistoryLabels())
     }
 }
