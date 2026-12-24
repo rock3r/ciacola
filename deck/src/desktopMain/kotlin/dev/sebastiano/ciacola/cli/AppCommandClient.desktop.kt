@@ -4,6 +4,8 @@ import dev.sebastiano.ciacola.decks.DeckCli
 import java.io.File
 import java.io.PrintStream
 import java.nio.file.Path
+import java.util.concurrent.LinkedBlockingQueue
+import kotlin.concurrent.thread
 import kotlin.system.exitProcess
 import kotlin.time.Duration
 import kotlin.time.TimeSource
@@ -220,7 +222,12 @@ object AppCommandClient {
         }
     }
 
-    /** Prints what the app sends for a command it accepted, until its exit code or a deadline. */
+    /**
+     * Prints what the app sends for a command it accepted, until its exit code or a deadline.
+     *
+     * Another thread reads the connection, so a slow reader of this output (a pager, a paused
+     * terminal) never looks like a stalled app, and the app never waits for that reader.
+     */
     private fun stream(
         connection: AppConnection,
         entry: AppCommandRegistryEntry,
@@ -228,19 +235,13 @@ object AppCommandClient {
         err: PrintStream,
         timeouts: AppTimeouts,
     ): Int {
-        val start = TimeSource.Monotonic.markNow()
+        val received = LinkedBlockingQueue<Received>()
+        thread(name = "ciacola-cli-reader", isDaemon = true) { receive(connection, timeouts) { received.add(it) } }
         while (true) {
-            val left = timeouts.total - start.elapsedNow()
-            if (left <= Duration.ZERO) return lost(err, entry, "did not finish within ${timeouts.total}")
-            connection.deadline(minOf(timeouts.idle, left))
-            val event = runCatching { connection.readEvent() }.getOrElse {
-                val reason = when {
-                    !connection.timedOut -> "sent something unexpected or broke the connection"
-                    start.elapsedNow() >= timeouts.total -> "did not finish within ${timeouts.total}"
-                    else -> "stopped answering for ${timeouts.idle}"
-                }
-                return lost(err, entry, reason)
-            } ?: return lost(err, entry, "closed the connection before the command finished")
+            val event = when (val next = received.take()) {
+                is Received.Lost -> return lost(err, entry, next.reason)
+                is Received.Event -> next.event
+            }
             when {
                 event.out != null -> if (event.newline) out.println(event.out) else out.print(event.out)
                 event.err != null -> if (event.newline) err.println(event.err) else err.print(event.err)
@@ -250,8 +251,35 @@ object AppCommandClient {
                     )
                     return event.exit
                 }
-                // A heartbeat (alive) only resets the deadline.
             }
+        }
+    }
+
+    /** What [receive] hands over. The last one is an event with the exit code, or [Lost]. */
+    private sealed interface Received {
+        class Event(val event: AppCommandEvent) : Received
+
+        class Lost(val reason: String) : Received
+    }
+
+    /** Reads the app's events and hands them to [send], until the exit code, a deadline or a broken connection. */
+    private fun receive(connection: AppConnection, timeouts: AppTimeouts, send: (Received) -> Unit) {
+        val start = TimeSource.Monotonic.markNow()
+        while (true) {
+            val left = timeouts.total - start.elapsedNow()
+            if (left <= Duration.ZERO) return send(Received.Lost("did not finish within ${timeouts.total}"))
+            connection.deadline(minOf(timeouts.idle, left))
+            val event = runCatching { connection.readEvent() }.getOrElse {
+                val reason = when {
+                    !connection.timedOut -> "sent something unexpected or broke the connection"
+                    start.elapsedNow() >= timeouts.total -> "did not finish within ${timeouts.total}"
+                    else -> "stopped answering for ${timeouts.idle}"
+                }
+                return send(Received.Lost(reason))
+            } ?: return send(Received.Lost("closed the connection before the command finished"))
+            // A heartbeat (alive) only resets the deadline.
+            if (event.alive != true) send(Received.Event(event))
+            if (event.exit != null) return
         }
     }
 

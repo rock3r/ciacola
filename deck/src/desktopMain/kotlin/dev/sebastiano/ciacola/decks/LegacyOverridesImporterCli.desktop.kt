@@ -48,6 +48,10 @@ internal object LegacyOverridesImporterCli {
             ?.filter { deckFilter == null || it.name.removeSuffix(".deck.json") == deckFilter }
             ?.sortedBy { it.name }
             .orEmpty()
+        if (deckFiles.isEmpty() && deckFilter != null) {
+            System.err.println("No deck '$deckFilter' in ${decksDir.absolutePath}; nothing was imported.")
+            return 1
+        }
         if (deckFiles.isEmpty()) {
             println("No matching *.deck.json files found in ${decksDir.absolutePath}.")
             return 0

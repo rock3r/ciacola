@@ -20,8 +20,17 @@ internal fun AppCommandServerEffect(deckFilePath: String?, presenting: Boolean, 
     if (server == null) return
     val deckPath = remember(deckFilePath) { deckFilePath?.let(::canonicalDeckPath) }
     LaunchedEffect(server, store, deckPath, presenting) {
-        snapshotFlow { store.sync !is SyncState.Saved }.collect { unsaved ->
+        snapshotFlow { hasUnsavedChanges(store) }.collect { unsaved ->
             server.state = AppCommandAppState(deckPath = deckPath, presenting = presenting, unsavedChanges = unsaved)
         }
     }
+}
+
+/**
+ * Whether [store] holds changes that its file does not have. A read-only deck, such as one that
+ * another Studio has locked, usually has none: there is nothing to save or undo in it.
+ */
+internal fun hasUnsavedChanges(store: DeckDocumentStore): Boolean = when (store.sync) {
+    SyncState.Saved, is SyncState.ReadOnly -> store.isDirty
+    else -> true
 }
