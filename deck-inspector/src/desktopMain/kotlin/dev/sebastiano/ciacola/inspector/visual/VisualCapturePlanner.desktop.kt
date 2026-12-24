@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.inspector.visual
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.SegmentPlanner
+import dev.sebastiano.ciacola.document.ZoomNavigation
 import dev.sebastiano.ciacola.document.render.resolveDeckTheme
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 
@@ -53,13 +54,15 @@ object VisualCapturePlanner {
     ): LinkedHashMap<SlideStillKey, VisualCaptureTarget> {
         val out = LinkedHashMap<SlideStillKey, VisualCaptureTarget>()
         val tag = "$RENDERER_TAG|${request.width}x${request.height}|${request.beats.name}"
+        // A return slide draws its hub's elements, so its still changes when the hub does.
+        val drawn = ZoomNavigation.resolveReprises(document)
         var sceneIndex = 0
         document.slides.forEachIndexed { docIndex, slide ->
             if (slide.skipped) return@forEachIndexed
-            val fingerprints = assetFingerprints(document, docIndex)
+            val fingerprints = assetFingerprints(drawn, docIndex)
             for (theme in request.themeNames.distinct()) {
                 val hash = SegmentPlanner.slideLintCacheKey(
-                    document = document,
+                    document = drawn,
                     slideIndex = docIndex,
                     themeName = theme,
                     specimens = specimens,

@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.inspector.lint
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.SegmentPlanner
+import dev.sebastiano.ciacola.document.ZoomNavigation
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.inspector.insights.InsightsConfig
 import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreStore
@@ -190,14 +191,16 @@ internal fun visualInsightContentFingerprint(
     val pos = order.indexOfFirst { it.value.id == issue.slideId }
     if (pos < 0) return null
     val positions = if (issue.code == VisualCritiqueCheckIds.PACING) listOf(pos - 1, pos, pos + 1) else listOf(pos)
+    // A return slide draws its hub's elements, so a finding on it is outdated when the hub changes.
+    val drawn = ZoomNavigation.resolveReprises(document)
     val keys = positions.map { p ->
         val entry = order.getOrNull(p) ?: return null
         "${entry.value.id}=" + SegmentPlanner.slideLintCacheKey(
-            document = document,
+            document = drawn,
             slideIndex = entry.index,
             themeName = themeName,
             specimens = specimens,
-            assetFingerprints = assetFingerprints(document, entry.index),
+            assetFingerprints = assetFingerprints(drawn, entry.index),
         )
     }
     return "visual:" + keys.joinToString("|")

@@ -93,6 +93,19 @@ class SlideStillCaptureTest {
     private val darkOnly = VisualCaptureRequest(themeNames = listOf("dark"))
 
     @Test
+    fun `an edit on a hub slide changes the still of its return slide`() {
+        fun hashes(hubText: String) = VisualCapturePlanner.computeContentHashes(
+            deck(slide("hub", hubText), slide("a", "A"), slide("b", "B"), slide("c", "C"), SlideSpec(id = "back", reprise = "hub")),
+            darkOnly,
+        ).entries.associate { (key, target) -> key.slideId to target.contentHash }
+
+        val before = hashes("Agenda")
+        val after = hashes("Plan")
+        assertNotEquals(before["back"], after["back"], "the return slide shows the new text")
+        assertEquals(before["b"], after["b"], "a slide that is not next to either keeps its still")
+    }
+
+    @Test
     fun firstRunCapturesEverySlideAndSecondRunCapturesNothing() = runBlocking {
         val store = tempStore()
         val renderer = FakeRendererFactory()
