@@ -22,11 +22,11 @@ internal fun Stagger.remapNodeIds(idMap: Map<String, String>): Stagger =
     if (manual.keys.none { it in idMap }) this else copy(manual = manual.mapKeys { (key, _) -> idMap[key] ?: key })
 
 /** This beat without the manual stagger delays of [nodeIds]; a stagger with nothing left goes too. */
-internal fun BeatSpec.withoutManualDelays(nodeIds: Set<String>): BeatSpec {
-    val current = stagger ?: return this
-    if (current.manual.keys.none { it in nodeIds }) return this
-    return copy(stagger = current.copy(manual = current.manual - nodeIds).takeIf { it != Stagger() })
-}
+internal fun BeatSpec.withoutManualDelays(nodeIds: Set<String>): BeatSpec =
+    if (stagger == null || stagger.manual.keys.none { it in nodeIds }) this else copy(stagger = stagger.without(nodeIds))
+
+/** This stagger without the manual delays of [nodeIds], or `null` when nothing is left of it. */
+internal fun Stagger.without(nodeIds: Set<String>): Stagger? = copy(manual = manual - nodeIds).takeIf { it != Stagger() }
 
 /**
  * The `manual` delays of a build delivered `by: child`, which are keyed by child id. Other

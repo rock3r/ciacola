@@ -68,11 +68,9 @@ object NodeKeyEdits {
         val owner = document.slides.firstOrNull { it.id == slideId } ?: return document
         if (oldId !in allIds(owner.nodes)) return document
 
-        // The slides that show these nodes: this one and every reprise of it.
-        val showing = buildSet {
-            add(slideId)
-            document.slides.filter { it.reprise == slideId }.forEach { add(it.id) }
-        }
+        val around = ShowingSlides(document, slideId)
+        val showing = around.showing
+        val leadingInto = around.leadingInto
         val slidesById = document.slides.associateBy { it.id }
         fun shownNodes(slide: SlideSpec?): List<NodeSpec> =
             if (slide == null) emptyList() else flatten(ZoomNavigation.resolveReprise(slide, slidesById).nodes)
@@ -80,21 +78,6 @@ object NodeKeyEdits {
         // lose it (ids are unique on a slide), any other slide keeps what it shows.
         fun stillHasOld(slide: SlideSpec?): Boolean =
             slide != null && slide.id !in showing && shownNodes(slide).any { it.id == oldId }
-        // A transition's keys can name elements on the slide it leaves and on the slide it enters: its
-        // `text` keys and its moving pairs' stagger keys name the arriving node (SegmentPlanner looks them
-        // up by the destination's id), its exit stagger keys the leaving nodes. So for each slide: the
-        // next slide, and which slides lead into a showing slide. A skipped slide leads to the slide it would
-        // lead to if it played again, so its transition is still right when the author stops skipping it.
-        val nextOf = HashMap<String, SlideSpec>()
-        val leadingInto = HashSet<String>()
-        var playsNext: SlideSpec? = null
-        for (slide in document.slides.asReversed()) {
-            playsNext?.let {
-                nextOf[slide.id] = it
-                if (it.id in showing) leadingInto += slide.id
-            }
-            if (!slide.skipped) playsNext = slide
-        }
 
         val slides = document.slides.map { slide ->
             var s = slide
@@ -116,7 +99,7 @@ object NodeKeyEdits {
             if (transition != null && (s.id in showing || s.id in leadingInto)) {
                 // The transition's stagger keys cover both slides: an element that still has the old id on
                 // either side (an exiting `old` while the arriving one was renamed) keeps its delay.
-                val next = nextOf[s.id]
+                val next = around.next(s.id)
                 val staggerOldStillUsed = stillHasOld(slide) || stillHasOld(next)
                 var t = transition.copy(stagger = transition.stagger?.followRename(oldId, newId, staggerOldStillUsed))
                 if (s.id in showing && t.type == TransitionType.Zoom && !ZoomNavigation.isZoomOut(t) && t.via == oldId) {
