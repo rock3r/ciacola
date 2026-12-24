@@ -6,8 +6,6 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.sp
 import dev.bnorm.storyboard.text.magic.MagicTextDiff
@@ -64,7 +62,25 @@ data class SizeMorphAsset(
     val additiveLayerBounds: SkiaRect? = null,
     /** Coverage tables that match the vector frames' ink to the text at rest (#56), shared by the plan. */
     val coverageRemap: VectorCoverageRemap? = null,
-)
+    /** Letter spacing of the `from` text at both ends of the move; null when the text is not tracked. */
+    val fromSpacing: SizeMorphSpacing? = null,
+    /** As [fromSpacing], for the `to` text. Null also when the move has no `to` layout. */
+    val toSpacing: SizeMorphSpacing? = null,
+) {
+    /**
+     * How far the letter spacing in the large layout is from its start (0) to its end (1), at eased
+     * progress [t] and horizontal scale [scaleX].
+     *
+     * It is not [t] itself: the scale changes too, and the product of the two would make the glyphs
+     * speed up and slow down. This value moves every glyph on screen in a straight line.
+     */
+    internal fun spacingBlendAt(t: Float, scaleX: Float): Float = when {
+        fromSpacing == null || t == 0f -> 0f
+        t == 1f -> 1f
+        // A curve that overshoots a lot can bring the scale close to zero.
+        else -> (t * toScaleX / scaleX).coerceIn(-4f, 5f)
+    }
+}
 
 /**
  * One owned drawable group inside a [MorphPlanV2]. Every source and target piece belongs to
@@ -438,14 +454,27 @@ internal object JointGroupingPlanner {
             fromPiece.dominantFontSizeSp,
             largeSp,
         )
-        val fromLargeLayout = measurer.measure(
-            text = fromSub,
-            style = fromLargeStyle,
-            overflow = TextOverflow.Visible,
-            softWrap = false,
-            maxLines = 1,
-            constraints = Constraints(maxWidth = Int.MAX_VALUE),
+        val toLargeStyle = toPartition.effectiveStyle.copy(
+            fontSize = largeSp.sp,
+            lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified,
+            textAlign = TextAlign.Start,
+            textDirection = if (toPiece.isRtl) TextDirection.Rtl else TextDirection.Ltr,
+            lineHeightStyle = LineHeightStyle.Default,
         )
+        val toSub = scaleSpanFontSizesTo(
+            toPartition.wholeText.subSequence(toPiece.start, toPiece.end),
+            toPiece.dominantFontSizeSp,
+            largeSp,
+        )
+        // The scale shrinks the letter spacing too, so each end has its own spacing at the large size.
+        val slices = spacingSlices(
+            length = fromSub.length,
+            from = SpacingEndpoint(fromSub, fromLargeStyle, largeSp, largeSp / fromPiece.dominantFontSizeSp.coerceAtLeast(0.1f)),
+            to = SpacingEndpoint(toSub, toLargeStyle, largeSp, largeSp / toPiece.dominantFontSizeSp.coerceAtLeast(0.1f)),
+        )
+        val fromLarge = layOutLargeText(fromSub, fromLargeStyle, fromPiece.isRtl, slices, measurer, density, fontResolver)
+        val fromLargeLayout = fromLarge.layout
+        val fromVectorRuns = fromLarge.runs
         val fromTypeface = SkiaTypefaceCache.resolve(
             fontFamily = fromPiece.dominantFontFamily,
             weight = fromPiece.dominantFontWeight,
@@ -461,14 +490,6 @@ internal object JointGroupingPlanner {
 
         val nomFromScale = (fromPiece.dominantFontSizeSp / largeSp).coerceAtLeast(1e-4f)
         val nomToScale = (toPiece.dominantFontSizeSp / largeSp).coerceAtLeast(1e-4f)
-        val fromVectorRuns = VectorGlyphOutlineBuilder.buildRuns(
-            text = fromSub,
-            baseStyle = fromLargeStyle,
-            largeLayout = fromLargeLayout,
-            isRtl = fromPiece.isRtl,
-            density = density,
-            fontResolver = fontResolver,
-        )
         val fromFracX = fromPiece.originX - floor(fromPiece.originX)
         val fromFracY = fromPiece.originY - floor(fromPiece.originY)
         val fromFracBaseY = fromPiece.paintedBaselineY - floor(fromPiece.paintedBaselineY)
@@ -505,12 +526,13 @@ internal object JointGroupingPlanner {
             val fromVecAtToScale = if (fromVectorRuns != null) {
                 PieceInkBounds.measureVectorRunsSubpixelInkBox(
                     runs = fromVectorRuns,
-                    layoutWidth = fromLargeLayout.size.width,
-                    layoutHeight = fromLargeLayout.size.height,
+                    layoutWidth = fromLarge.endLayout.size.width,
+                    layoutHeight = fromLarge.endLayout.size.height,
                     baselinePx = fromLargeBaseline,
                     scale = nomToScale,
                     fracX = toFracX,
                     fracBaselineY = toFracBaseY,
+                    blend = 1f,
                 )
             } else {
                 null
@@ -523,7 +545,7 @@ internal object JointGroupingPlanner {
             )
             coverage?.run {
                 sampleFrom(fromSmallBox, fromVectorRuns, fromLargeLayout, fromLargeBaseline, fitFromSx, fitFromSy, fromFracX, fromFracBaseY)
-                sampleTo(toSmallBox, fromVectorRuns, fromLargeLayout, fromLargeBaseline, fitToSx, fitToSy, toFracX, toFracBaseY)
+                sampleTo(toSmallBox, fromVectorRuns, fromLarge.endLayout, fromLargeBaseline, fitToSx, fitToSy, toFracX, toFracBaseY)
                 commitTo(coverageRemap)
             }
             return SizeMorphAsset(
@@ -543,29 +565,13 @@ internal object JointGroupingPlanner {
                 fromScaleY = fitFromSy,
                 toScaleY = fitToSy,
                 additiveLayerBounds = null,
+                fromSpacing = fromLarge.spacing,
             )
         }
 
-        val toLargeStyle = toPartition.effectiveStyle.copy(
-            fontSize = largeSp.sp,
-            lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified,
-            textAlign = TextAlign.Start,
-            textDirection = if (toPiece.isRtl) TextDirection.Rtl else TextDirection.Ltr,
-            lineHeightStyle = LineHeightStyle.Default,
-        )
-        val toSub = scaleSpanFontSizesTo(
-            toPartition.wholeText.subSequence(toPiece.start, toPiece.end),
-            toPiece.dominantFontSizeSp,
-            largeSp,
-        )
-        val toLargeLayout = measurer.measure(
-            text = toSub,
-            style = toLargeStyle,
-            overflow = TextOverflow.Visible,
-            softWrap = false,
-            maxLines = 1,
-            constraints = Constraints(maxWidth = Int.MAX_VALUE),
-        )
+        val toLarge = layOutLargeText(toSub, toLargeStyle, toPiece.isRtl, slices, measurer, density, fontResolver)
+        val toLargeLayout = toLarge.layout
+        val toVectorRuns = toLarge.runs
         val toTypeface = SkiaTypefaceCache.resolve(
             fontFamily = toPiece.dominantFontFamily,
             weight = toPiece.dominantFontWeight,
@@ -578,23 +584,16 @@ internal object JointGroupingPlanner {
         } else {
             toLargeLayout.firstBaseline
         }
-        val toVectorRuns = VectorGlyphOutlineBuilder.buildRuns(
-            text = toSub,
-            baseStyle = toLargeStyle,
-            largeLayout = toLargeLayout,
-            isRtl = toPiece.isRtl,
-            density = density,
-            fontResolver = fontResolver,
-        )
         val toVecAtToScale = if (toVectorRuns != null) {
             PieceInkBounds.measureVectorRunsSubpixelInkBox(
                 runs = toVectorRuns,
-                layoutWidth = toLargeLayout.size.width,
-                layoutHeight = toLargeLayout.size.height,
+                layoutWidth = toLarge.endLayout.size.width,
+                layoutHeight = toLarge.endLayout.size.height,
                 baselinePx = toLargeBaseline,
                 scale = nomToScale,
                 fracX = toFracX,
                 fracBaselineY = toFracBaseY,
+                blend = 1f,
             )
         } else {
             null
@@ -607,18 +606,21 @@ internal object JointGroupingPlanner {
         )
         coverage?.run {
             sampleFrom(fromSmallBox, fromVectorRuns, fromLargeLayout, fromLargeBaseline, fitFromSx, fitFromSy, fromFracX, fromFracBaseY)
-            sampleTo(toSmallBox, toVectorRuns, toLargeLayout, toLargeBaseline, fitToSx, fitToSy, toFracX, toFracBaseY)
+            sampleTo(toSmallBox, toVectorRuns, toLarge.endLayout, toLargeBaseline, fitToSx, fitToSy, toFracX, toFracBaseY)
             commitTo(coverageRemap)
         }
 
         val pad = ceil(largePx * 0.4f).toInt().coerceIn(32, 256)
-        val fromBounds = PieceInkBounds.measureSingleLayoutInkBounds(fromLargeLayout, pad)
-        val toBounds = PieceInkBounds.measureSingleLayoutInkBounds(toLargeLayout, pad)
+        // The spacing between the two ends is never wider than the wider end.
         val sizeAdditiveBounds = PieceInkBounds.unionShifted(
-            listOf(
-                Triple(fromBounds, 0f, -fromLargeBaseline),
-                Triple(toBounds, 0f, -toLargeBaseline),
-            ),
+            buildList {
+                for (layout in listOf(fromLargeLayout, fromLarge.endLayout).distinct()) {
+                    add(Triple(PieceInkBounds.measureSingleLayoutInkBounds(layout, pad), 0f, -fromLargeBaseline))
+                }
+                for (layout in listOf(toLargeLayout, toLarge.endLayout).distinct()) {
+                    add(Triple(PieceInkBounds.measureSingleLayoutInkBounds(layout, pad), 0f, -toLargeBaseline))
+                }
+            },
         )
 
         return SizeMorphAsset(
@@ -638,6 +640,8 @@ internal object JointGroupingPlanner {
             fromScaleY = fitFromSy,
             toScaleY = fitToSy,
             additiveLayerBounds = sizeAdditiveBounds,
+            fromSpacing = fromLarge.spacing,
+            toSpacing = toLarge.spacing,
         )
     }
 

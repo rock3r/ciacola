@@ -235,7 +235,12 @@ class VectorGlyphOutline(
     val path: SkiaPath,
     val x: Float,
     val y: Float,
-)
+    /** Where the glyph ends when the letter spacing changes during the move; [x] is where it starts. */
+    val endX: Float = x,
+) {
+    /** The glyph's place with the letter spacing at [blend] (0 is the start of the move, 1 the end). */
+    fun xAt(blend: Float): Float = x + (endX - x) * blend
+}
 
 class VectorGlyphRun(
     val glyphs: List<VectorGlyphOutline>,
@@ -243,6 +248,8 @@ class VectorGlyphRun(
     val argbColor: Int,
     val backgroundRect: SkiaRect? = null,
     val backgroundArgbColor: Int = 0,
+    /** Both ends' extents of the background and decoration, for tracked text only. */
+    val bar: RunBar? = null,
 )
 
 private val CSS_FONT_FEATURE_REGEX = Regex("""["']?([A-Za-z0-9 ]{4})["']?(?:\s*(?:=|\s)\s*(on|off|\d+))?""")

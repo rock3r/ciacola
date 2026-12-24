@@ -178,7 +178,7 @@ internal class CoverageSamples {
         fracBaselineY: Float,
     ) {
         fromOk = restBox != null && VectorGlyphCoverage.remappable(runs) &&
-            renderOutlines(runs!!, layout, baselinePx, sx, sy, fracX, fracBaselineY, outlinesFrom)
+            renderOutlines(runs!!, layout, baselinePx, sx, sy, fracX, fracBaselineY, blend = 0f, outlinesFrom)
     }
 
     fun sampleTo(
@@ -192,7 +192,7 @@ internal class CoverageSamples {
         fracBaselineY: Float,
     ) {
         toOk = restBox != null && VectorGlyphCoverage.remappable(runs) &&
-            renderOutlines(runs!!, layout, baselinePx, sx, sy, fracX, fracBaselineY, outlinesTo)
+            renderOutlines(runs!!, layout, baselinePx, sx, sy, fracX, fracBaselineY, blend = 1f, outlinesTo)
     }
 
     /** Adds each endpoint whose at-rest and outline renders both succeeded to [remap]. */
@@ -219,6 +219,7 @@ internal class CoverageSamples {
         sy: Float,
         fracX: Float,
         fracBaselineY: Float,
+        blend: Float,
         histogram: IntArray,
     ): Boolean {
         val pad = 24
@@ -239,11 +240,11 @@ internal class CoverageSamples {
             for (run in runs) {
                 for (g in run.glyphs) {
                     native.save()
-                    native.translate(g.x, g.y)
+                    native.translate(g.xAt(blend), g.y)
                     native.drawPath(g.path, paint)
                     native.restore()
                 }
-                run.decorationPath?.let { native.drawPath(it, paint) }
+                run.drawDecoration(native, blend, paint)
             }
             val info = ImageInfo(w, h, ColorType.RGBA_8888, ColorAlphaType.PREMUL)
             if (!bmp.allocPixels(info) || !surface.readPixels(bmp, 0, 0)) return false
@@ -392,7 +393,10 @@ internal class VectorCoverageBatch {
         val sx = (asset.fromScaleX + (asset.toScaleX - asset.fromScaleX) * t).coerceAtLeast(1e-4f)
         val sy = (asset.fromScaleY + (asset.toScaleY - asset.fromScaleY) * t).coerceAtLeast(1e-4f)
         val to = asset.toLargeLayout
-        val width = max(asset.fromLargeLayout.size.width, to?.size?.width ?: 0).toFloat()
+        val blend = asset.spacingBlendAt(t, sx)
+        val fromWidth = asset.fromSpacing?.widthAt(blend) ?: asset.fromLargeLayout.size.width.toFloat()
+        val toWidth = asset.toSpacing?.widthAt(blend) ?: (to?.size?.width ?: 0).toFloat()
+        val width = max(fromWidth, toWidth)
         val height = max(asset.fromLargeLayout.size.height, to?.size?.height ?: 0).toFloat()
         val baseline = max(asset.fromLargePaintedBaselinePx, asset.toLargePaintedBaselinePx)
         val pad = height * 0.5f
