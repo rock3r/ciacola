@@ -169,6 +169,15 @@ class InvalidJsonBannerTest {
     }
 
     @Test
+    fun locationNumbersSlidesAsTheTimelineDoesWithoutSkippedSlides() {
+        val (intro, fonts) = document.slides
+        val hiddenFirst = document.copy(slides = listOf(SlideSpec(id = "s0", title = "Backup", skipped = true), intro, fonts))
+        assertEquals("Slide 2 · “Chip font” · builds", plainDeckErrorLocation(buildsIssue, hiddenFirst))
+        assertEquals("Slide 2", plainDeckErrorLocation(buildsIssue.copy(address = "slide[2]"), hiddenFirst))
+        assertEquals("Skipped slide “Backup”", plainDeckErrorLocation(buildsIssue.copy(address = "s0"), hiddenFirst))
+    }
+
+    @Test
     fun slideIdComesFromTheErrorAddressWhenTheSlideIsKnown() {
         assertEquals("s68", deckErrorSlideId(buildsIssue, document))
         assertEquals("s68", deckErrorSlideId(buildsIssue.copy(address = "slide[1]/node[0]"), document))

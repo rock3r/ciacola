@@ -98,7 +98,8 @@ fun plainDeckErrorMessage(issue: DocumentIssue): String {
 
 /**
  * Plain location of [issue]: slide number, element name, and field, never internal ids, e.g.
- * `Slide 68 · “Chip font” · builds`. Uses the last valid [document] to resolve names.
+ * `Slide 68 · “Chip font” · builds`. Uses the last valid [document] to resolve names. The number is
+ * the slide's position among the slides that play, as in the timeline; a skipped slide has none.
  */
 fun plainDeckErrorLocation(issue: DocumentIssue?, document: DeckDocument?): String {
     if (issue == null) return "Unknown location"
@@ -114,9 +115,14 @@ fun plainDeckErrorLocation(issue: DocumentIssue?, document: DeckDocument?): Stri
         }
     }
     val parts = mutableListOf<String>()
-    val slideIndex = document?.slides?.indexOfFirst { it.id == first }?.takeIf { it >= 0 }
-        ?: Regex("""slide\[(\d+)]""").matchEntire(first)?.groupValues?.get(1)?.toIntOrNull()
-    parts += slideIndex?.let { "Slide ${it + 1}" } ?: "A new slide"
+    val fileIndex = Regex("""slide\[(\d+)]""").matchEntire(first)?.groupValues?.get(1)?.toIntOrNull()
+    val slides = document?.slides.orEmpty()
+    val slide = slides.firstOrNull { it.id == first } ?: fileIndex?.let(slides::getOrNull)
+    parts += when {
+        slide == null -> fileIndex?.let { "Slide ${it + 1}" } ?: "A new slide"
+        slide.skipped -> slide.title?.takeIf { it.isNotBlank() }?.let { "Skipped slide “$it”" } ?: "A skipped slide"
+        else -> "Slide ${slides.filter { !it.skipped }.indexOf(slide) + 1}"
+    }
     val nodeSegment = segments.getOrNull(1)
     var rest = segments.drop(2)
     if (nodeSegment != null) {
