@@ -224,8 +224,9 @@ internal object BuildChangeEdits {
      * (which includes a `set.text.morph` patch and earlier builds), else the node's morph before it.
      */
     fun effectiveMorph(node: NodeSpec, buildIndex: Int): TextMorphSpec {
-        val build = node.builds.getOrNull(buildIndex) as? Build.Change
-        return build?.morph
+        // A pane can still show a build that was just deleted.
+        val build = node.builds.getOrNull(buildIndex) as? Build.Change ?: return node.text?.morph ?: TextMorphSpec()
+        return build.morph
             ?: JsonMergePatch.resolveNodeAfterBuild(node, buildIndex).text?.morph
             ?: JsonMergePatch.resolveNodeBeforeBuild(node, buildIndex).text?.morph
             ?: TextMorphSpec()

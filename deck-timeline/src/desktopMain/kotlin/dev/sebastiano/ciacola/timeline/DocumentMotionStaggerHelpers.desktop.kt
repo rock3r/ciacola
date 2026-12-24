@@ -57,6 +57,7 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.Curve
+import dev.sebastiano.ciacola.document.DataDelivery
 import dev.sebastiano.ciacola.document.DeliveryBy
 import dev.sebastiano.ciacola.document.CurveEvaluator
 import dev.sebastiano.ciacola.document.FragmentProvenance
@@ -729,7 +730,10 @@ internal fun pieceStaggerOf(build: Build): Stagger? = when (build) {
     else -> null
 }
 
-/** `5 words · together` or `5 words · 40ms cascade` for a build delivered [by] pieces. */
+/**
+ * `5 words · together` or `5 words · 40ms cascade` for a build delivered [by] pieces. Chart and
+ * table pieces with no stagger each wait for the one before: `5 rows · one after another`.
+ */
 internal fun deliverySummaryLabel(count: Int, by: DeliveryBy, stagger: Stagger?): String {
     val one = count == 1
     val unit = when (by) {
@@ -745,5 +749,9 @@ internal fun deliverySummaryLabel(count: Int, by: DeliveryBy, stagger: Stagger?)
         DeliveryBy.Whole, DeliveryBy.ElementInSeries, DeliveryBy.ElementInSet -> if (one) "piece" else "pieces"
     }
     val ms = stagger?.ms ?: 0
-    return if (ms > 0) "$count $unit · ${ms}ms cascade" else "$count $unit · together"
+    return when {
+        ms > 0 -> "$count $unit · ${ms}ms cascade"
+        count > 1 && stagger?.totalMs == null && DataDelivery.isDataUnit(by) -> "$count $unit · one after another"
+        else -> "$count $unit · together"
+    }
 }

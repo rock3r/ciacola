@@ -94,6 +94,13 @@ class PieceDeliveryStaggerTest {
     }
 
     @Test
+    fun `chart and table pieces without a stagger play one after another`() {
+        assertEquals("5 rows · one after another", deliverySummaryLabel(5, DeliveryBy.Row, null))
+        assertEquals("4 series · one after another", deliverySummaryLabel(4, DeliveryBy.Series, Stagger(reverse = true)))
+        assertEquals("5 rows · 40ms cascade", deliverySummaryLabel(5, DeliveryBy.Row, Stagger(ms = 40)))
+    }
+
+    @Test
     fun `only a build delivered in pieces counts as a piece delivery build`() {
         val byWord = TimelineFixtures.controller(wordDeliveryDeck())
         byWord.updatePresentedLocation("s001", sceneIndex = 0, beatIndex = 1)

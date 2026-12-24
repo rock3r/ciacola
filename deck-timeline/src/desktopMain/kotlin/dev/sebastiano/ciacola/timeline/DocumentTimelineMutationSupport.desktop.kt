@@ -301,7 +301,7 @@ internal object DocumentTimelineMutationSupport {
             val node = findNodeOnSlide(doc, ref.slideId, ref.nodeId)
             val build = node?.builds?.getOrNull(ref.buildIndex)
             when (build) {
-                is Build.Change -> (build.morph ?: node.text?.morph)?.stagger?.manual.orEmpty()
+                is Build.Change -> node?.let { BuildChangeEdits.effectiveMorph(it, ref.buildIndex) }?.stagger?.manual.orEmpty()
                 is Build.Enter -> build.stagger?.manual.orEmpty()
                 is Build.Exit -> build.stagger?.manual.orEmpty()
                 is Build.Emphasis -> build.stagger?.manual.orEmpty()
@@ -321,9 +321,9 @@ internal object DocumentTimelineMutationSupport {
     fun currentTextMorphSpec(doc: DeckDocument, ref: DocumentTimelineTrackRef): TextMorphSpec? = when (ref) {
         is DocumentTimelineTrackRef.SlideBuildTrack -> {
             if (!ref.isTextMorph) return null
-            val node = findNodeOnSlide(doc, ref.slideId, ref.nodeId)
-            val build = node?.builds?.getOrNull(ref.buildIndex) as? Build.Change
-            build?.morph ?: node?.text?.morph ?: TextMorphSpec()
+            findNodeOnSlide(doc, ref.slideId, ref.nodeId)
+                ?.let { BuildChangeEdits.effectiveMorph(it, ref.buildIndex) }
+                ?: TextMorphSpec()
         }
         is DocumentTimelineTrackRef.TransitionTrackBar -> {
             if (!ref.isTextMorph) return null
@@ -347,7 +347,7 @@ internal object DocumentTimelineMutationSupport {
             val updatedBuilds = node.builds.toMutableList()
             updatedBuilds[ref.buildIndex] = when (build) {
                 is Build.Change -> {
-                    val baseMorph = build.morph ?: node.text?.morph ?: TextMorphSpec()
+                    val baseMorph = BuildChangeEdits.effectiveMorph(node, ref.buildIndex)
                     val nextStagger = transform(baseMorph.stagger ?: Stagger())
                     build.copy(morph = baseMorph.copy(stagger = nextStagger))
                 }
@@ -371,6 +371,10 @@ internal object DocumentTimelineMutationSupport {
         else -> doc
     }
 
+    /**
+     * Edits one phase of a text morph. The morph's own phases replace the inherited ones as a whole,
+     * so a morph without its own starts from the step's or transition's: the other phases stay put.
+     */
     fun updateTextMorphPhaseTimingDoc(
         doc: DeckDocument,
         themeName: String?,
@@ -382,10 +386,10 @@ internal object DocumentTimelineMutationSupport {
     ): DeckDocument = when (ref) {
         is DocumentTimelineTrackRef.SlideBuildTrack -> updateNodeOnSlide(doc, ref.slideId, ref.nodeId) { node ->
             val build = node.builds.getOrNull(ref.buildIndex) as? Build.Change ?: return@updateNodeOnSlide node
-            val baseMorph = build.morph ?: node.text?.morph ?: TextMorphSpec()
-            val nextMorph = baseMorph.copy(
-                phases = updatePhases(baseMorph.phases, phase, delayMs, durationMs, curve),
-            )
+            val baseMorph = BuildChangeEdits.effectiveMorph(node, ref.buildIndex)
+            val basePhases = baseMorph.phases
+                ?: doc.slides.firstOrNull { it.id == ref.slideId }?.beats?.getOrNull(ref.beatIndex)?.phases
+            val nextMorph = baseMorph.copy(phases = updatePhases(basePhases, phase, delayMs, durationMs, curve))
             val updatedBuilds = node.builds.toMutableList()
             updatedBuilds[ref.buildIndex] = build.copy(morph = nextMorph)
             node.copy(builds = updatedBuilds)
@@ -395,9 +399,10 @@ internal object DocumentTimelineMutationSupport {
                 ?: findNodeOnSlide(doc, ref.toSlideId, ref.nodeId)?.text?.morph
                 ?: findNodeOnSlide(doc, ref.fromSlideId, ref.nodeId)?.text?.morph
                 ?: TextMorphSpec()
-            val nextMorph = baseMorph.copy(
-                phases = updatePhases(baseMorph.phases, phase, delayMs, durationMs, curve),
-            )
+            val element = tr.elements[ref.nodeId].takeIf { ref.trackPlan.kind == TrackKind.TransitionMove }
+            val basePhases = baseMorph.phases
+                ?: MagicMoveElementTiming.textParentPhases(element, relativeTransitionParentPhases(tr.phases))
+            val nextMorph = baseMorph.copy(phases = updatePhases(basePhases, phase, delayMs, durationMs, curve))
             val nextMap = LinkedHashMap(tr.text)
             nextMap[ref.nodeId] = nextMorph
             tr.copy(text = nextMap)
