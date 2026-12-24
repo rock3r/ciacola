@@ -512,10 +512,10 @@ class InsightsIgnoreStore(
         // Files.createTempFile would make the saved list readable by its owner only.
         val tmp = Files.createFile(parent.resolve(".${normalized.fileName}.${UUID.randomUUID()}.tmp"))
         try {
+            Files.writeString(tmp, content, StandardCharsets.UTF_8)
             if (Files.exists(normalized) && "posix" in normalized.fileSystem.supportedFileAttributeViews()) {
                 Files.setPosixFilePermissions(tmp, Files.getPosixFilePermissions(normalized))
             }
-            Files.writeString(tmp, content, StandardCharsets.UTF_8)
             try {
                 atomicMove(tmp, normalized)
             } catch (_: AtomicMoveNotSupportedException) {
