@@ -93,6 +93,22 @@ class IssuesPanelTest {
     }
 
     @Test
+    fun headersNumberSlidesAsTheTimelineDoesWithoutSkippedSlides() {
+        val doc = doc().let { it.copy(slides = listOf(it.slides[0].copy(skipped = true)) + it.slides.drop(1)) }
+        val groups = groupLintIssuesBySlide(
+            listOf(
+                issue("skipped", "SCHEMA_X", 0, "intro", null, "SCHEMA_X", "slides[0].nodes: something is wrong"),
+                issue("played", "SCHEMA_X", 1, "s2", null, "SCHEMA_X", "slides[1].nodes: something is wrong"),
+            ),
+            doc,
+        )
+        assertEquals(
+            listOf("Skipped slide · \u201CWelcome\u201D · 1 issue", "Slide 1 · \u201CContrast trouble\u201D · 1 issue"),
+            groups.map { it.headerText },
+        )
+    }
+
+    @Test
     fun issuesFollowTheirSlideWhenItMoves() {
         val moved = doc().let { it.copy(slides = it.slides.reversed()) }
         val groups = groupLintIssuesBySlide(
