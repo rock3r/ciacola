@@ -132,11 +132,13 @@ internal class TravellingChildEvalCache(
     }
 }
 
+/** Code that differs between the slides does not pair, so it cross-fades like code directly on the slide. */
 internal fun childrenMatch(fromChild: NodeSpec, toChild: NodeSpec): Boolean =
     fromChild.id == toChild.id &&
         fromChild.kind != null &&
         fromChild.kind == toChild.kind &&
-        (fromChild.kind != NodeKind.Specimen || fromChild.specimen?.ref == toChild.specimen?.ref)
+        (fromChild.kind != NodeKind.Specimen || fromChild.specimen?.ref == toChild.specimen?.ref) &&
+        (fromChild.kind != NodeKind.Code || fromChild.code == toChild.code)
 
 internal fun buildTravellingChildEntries(
     fromChildren: List<NodeSpec>,

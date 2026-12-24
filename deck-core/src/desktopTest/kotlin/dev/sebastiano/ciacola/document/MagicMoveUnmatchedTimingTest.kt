@@ -243,4 +243,27 @@ class MagicMoveUnmatchedTimingTest {
         assertEquals(900, out.track("stack", TrackKind.TransitionExit).startMs)
         assertEquals(out.track("stack", TrackKind.TransitionExit).copy(nodeId = "child"), out.track("child", TrackKind.TransitionExit))
     }
+
+    @Test
+    fun `the segment waits for code that changes inside a moving container`() {
+        fun slide(id: String, code: String, t: TransitionSpec? = null) = SlideSpec(
+            id = id,
+            beats = listOf(BeatSpec()),
+            transition = t,
+            nodes = listOf(
+                NodeSpec(
+                    id = "group",
+                    frame = FrameSpec(0.0, 0.0, 400.0, 300.0),
+                    stack = ContainerPayload(
+                        children = listOf(NodeSpec(id = "code", frame = FrameSpec(0.0, 0.0, 200.0, 100.0), code = CodePayload(value = code))),
+                    ),
+                ),
+            ),
+        )
+        val late = transition.copy(phases = Phases(enter = Timing(delayMs = 900, durationMs = 400)))
+        fun segmentMs(toCode: String) =
+            plan(DeckDocument(id = "code", slides = listOf(slide("s64", "a", late), slide("s65", toCode)))).segmentMs
+        assertEquals(740, segmentMs("a"), "the same code travels with the container")
+        assertEquals(1300, segmentMs("b"), "new code fades in on the enter phase")
+    }
 }

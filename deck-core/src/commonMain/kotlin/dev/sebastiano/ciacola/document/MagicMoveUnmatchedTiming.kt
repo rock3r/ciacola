@@ -56,7 +56,7 @@ object MagicMoveUnmatchedTiming {
         fun visit(from: NodeSpec, to: NodeSpec) {
             val before = from.children.filter { it.kind == NodeKind.Loupe || JsonMergePatch.isNodePresentAtBeat(it, fromLastBeat) }
             val after = to.children.filter { it.kind == NodeKind.Loupe || JsonMergePatch.isNodePresentAtStart(it) }
-            fun same(a: NodeSpec, b: NodeSpec) = a.id == b.id && a.kind == b.kind && a.specimen?.ref == b.specimen?.ref
+            fun same(a: NodeSpec, b: NodeSpec) = a.id == b.id && a.kind == b.kind && a.specimen?.ref == b.specimen?.ref && a.code == b.code
             if (exit.timing != null && before.any { a -> after.none { same(a, it) } }) end = maxOf(end, exit.baseDelayMs + exit.durationMs)
             if (enter.timing != null && after.any { b -> before.none { same(it, b) } }) end = maxOf(end, enter.baseDelayMs + enter.durationMs)
             for (a in before) after.firstOrNull { same(a, it) }?.let { visit(a, it) }
