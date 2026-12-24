@@ -98,6 +98,8 @@ data class DrawableGroup(
     val curve: CurveV2,
     val sizeMorphAsset: SizeMorphAsset? = null,
     val additiveLayerBounds: SkiaRect? = null,
+    /** The letters of a move that keeps its size and changes its letter spacing. */
+    val letterSpacingMove: LetterSpacingMove? = null,
 ) {
     fun rawProgressAt(elapsedMs: Float): Float {
         val dur = endMs - startMs
@@ -279,6 +281,7 @@ internal object JointGroupingPlanner {
 
         val groups = ArrayList<DrawableGroup>(components.size)
         val coverageRemap = VectorCoverageRemap()
+        val letterSplitter = LetterSpacingSplitter(fromPartition, toPartition, measurer, density, fontResolver)
         var groupId = 0
         for ((_, pair) in components) {
             val (sIndices, dIndices) = pair
@@ -339,6 +342,8 @@ internal object JointGroupingPlanner {
                         fontResolver = fontResolver,
                         coverageRemap = coverageRemap,
                     )
+                } else if (letterSplitter.spacingMayChange) {
+                    styleChanged = styleChanged && letterSplitter.looksDifferent(sp, dp)
                 }
             }
 
@@ -362,7 +367,7 @@ internal object JointGroupingPlanner {
                 else -> null
             }
 
-            groups += DrawableGroup(
+            val group = DrawableGroup(
                 id = groupId++,
                 kind = kind,
                 sourcePieces = sList,
@@ -375,6 +380,12 @@ internal object JointGroupingPlanner {
                 sizeMorphAsset = sizeAsset,
                 additiveLayerBounds = additiveBounds,
             )
+            val letters = if (kind == DrawableGroupKind.Move && !sizeChanged && letterSplitter.spacingMayChange) letterSplitter.split(group) else null
+            groups += if (letters == null) {
+                group
+            } else {
+                group.copy(letterSpacingMove = letters, additiveLayerBounds = additiveBounds?.widenedForLetters())
+            }
         }
 
         val remap = coverageRemap.finish()

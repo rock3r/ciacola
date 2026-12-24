@@ -22,6 +22,7 @@ import dev.sebastiano.ciacola.effects.v2.LayerState
 import dev.sebastiano.ciacola.effects.v2.LiquidDistortionFilter
 import dev.sebastiano.ciacola.effects.v2.MotionPresets
 import dev.sebastiano.ciacola.effects.v2.PieceContext
+import dev.sebastiano.ciacola.text.v2.LetterSpacingMoveDrawing.drawLetterSpacingMove
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -195,6 +196,7 @@ internal object MagicTextV2Drawing {
         group: DrawableGroup,
         elapsedMs: Float,
     ) {
+        group.letterSpacingMove?.let { return drawLetterSpacingMove(group, it, elapsedMs) }
         val sp = group.sourcePieces[0]
         val dp = group.targetPieces[0]
         val t = group.easedProgressAt(elapsedMs)
@@ -739,7 +741,7 @@ internal object MagicTextV2Drawing {
         )
     }
 
-    private fun DrawScope.drawPieceFastTranslated(
+    internal fun DrawScope.drawPieceFastTranslated(
         layout: TextLayoutResult,
         x: Float,
         y: Float,
@@ -965,7 +967,7 @@ internal object MagicTextV2Drawing {
      * Uses precomputed empirically verified bounds for Condition-2-admitted pieces/groups and
      * `null` (unbounded) for native-paragraph fallback.
      */
-    private inline fun DrawScope.drawAdditiveCrossFadeLayer(
+    internal inline fun DrawScope.drawAdditiveCrossFadeLayer(
         bounds: SkiaRect?,
         fromAlpha: Float,
         toAlpha: Float,

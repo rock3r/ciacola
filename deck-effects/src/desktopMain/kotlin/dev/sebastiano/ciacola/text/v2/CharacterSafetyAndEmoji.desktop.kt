@@ -254,6 +254,14 @@ class VectorGlyphRun(
 
 private val CSS_FONT_FEATURE_REGEX = Regex("""["']?([A-Za-z0-9 ]{4})["']?(?:\s*(?:=|\s)\s*(on|off|\d+))?""")
 
+/**
+ * Adds "no standard ligatures" to [settings]. The paragraph does the same for text with positive
+ * letter spacing, so the outlines must too, or "ffi" would be one shape in the move and three
+ * letters at rest.
+ */
+internal fun withoutLigatures(settings: String?): String =
+    if (settings.isNullOrBlank()) "liga 0" else "$settings, liga 0"
+
 internal object VectorGlyphOutlineBuilder {
     /**
      * The glyph outlines of [text], one run per style slice, or `null` when outlines cannot draw it
@@ -325,6 +333,7 @@ internal object VectorGlyphOutlineBuilder {
                     merged.letterSpacing.type == TextUnitType.Em -> merged.letterSpacing.value * sliceFontSizePx
                     else -> 0f
                 }
+                if (letterSpacingPx > 0f) merged = merged.copy(fontFeatureSettings = withoutLigatures(merged.fontFeatureSettings ?: baseStyle.fontFeatureSettings))
                 val baselineShiftPx = merged.baselineShift?.let { -it.multiplier * sliceFontSizePx } ?: 0f
                 val sliceOriginX = if (s == 0 && !isRtl) {
                     0f

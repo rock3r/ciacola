@@ -57,6 +57,17 @@ internal class SpacingEndpoint(
         return spacingSp
     }
 
+    /** The font size at [index] in sp, with sizes in em resolved as in [spacingSpAt]. */
+    fun fontSpAt(index: Int): Float = text.spanStyles.fold(largeSp) { fontSp, span ->
+        val size = span.item.fontSize
+        when {
+            index < span.start || index >= span.end -> fontSp
+            size.isSp -> size.value
+            size.isEm -> fontSp * size.value
+            else -> fontSp
+        }
+    }
+
     private fun resolve(spacing: TextUnit, fontSp: Float): Float? = when {
         spacing.isSp -> spacing.value * ratio
         spacing.isEm -> spacing.value * fontSp
