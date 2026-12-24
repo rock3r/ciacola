@@ -22,6 +22,25 @@ import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.CheckboxRow
 import org.jetbrains.jewel.ui.component.Text
 
+/**
+ * [document] with the elements of its hub on every return slide, as the stage draws them. The deck
+ * stores such a slide without elements. Its build steps stay as the deck stores them.
+ */
+internal fun withReturnSlideElements(document: DeckDocument): DeckDocument {
+    val drawn = ZoomNavigation.resolveReprises(document)
+    if (drawn === document) return document
+    val slides = drawn.slides.mapIndexed { index, slide ->
+        if (slide.reprise == null) slide else slide.copy(beats = document.slides[index].beats)
+    }
+    return drawn.copy(slides = slides)
+}
+
+/** The slide [slideId] with the elements the stage draws on it: a return slide has those of its hub. */
+internal fun drawnSlide(document: DeckDocument, slideId: String): SlideSpec? {
+    val slide = document.slides.firstOrNull { it.id == slideId } ?: return null
+    return if (slide.reprise == null) slide else ZoomNavigation.resolveReprise(slide, document.slides.associateBy { it.id })
+}
+
 /** Studio edits for zoom navigation: the `via` node and PowerPoint's "Return to Zoom". */
 internal object ZoomNavigationEdits {
 

@@ -153,6 +153,16 @@ class DocumentTimelinePlannerCache {
         specimens: DeckSpecimenRegistry = DeckSpecimenRegistry.Empty,
         effects: BuildEffectRegistry = BuildEffectRegistry.Standard,
     ): DocumentTimelineSnapshot {
+        return buildDrawnSnapshot(withReturnSlideElements(document), themeName, reducedMotion, specimens, effects)
+    }
+
+    private fun buildDrawnSnapshot(
+        document: DeckDocument,
+        themeName: String?,
+        reducedMotion: Boolean,
+        specimens: DeckSpecimenRegistry,
+        effects: BuildEffectRegistry,
+    ): DocumentTimelineSnapshot {
         val startNanos = System.nanoTime()
         val activeTheme = resolveActiveTheme(document, themeName)
         val activeSlides = ZoomNavigation.playedSlides(document)

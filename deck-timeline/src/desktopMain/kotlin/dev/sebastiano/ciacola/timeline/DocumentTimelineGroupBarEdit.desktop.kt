@@ -356,7 +356,7 @@ internal class TimelineGroupBarEdit private constructor(
         private fun isCarriedUnmatchedRow(doc: DeckDocument, ref: DocumentTimelineTrackRef.TransitionTrackBar): Boolean {
             val kind = ref.trackPlan.kind
             if ((kind != TrackKind.TransitionExit && kind != TrackKind.TransitionEnter) || ref.nodeId.startsWith("@")) return false
-            val slide = doc.slides.firstOrNull { it.id == ref.unmatchedSlideId } ?: return false
+            val slide = drawnSlide(doc, ref.unmatchedSlideId) ?: return false
             return !MagicMoveUnmatchedTiming.playsOwnMotion(slide, ref.nodeId)
         }
 

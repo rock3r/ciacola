@@ -1,16 +1,27 @@
 package dev.sebastiano.ciacola.timeline
 
 import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentCodec
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
+import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.MagicMoveNodeMotion
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.ReturnSlideEdits
+import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.SpecimenDeclaration
+import dev.sebastiano.ciacola.document.SpecimenPayload
+import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.document.TrackHandle
+import dev.sebastiano.ciacola.document.TrackKind
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
+import dev.sebastiano.ciacola.document.UnmatchedMotion
 import dev.sebastiano.ciacola.document.ZoomPayload
 import dev.sebastiano.ciacola.ui.CiacolaContextMenuEntry
 import kotlin.test.Test
@@ -89,6 +100,79 @@ class DocumentTimelineZoomNavigationTest {
         assertEquals(listOf("To a → Shaders", "To b → Slide 3"), labels(skipped = "a1"), "a skipped slide has no number")
     }
 
+    private fun textNode(id: String, x: Double) =
+        NodeSpec(id = id, frame = FrameSpec(x, 100.0, 300.0, 60.0), text = TextPayload(RichTextValue.Plain("Agenda title")))
+
+    /** A hub, a section slide that shares the hub's "head" and moves back to it, and the return slide. */
+    private fun magicMoveDeck() = deck().copy(
+        slides = listOf(
+            SlideSpec(id = "hub", nodes = listOf(textNode("head", 100.0))),
+            SlideSpec(id = "a", nodes = listOf(textNode("head", 700.0)), transition = TransitionSpec(type = TransitionType.MagicMove, durationMs = 600)),
+            SlideSpec(id = "back", reprise = "hub"),
+        ),
+    )
+
+    @Test
+    fun `a Magic Move into a return slide shows its shared element as a move`() {
+        val controller = DocumentTimelineController(store = DeckDocumentStore(magicMoveDeck(), initialLoad = DeckLoadState.Loaded))
+        val kinds = controller.snapshot.trackRefsByTrackId.values
+            .filterIsInstance<DocumentTimelineTrackRef.TransitionTrackBar>()
+            .filter { it.fromSlideId == "a" && it.nodeId == "head" }
+            .map { it.trackPlan.kind }
+        assertEquals(listOf(TrackKind.TransitionMove), kinds)
+    }
+
+    @Test
+    fun `a path of a Magic Move into a return slide starts from the straight move to the hub's element`() {
+        assertEquals(-600.0 to 0.0, MagicMovePathPresets.displacement(magicMoveDeck(), "a", "back", "head"))
+    }
+
+    @Test
+    fun `an element on a return slide has the name it has on the hub`() {
+        val controller = DocumentTimelineController(store = DeckDocumentStore(magicMoveDeck(), initialLoad = DeckLoadState.Loaded))
+        assertEquals(stageNodeName(controller, "hub", "head"), stageNodeName(controller, "back", "head"))
+    }
+
+    @Test
+    fun `a return slide has no bar or time for a specimen track, which it shows finished`() {
+        val specimens = DeckSpecimenRegistry(
+            listOf(
+                SpecimenDeclaration(
+                    id = "grower",
+                    label = "Grower",
+                    params = emptyList(),
+                    tracks = listOf(TrackHandle(name = "grow", beat = 0, durationMs = 300)),
+                    loops = emptyList(),
+                    content = {},
+                ),
+            ),
+        )
+        val grower = NodeSpec(id = "g", frame = FrameSpec(0.0, 0.0, 100.0, 100.0), specimen = SpecimenPayload(ref = "grower"))
+        val deck = deck().copy(slides = listOf(SlideSpec(id = "hub", nodes = listOf(grower)), SlideSpec(id = "back", reprise = "hub")))
+        val snapshot = DocumentTimelineController(
+            store = DeckDocumentStore(deck, initialLoad = DeckLoadState.Loaded),
+            specimens = specimens,
+        ).snapshot
+        val bars = snapshot.trackRefsByTrackId.values.filterIsInstance<DocumentTimelineTrackRef.SpecimenTrackBar>()
+        assertEquals(listOf("hub"), bars.map { it.slideId })
+        assertEquals(listOf(300, 0), listOf("hub", "back").map { snapshot.beatHeader(it, 0)?.segmentMs })
+    }
+
+    @Test
+    fun `an element that arrives on a return slide with its own delay goes where its bar is dragged`() {
+        val late = textNode("late", 100.0).copy(magicMove = MagicMoveNodeMotion(enter = UnmatchedMotion(delayMs = 400)))
+        val deck = magicMoveDeck().let { it.copy(slides = listOf(it.slides[0].copy(nodes = it.slides[0].nodes + late)) + it.slides.drop(1)) }
+        val controller = DocumentTimelineController(store = DeckDocumentStore(deck, initialLoad = DeckLoadState.Loaded))
+        fun bar() = controller.snapshot.trackRefsByTrackId.values
+            .filterIsInstance<DocumentTimelineTrackRef.TransitionTrackBar>()
+            .single { it.fromSlideId == "a" && it.nodeId == "late" }
+        assertEquals(400, bar().trackPlan.startMs)
+        assertEquals(0, controller.plannedTransitionNodeDelayMs("a", "back", "late"), "the element's own delay is not part of its stagger")
+
+        assertTrue(controller.dragTrackBarStart(bar(), 600))
+        assertEquals(600, bar().trackPlan.startMs)
+    }
+
     @Test
     fun `turning return off removes the reprise and the zoom out`() {
         val on = ZoomNavigationEdits.setReturnToHub(deck(), "hub", on = true)
@@ -158,5 +242,37 @@ class DocumentTimelineZoomNavigationTest {
         assertFalse(addAfter("hub-return").enabled)
         assertFalse(controller.insertBeat("hub-return", 1))
         assertEquals(written, store.document.slides.first { it.id == "hub-return" }.beats)
+    }
+
+    @Test
+    fun `an edit of an element that arrives on a return slide changes that slide only`() {
+        val late = textNode("late", 100.0).copy(
+            magicMove = MagicMoveNodeMotion(enter = UnmatchedMotion(durationMs = 400, curve = Curve.Spring(damping = 0.7, stiffness = 300.0))),
+        )
+        val plain = textNode("plain", 500.0)
+        val deck = magicMoveDeck().let { it.copy(slides = listOf(it.slides[0].copy(nodes = it.slides[0].nodes + late + plain)) + it.slides.drop(1)) }
+        val controller = DocumentTimelineController(store = DeckDocumentStore(deck, initialLoad = DeckLoadState.Loaded))
+        fun bar(id: String) = controller.snapshot.trackRefsByTrackId.values
+            .filterIsInstance<DocumentTimelineTrackRef.TransitionTrackBar>()
+            .single { it.fromSlideId == "a" && it.nodeId == id }
+        fun motion(id: String) = MagicMoveUnmatchedEdits.motion(controller.store.document, bar(id))
+        val hubBefore = deck.slides[0]
+        val plainDuration = bar("plain").trackPlan.durationMs
+
+        assertTrue(MagicMoveUnmatchedEdits.setCurve(controller, bar("late"), Curve.EaseOut, useActiveGesture = false))
+        assertTrue(controller.resizeTrackBarDuration(bar("late"), 900))
+        assertEquals(900, bar("late").trackPlan.durationMs)
+        assertEquals(UnmatchedMotion(durationMs = 900, curve = Curve.EaseOut), motion("late"))
+        assertEquals(plainDuration, bar("plain").trackPlan.durationMs, "the other element keeps its duration")
+        assertEquals(hubBefore, controller.store.document.slides[0])
+
+        assertTrue(MagicMoveUnmatchedEdits.resetToTransition(controller, bar("late")))
+        assertEquals(null, motion("late"), "the hub's own motion does not come back")
+        assertEquals(plainDuration, bar("late").trackPlan.durationMs)
+        assertEquals(hubBefore, controller.store.document.slides[0])
+
+        // The motion of the hub again: the return slide has nothing left to store.
+        val asOnHub = ReturnSlideEdits.setMagicMove(controller.store.document, "back", "late", late.magicMove)
+        assertEquals(emptyMap(), asOnHub.slides.last().overrides)
     }
 }
