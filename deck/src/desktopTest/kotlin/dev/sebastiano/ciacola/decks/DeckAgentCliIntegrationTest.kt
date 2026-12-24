@@ -657,6 +657,62 @@ class DeckAgentCliIntegrationTest {
         }
     }
 
+    @Test
+    fun `cli export-video reports an output path it cannot write before it draws anything`() {
+        val tmpDir = Files.createTempDirectory("ciacola-cli-export-out-")
+        val prevFactory = DeckAgentCli.videoExporterFactory
+        var drawnFrames = 0
+        DeckAgentCli.videoExporterFactory = { fps, hold, size, onBeatSpan, _ ->
+            StoryboardVideoExporter(
+                fps = fps,
+                ffmpegChecker = { true },
+                sinkFactory = { _, _, _, _ ->
+                    object : VideoFrameSink {
+                        override suspend fun writeFrame(rgbaBytes: ByteArray) {
+                            drawnFrames++
+                        }
+
+                        override suspend fun finish() = Unit
+                        override fun abort() = Unit
+                    }
+                },
+                holdDurationForState = hold,
+                outputSize = size,
+                onBeatSpan = onBeatSpan,
+            )
+        }
+        try {
+            val folder = Files.createDirectories(tmpDir.resolve("talk.mp4"))
+            val file = Files.writeString(tmpDir.resolve("notes.txt"), "notes")
+            val spansFolder = Files.createDirectories(tmpDir.resolve("clip.spans.tsv"))
+            val locked = Files.createDirectories(tmpDir.resolve("locked"))
+            assertTrue(locked.toFile().setWritable(false))
+            val expected = mapOf(
+                folder to "$folder is a folder",
+                file.resolve("talk.mp4") to "$file is a file, not a folder",
+                file.resolve("videos/talk.mp4") to "$file is a file, not a folder",
+                tmpDir.resolve("clip.mp4") to "$spansFolder is a folder",
+                locked.resolve("talk.mp4") to "$locked is not writable",
+            )
+            for ((out, message) in expected) {
+                val (exit, err) = captureStderr {
+                    runCatching {
+                        DeckAgentCli.runCli(
+                            arrayOf("--export-video", "--deck=foundation", "--slides=1", "--fps=10", "--size=320x180", "--out=$out"),
+                        )
+                    }.getOrElse { error -> System.err.println("Uncaught $error").let { -1 } }
+                }
+                assertTrue(message in err, "--out=$out: $err")
+                assertEquals(1, exit, err)
+                assertEquals(0, drawnFrames, "--out=$out")
+            }
+        } finally {
+            DeckAgentCli.videoExporterFactory = prevFactory
+            tmpDir.resolve("locked").toFile().setWritable(true)
+            tmpDir.toFile().deleteRecursively()
+        }
+    }
+
     private fun captureStderr(block: () -> Int): Pair<Int, String> {
         val original = System.err
         val buf = ByteArrayOutputStream()

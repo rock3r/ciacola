@@ -896,6 +896,10 @@ object DeckAgentCli {
         }
 
         val (mp4Path, spansTsvPath) = defaultVideoOutPaths(rawDoc.id, options.outArg)
+        videoOutProblem(mp4Path, spansTsvPath)?.let { problem ->
+            System.err.println("Error: Cannot write the video: $problem")
+            return 1
+        }
         Files.createDirectories(mp4Path.parent)
 
         val themeName = if (options.theme != null) {
@@ -1059,6 +1063,16 @@ object DeckAgentCli {
         } else {
             val dir = outArgPath ?: Path.of("build/ciacola-video/$safeId").toAbsolutePath().normalize()
             dir.resolve("$safeId.mp4") to dir.resolve("$safeId.spans.tsv")
+        }
+    }
+
+    /** Why the video and its spans file cannot be written, or null. The export itself finds out only at its end. */
+    private fun videoOutProblem(mp4: Path, spansTsv: Path): String? {
+        val existing = generateSequence(mp4.parent) { it.parent }.first { Files.exists(it) }
+        return when {
+            !Files.isDirectory(existing) -> "$existing is a file, not a folder."
+            !Files.isWritable(existing) -> "$existing is not writable."
+            else -> listOf(mp4, spansTsv).firstOrNull { Files.isDirectory(it) }?.let { "$it is a folder." }
         }
     }
 

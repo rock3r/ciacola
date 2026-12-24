@@ -1,7 +1,9 @@
 package dev.bnorm.storyboard.easel.export
 
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDp
+import androidx.compose.animation.core.repeatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -13,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import dev.bnorm.storyboard.Frame
@@ -23,6 +26,7 @@ import dev.bnorm.storyboard.easel.LocalExportFps
 import java.awt.EventQueue
 import java.io.IOException
 import java.nio.file.Files
+import java.nio.file.Path
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.io.path.deleteRecursively
@@ -37,6 +41,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
@@ -169,6 +174,43 @@ class StoryboardVideoExporterTest {
         } finally {
             dir.deleteRecursively()
         }
+    }
+
+    /** A deck with one animation from beat 0 to beat 1, timed by [spec]. */
+    private fun deckAnimating(spec: FiniteAnimationSpec<Dp>) = Storyboard.build(title = "OneAnimation", format = smallFormat) {
+        scene(frames = listOf(0, 1)) {
+            val offsetX by transition.animateDp(transitionSpec = { spec }, label = "boxOffset") { frame ->
+                if (frame is Frame.Value && frame.value == 1) 100.dp else 8.dp
+            }
+            Box(Modifier.offset(x = offsetX).size(40.dp).background(Color.Red))
+        }
+    }
+
+    @Test
+    fun anAnimationLongerThanAMinuteIsExportedWhole() = runTest(timeout = 3.minutes) {
+        val sink = RecordingVideoSink()
+        val exporter = StoryboardVideoExporter(fps = 60, ffmpegChecker = { true }, sinkFactory = { _, _, _, _ -> sink })
+
+        exporter.exportAsMp4(deckAnimating(tween(durationMillis = 61_000, easing = LinearEasing)), Path.of("unused.mp4"))
+
+        assertNull(exporter.status)
+        assertTrue(sink.finished)
+        assertTrue(sink.frameHashes.size >= 61 * 60, "Expected at least 61 s of frames, got ${sink.frameHashes.size}")
+    }
+
+    @Test
+    fun anAnimationThatNeverEndsStopsTheExportAtTenMinutesOfVideo() = runTest(timeout = 3.minutes) {
+        val sink = RecordingVideoSink()
+        val fps = 2
+        val exporter = StoryboardVideoExporter(fps = fps, ffmpegChecker = { true }, sinkFactory = { _, _, _, _ -> sink })
+
+        // A year stands for "never".
+        exporter.exportAsMp4(deckAnimating(repeatable(iterations = 365 * 24 * 60, tween(durationMillis = 60_000))), Path.of("unused.mp4"))
+
+        val status = assertIs<ExportStatus.Failed>(exporter.status)
+        assertTrue("did not end within 10 minutes" in status.message, status.message)
+        assertTrue(sink.aborted)
+        assertTrue(sink.frameHashes.size in 590 * fps..610 * fps, "Stopped after ${sink.frameHashes.size} frames")
     }
 
     @Test
