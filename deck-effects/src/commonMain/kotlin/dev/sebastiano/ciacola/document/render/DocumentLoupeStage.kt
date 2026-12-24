@@ -120,6 +120,7 @@ internal fun DocumentLoupeStage(
             val l = loupeProvider?.invoke()
             if (l != null) l.anchor?.let { Offset(it.x.toFloat(), it.y.toFloat()) } else staticAnchor
         },
+        anchorShare = { (loupeProvider?.invoke() ?: loupe).anchorShare.toFloat() },
         lensWidth = {
             val l = loupeProvider?.invoke()
             l?.resolvedSize?.toStageDp(density) ?: staticLensWidth

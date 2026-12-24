@@ -21,6 +21,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.ClipOp
@@ -449,7 +450,10 @@ internal fun DrawScope.drawBitmapLikeImage(
  * Decorations ([DecorationLayout] overlays) and the lens itself are never magnified.
  *
  * @param anchorInStage fixed zoom centre in stage (slide) pixels; `null` uses the target's centre.
- * Every animatable input ([progress], [anchorInStage], [lensWidth], [zoom], [optics]) is a lambda
+ * @param anchorShare where the zoom centre is between the target's centre (0) and [anchorInStage]
+ *   (1, the default). A lens that gets or loses its anchor moves through the values in between.
+ *
+ * Every animatable input ([progress], [anchorInStage], [anchorShare], [lensWidth], [zoom], [optics]) is a lambda
  * read at draw time, so emerging, moving, resizing, zooming and melting never recompose.
  *
  * @param optics glass parameters, read at draw time like [zoom]; see [GlassLensOptics].
@@ -464,6 +468,7 @@ fun GlassLoupeStage(
     progress: () -> Float,
     modifier: Modifier = Modifier,
     anchorInStage: () -> Offset? = { null },
+    anchorShare: () -> Float = { 1f },
     lensWidth: () -> Dp = LocalDeckTheme.current.styles.loupe.diameter.let { d -> { d } },
     shape: GlassLoupeShape = GlassLoupeShape.Circle,
     aspectRatio: Float = LocalDeckTheme.current.styles.loupe.glassAspectRatio,
@@ -535,13 +540,15 @@ fun GlassLoupeStage(
         ) {
             val p = progress().coerceIn(0f, 1f)
             if (p <= 0f) return@Canvas
-            val anchorOnStage = anchorInStage()
-            val anchor = if (anchorOnStage != null) {
-                stageToLocal(anchorOnStage, stageCoords, rootHolder)
+            val fixedAnchor = anchorInStage()?.let { stageToLocal(it, stageCoords, rootHolder) }
+            val share = if (fixedAnchor != null) anchorShare().coerceIn(0f, 1f) else 0f
+            val anchor = if (fixedAnchor != null && share >= 1f) {
+                fixedAnchor
             } else {
                 targetMotion()
                 // Zero when the target's clipping parents show nothing of it: there is nothing to magnify.
-                decorated?.getBoundingBox(targetKey)?.takeIf { it != Rect.Zero }?.center ?: return@Canvas
+                val centre = decorated?.getBoundingBox(targetKey)?.takeIf { it != Rect.Zero }?.center
+                if (centre != null && fixedAnchor != null) lerp(centre, fixedAnchor, share) else centre ?: fixedAnchor ?: return@Canvas
             }
             val frame = glassEmergenceFrame(emergence())
             val restingZoom = zoom()
