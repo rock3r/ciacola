@@ -94,6 +94,22 @@ class DeckFontReferencesTest {
     }
 
     @Test
+    fun anUndeclaredFamilyInAnOverrideOfAReturnSlideIsReported() {
+        fun withReturn(font: String) = deck(textNode()).let { d ->
+            val back = SlideSpec(
+                id = "back",
+                reprise = "s1",
+                overrides = mapOf("t" to JsonObject(mapOf("text" to JsonObject(mapOf("font" to JsonPrimitive(font)))))),
+            )
+            d.copy(slides = d.slides + back)
+        }
+        fun unknown(document: DeckDocument) = DeckDocumentCodec.validate(document).filter { it.code == "UNKNOWN_FONT" }.map { it.address }
+        assertEquals(listOf("back/overrides/t"), unknown(withReturn("Papyrus")))
+        assertEquals(emptyList(), unknown(withReturn("Roboto")))
+        assertEquals(emptyList(), unknown(withReturn("Papyrus").copy(fonts = emptyList())), "a deck without fonts is not checked")
+    }
+
+    @Test
     fun anEmojiFamilyIsInUseWheneverTheDeckDrawsText() {
         val emoji = BundledFontCatalog.NotoEmoji
         val withText = deck(textNode()).let { it.copy(fonts = it.fonts + emoji) }

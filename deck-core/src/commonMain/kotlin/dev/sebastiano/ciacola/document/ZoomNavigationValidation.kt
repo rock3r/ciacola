@@ -6,6 +6,7 @@ package dev.sebastiano.ciacola.document
  * - `REPRISE_UNKNOWN` / `REPRISE_CHAIN` / `REPRISE_HAS_NODES` / `REPRISE_OVERRIDE_UNKNOWN`: a reprise
  *   must name an existing slide that is not itself a reprise, declare no nodes of its own, and
  *   override only nodes the hub has.
+ * - `UNKNOWN_FONT`: an override names a font family that the deck does not declare.
  * - `ZOOM_TARGET_UNKNOWN`: a zoom node's target slide does not exist or is skipped.
  * - `ZOOM_VIA_UNKNOWN`: a `zoom` transition's `via` is not a top-level zoom node with an explicit
  *   frame on the hub side (this slide zooming in, the next one zooming out).
@@ -16,6 +17,7 @@ internal object ZoomNavigationValidation {
 
     fun validate(document: DeckDocument, issues: MutableList<DocumentIssue>) {
         val byId = document.slides.associateBy { it.id }
+        val declaredFonts = document.fonts.mapTo(HashSet()) { it.family }
         for (slide in document.slides) {
             val hubId = slide.reprise ?: continue
             val addr = "${slide.id}/reprise"
@@ -32,6 +34,12 @@ internal object ZoomNavigationValidation {
                             issues += lintWarning("REPRISE_OVERRIDE_UNKNOWN", "${slide.id}/overrides/$key", "'$hubId' has no node '$key' to override.")
                         }
                     }
+                }
+            }
+            // As for the fonts of any other slide, a deck without fonts is not checked.
+            if (declaredFonts.isNotEmpty()) {
+                for (font in DeckFontReferences.ofOverrides(slide, byId)) {
+                    if (font.family !in declaredFonts) issues += lintError("UNKNOWN_FONT", font.address, font.message)
                 }
             }
             if (slide.nodes.isNotEmpty()) {
