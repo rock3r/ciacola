@@ -10,6 +10,7 @@ import dev.bnorm.storyboard.Storyboard
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.ConnectorPayload
+import dev.sebastiano.ciacola.document.ContainerPayload
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.Fill
@@ -137,6 +138,45 @@ class ZoomRepriseSettledTest {
             h.seekSegment(h.crossFromStateIndex(1), 0.5f, rebuildScene = true)
             val arriving = trackSeen.filter { it.first == "hub-2" }
             assertTrue(arriving.isNotEmpty() && arriving.all { it.second == 1f }, "specimen tracks on the arriving reprise: $arriving")
+        }
+    }
+
+    @Test
+    fun `a specimen that travels to or from a reprise keeps its tracks settled there`() =
+        assertTracksSettledWhileTravelling(probeAt(20.0, 120.0))
+
+    @Test
+    fun `a specimen in a container that travels to or from a reprise keeps its tracks settled there`() =
+        assertTracksSettledWhileTravelling(
+            NodeSpec(id = "card", frame = FrameSpec(20.0, 120.0, 200.0, 120.0), stack = ContainerPayload(children = listOf(probeAt(10.0, 10.0)))),
+        )
+
+    private fun probeAt(x: Double, y: Double) =
+        NodeSpec(id = "spec", frame = FrameSpec(x, y, 120.0, 80.0), specimen = SpecimenPayload(ref = "probe"))
+
+    private fun assertTracksSettledWhileTravelling(node: NodeSpec) {
+        val move = TransitionSpec(type = TransitionType.MagicMove, durationMs = 400)
+        val deck = doc.copy(
+            slides = listOf(
+                SlideSpec(id = "hub", beats = listOf(BeatSpec(), BeatSpec()), nodes = listOf(node), transition = move),
+                SlideSpec(id = "hub-2", reprise = "hub", transition = move),
+                SlideSpec(id = "next", beats = listOf(BeatSpec(), BeatSpec()), nodes = listOf(node)),
+            ),
+        )
+        DocumentStageHarness(
+            deck,
+            initialConfig = DocumentRenderConfig(baseDensity = 1f, specimens = specimens, fontsDir = bundledFontsDirPath()),
+            purpose = RenderPurpose.Still,
+        ).use { h ->
+            trackSeen.clear()
+            h.seekSegment(h.crossFromStateIndex(0), 0.5f, rebuildScene = true)
+            val arriving = trackSeen.filter { it.first == "hub-2" }
+            assertTrue(arriving.isNotEmpty() && arriving.all { it.second == 1f }, "tracks on the way to the reprise: $arriving")
+
+            // The next slide starts the track over, so halfway there it is on its way from 1 to 0.
+            trackSeen.clear()
+            h.seekSegment(h.crossFromStateIndex(1), 0.5f, rebuildScene = true)
+            assertTrue(trackSeen.any { it.second > 0.02f && it.second < 0.98f }, "tracks on the way from the reprise: $trackSeen")
         }
     }
 

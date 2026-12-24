@@ -394,6 +394,8 @@ internal fun DocumentTravellingOverlayNode(
                         fromLastBeat = fromLastBeat,
                         moveProgress = eval.moveProgress,
                         specimenDecl = decl,
+                        fromSettledBeat = fromSlide.settledFromBeat,
+                        toSettledBeat = ctx.slide.settledFromBeat,
                     )
                 },
             )
@@ -520,12 +522,20 @@ internal fun DocumentTravellingOverlayNode(
     }
 }
 
+/**
+ * The progress of each specimen track while its specimen travels from one slide to the next: from
+ * where the outgoing slide left the track to where the incoming slide starts it. [fromSettledBeat]
+ * and [toSettledBeat] are the slides' [SlideSpec.settledFromBeat]: a reprise shows every track as
+ * it stands on its hub's last beat, both when it arrives and when it leaves.
+ */
 internal fun buildTravellingSpecimenTrackProgress(
     fromNode: NodeSpec,
     toNode: NodeSpec,
     fromLastBeat: Int,
     moveProgress: Float,
     specimenDecl: SpecimenDeclaration?,
+    fromSettledBeat: Int? = null,
+    toSettledBeat: Int? = null,
 ): (TrackHandle) -> Float {
     if (specimenDecl == null) return { 0f }
     val fromOverrides = fromNode.specimen?.tracks.orEmpty()
@@ -535,9 +545,9 @@ internal fun buildTravellingSpecimenTrackProgress(
         val decl = specimenDecl.tracks.firstOrNull { it.name == handle.name }
         val fromBeat = fromOverrides[handle.name]?.beat ?: decl?.beat ?: 0
         val toBeat = toOverrides[handle.name]?.beat ?: decl?.beat ?: 0
-        val fromVal = if (fromLastBeat >= fromBeat) 1f else 0f
+        val fromVal = if ((fromSettledBeat ?: fromLastBeat) >= fromBeat) 1f else 0f
         // At slide B's Start (before Entrance(B)), beat-0 and later tracks are at 0f.
-        val toVal = if (toBeat < 0) 1f else 0f
+        val toVal = if (toBeat <= (toSettledBeat ?: -1)) 1f else 0f
         fromVal + (toVal - fromVal) * p
     }
 }
