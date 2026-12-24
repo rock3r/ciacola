@@ -329,7 +329,9 @@ internal object VectorGlyphOutlineBuilder {
                 val sliceOriginX = if (s == 0 && !isRtl) {
                     0f
                 } else {
-                    largeLayout.getHorizontalPosition(s, usePrimaryDirection = !isRtl)
+                    val x = largeLayout.getHorizontalPosition(s, usePrimaryDirection = !isRtl)
+                    // The first slice starts at 0, but the line can start later. See `buildPieces`.
+                    if (isRtl) x else x - largeLayout.getLineLeft(0)
                 }
 
                 // Decided once per slice: the slice's face, weight and style do not change.
