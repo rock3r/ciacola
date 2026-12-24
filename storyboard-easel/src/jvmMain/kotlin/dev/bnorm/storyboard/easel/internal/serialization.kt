@@ -76,6 +76,17 @@ internal object WindowPositionSerializer : KSerializer<WindowPosition> {
     }
 }
 
+/** The height of a window's title bar, about: 28 on macOS, a little more on Windows and Linux. */
+private const val TITLE_BAR_HEIGHT = 28f
+
+/** How much of the title bar's height must show. Less than all of it: a maximized window on Windows starts at -8. */
+private const val MIN_VISIBLE_TITLE_BAR_HEIGHT = 8f
+
+/**
+ * [position] when the window is in sight on [screenBounds] and its title bar can be dragged, else the
+ * nearest place on a screen. A window saved on a tall display can have only its lower part on the
+ * displays that are connected now, and nobody can move a window whose title bar is above the screen.
+ */
 internal fun clampWindowPositionToScreens(
     position: WindowPosition,
     size: DpSize,
@@ -95,7 +106,12 @@ internal fun clampWindowPositionToScreens(
         val overlapH = minOf(winRect.bottom, screen.bottom) - maxOf(winRect.top, screen.top)
         overlapW >= minVisibleW && overlapH >= minVisibleH
     }
-    if (visibleOnAnyScreen) return position
+    val titleBarOnAnyScreen = screenBounds.any { screen ->
+        val overlapW = minOf(winRect.right, screen.right) - maxOf(winRect.left, screen.left)
+        val overlapH = minOf(winRect.top + TITLE_BAR_HEIGHT, screen.bottom) - maxOf(winRect.top, screen.top)
+        overlapW >= minVisibleW && overlapH >= MIN_VISIBLE_TITLE_BAR_HEIGHT
+    }
+    if (visibleOnAnyScreen && titleBarOnAnyScreen) return position
 
     val targetScreen = screenBounds.minBy { screen ->
         val dx = when {

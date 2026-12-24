@@ -84,6 +84,31 @@ class WindowStateSerializationTest {
     }
 
     @Test
+    fun aWindowWhoseTitleBarIsAboveEveryScreenComesBackIntoReach() {
+        // The laptop, and an external display beside it with the same bottom edge. At home that display is
+        // 1440 high. Here it is 1080 high, so its top edge is lower.
+        val laptop = Rect(0f, 0f, 1512f, 982f)
+        val external = Rect(1512f, -98f, 3432f, 982f)
+        val size = DpSize(1280.dp, 800.dp)
+        val savedNearTheTopAtHome = WindowPosition(1700.dp, (-440).dp)
+
+        assertEquals(
+            WindowPosition(1700.dp, (-98).dp) to size,
+            fitWindowToScreens(savedNearTheTopAtHome, size, listOf(laptop, external)),
+        )
+    }
+
+    @Test
+    fun aMaximizedWindowThatStartsJustOutsideTheScreenStaysThere() {
+        // Windows gives a maximized window these bounds on a 1920 x 1080 screen.
+        val position = WindowPosition((-8).dp, (-8).dp)
+        assertEquals(
+            position,
+            clampWindowPositionToScreens(position, DpSize(1936.dp, 1056.dp), listOf(Rect(0f, 0f, 1920f, 1080f))),
+        )
+    }
+
+    @Test
     fun aWindowThatFitsTheConnectedScreensKeepsItsSizeAndPlace() {
         val laptop = Rect(0f, 0f, 1512f, 982f)
         val external = Rect(1512f, 0f, 4072f, 1440f)
