@@ -96,7 +96,12 @@ private fun SyntaxLanguage.label(): String = when (this) {
     else -> name
 }
 
-private const val PLAIN_TEXT = "Plain text"
+/**
+ * The language that colours this block. Without a language, or with one that Ciacola does not know,
+ * the stage colours the code as Kotlin.
+ */
+private fun CodePayload.shownLanguage(): SyntaxLanguage? =
+    if (language.isNullOrBlank()) SyntaxLanguage.Kotlin else SyntaxLanguage.fromNameOrAlias(language.orEmpty())
 
 /** Fit values the renderer knows, with how they read; `default` is the field left out. */
 private val CodeFits = listOf("default" to "Default", "fillWidth" to "Fill width", "compact" to "Compact")
@@ -137,24 +142,20 @@ internal fun DocumentCodeSection(controller: DocumentElementInspectorController,
         // Keyed by block and build: leaving either disposes this editor, which saves where it was typed.
         key(target) { CodeSourceEditor(controller, target, code, enabled = single) }
         InspectorLabeledRow("Language") {
-            val current = code.language?.let(SyntaxLanguage::fromNameOrAlias)
+            val current = code.shownLanguage()
             InspectorMenuComboBox(
                 labelContent = {
-                    Text(current?.label() ?: code.language ?: PLAIN_TEXT, style = inspectorBodyStyle())
+                    Text(current?.label() ?: code.language.orEmpty(), style = inspectorBodyStyle())
                 },
                 enabled = LocalInspectorEnabled.current,
                 modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag("ciacola-doc-code-language"),
                 content = {
-                    selectableItem(
-                        selected = code.language == null,
-                        onClick = { controller.setCodeField("language", JsonNull, "Edit code language") },
-                    ) { Text(PLAIN_TEXT, style = inspectorBodyStyle()) }
                     for (language in SyntaxLanguage.entries) {
                         selectableItem(
                             selected = current == language,
                             onClick = {
-                                // A deck can hold an alias (`kt`), which shows as its language.
-                                val at = controller.choiceTarget(language) { it.code?.language?.let(SyntaxLanguage::fromNameOrAlias) }
+                                // A deck can hold an alias (`kt`) or no language, which shows as its language.
+                                val at = controller.choiceTarget(language) { it.code?.shownLanguage() }
                                 controller.setCodeField("language", JsonPrimitive(language.id), "Edit code language", at = at)
                             },
                         ) { Text(language.label(), style = inspectorBodyStyle()) }
