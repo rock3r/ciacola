@@ -82,6 +82,7 @@ import dev.sebastiano.ciacola.studio.closeStudioAuthoringChrome
 import dev.sebastiano.ciacola.studio.rememberStudioDeckLintWindow
 import dev.sebastiano.ciacola.studio.clearDesktopQuitHandler
 import dev.sebastiano.ciacola.studio.createDebouncedNotesFontSizeSaver
+import dev.sebastiano.ciacola.studio.exportWithTypedText
 import dev.sebastiano.ciacola.studio.externalDeckEntryFor
 import dev.sebastiano.ciacola.studio.flushOutgoingBeforeSwap
 import dev.sebastiano.ciacola.studio.formatStudioBreadcrumb
@@ -878,9 +879,9 @@ private fun ApplicationScope.CiacolaStudioApplication(
 
     val studioCommands = StudioMenuActions(
         onOpenDeck = ::requestOpenDeckFile,
-        onExportPdf = { exportActionsHolder?.exportPdf?.invoke() },
-        onExportVideo = { exportActionsHolder?.exportVideo?.invoke() },
-        onExportSlideImage = { requestCurrentSlideImageExport(exportActionsHolder, animatic, store.document, store.document.title.ifBlank { activeDeck.title }) },
+        onExportPdf = { exportWithTypedText(studioWorkspace, exportActionsHolder) { it.exportPdf() } },
+        onExportVideo = { exportWithTypedText(studioWorkspace, exportActionsHolder) { it.exportVideo() } },
+        onExportSlideImage = { exportWithTypedText(studioWorkspace, exportActionsHolder) { requestCurrentSlideImageExport(it, animatic, store.document, store.document.title.ifBlank { activeDeck.title }) } },
         isExporting = exportActionsHolder?.isExporting?.invoke() == true,
         reducedMotion = effectiveReducedMotion,
         onToggleReducedMotion = { onSelectMotionMode(if (effectiveReducedMotion) ReducedMotionMode.Full else ReducedMotionMode.Reduced) },
