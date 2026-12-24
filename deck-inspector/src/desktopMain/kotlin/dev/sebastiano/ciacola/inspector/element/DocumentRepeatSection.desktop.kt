@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.NodeSpec
@@ -56,6 +57,16 @@ internal fun DocumentElementInspectorController.editRepeat(
             DocumentThemeResolver.updateNodeInSlide(acc, slideId, id) { node -> node.copy(repeat = transform(node.repeat)) }
         }
     }
+}
+
+/** The size [node] has on the stage, before any container scales or turns it. `null` when the stage has not measured it. */
+private fun DocumentElementInspectorController.measuredNodeSize(node: NodeSpec): Size? {
+    val provider = stageBoundsProvider ?: return null
+    if (provider(node.id) == null) return null
+    val ops = DocumentElementArrangeOps
+    val layout = ops.nodeChromeLayoutBounds(this, node.id, provider) ?: return null
+    val chain = chromeSlide()?.let { ops.findAncestorChain(it.nodes, node.id) } ?: return layout.size
+    return ops.measuredLocalMap(this, chain, node, layout, provider)?.second ?: layout.size
 }
 
 /**
@@ -123,15 +134,16 @@ internal fun DocumentRepeatSection(controller: DocumentElementInspectorControlle
             )
         }
         if (isGrid) {
-            val frame = node.frame
             number("columns", "Columns", (repeat.columns ?: RepeatDefaults.GRID_COLUMNS).toDouble(), 1f..40f, 1f, RepeatDefaults.GRID_COLUMNS.toDouble(), InspectorNumberFormat.Count) { v, r ->
                 r.copy(columns = v.toInt())
             }
             number("rows", "Rows", (repeat.rows ?: RepeatDefaults.GRID_ROWS).toDouble(), 1f..40f, 1f, RepeatDefaults.GRID_ROWS.toDouble(), InspectorNumberFormat.Count) { v, r ->
                 r.copy(rows = v.toInt())
             }
-            val pitchX = frame?.w?.times(RepeatDefaults.GRID_PITCH) ?: 100.0
-            val pitchY = frame?.h?.times(RepeatDefaults.GRID_PITCH) ?: 100.0
+            // The stage spaces the grid by the size it draws. A text box stores no height, so ask the stage.
+            val drawn = controller.measuredNodeSize(node)
+            val pitchX = (node.frame?.w ?: drawn?.width?.toDouble())?.times(RepeatDefaults.GRID_PITCH) ?: 100.0
+            val pitchY = (node.frame?.h ?: drawn?.height?.toDouble())?.times(RepeatDefaults.GRID_PITCH) ?: 100.0
             number("spacingX", "Spacing X", repeat.spacing?.x ?: pitchX, 0f..1920f, 1f, null, InspectorNumberFormat.Length) { v, r ->
                 r.copy(spacing = Vec2(v, r.spacing?.y ?: pitchY))
             }
