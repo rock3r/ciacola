@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.studio
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ComposeUiTest
@@ -12,6 +13,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
@@ -26,6 +28,8 @@ import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorControll
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorUi
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
+import dev.sebastiano.ciacola.timeline.DocumentTimelineMotionInspector
+import dev.sebastiano.ciacola.timeline.DocumentTimelineTrackRef
 import dev.sebastiano.ciacola.ui.AuthoringTextInputFocusTracker
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import dev.sebastiano.ciacola.ui.LocalAuthoringTextInputTracker
@@ -83,7 +87,7 @@ class StudioCommandsSaveTypedTextTest {
         store.document.slides[slide].nodes.first().frame?.x
 
     /** Types [text] in the notes of [step] on `s1`; the pause that saves them has not passed. */
-    private fun ComposeUiTest.typeNotes(ws: StudioWorkspaceController, step: Int, text: String) {
+    private fun ComposeUiTest.typeNotes(ws: StudioWorkspaceController, step: Int, text: String, above: @Composable () -> Unit = {}) {
         ws.timelineController.updatePresentedLocation("s1", 0, step)
         ws.elementController.selectLocation("s1", step)
         val before = ws.notes()
@@ -94,7 +98,8 @@ class StudioCommandsSaveTypedTextTest {
                 LocalPendingTextEdits provides ws.pendingTextEdits,
             ) {
                 CiacolaJewelTheme(isDark = true) {
-                    Column(Modifier.size(360.dp, 400.dp)) {
+                    Column(Modifier.size(480.dp, 1_600.dp)) {
+                        above()
                         StudioSpeakerNotesPanel(ws.store, ws.elementController.activeSlideId, ws.elementController.activeBeat)
                     }
                 }
@@ -216,6 +221,46 @@ class StudioCommandsSaveTypedTextTest {
         typeNotes(ws, step = 1, "Typed")
 
         assertTrue(runCommand { ws.timelineController.insertBeat("s1", 1) })
+
+        assertEquals(listOf("First", null, "Typed", "Third"), ws.notes())
+    }
+
+    /** Types notes on step 1, then clicks [start] in the Start row of `subtitle`'s animation, on [subtitleStep]. */
+    private fun ComposeUiTest.typeNotesThenSetStart(subtitleStep: Int, start: String): StudioWorkspaceController {
+        val slide = document.slides.first()
+        val title = slide.nodes.single()
+        val animated = slide.copy(
+            nodes = listOf(
+                title.copy(builds = listOf(Build.Emphasis(beat = 0, effect = "pulse"))),
+                title.copy(id = "subtitle", builds = listOf(Build.Emphasis(beat = subtitleStep, effect = "pulse"))),
+            ),
+        )
+        val ws = workspace(document.copy(slides = listOf(animated) + document.slides.drop(1)))
+        val timeline = ws.timelineController
+        timeline.refreshSnapshot()
+        val track = timeline.snapshot.trackRefsByTrackId.values
+            .filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
+            .single { it.nodeId == "subtitle" }
+        timeline.selectTrack(track.trackId)
+        typeNotes(ws, step = 1, "Typed") {
+            Column(Modifier.size(480.dp, 1_200.dp)) { DocumentTimelineMotionInspector(controller = timeline) }
+        }
+        onNodeWithTag("ciacola-track-start-$start", useUnmergedTree = true).performClick()
+        mainClock.advanceTimeBy(SPEAKER_NOTES_DEBOUNCE_MS * 3)
+        waitForIdle()
+        return ws
+    }
+
+    @Test
+    fun anAnimationThatJoinsTheStepBeforeTakesTheTypedNotesAlong() = runComposeUiTest {
+        val ws = typeNotesThenSetStart(subtitleStep = 1, start = "withprevious")
+
+        assertEquals(listOf<String?>("First\nTyped", "Third"), ws.notes())
+    }
+
+    @Test
+    fun anAnimationThatOpensAStepBeforeTheTypedNotesLeavesItEmpty() = runComposeUiTest {
+        val ws = typeNotesThenSetStart(subtitleStep = 0, start = "onclick")
 
         assertEquals(listOf("First", null, "Typed", "Third"), ws.notes())
     }
