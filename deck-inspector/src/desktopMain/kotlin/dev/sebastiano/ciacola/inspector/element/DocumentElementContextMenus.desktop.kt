@@ -37,6 +37,8 @@ internal object DocumentElementAuthoringOps {
         val sourceSlideId: String,
         val nodes: List<NodeSpec>,
         val pasteCountsBySlideId: Map<String, Int> = emptyMap(),
+        /** Whether the nodes were cut: their first paste on the same slide is still the same elements. */
+        val isCut: Boolean = false,
     )
 
     private val nodeClipboards = WeakHashMap<DeckDocumentStore, NodeClipboard>()
@@ -59,6 +61,9 @@ internal object DocumentElementAuthoringOps {
 
     fun hostCallbacksFor(controller: DocumentElementInspectorController): StageHostCallbacks? =
         synchronized(hostCallbacks) { hostCallbacks[controller] }
+
+    private fun reservedIds(controller: DocumentElementInspectorController, slideId: String): Set<String> =
+        hostCallbacksFor(controller)?.reservedElementIds?.invoke(slideId).orEmpty()
 
     fun isMacOs(osName: String = System.getProperty("os.name").orEmpty()): Boolean {
         val lower = osName.lowercase()
@@ -250,8 +255,13 @@ internal object DocumentElementAuthoringOps {
                 DeckStructureEdits.deleteNode(acc, slide.id, id, removeReferences = true)
             }
         }
-        // Also drops the selected children of a removed container, which targetIds leaves out.
-        if (ok) controller.pruneMissingSelection()
+        if (ok) {
+            synchronized(nodeClipboards) {
+                nodeClipboards.computeIfPresent(controller.store) { _, clipboard -> clipboard.copy(isCut = true) }
+            }
+            // Also drops the selected children of a removed container, which targetIds leaves out.
+            controller.pruneMissingSelection()
+        }
         return ok
     }
 
@@ -272,6 +282,7 @@ internal object DocumentElementAuthoringOps {
         val stepOffset = if (targetStagePoint == null) 24.0 * stepMultiplier else 0.0
         val stagePt = targetStagePoint?.let { it.x.toDouble() to it.y.toDouble() }
         var createdIds: List<String> = emptyList()
+        val reservedIds = reservedIds(controller, slide.id)
         val label = if (clipboard.nodes.size == 1) "Paste element" else "Paste ${clipboard.nodes.size} elements"
         val ok = controller.applyMutation(label, useActiveGesture = false) { doc ->
             val (updated, ids) = DeckStructureEdits.insertCopiedNodes(
@@ -282,6 +293,8 @@ internal object DocumentElementAuthoringOps {
                 offsetY = stepOffset,
                 targetStagePoint = stagePt,
                 sourceSlideId = clipboard.sourceSlideId,
+                reservedIds = reservedIds,
+                keepReservedIds = clipboard.isCut && sameSlide && prevCount == 0,
             )
             createdIds = ids
             updated
@@ -327,6 +340,7 @@ internal object DocumentElementAuthoringOps {
         if (idsBeforeSave.isEmpty()) return false
         val targetIds = saveTypedValues(controller, idsBeforeSave)
         var createdIds: List<String> = emptyList()
+        val reservedIds = reservedIds(controller, slide.id)
         val label = if (targetIds.size == 1) "Duplicate ${controller.displayNameOf(targetIds.first())}" else "Duplicate ${targetIds.size} elements"
         val ok = controller.applyMutation(label, useActiveGesture = false) { doc ->
             val (updated, ids) = DeckStructureEdits.duplicateNodes(
@@ -335,6 +349,7 @@ internal object DocumentElementAuthoringOps {
                 nodeIds = targetIds,
                 offsetX = 24.0,
                 offsetY = 24.0,
+                reservedIds = reservedIds,
             )
             createdIds = ids
             updated
@@ -369,6 +384,7 @@ internal object DocumentElementAuthoringOps {
             null
         }
         saveTypedValues(controller)
+        val reservedIds = reservedIds(controller, slide.id)
         var createdId: String? = null
         val label = when (kind) {
             InsertElementKind.Text -> "Insert text"
@@ -383,6 +399,7 @@ internal object DocumentElementAuthoringOps {
                 centerX = targetStagePoint?.x?.toDouble(),
                 centerY = targetStagePoint?.y?.toDouble(),
                 imageSrc = resolvedImageSrc,
+                reservedIds = reservedIds,
             )
             createdId = id
             updated

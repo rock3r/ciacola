@@ -387,6 +387,7 @@ fun StudioWorkspaceSyncEffects(
                 onAskAgent = workspace.reviewAgentRequester,
                 onRequestStageFocus = { workspace.onRestoreStageFocus?.invoke() },
                 onSaveTypedValues = { workspace.pendingTextEdits.flushAll() },
+                reservedElementIds = { slideId -> workspace.elementIdsInUseOutsideDeck(slideId) },
             ),
         )
         onDispose {

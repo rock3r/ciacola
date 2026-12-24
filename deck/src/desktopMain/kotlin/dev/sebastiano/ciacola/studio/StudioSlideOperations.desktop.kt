@@ -11,6 +11,7 @@ import dev.sebastiano.ciacola.document.DeckSlideEdits
 import dev.sebastiano.ciacola.document.DeckStructureEdits
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.inspector.element.SLIDE_SECTION_ID
+import dev.sebastiano.ciacola.review.allNodeIds
 import dev.sebastiano.ciacola.timeline.TimelineSlideMenus
 import dev.sebastiano.ciacola.ui.CiacolaContextMenuArea
 import dev.sebastiano.ciacola.ui.CiacolaContextMenuEntry
@@ -85,6 +86,18 @@ private fun StudioWorkspaceController.slideIdsInUseOutsideDeck(): Set<String> = 
         (reviews.comments + reviews.trashedComments).mapNotNullTo(this) { it.slideId }
     }
     lintController.effectiveIgnoreStore()?.load()?.ignores?.mapNotNullTo(this) { it.slideId }
+}
+
+/** As [slideIdsInUseOutsideDeck], for the elements of [slideId]. */
+internal fun StudioWorkspaceController.elementIdsInUseOutsideDeck(slideId: String): Set<String> = buildSet {
+    reviewStore?.let { reviews ->
+        for (comment in reviews.comments + reviews.trashedComments) {
+            if (comment.slideId != slideId) continue
+            addAll(comment.allNodeIds)
+            comment.animation?.nodeId?.let(::add)
+        }
+    }
+    lintController.effectiveIgnoreStore()?.load()?.ignores?.forEach { if (it.slideId == slideId) it.nodeId?.let(::add) }
 }
 
 /** Inserts an empty slide after [afterSlideId] and shows it. */

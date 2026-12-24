@@ -441,6 +441,7 @@ object DeckStructureEdits {
 
     /**
      * Duplicates every node in [nodeIds] on [slideId] in one edit, returning `(updatedDoc, newNodeIds)`.
+     * The new ids are none of [reservedIds] (see [insertNode]).
      */
     fun duplicateNodes(
         document: DeckDocument,
@@ -448,14 +449,17 @@ object DeckStructureEdits {
         nodeIds: List<String>,
         offsetX: Double = 24.0,
         offsetY: Double = 24.0,
+        reservedIds: Set<String> = emptySet(),
     ): Pair<DeckDocument, List<String>> =
-        DeckStructureAuthoringEdits.duplicateNodes(document, slideId, nodeIds, offsetX, offsetY)
+        DeckStructureAuthoringEdits.duplicateNodes(document, slideId, nodeIds, offsetX, offsetY, reservedIds)
 
     /**
      * Inserts a new default element of [kind] on [slideId], centered around `(centerX, centerY)`
      * (defaulting to the stage center), returning `(updatedDoc, newNodeId)`.
      *
      * When [kind] is [InsertElementKind.Image], [imageSrc] must be a non-blank resolved asset path.
+     * The new id is none of [reservedIds], such as the ids of deleted elements that something outside the
+     * deck still names.
      */
     fun insertNode(
         document: DeckDocument,
@@ -464,8 +468,9 @@ object DeckStructureEdits {
         centerX: Double? = null,
         centerY: Double? = null,
         imageSrc: String? = null,
+        reservedIds: Set<String> = emptySet(),
     ): Pair<DeckDocument, String> =
-        DeckStructureAuthoringEdits.insertNode(document, slideId, kind, centerX, centerY, imageSrc)
+        DeckStructureAuthoringEdits.insertNode(document, slideId, kind, centerX, centerY, imageSrc, reservedIds)
 
     /**
      * Inserts an explicit [node] into [slideId] (at [index] when provided, else at the top of z-order).
@@ -488,6 +493,8 @@ object DeckStructureEdits {
      * Pastes [nodes] onto [slideId], assigning fresh unique IDs and offsetting frames by
      * `(offsetX, offsetY)` (or centering the group at [targetStagePoint] when provided). [sourceSlideId]
      * is the slide they were copied from. On another slide, their builds start only after each other.
+     * The new ids are none of [reservedIds] (see [insertNode]). With [keepReservedIds], for elements that
+     * were cut, a node can still get its own reserved id back.
      */
     fun insertCopiedNodes(
         document: DeckDocument,
@@ -497,8 +504,11 @@ object DeckStructureEdits {
         offsetY: Double = 0.0,
         targetStagePoint: Pair<Double, Double>? = null,
         sourceSlideId: String = slideId,
-    ): Pair<DeckDocument, List<String>> =
-        DeckStructureAuthoringEdits.insertCopiedNodes(document, slideId, nodes, offsetX, offsetY, targetStagePoint, sourceSlideId)
+        reservedIds: Set<String> = emptySet(),
+        keepReservedIds: Boolean = false,
+    ): Pair<DeckDocument, List<String>> = DeckStructureAuthoringEdits.insertCopiedNodes(
+        document, slideId, nodes, offsetX, offsetY, targetStagePoint, sourceSlideId, reservedIds, keepReservedIds,
+    )
 
     /**
      * Inserts a clean new slide after [afterSlideId] (or at the end when `null`), returning

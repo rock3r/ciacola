@@ -43,6 +43,8 @@ data class StageHostCallbacks(
     val onRequestStageFocus: (() -> Unit)? = null,
     /** Saves the values typed in a field but not confirmed yet, before a command reads or changes the elements. */
     val onSaveTypedValues: (() -> Unit)? = null,
+    /** The ids on a slide that a new element must not take, because something outside the deck names them. */
+    val reservedElementIds: ((slideId: String) -> Set<String>)? = null,
 )
 
 /**
