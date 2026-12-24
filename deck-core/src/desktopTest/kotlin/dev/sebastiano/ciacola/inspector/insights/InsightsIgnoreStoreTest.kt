@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.attribute.PosixFilePermissions
 import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.deleteRecursively
 import kotlin.test.Test
@@ -542,6 +543,26 @@ class InsightsIgnoreStoreTest {
         assertEquals(1, decoded.document.ignores.size)
         assertEquals("COPY_PASTED_ANIMATION", decoded.document.ignores.single().rule)
         assertEquals("Kept despite extra key", decoded.document.ignores.single().note)
+    }
+
+    @Test
+    fun `the ignore list can be read by others like any new file and keeps the permissions it is given`() {
+        val dir = Files.createTempDirectory("ciacola-insights-permissions-")
+        try {
+            if ("posix" !in dir.fileSystem.supportedFileAttributeViews()) return
+            fun permissionsOf(file: Path) = PosixFilePermissions.toString(Files.getPosixFilePermissions(file))
+            val sidecar = dir.resolve("talk.insights-ignores.json")
+            val store = InsightsIgnoreStore(sidecar)
+
+            assertTrue(store.addIgnore(InsightsIgnoreEntry("CARDITIS", InsightsIgnoreScope.Deck)))
+            assertEquals(permissionsOf(Files.createFile(dir.resolve("any-new-file"))), permissionsOf(sidecar))
+
+            Files.setPosixFilePermissions(sidecar, PosixFilePermissions.fromString("rw-rw-r--"))
+            assertTrue(store.addIgnore(InsightsIgnoreEntry("EMOJI_AS_ICON", InsightsIgnoreScope.Deck)))
+            assertEquals("rw-rw-r--", permissionsOf(sidecar))
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 
     private fun listFileNames(dir: Path): List<String> =
