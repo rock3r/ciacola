@@ -131,27 +131,27 @@ class TimelineUxPolishTest {
     fun humanFragmentLabelsCleanRawAddressesAndDisambiguateDuplicates() {
         val slots = listOf(
             Slot(address = "-begins#0", startMs = 0, durationMs = 200, curve = Curve.EaseOut, phase = SlotPhase.Exit),
-            Slot(address = "-with#0", startMs = 80, durationMs = 400, curve = Curve.EaseOut, phase = SlotPhase.Move),
+            Slot(address = "with#0", startMs = 80, durationMs = 400, curve = Curve.EaseOut, phase = SlotPhase.Move),
             Slot(address = "live#0", startMs = 150, durationMs = 350, curve = Curve.EaseOut, phase = SlotPhase.Enter),
             Slot(address = "the#0", startMs = 100, durationMs = 300, curve = Curve.EaseOut, phase = SlotPhase.Move),
             Slot(address = "the#1", startMs = 160, durationMs = 300, curve = Curve.EaseOut, phase = SlotPhase.Move),
         )
-        val counts = computeFragmentBaseTokenCounts(slots)
+        val leaving = listOf("-begins#0")
+        val counts = computeFragmentBaseTokenCounts(slots, leaving)
 
         fun fmt(slot: Slot) = formatHumanFragmentLabel(
             address = slot.address,
             phase = slot.phase,
-            duplicateCountForBaseToken = counts[extractFragmentBaseToken(slot.address)] ?: 1,
+            isLeaving = slot.address in leaving,
+            duplicateCountForBaseToken = counts[extractFragmentBaseToken(slot.address, slot.address in leaving)] ?: 1,
         )
 
         val exitFmt = fmt(slots[0])
         assertEquals("\"begins\" (exit)", exitFmt.displayLabel)
         assertEquals("-begins#0", exitFmt.rawAddress)
-        assertTrue(exitFmt.hasLeadingSpace)
 
         val moveFmt = fmt(slots[1])
         assertEquals("\"with\" (move)", moveFmt.displayLabel)
-        assertTrue(moveFmt.hasLeadingSpace)
 
         val enterFmt = fmt(slots[2])
         assertEquals("\"live\" (enter)", enterFmt.displayLabel)

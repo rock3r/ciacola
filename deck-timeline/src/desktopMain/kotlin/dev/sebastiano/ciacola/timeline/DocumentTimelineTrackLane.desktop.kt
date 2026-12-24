@@ -524,11 +524,15 @@ internal fun TextFragmentSubRows(
     val words by remember(controller, trackId) {
         derivedStateOf(structuralEqualityPolicy()) {
             controller.snapshot.trackRefsByTrackId[trackId]?.let { ref ->
-                controller.fragmentSlotsFor(ref) to controller.currentFragmentManualDelays(ref)
+                Triple(
+                    controller.fragmentSlotsFor(ref),
+                    controller.currentFragmentManualDelays(ref),
+                    DocumentTimelineMutationSupport.leavingFragmentsFor(ref),
+                )
             }
         }
     }
-    val (allSlots, manualMap) = words ?: return
+    val (allSlots, manualMap, leaving) = words ?: return
     val slots = allSlots.filter { showAll || it.address in manualMap }
     if (slots.isEmpty()) return
     val viewport = controller.viewport
@@ -541,15 +545,17 @@ internal fun TextFragmentSubRows(
             .testTag("ciacola-timeline-expanded-text-$trackId"),
     ) {
         // 2. Draggable per-fragment ticks inline on the master timeline scale.
-        val baseTokenCounts = remember(slots) { computeFragmentBaseTokenCounts(slots) }
+        val baseTokenCounts = remember(slots, leaving) { computeFragmentBaseTokenCounts(slots, leaving) }
         for (slot in slots) {
             val isManual = slot.address in manualMap
             val manualMs = manualMap[slot.address]
             val accent = phaseAccentColor(slot.phase)
-            val baseToken = extractFragmentBaseToken(slot.address)
+            val isLeaving = slot.address in leaving
+            val baseToken = extractFragmentBaseToken(slot.address, isLeaving)
             val formatted = formatHumanFragmentLabel(
                 address = slot.address,
                 phase = slot.phase,
+                isLeaving = isLeaving,
                 duplicateCountForBaseToken = baseTokenCounts[baseToken] ?: 1,
             )
             val dragSlopPx = with(density) { 3.dp.toPx() }
