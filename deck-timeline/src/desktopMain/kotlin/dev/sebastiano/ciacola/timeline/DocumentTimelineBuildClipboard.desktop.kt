@@ -79,7 +79,7 @@ internal object DocumentTimelineBuildClipboard {
                 skipped += "'$effectId' does not play on ${kind.name.lowercase()} nodes"
                 return@mapNotNull null
             }
-            adapt(build, target, decl, lastBeat)
+            adapt(build, lastBeat)
         }
         if (adapted.isEmpty()) return doc to BuildPasteResult(0, skipped)
         // Remove the target's own effect builds the way deleting them does, so builds that waited
@@ -90,7 +90,9 @@ internal object DocumentTimelineBuildClipboard {
             if (isEffect(original[i])) next = DeckStructureEdits.deleteBuild(next, slideId, nodeId, i, keepBeatDelay = true)
         }
         next = DocumentTimelineMutationSupport.updateNodeOnSlide(next, slideId, nodeId) { node ->
-            node.copy(builds = mergeIntoSequence(original, node.builds, adapted))
+            val merged = node.copy(builds = mergeIntoSequence(original, node.builds, adapted))
+            // Every effect build is a pasted one now. Each plays on the element as the changes before it left it.
+            merged.copy(builds = merged.builds.mapIndexed { i, build -> withPlayableUnit(build, EffectAvailability.nodeForPicker(merged, i), effects) })
         }
         return next to BuildPasteResult(adapted.size, skipped)
     }
@@ -141,14 +143,20 @@ internal object DocumentTimelineBuildClipboard {
         return out
     }
 
-    private fun adapt(build: Build, target: NodeSpec, decl: dev.sebastiano.ciacola.document.BuildEffectDeclaration?, lastBeat: Int): Build {
-        fun by(requested: DeliveryBy): DeliveryBy =
-            if (requested == DeliveryBy.Whole || PieceDelivery.deliversPieces(decl, requested, target)) requested else DeliveryBy.Whole
+    /** [build], or the same build with `by: whole` when its effect cannot split [target] into its unit. */
+    private fun withPlayableUnit(build: Build, target: NodeSpec, effects: BuildEffectRegistry): Build {
+        val by = BuildEffectEdits.byOf(build)
+        if (by == DeliveryBy.Whole) return build
+        val decl = DocumentTimelineAxisEdits.effectOf(build)?.let(effects::find)
+        return if (PieceDelivery.deliversPieces(decl, by, target)) build else BuildEffectEdits.withBy(build, DeliveryBy.Whole)
+    }
+
+    private fun adapt(build: Build, lastBeat: Int): Build {
         val beat = { b: Int -> b.coerceIn(0, lastBeat) }
         return when (build) {
-            is Build.Enter -> build.copy(id = null, after = null, beat = beat(build.beat), by = by(build.by), stagger = build.stagger?.copy(manual = emptyMap()))
-            is Build.Exit -> build.copy(id = null, after = null, beat = beat(build.beat), by = by(build.by), stagger = build.stagger?.copy(manual = emptyMap()))
-            is Build.Emphasis -> build.copy(id = null, after = null, beat = beat(build.beat), by = by(build.by), stagger = build.stagger?.copy(manual = emptyMap()))
+            is Build.Enter -> build.copy(id = null, after = null, beat = beat(build.beat), stagger = build.stagger?.copy(manual = emptyMap()))
+            is Build.Exit -> build.copy(id = null, after = null, beat = beat(build.beat), stagger = build.stagger?.copy(manual = emptyMap()))
+            is Build.Emphasis -> build.copy(id = null, after = null, beat = beat(build.beat), stagger = build.stagger?.copy(manual = emptyMap()))
             else -> build
         }
     }
