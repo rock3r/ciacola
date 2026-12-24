@@ -144,6 +144,31 @@ class BuildStartEditsTest {
     }
 
     @Test
+    fun `on click keeps the stagger and the phases of the step for the builds that move`() {
+        val phases = Phases(enter = Timing(delayMs = 100, durationMs = 700))
+        val stagger = Stagger(ms = 150, manual = mapOf("a" to 50))
+        val plain = Build.Enter(beat = 1, effect = "dissolve")
+        val before = deck(text("a", plain), text("b", plain), text("c", plain), text("d", enter(2))).let { doc ->
+            doc.copy(
+                slides = doc.slides.map { s ->
+                    s.copy(beats = s.beats.mapIndexed { i, beat -> if (i == 1) beat.copy(phases = phases, stagger = stagger) else beat })
+                },
+            )
+        }
+        fun track(doc: DeckDocument, beat: Int, id: String) = SegmentPlanner.planSegment(doc, "s", beat).tracks.first { it.nodeId == id }
+        assertEquals(150, startMs(before, 1, "c") - startMs(before, 1, "b"))
+
+        val doc = BuildStartEdits.setStart(before, "s", "b", 0, BuildStart.OnClick)
+        assertEquals(listOf(1, 2, 2, 3), doc.beats("a", "b", "c", "d"))
+        assertEquals(100, startMs(doc, 2, "b"), "after the delay of its phase")
+        assertEquals(150, startMs(doc, 2, "c") - startMs(doc, 2, "b"), "c still follows b")
+        assertEquals(track(before, 1, "c").durationMs, track(doc, 2, "c").durationMs)
+        assertEquals(stagger, doc.slide().beats[1].stagger, "the split step keeps its own")
+        assertEquals(phases, doc.slide().beats[1].phases)
+        assertNull(doc.slide().beats[3].stagger, "a later step does not get it")
+    }
+
+    @Test
     fun `on click leaves a manual delay with the node's first build on the step`() {
         // The delay holds back b's enter; its pulse follows the enter and never had a delay.
         val doc = BuildStartEdits.setStart(

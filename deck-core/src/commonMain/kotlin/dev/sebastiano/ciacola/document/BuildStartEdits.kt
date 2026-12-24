@@ -283,6 +283,9 @@ object BuildStartEdits {
             val first = group.firstOrNull { it.nodeId == id && it.build.playsOnStep }
             id in leaving && first != null && (first.build.after == null || !losesAfter(id, first.index, first.build))
         }
+        // The builds that move keep the timing of their step: they still start one after another, in the same phases.
+        val splitStep = slide.beats.getOrNull(beat)
+        val movedStagger = splitStep?.stagger?.copy(manual = arriving)?.takeIf { it != Stagger() }
         // The new step ends where the split one did, so it takes over its auto-advance; the split step
         // now waits for the click.
         val inserted = DeckStructureEdits.insertBeat(document, slide.id, beat + 1).let { doc ->
@@ -293,7 +296,7 @@ object BuildStartEdits {
             val beats = s.beats.mapIndexed { index, spec ->
                 when {
                     index == beat -> spec.withoutManualDelays(leaving)
-                    index == beat + 1 && arriving.isNotEmpty() -> spec.copy(stagger = Stagger(manual = arriving))
+                    index == beat + 1 -> spec.copy(phases = splitStep?.phases, stagger = movedStagger)
                     else -> spec
                 }
             }
