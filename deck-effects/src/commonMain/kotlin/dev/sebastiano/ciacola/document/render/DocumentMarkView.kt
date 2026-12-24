@@ -431,16 +431,25 @@ private fun DrawScope.drawMarkerBand(
     }
 }
 
-/** A mark as drawn where a node renders at rest, without its own builds (Magic Move travel). */
+/**
+ * A mark as drawn where a node renders at rest, without its own builds (Magic Move travel).
+ * [colorProvider] gives the colour of the current frame while it blends to another slide's.
+ */
 @Composable
-internal fun StaticMarkView(payload: MarkPayload, colorResolver: DocumentColorResolver, clockProvider: () -> Any, modifier: Modifier) {
+internal fun StaticMarkView(
+    payload: MarkPayload,
+    colorResolver: DocumentColorResolver,
+    clockProvider: () -> Any,
+    modifier: Modifier,
+    colorProvider: (() -> String?)? = null,
+) {
     val look = remember(payload, colorResolver) { MarkLook(payload, colorResolver) }
     DocumentMarkPayloadView(
         payload = payload,
         colorResolver = colorResolver,
         modifier = Modifier.markBox({ payload }, look = { look }).then(modifier),
         pathTrimProvider = null,
-        payloadProvider = null,
+        payloadProvider = colorProvider?.let { color -> { payload.copy(color = color() ?: payload.color) } },
         frameTick = { clockProvider() },
     )
 }

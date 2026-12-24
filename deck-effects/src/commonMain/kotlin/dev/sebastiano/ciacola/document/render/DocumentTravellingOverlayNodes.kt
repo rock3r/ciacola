@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.Constraints
 import dev.sebastiano.ciacola.document.autofitFrameHeight
 import dev.sebastiano.ciacola.document.CrossSlideGeometry
 import dev.sebastiano.ciacola.document.DecomposedTransform
+import dev.sebastiano.ciacola.document.MarkStyles
 import dev.sebastiano.ciacola.document.MatchedPair
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
@@ -515,7 +516,9 @@ internal fun DocumentTravellingOverlayNode(
         }
         NodeKind.Zoom -> DocumentZoomPayloadView(payload = baseNode.zoom!!, ctx = ctx, modifier = overlayTransformMod)
         NodeKind.Chart -> DocumentChartPayloadView(rawNode = pair.rawToNode, payload = baseNode.chart!!, ctx = ctx, modifier = overlayTransformMod)
-        NodeKind.Mark -> StaticMarkView(baseNode.mark!!, ctx.colorResolver, { ctx.clockProvider() }, overlayTransformMod)
+        NodeKind.Mark -> StaticMarkView(baseNode.mark!!, ctx.colorResolver, { ctx.clockProvider() }, overlayTransformMod) {
+            evalProvider().resolvedNode.mark?.let(MarkStyles::drawnColor)
+        }
         NodeKind.Table -> DocumentTablePayloadView(
             rawNode = pair.rawToNode,
             payload = baseNode.table!!,

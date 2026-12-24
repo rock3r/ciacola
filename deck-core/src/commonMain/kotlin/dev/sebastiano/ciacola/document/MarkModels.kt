@@ -78,6 +78,9 @@ object MarkStyles {
         else -> "accent"
     }
 
+    /** The colour [payload] draws in: its own, or the default of its style. */
+    fun drawnColor(payload: MarkPayload): String = payload.color ?: defaultColor(styleOf(payload) ?: HIGHLIGHTER)
+
     fun opacityOf(payload: MarkPayload, style: String): Double =
         (payload.opacity ?: if (style == HIGHLIGHTER) DEFAULT_HIGHLIGHTER_OPACITY else 1.0).coerceIn(0.0, 1.0)
 

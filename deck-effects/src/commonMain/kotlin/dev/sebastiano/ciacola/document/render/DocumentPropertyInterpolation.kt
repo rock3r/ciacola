@@ -12,6 +12,7 @@ import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.GradientSpec
 import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.MarkStyles
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.PaddingSpec
@@ -191,6 +192,18 @@ internal fun interpolateDocumentNodeProperties(
         if (clampedT >= 0.5f) toLoupe else fromLoupe
     }
 
+    val fromMark = from.mark
+    val toMark = to.mark
+    val mark = if (fromMark != null && toMark != null) {
+        // A mark without a colour draws the one of its style, so it blends from and to that one.
+        val a = MarkStyles.drawnColor(fromMark)
+        val b = MarkStyles.drawnColor(toMark)
+        val base = if (clampedT >= 0.5f) toMark else fromMark
+        if (a == b) base else base.copy(color = interpolateColorString(a, b, clampedT, colorResolver))
+    } else {
+        if (clampedT >= 0.5f) toMark else fromMark
+    }
+
     return (if (clampedT >= 0.5f) to else from).copy(
         frame = frame,
         offset = offset,
@@ -205,6 +218,7 @@ internal fun interpolateDocumentNodeProperties(
         column = column,
         code = code,
         loupe = loupe,
+        mark = mark,
         // A table has no in-between state: it shows the target cells as soon as the change starts.
         table = to.table,
     )
