@@ -168,7 +168,7 @@ class InspectorEdgeCasesTest {
 
     @Test
     fun themeCurveLabelsUseExactIdentityAndNameCustomCurves() {
-        assertEquals("Standard (default)", dev.sebastiano.ciacola.inspector.design.themeCurveLabel(null))
+        assertEquals("Ease in-out (default)", dev.sebastiano.ciacola.inspector.design.themeCurveLabel(null))
         assertEquals("Linear", dev.sebastiano.ciacola.inspector.design.themeCurveLabel(dev.sebastiano.ciacola.document.Curve.Preset("linear")))
         assertEquals("Custom spring", dev.sebastiano.ciacola.inspector.design.themeCurveLabel(dev.sebastiano.ciacola.document.Curve.Spring(0.3, 120.0)))
         assertEquals("Custom", dev.sebastiano.ciacola.inspector.design.themeCurveLabel(dev.sebastiano.ciacola.document.Curve.Bezier(0.11, 0.22, 0.33, 0.44)))
