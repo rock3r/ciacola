@@ -347,8 +347,11 @@ private fun DocumentBezierCurveCanvas(
     var handlesFocused by remember { mutableStateOf(false) }
     fun nudge(dx: Double, dy: Double) {
         val cur = latestBezier
-        fun x(v: Double) = ((v + dx).coerceIn(0.0, 1.0) * 100.0).roundToInt() / 100.0
-        fun y(v: Double) = ((v + dy).coerceIn(-0.4, 1.4) * 100.0).roundToInt() / 100.0
+        // An arrow moves one axis and keeps the other as it is. The limits are the number fields' own.
+        fun moved(v: Double, by: Double, range: ClosedFloatingPointRange<Double>) =
+            if (by == 0.0) v else ((v + by).coerceIn(range) * 100.0).roundToInt() / 100.0
+        fun x(v: Double) = moved(v, dx, BEZIER_X_RANGE)
+        fun y(v: Double) = moved(v, dy, BEZIER_Y_RANGE)
         latestOnBegin()
         latestOnChanged(if (activeHandle == 0) cur.copy(x1 = x(cur.x1), y1 = y(cur.y1)) else cur.copy(x2 = x(cur.x2), y2 = y(cur.y2)))
         latestOnCommit()
