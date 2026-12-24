@@ -5,8 +5,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -32,6 +35,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.serialization.json.JsonNull
 
 /** The Code section: source, language, fit and highlighted lines (#154). */
 @OptIn(ExperimentalTestApi::class)
@@ -106,6 +111,19 @@ class CodeSectionTest {
         onNodeWithText("Python").performClick()
         waitForIdle()
         assertEquals("python", store.code().language)
+    }
+
+    @Test
+    fun aBlockWithoutALanguageShowsTheKotlinThatTheStageDraws() = runComposeUiTest {
+        val (store, c) = setup()
+        assertTrue(c.setCodeField("language", JsonNull, "Edit code language"))
+        assertNull(store.code().language)
+        show(c)
+        onNodeWithTag("ciacola-doc-code-language", useUnmergedTree = true).assert(hasText("Kotlin") or hasAnyDescendant(hasText("Kotlin")))
+        onNodeWithTag("ciacola-doc-code-language", useUnmergedTree = true).performMouseInput { click() }
+        waitForIdle()
+        onNodeWithText("Python").assertExists()
+        onNodeWithText("Plain text").assertDoesNotExist()
     }
 
     @Test
