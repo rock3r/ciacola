@@ -24,6 +24,7 @@ import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.document.isLightThemePreset
 import dev.sebastiano.ciacola.document.toCodeSchemeSpec
+import dev.sebastiano.ciacola.document.withType
 import dev.sebastiano.ciacola.inspector.document.DOCUMENT_THEME_COLOR_KEYS
 import dev.sebastiano.ciacola.inspector.document.DOCUMENT_TYPOGRAPHY_ROLES
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
@@ -558,8 +559,7 @@ class DocumentThemeInspectorController(
         val prevTrans = motion.transition ?: TransitionSpec()
         theme.copy(
             motion = motion.copy(
-                transition = prevTrans.copy(
-                    type = type,
+                transition = prevTrans.withType(type).copy(
                     durationMs = durationMs ?: prevTrans.durationMs,
                     curve = curve ?: prevTrans.curve,
                 ),

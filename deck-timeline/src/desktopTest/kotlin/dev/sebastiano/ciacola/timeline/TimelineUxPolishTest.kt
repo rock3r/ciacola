@@ -44,6 +44,7 @@ import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.Timing
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
+import dev.sebastiano.ciacola.document.resolveTransitionDirection
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals

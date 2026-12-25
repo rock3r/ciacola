@@ -34,6 +34,7 @@ import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.EffectTier
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.SPLIT_DIRECTION_OPTIONS
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SlotPhase
 import dev.sebastiano.ciacola.document.Stagger
@@ -42,6 +43,7 @@ import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.document.carriesUnmatchedObjects
 import dev.sebastiano.ciacola.document.WipeShape
+import dev.sebastiano.ciacola.document.resolveTransitionDirection
 import dev.sebastiano.ciacola.theme.LocalDeckTheme
 import dev.sebastiano.ciacola.ui.InspectorChoiceControl
 import dev.sebastiano.ciacola.ui.InspectorRowDefaults
@@ -636,56 +638,11 @@ fun IntraTextFragmentStaggerEditor(
     }
 }
 
-/**
- * Resolves persisted transition direction aliases and transition-specific defaults consistently
- * with `DocumentThemeAndColorResolver.toSlideTransitionV2`, returning `(canonicalOptionValue, label)`.
- */
-internal fun resolveTransitionDirection(type: TransitionType, rawDirection: String?): Pair<String, String>? {
-    val normalized = rawDirection?.trim()?.lowercase()?.replace("-", "")?.replace("_", "")?.replace(" ", "")
-    return when (type) {
-        TransitionType.Iris -> when (normalized) {
-            "out", "close", "shrink", "tocenter" -> "out" to "Out"
-            else -> "in" to "In"
-        }
-
-        TransitionType.Scale, TransitionType.Zoom -> if (normalized == "out") "out" to "Out" else "in" to "In"
-
-        TransitionType.Split -> SPLIT_DIRECTION_OPTIONS.firstOrNull { it.first.lowercase() == normalized } ?: SPLIT_DIRECTION_OPTIONS.first()
-
-        TransitionType.Push,
-        TransitionType.Slide,
-        TransitionType.Reveal,
-        TransitionType.Wipe,
-        TransitionType.Flip,
-        TransitionType.Cube,
-        -> when (normalized) {
-            "lefttoright", "right", "fromleft", "starttoend", "11" -> "right" to "Right"
-            "righttoleft", "left", "fromright", "endtostart", "12" -> "left" to "Left"
-            "bottomtotop", "up", "frombottom", "13" -> "up" to "Up"
-            "toptobottom", "down", "fromtop", "14" -> "down" to "Down"
-            "bottomlefttotopright", "frombottomleft", "upright", "21" -> "bottomLeftToTopRight" to "Up-Right"
-            "toplefttobottomright", "fromtopleft", "downright", "22" -> "topLeftToBottomRight" to "Down-Right"
-            "bottomrighttotopleft", "frombottomright", "upleft", "23" -> "bottomRightToTopLeft" to "Up-Left"
-            "toprighttobottomleft", "fromtopright", "downleft", "24" -> "topRightToBottomLeft" to "Down-Left"
-            else -> if (type == TransitionType.Wipe) "right" to "Right" else "left" to "Left"
-        }
-
-        else -> null
-    }
-}
-
 /** Magic Move `fadeUnmatched`: fade unmatched objects (the default) or cut them. */
 internal fun DocumentTimelineController.updateTransitionFadeUnmatched(fromSlideId: String, fade: Boolean): Boolean =
     applyDocumentMutation(if (fade) "Fade unmatched objects" else "Cut unmatched objects", useActiveGesture = false) { doc ->
         DocumentTimelineMutationSupport.updateSlideTransition(doc, activeThemeName, fromSlideId) { tr -> tr.copy(fadeUnmatched = fade) }
     }
-
-private val SPLIT_DIRECTION_OPTIONS: List<Pair<String, String>> = listOf(
-    "verticalOut" to "Vertical out",
-    "verticalIn" to "Vertical in",
-    "horizontalOut" to "Horizontal out",
-    "horizontalIn" to "Horizontal in",
-)
 
 /** `wipe` mask shape dropdown, plus the bar count for `bars`. */
 @Composable

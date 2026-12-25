@@ -30,6 +30,9 @@ import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.SlidePaletteSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.ThemeMotionDefaults
+import dev.sebastiano.ciacola.document.TransitionSpec
+import dev.sebastiano.ciacola.document.TransitionType
+import dev.sebastiano.ciacola.document.WipeShape
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -85,6 +88,33 @@ class ThemeInspectorFlatTest {
         onNodeWithTag("ciacola-doc-theme-motion-section", useUnmergedTree = true).assertExists()
         onNodeWithText("Ease in-out", useUnmergedTree = true).assertExists()
         onAllNodesWithText("Bezier", substring = true, useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun anotherDefaultTransitionDropsTheOptionsThatOnlyTheOldOnePlays() = runComposeUiTest {
+        val bars = TransitionSpec(type = TransitionType.Wipe, direction = "up", durationMs = 700, shape = WipeShape.Bars, count = 12)
+        val store = DeckDocumentStore(
+            doc(mapOf("dark" to DeckThemeSpec(preset = "stageDark", motion = ThemeMotionDefaults(transition = bars)))),
+            initialLoad = DeckLoadState.Loaded,
+        )
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(420.dp, 900.dp)) { DocumentThemeInspectorUi(controller = DocumentThemeInspectorController(store)) }
+            }
+        }
+        onNodeWithTag("ciacola-doc-theme-tab-motion", useUnmergedTree = true).performClick()
+        waitForIdle()
+        fun pick(name: String): TransitionSpec? {
+            onNodeWithTag("ciacola-doc-theme-motion-transition", useUnmergedTree = true).performClick()
+            waitForIdle()
+            onNodeWithText(name, useUnmergedTree = true).performClick()
+            waitForIdle()
+            return store.document.themes.getValue("dark").motion?.transition
+        }
+
+        // A push moves in a direction too, so that stays; only a wipe has a shape and bars.
+        assertEquals(TransitionSpec(type = TransitionType.Push, direction = "up", durationMs = 700), pick("Push"))
+        assertEquals(TransitionSpec(type = TransitionType.Dissolve, durationMs = 700), pick("Dissolve"))
     }
 
     @Test
