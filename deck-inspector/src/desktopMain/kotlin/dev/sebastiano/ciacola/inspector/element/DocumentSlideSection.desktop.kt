@@ -149,7 +149,10 @@ private fun Fill?.kind(): BackgroundKind = when (this) {
     is Fill.Image -> BackgroundKind.Image
 }
 
-/** The background [kind] starts from: the current colour (a gradient's first), or the theme's background and accent. */
+/**
+ * The background [kind] starts from: the current colour (a gradient's first), or the theme's background and accent.
+ * An image has none until its file is named.
+ */
 private fun defaultBackground(kind: BackgroundKind, current: Fill?): Fill? {
     val base = when (current) {
         is Fill.Solid -> current.color
@@ -157,12 +160,11 @@ private fun defaultBackground(kind: BackgroundKind, current: Fill?): Fill? {
         else -> null
     } ?: "background"
     return when (kind) {
-        BackgroundKind.Theme -> null
+        BackgroundKind.Theme, BackgroundKind.Image -> null
         BackgroundKind.Color -> Fill.Solid(base)
         BackgroundKind.Gradient -> Fill.Gradient(
             GradientSpec(type = GradientType.Linear, angle = 90.0, stops = listOf(GradientStop(0.0, base), GradientStop(1.0, "accent"))),
         )
-        BackgroundKind.Image -> Fill.Image(ImageFillSpec(src = "", fit = "cover"))
     }
 }
 
@@ -170,15 +172,38 @@ private fun defaultBackground(kind: BackgroundKind, current: Fill?): Fill? {
 private fun SlideBackgroundRows(controller: DocumentElementInspectorController, slide: SlideSpec) {
     val slideId = slide.id
     val background = slide.background
+    // Image is picked, but its file has no name yet: until then the slide keeps its background.
+    var namingImage by remember(background) { mutableStateOf(false) }
     fun set(fill: Fill?, inGesture: Boolean = false, label: String = "Edit slide background") =
         controller.editSlide(slideId, label, inGesture) { d, id -> DeckSlideEdits.setBackground(d, id, fill) }
+    fun editImage(inGesture: Boolean, edit: (ImageFillSpec) -> ImageFillSpec) =
+        // Reads the image when it writes, as the gradient does.
+        controller.editSlide(slideId, "Edit slide background", inGesture) { d, id ->
+            val current = d.slides.firstOrNull { it.id == id }?.background as? Fill.Image
+            if (current == null) d else DeckSlideEdits.setBackground(d, id, Fill.Image(edit(current.image)))
+        }
 
     SlideChoiceRow(
         label = "Background",
         tag = "background-kind",
         choices = BackgroundKind.entries.map { it to it.label },
-        current = background.kind(),
-    ) { kind -> if (kind != background.kind()) set(defaultBackground(kind, background)) }
+        current = if (namingImage) BackgroundKind.Image else background.kind(),
+    ) { kind ->
+        namingImage = kind == BackgroundKind.Image && background !is Fill.Image
+        if (!namingImage && kind != background.kind()) set(defaultBackground(kind, background))
+    }
+    if (namingImage || background is Fill.Image) {
+        ImageSourceRow(controller, (background as? Fill.Image)?.image?.src.orEmpty()) { src ->
+            if (background is Fill.Image) {
+                editImage(false) { it.copy(src = src) }
+            } else {
+                // The field also saves when it closes: that must not replace a background picked or restored meanwhile.
+                val current = controller.store.document.slides.firstOrNull { it.id == slideId }?.background
+                namingImage && current == background && set(Fill.Image(ImageFillSpec(src = src, fit = "cover")))
+            }
+        }
+    }
+    if (namingImage) return
 
     when (background) {
         null -> Unit
@@ -198,13 +223,7 @@ private fun SlideBackgroundRows(controller: DocumentElementInspectorController, 
                 if (current == null) d else DeckSlideEdits.setBackground(d, id, Fill.Gradient(edit(current.gradient)))
             }
         }
-        is Fill.Image -> ImageRows(controller, background.image) { inGesture, edit ->
-            // Reads the image when it writes, as the gradient does.
-            controller.editSlide(slideId, "Edit slide background", inGesture) { d, id ->
-                val current = d.slides.firstOrNull { it.id == id }?.background as? Fill.Image
-                if (current == null) d else DeckSlideEdits.setBackground(d, id, Fill.Image(edit(current.image)))
-            }
-        }
+        is Fill.Image -> ImageRows(controller, background.image, ::editImage)
     }
 }
 
@@ -266,21 +285,17 @@ private fun GradientRows(
 }
 
 @Composable
-private fun ImageRows(
-    controller: DocumentElementInspectorController,
-    image: ImageFillSpec,
-    onChange: (inGesture: Boolean, edit: (ImageFillSpec) -> ImageFillSpec) -> Boolean,
-) {
-    val edit = rememberElementTextEdit(image.src) { text ->
-        val src = text.trim()
-        src.isNotEmpty() && (src == image.src || onChange(false) { it.copy(src = src) })
+private fun ImageSourceRow(controller: DocumentElementInspectorController, src: String, onNamed: (String) -> Boolean) {
+    val edit = rememberElementTextEdit(src) { text ->
+        val name = text.trim()
+        name.isNotEmpty() && (name == src || onNamed(name))
     }
     InspectorLabeledRow("Source") {
         TextField(
             state = edit.state,
             readOnly = edit.readOnly,
             enabled = LocalInspectorEnabled.current,
-            outline = if (edit.invalid || image.src.isBlank()) Outline.Error else Outline.None,
+            outline = if (edit.invalid || src.isBlank()) Outline.Error else Outline.None,
             textStyle = inspectorBodyStyle(),
             placeholder = { Text("File in the deck's assets", style = inspectorBodyStyle()) },
             modifier = Modifier
@@ -293,6 +308,14 @@ private fun ImageRows(
                 .testTag("ciacola-doc-slide-image-src"),
         )
     }
+}
+
+@Composable
+private fun ImageRows(
+    controller: DocumentElementInspectorController,
+    image: ImageFillSpec,
+    onChange: (inGesture: Boolean, edit: (ImageFillSpec) -> ImageFillSpec) -> Boolean,
+) {
     SlideChoiceRow(
         label = "Fit",
         tag = "image-fit",

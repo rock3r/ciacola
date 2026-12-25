@@ -14,6 +14,9 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -199,6 +202,103 @@ class DocumentSlideSectionTest {
         onNodeWithText("Color").performClick()
         waitForIdle()
         assertEquals(Fill.Solid("#112233"), store.document.slides.first().background)
+    }
+
+    private fun DeckDocumentStore.backgroundOf(slideId: String) = document.slides.single { it.id == slideId }.background
+
+    private fun androidx.compose.ui.test.ComposeUiTest.pickBackground(kind: String) {
+        onNodeWithTag("ciacola-doc-slide-background-kind", useUnmergedTree = true).performMouseInput { click() }
+        waitForIdle()
+        onNodeWithText(kind).performClick()
+        waitForIdle()
+    }
+
+    private fun androidx.compose.ui.test.ComposeUiTest.assertShownBackground(kind: String) {
+        onNode(hasText(kind) and hasAnyAncestor(hasTestTag("ciacola-doc-slide-background-kind")), useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun anImageBackgroundReplacesTheOldOneOnlyWhenItsFileIsNamed() = runComposeUiTest {
+        val (store, c) = setup()
+        runOnIdle { gradientBackground(store) }
+        val gradient = store.backgroundOf("s1")
+        show(c)
+        pickBackground("Image")
+        assertShownBackground("Image")
+        assertEquals(gradient, store.backgroundOf("s1"), "no file yet")
+
+        val source = onNodeWithTag("ciacola-doc-slide-image-src", useUnmergedTree = true)
+        source.performClick()
+        source.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals(gradient, store.backgroundOf("s1"), "an empty name is no file")
+        source.performTextReplacement("photo.png")
+        source.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals(Fill.Image(ImageFillSpec(src = "photo.png", fit = "cover")), store.backgroundOf("s1"))
+
+        runOnIdle { store.undo() }
+        waitForIdle()
+        assertEquals(gradient, store.backgroundOf("s1"), "one undo step")
+        assertShownBackground("Gradient")
+    }
+
+    @Test
+    fun leavingAnImageWithoutAFileKeepsTheColor() = runComposeUiTest {
+        val (store, c) = setup()
+        runOnIdle { store.setBackground(Fill.Solid("#ABCDEF")) }
+        show(c)
+        pickBackground("Image")
+        pickBackground("Color")
+        assertShownBackground("Color")
+        assertEquals(Fill.Solid("#ABCDEF"), store.backgroundOf("s1"))
+    }
+
+    @Test
+    fun anImageNameTypedForOneSlideStaysOnItWhenTheStageMovesOn() = runComposeUiTest {
+        val (store, c) = setup()
+        runOnIdle { store.setBackground(Fill.Solid("#ABCDEF")) }
+        show(c)
+        pickBackground("Image")
+        typeThenMoveToS2(c, "ciacola-doc-slide-image-src", "photo.png")
+        assertShownBackground("Theme")
+        assertNull(store.backgroundOf("s2"))
+        assertEquals("photo.png", (store.backgroundOf("s1") as Fill.Image).image.src)
+        runOnIdle { store.undo() }
+        assertEquals(Fill.Solid("#ABCDEF"), store.backgroundOf("s1"), "one undo step")
+    }
+
+    @Test
+    fun anUndoBeforeTheImageIsNamedShowsTheBackgroundOfTheSlide() = runComposeUiTest {
+        val (store, c) = setup()
+        runOnIdle {
+            store.setBackground(Fill.Solid("#112233"))
+            gradientBackground(store)
+        }
+        show(c)
+        pickBackground("Image")
+        val source = onNodeWithTag("ciacola-doc-slide-image-src", useUnmergedTree = true)
+        source.performClick()
+        source.performTextReplacement("pho")
+        waitForIdle()
+        runOnIdle { store.undo() }
+        waitForIdle()
+        assertEquals(Fill.Solid("#112233"), store.backgroundOf("s1"))
+        assertShownBackground("Color")
+    }
+
+    @Test
+    fun emptyingTheSourceKeepsTheImage() = runComposeUiTest {
+        val (store, c) = setup()
+        val image = Fill.Image(ImageFillSpec(src = "old.png"))
+        runOnIdle { store.setBackground(image) }
+        show(c)
+        val source = onNodeWithTag("ciacola-doc-slide-image-src", useUnmergedTree = true)
+        source.performClick()
+        source.performTextReplacement("")
+        source.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals(image, store.backgroundOf("s1"))
     }
 
     /** Types an angle without saving it, then runs [change], as an undo or a reload of the file would. */
