@@ -43,7 +43,8 @@ internal fun DocumentTimelineController.updateBeatPhaseTimingImpl(
     keepExistingCurve: Boolean,
     useActiveGesture: Boolean,
 ): Boolean = applyDocumentMutation("Update beat ${phase.name.lowercase()} phase", useActiveGesture) { doc ->
-    DocumentTimelineMutationSupport.updateBeatSpec(doc, slideId, beatIndex) { beat ->
+    val timed = DocumentTimelineMutationSupport.updateOwnTimingOfPhase(doc, snapshot, slideId, beatIndex, phase, durationMs, curve)
+    DocumentTimelineMutationSupport.updateBeatSpec(timed, slideId, beatIndex) { beat ->
         beat.copy(
             phases = DocumentTimelineMutationSupport.updatePhases(
                 phases = beat.phases,

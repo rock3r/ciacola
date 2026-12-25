@@ -52,7 +52,25 @@ data class ResolvedPhaseTimings(
     val exit: Timing,
     val move: Timing,
     val enter: Timing,
-)
+    /**
+     * The phases with an animation that follows its duration, whatever curve the phase shows: one
+     * without a spring next to one with a spring, or `keyboard` typing a whole text.
+     */
+    val followsDuration: Set<SlotPhase> = emptySet(),
+) {
+    fun of(phase: SlotPhase): Timing = when (phase) {
+        SlotPhase.Exit -> exit
+        SlotPhase.Move -> move
+        SlotPhase.Enter -> enter
+    }
+
+    /** Whether springs set the length of all of [phase], so its duration cannot be edited. */
+    fun isSpringTimed(phase: SlotPhase): Boolean = of(phase).curve is Curve.Spring && phase !in followsDuration
+
+    /** How long [phase] plays. */
+    fun durationMsOf(phase: SlotPhase): Int =
+        if (phase in followsDuration) (of(phase).durationMs ?: 0).coerceAtLeast(0) else effectiveTimingDurationMs(of(phase))
+}
 
 /**
  * Active selection inside the document-backed Timeline Studio (tracks, beat headers, transition
@@ -142,21 +160,90 @@ internal object DocumentTimelineMutationSupport {
         fun phaseDurationOf(track: TrackPlan): Int {
             val build = track.buildIndex?.let { findNodeOnSlide(doc, slideId, track.nodeId)?.builds?.getOrNull(it) }
             val inPieces = build != null && BuildEffectEdits.byOf(build) != DeliveryBy.Whole
-            return track.pieces?.slots?.firstOrNull()?.durationMs?.takeIf { inPieces } ?: track.durationMs
+            val spanMs = track.pieces?.slots?.firstOrNull()?.durationMs?.takeIf { inPieces } ?: track.durationMs
+            return spanMs / (track.repeat?.passes ?: 1).coerceAtLeast(1)
         }
 
-        fun resolvePhase(explicit: Timing?, kind: TrackKind): Timing {
-            val matchingTrack = plan?.tracks?.firstOrNull { it.kind == kind }
+        fun tracksOf(phase: SlotPhase): List<TrackPlan> =
+            trackKindsOf(phase).flatMap { kind -> plan?.tracks.orEmpty().filter { it.kind == kind } }
+
+        // As in the planner, an animation's own timing wins over the phase's. A text morph is the
+        // exception: the phases of the step win there.
+        fun isTextMorph(track: TrackPlan): Boolean = track.kind == TrackKind.Change && track.pieces != null
+
+        fun ownTiming(track: TrackPlan?): Build? = track?.takeUnless(::isTextMorph)?.buildIndex
+            ?.let { findNodeOnSlide(doc, slideId, track.nodeId)?.builds?.getOrNull(it) }
+
+        /** The first animation of [phase] that a new duration of the phase makes longer or shorter. */
+        fun trackFollowingDuration(explicit: Timing?, phase: SlotPhase): TrackPlan? = tracksOf(phase).firstOrNull { track ->
+            if (isTextMorph(track)) return@firstOrNull (explicit?.curve ?: track.curve) !is Curve.Spring
+            val build = ownTiming(track) ?: return@firstOrNull !track.isSpringTimed
+            // A chart that builds in over several steps has its timing from its first step.
+            build.beat == beatIndex &&
+                (!track.isSpringTimed || TimelineGroupBarEdit.typesWholeText(findNodeOnSlide(doc, slideId, track.nodeId), track.buildIndex!!, track))
+        }
+
+        fun resolvePhase(explicit: Timing?, phase: SlotPhase): Timing {
+            val shown = tracksOf(phase).firstOrNull()
             val delay = explicit?.delayMs ?: 0
-            val curve = explicit?.curve ?: matchingTrack?.curve ?: defaultCurve
-            val dur = explicit?.durationMs ?: matchingTrack?.let(::phaseDurationOf) ?: defaultDur
+            val curve = ownTiming(shown)?.curve ?: explicit?.curve ?: shown?.curve ?: defaultCurve
+            // A spring ignores its duration, so the phase shows the one that an edit changes.
+            val timed = if (curve is Curve.Spring) trackFollowingDuration(explicit, phase) ?: shown else shown
+            val dur = ownTiming(timed)?.durationMs ?: explicit?.durationMs ?: timed?.let(::phaseDurationOf) ?: defaultDur
             return Timing(delayMs = delay, durationMs = dur, curve = curve)
         }
         return ResolvedPhaseTimings(
-            exit = resolvePhase(phases?.exit, TrackKind.Exit),
-            move = resolvePhase(phases?.move, TrackKind.Change),
-            enter = resolvePhase(phases?.enter, TrackKind.Enter),
+            exit = resolvePhase(phases?.exit, SlotPhase.Exit),
+            move = resolvePhase(phases?.move, SlotPhase.Move),
+            enter = resolvePhase(phases?.enter, SlotPhase.Enter),
+            followsDuration = buildSet {
+                if (trackFollowingDuration(phases?.exit, SlotPhase.Exit) != null) add(SlotPhase.Exit)
+                if (trackFollowingDuration(phases?.move, SlotPhase.Move) != null) add(SlotPhase.Move)
+                if (trackFollowingDuration(phases?.enter, SlotPhase.Enter) != null) add(SlotPhase.Enter)
+            },
         )
+    }
+
+    /** The tracks of a Build Step that [phase] times. */
+    private fun trackKindsOf(phase: SlotPhase): List<TrackKind> = when (phase) {
+        SlotPhase.Exit -> listOf(TrackKind.Exit)
+        SlotPhase.Move -> listOf(TrackKind.Change, TrackKind.Emphasis)
+        SlotPhase.Enter -> listOf(TrackKind.Enter)
+    }
+
+    /**
+     * Gives [durationMs] and [curve] to the animations that start on the step and belong to [phase],
+     * where they have a value of their own: that value wins over the phase's, so the phase alone would
+     * change nothing. `null` changes nothing. A text morph reads the phases of the step already.
+     */
+    fun updateOwnTimingOfPhase(
+        doc: DeckDocument,
+        snapshot: DocumentTimelineSnapshot,
+        slideId: String,
+        beatIndex: Int,
+        phase: SlotPhase,
+        durationMs: Int?,
+        curve: Curve?,
+    ): DeckDocument {
+        if (durationMs == null && curve == null) return doc
+        val kinds = trackKindsOf(phase)
+        return snapshot.trackRefsByTrackId.values
+            .filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
+            .filter { it.slideId == slideId && it.beatIndex == beatIndex && it.trackPlan.kind in kinds && !it.isTextMorph }
+            .fold(doc) { acc, ref ->
+                val build = findNodeOnSlide(acc, slideId, ref.nodeId)?.builds?.getOrNull(ref.buildIndex)
+                // A chart that builds in over several steps has its timing from its first step.
+                if (build == null || build.beat != beatIndex) return@fold acc
+                updateBuildTimingDoc(
+                    doc = acc,
+                    slideId = slideId,
+                    nodeId = ref.nodeId,
+                    buildIndex = ref.buildIndex,
+                    delayMs = null,
+                    durationMs = durationMs.takeIf { build.durationMs != null },
+                    curve = curve.takeIf { build.curve != null },
+                )
+            }
     }
 
     fun resolvedTransitionPhases(

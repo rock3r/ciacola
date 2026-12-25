@@ -276,8 +276,10 @@ internal fun effectiveTimingDurationMs(timing: Timing): Int {
 /**
  * Unified 3-lane **Phase Choreography Card** for `Exit / Move / Enter`:
  * - Shared vertical time gridlines (`0 ms`, `250 ms`, `500 ms`, ...) and live `Total Span: N ms` readout.
- * - Always seeds single-axis drags with resolved `(delayMs, durationMs, curve)` so untouched fields
- *   never flicker to `null` / `Default`.
+ * - An edit sends only the value that changed, and `null` for the others: a value that is only
+ *   shown, such as the first animation's own curve, is never written for the whole phase.
+ * - A spring takes as long as it needs to settle, so its duration cannot be edited
+ *   ([ResolvedPhaseTimings.isSpringTimed]).
  * - Floats a live drag ms readout `6.dp` **above** the active bar so the cursor never covers it.
  */
 @Composable
@@ -297,10 +299,7 @@ internal fun InteractivePhaseBarsEditor(
     val globalColors = JewelTheme.globalColors
     val density = LocalDensity.current
 
-    val exitT = resolvedPhases.exit
-    val moveT = resolvedPhases.move
-    val enterT = resolvedPhases.enter
-    val totalSpanMs = listOf(exitT, moveT, enterT).maxOf { (it.delayMs ?: 0) + effectiveTimingDurationMs(it) }
+    val totalSpanMs = SlotPhase.entries.maxOf { (resolvedPhases.of(it).delayMs ?: 0) + resolvedPhases.durationMsOf(it) }
     val maxMs = phaseScaleMaxMs(totalSpanMs)
     val rulerStyle = studioCaptionStyle().copy(fontSize = 10.sp, fontFeatureSettings = "tnum")
     val textMeasurer = rememberTextMeasurer()
@@ -373,14 +372,8 @@ internal fun InteractivePhaseBarsEditor(
                 }
 
                 for (phase in listOf(SlotPhase.Exit, SlotPhase.Move, SlotPhase.Enter)) {
-                    val timing = when (phase) {
-                        SlotPhase.Exit -> exitT
-                        SlotPhase.Move -> moveT
-                        SlotPhase.Enter -> enterT
-                    }
-                    val delayMs = timing.delayMs ?: 0
-                    val durationMs = effectiveTimingDurationMs(timing)
-                    val resolvedCurve = timing.curve
+                    val delayMs = resolvedPhases.of(phase).delayMs ?: 0
+                    val durationMs = resolvedPhases.durationMsOf(phase)
                     val accent = phaseAccentColor(phase)
 
                     var activeDragLabel by remember(tagPrefix, phase) { mutableStateOf<String?>(null) }
@@ -423,7 +416,6 @@ internal fun InteractivePhaseBarsEditor(
 
                             val latestDelayMs by rememberUpdatedState(delayMs)
                             val latestDurationMs by rememberUpdatedState(durationMs)
-                            val latestCurve by rememberUpdatedState(resolvedCurve)
                             val latestOnBegin by rememberUpdatedState(onBeginGesture)
                             val latestOnCommit by rememberUpdatedState(onCommitGesture)
                             val latestOnCancel by rememberUpdatedState(onCancelGesture)
@@ -439,8 +431,6 @@ internal fun InteractivePhaseBarsEditor(
                                     // Keyed ONLY on stable phase identity so growing maxMs never cancels drag.
                                     .pointerInput(tagPrefix, phase) {
                                         var dragBaseDelay = 0
-                                        var dragSeedDuration = 500
-                                        var dragSeedCurve: Curve? = null
                                         var dragAccumPx = 0f
                                         var gestureOpen = false
                                         var drag: EditDrag? = null
@@ -456,8 +446,6 @@ internal fun InteractivePhaseBarsEditor(
                                             detectHorizontalDragGestures(
                                                 onDragStart = {
                                                     dragBaseDelay = latestDelayMs
-                                                    dragSeedDuration = latestDurationMs
-                                                    dragSeedCurve = latestCurve
                                                     dragAccumPx = 0f
                                                     activeDragAnchorPx = laneMetrics.barLeftPx
                                                     activeDragLabel = "+${dragBaseDelay}ms"
@@ -484,7 +472,7 @@ internal fun InteractivePhaseBarsEditor(
                                                         .coerceAtLeast(0)
                                                     activeDragAnchorPx = laneMetrics.barLeftPx
                                                     activeDragLabel = "+${nextDelay}ms"
-                                                    latestOnPhaseUpdated(phase, nextDelay, dragSeedDuration, dragSeedCurve, true)
+                                                    latestOnPhaseUpdated(phase, nextDelay, null, null, true)
                                                 },
                                             )
                                         } finally {
@@ -493,64 +481,62 @@ internal fun InteractivePhaseBarsEditor(
                                     }
                                     .testTag("ciacola-$tagPrefix-phase-${phase.name.lowercase()}-bar"),
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.CenterEnd)
-                                        .width(8.dp)
-                                        .fillMaxHeight()
-                                        .background(Color.White.copy(alpha = 0.35f))
-                                        .pointerInput(tagPrefix, phase) {
-                                            var resizeSeedDelay = 0
-                                            var resizeBaseDur = 0
-                                            var resizeSeedCurve: Curve? = null
-                                            var resizeAccumPx = 0f
-                                            var gestureOpen = false
-                                            var drag: EditDrag? = null
-                                            fun endDrag(finish: () -> Unit) {
-                                                activeDragLabel = null
-                                                gestureOpen = false
-                                                val ended = drag?.also(EditDrags::end)
-                                                drag = null
-                                                if (ended?.cancelled != true) finish()
+                                if (!resolvedPhases.isSpringTimed(phase)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.CenterEnd)
+                                            .width(8.dp)
+                                            .fillMaxHeight()
+                                            .background(Color.White.copy(alpha = 0.35f))
+                                            .pointerInput(tagPrefix, phase) {
+                                                var resizeBaseDur = 0
+                                                var resizeAccumPx = 0f
+                                                var gestureOpen = false
+                                                var drag: EditDrag? = null
+                                                fun endDrag(finish: () -> Unit) {
+                                                    activeDragLabel = null
+                                                    gestureOpen = false
+                                                    val ended = drag?.also(EditDrags::end)
+                                                    drag = null
+                                                    if (ended?.cancelled != true) finish()
+                                                }
+                                                try {
+                                                    detectHorizontalDragGestures(
+                                                        onDragStart = {
+                                                            resizeBaseDur = latestDurationMs
+                                                            resizeAccumPx = 0f
+                                                            activeDragAnchorPx = laneMetrics.barLeftPx + laneMetrics.barWidthPx
+                                                            activeDragLabel = "${resizeBaseDur}ms"
+                                                            gestureOpen = true
+                                                            latestOnBegin(phase)
+                                                            drag = EditDrags.begin()
+                                                        },
+                                                        onDragEnd = {
+                                                            val moved = resizeAccumPx.roundToInt() != 0
+                                                            endDrag(if (moved) latestOnCommit else latestOnCancel)
+                                                        },
+                                                        onDragCancel = { endDrag(latestOnCancel) },
+                                                        onHorizontalDrag = { change, dragAmount ->
+                                                            change.consume()
+                                                            if (drag?.cancelled == true) {
+                                                                activeDragLabel = null
+                                                                return@detectHorizontalDragGestures
+                                                            }
+                                                            resizeAccumPx += dragAmount
+                                                            val nextDur = (((resizeBaseDur + (resizeAccumPx * laneMetrics.msPerPx).roundToInt()) / 5) * 5)
+                                                                .coerceAtLeast(0)
+                                                            activeDragAnchorPx = laneMetrics.barLeftPx + laneMetrics.barWidthPx
+                                                            activeDragLabel = "${nextDur}ms"
+                                                            latestOnPhaseUpdated(phase, null, nextDur, null, true)
+                                                        },
+                                                    )
+                                                } finally {
+                                                    if (gestureOpen) endDrag(latestOnCancel)
+                                                }
                                             }
-                                            try {
-                                                detectHorizontalDragGestures(
-                                                    onDragStart = {
-                                                        resizeSeedDelay = latestDelayMs
-                                                        resizeBaseDur = latestDurationMs
-                                                        resizeSeedCurve = latestCurve
-                                                        resizeAccumPx = 0f
-                                                        activeDragAnchorPx = laneMetrics.barLeftPx + laneMetrics.barWidthPx
-                                                        activeDragLabel = "${resizeBaseDur}ms"
-                                                        gestureOpen = true
-                                                        latestOnBegin(phase)
-                                                        drag = EditDrags.begin()
-                                                    },
-                                                    onDragEnd = {
-                                                        val moved = resizeAccumPx.roundToInt() != 0
-                                                        endDrag(if (moved) latestOnCommit else latestOnCancel)
-                                                    },
-                                                    onDragCancel = { endDrag(latestOnCancel) },
-                                                    onHorizontalDrag = { change, dragAmount ->
-                                                        change.consume()
-                                                        if (drag?.cancelled == true) {
-                                                            activeDragLabel = null
-                                                            return@detectHorizontalDragGestures
-                                                        }
-                                                        resizeAccumPx += dragAmount
-                                                        val nextDur = (((resizeBaseDur + (resizeAccumPx * laneMetrics.msPerPx).roundToInt()) / 5) * 5)
-                                                            .coerceAtLeast(0)
-                                                        activeDragAnchorPx = laneMetrics.barLeftPx + laneMetrics.barWidthPx
-                                                        activeDragLabel = "${nextDur}ms"
-                                                        latestOnPhaseUpdated(phase, resizeSeedDelay, nextDur, resizeSeedCurve, true)
-                                                    },
-                                                )
-                                            } finally {
-                                                if (gestureOpen) endDrag(latestOnCancel)
-                                            }
-                                        }
-                                        .testTag("ciacola-$tagPrefix-phase-${phase.name.lowercase()}-resize"),
-                                )
+                                            .testTag("ciacola-$tagPrefix-phase-${phase.name.lowercase()}-resize"),
+                                    )
+                                }
                             }
 
                             // Floating ms readout anchored ABOVE the dragged bar so the cursor never covers it.
@@ -597,7 +583,7 @@ internal fun InteractivePhaseBarsEditor(
 
         // One aligned grid of editable timings: phase, delay, duration, curve (#173).
         PhaseTimingGrid(
-            phases = listOf(SlotPhase.Exit to exitT, SlotPhase.Move to moveT, SlotPhase.Enter to enterT),
+            phases = resolvedPhases,
             tagPrefix = tagPrefix,
             onBeginGesture = onBeginGesture,
             onCommitGesture = onCommitGesture,
@@ -643,7 +629,7 @@ private fun PhaseColumnHeader(text: String) {
  */
 @Composable
 private fun PhaseTimingGrid(
-    phases: List<Pair<SlotPhase, Timing>>,
+    phases: ResolvedPhaseTimings,
     tagPrefix: String,
     onBeginGesture: (SlotPhase) -> Unit,
     onCommitGesture: () -> Unit,
@@ -658,10 +644,11 @@ private fun PhaseTimingGrid(
             PhaseColumnHeader("Duration")
             InfoText("Curve")
         }
-        for ((phase, timing) in phases) {
+        for (phase in listOf(SlotPhase.Exit, SlotPhase.Move, SlotPhase.Enter)) {
+            val timing = phases.of(phase)
             val key = phase.name.lowercase()
             val delayMs = timing.delayMs ?: 0
-            val durationMs = effectiveTimingDurationMs(timing)
+            val durationMs = phases.durationMsOf(phase)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(
                     modifier = Modifier.width(PhaseNameColumn),
@@ -676,7 +663,7 @@ private fun PhaseTimingGrid(
                     accessibleName = "Delay, ${phase.name}",
                     value = delayMs,
                     tag = "$tagPrefix-phase-$key-delay",
-                    onValueChange = { v, g -> onPhaseUpdated(phase, v, durationMs, timing.curve, g) },
+                    onValueChange = { v, g -> onPhaseUpdated(phase, v, null, null, g) },
                     onBeginGesture = { onBeginGesture(phase) },
                     onCommitGesture = onCommitGesture,
                     suffix = "ms",
@@ -688,7 +675,8 @@ private fun PhaseTimingGrid(
                     accessibleName = "Duration, ${phase.name}",
                     value = durationMs,
                     tag = "$tagPrefix-phase-$key-duration",
-                    onValueChange = { v, g -> onPhaseUpdated(phase, delayMs, v, timing.curve, g) },
+                    enabled = !phases.isSpringTimed(phase),
+                    onValueChange = { v, g -> onPhaseUpdated(phase, null, v, null, g) },
                     onBeginGesture = { onBeginGesture(phase) },
                     onCommitGesture = onCommitGesture,
                     suffix = "ms",
@@ -700,7 +688,7 @@ private fun PhaseTimingGrid(
                     modifier = Modifier.weight(1f).testTag("ciacola-$tagPrefix-phase-$key-curve"),
                     content = {
                         curvePresetItems(timing.curve) { curve ->
-                            onPhaseUpdated(phase, delayMs, durationMs, curve, false)
+                            onPhaseUpdated(phase, null, null, curve, false)
                             onCurvePresetPicked()
                         }
                     },

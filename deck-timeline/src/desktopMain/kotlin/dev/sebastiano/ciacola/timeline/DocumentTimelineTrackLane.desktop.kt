@@ -298,11 +298,11 @@ internal fun DocumentTrackRowItem(
                             // Loop bars span their declaring slide(s); period is edited in Animate or Loop sub-comp.
                             if (rf is DocumentTimelineTrackRef.LoopTrackBar) return@awaitEachGesture
                             val right = left + width
-                            val effectiveHandleW = resizeHandlePx.coerceAtMost(width * 0.35f)
+                            val effectiveHandleW = if (rf.hasEditableLength) resizeHandlePx.coerceAtMost(width * 0.35f) else 0f
                             val resizeStart = right - effectiveHandleW
                             val dragMode = when {
-                                down.position.x in resizeStart..(right + 4f) -> 2
-                                down.position.x in (left - 4f)..resizeStart -> 1
+                                rf.hasEditableLength && down.position.x in resizeStart..(right + 4f) -> 2
+                                down.position.x in (left - 4f)..(if (rf.hasEditableLength) resizeStart else right + 4f) -> 1
                                 else -> 0
                             }
                             if (dragMode == 0) return@awaitEachGesture
@@ -465,7 +465,7 @@ internal fun DocumentTrackRowItem(
                                 testTag = if (firstBarOfTrack) "ciacola-doc-track-autoreverse-${b.trackId}" else null,
                             )
                         }
-                        if (!isLoopRow) {
+                        if (!isLoopRow && b.isResizable) {
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.CenterEnd)

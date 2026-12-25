@@ -857,6 +857,7 @@ private fun SelectedTrackInspectorSection(
                     leading = null,
                     value = plan.durationMs,
                     tag = "track-duration",
+                    enabled = ref.hasEditableLength,
                     editTarget = ref.trackId,
                     onValueChange = { v, g -> controller.resizeTrackBarDuration(controller.liveTrackRef(ref), v, useActiveGesture = g) },
                     onBeginGesture = { controller.beginGesture("Resize duration of $nodeName") },

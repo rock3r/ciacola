@@ -38,6 +38,7 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SlotPhase
 import dev.sebastiano.ciacola.document.Stagger
 import dev.sebastiano.ciacola.document.StaggerOrder
+import dev.sebastiano.ciacola.document.Timing
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.document.carriesUnmatchedObjects
@@ -260,7 +261,10 @@ fun DocumentMotionStaggerInspector(
                         TransitionColorRow(controller, selection.fromSlideId, transition.color)
                     }
                     if (transition.type != TransitionType.None && transition.type != TransitionType.MagicMove) {
-                        val effectiveDurationMs = transition.durationMs ?: trTrackRef?.trackPlan?.durationMs?.takeIf { it > 0 } ?: 500
+                        // A spring takes as long as it needs to settle, whatever the stored duration says.
+                        val spring = (transition.curve ?: trTrackRef?.trackPlan?.curve) as? Curve.Spring
+                        val effectiveDurationMs = spring?.let { effectiveTimingDurationMs(Timing(curve = it)) }
+                            ?: transition.durationMs ?: trTrackRef?.trackPlan?.durationMs?.takeIf { it > 0 } ?: 500
                         val durationScrub = rememberNumberScrubLink()
                         InspectorRow("Duration", labelStyle = studioLabelStyle(), labelModifier = Modifier.numberScrubLabel(durationScrub)) {
                             InspectorNumberField(
@@ -271,6 +275,7 @@ fun DocumentMotionStaggerInspector(
                                 step = 50,
                                 range = 50..5_000,
                                 tag = "transition-duration",
+                                enabled = spring == null,
                                 onValueChange = { v, inGesture ->
                                     controller.updateTransitionDuration(selection.fromSlideId, v, useActiveGesture = inGesture)
                                 },
