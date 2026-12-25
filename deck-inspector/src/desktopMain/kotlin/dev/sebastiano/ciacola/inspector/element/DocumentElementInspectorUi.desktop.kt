@@ -164,7 +164,7 @@ private fun ElementInspectorContent(
                             DocumentChartSection(controller = controller, node = node, targets = presentTargets)
                         }
                         if (node.mark != null) {
-                            DocumentMarkSection(controller = controller, node = node)
+                            DocumentMarkSection(controller = controller, node = node, targets = presentTargets)
                         }
                         if (node.table != null) {
                             DocumentTableSection(controller = controller, node = node, targets = presentTargets)
