@@ -41,6 +41,7 @@ import dev.sebastiano.ciacola.ui.inspectorAccent
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorSecondaryTextColor
 import kotlin.math.roundToInt
+import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.LoupeBitmapSampling
 import dev.sebastiano.ciacola.document.LoupeCallout
@@ -76,23 +77,6 @@ internal fun DocumentElementInspectorController.setLoupeField(
 
 internal fun DocumentElementInspectorController.resetLoupeField(field: String, nodeIds: List<String>? = null): Boolean =
     resetPropertyAtCurrentBeat("Reset loupe ${InspectorDisplayNames.fieldWords(field)}", listOf("loupe", field), nodeIds = nodeIds)
-
-/** Glass anchor in slide units, or `null` to follow the target's centre. */
-internal fun DocumentElementInspectorController.setLoupeAnchor(
-    x: Double,
-    y: Double,
-    useActiveGesture: Boolean = false,
-    target: NodeEditTarget? = null,
-): Boolean =
-    setLoupeField(
-        "anchor",
-        buildJsonObject {
-            put("x", x)
-            put("y", y)
-        },
-        useActiveGesture,
-        target,
-    )
 
 /**
  * The anchor the lens is drawn at, in slide units: the explicit anchor, else the target's centre
@@ -149,16 +133,69 @@ internal fun DocumentElementInspectorController.setLoupeAnchorAxis(
     }
 }
 
+/**
+ * Moves the anchor of the loupe in [target] from [from], where the lens draws on the edited step, to
+ * [to]. On all builds each step keeps its own anchor, moved by the same distance, and a step without
+ * one keeps following its target. Only the edited step always gets an anchor: the author drags it.
+ */
+internal fun DocumentElementInspectorController.moveLoupeAnchor(
+    from: Vec2,
+    to: Vec2,
+    useActiveGesture: Boolean = false,
+    target: NodeEditTarget? = nodeEditTarget(targetsFor(null)),
+): Boolean {
+    if (target == null || target.nodeIds.isEmpty()) return false
+    return applyMutation(MOVE_LOUPE_ANCHOR_LABEL, useActiveGesture) { doc ->
+        val slide = doc.slides.firstOrNull { it.id == target.slideId }
+        target.nodeIds.fold(doc) { acc, id ->
+            val anchorBeats = slide?.let { JsonMergePatch.referencedNodeAnchorBeats(it, id) }.orEmpty()
+            DocumentThemeResolver.updateNodeInSlide(acc, target.slideId, id) { node ->
+                if (target.allBuilds) {
+                    withMovedLoupeAnchors(node, target.beat, anchorBeats, from, to)
+                } else {
+                    withLoupeAnchor(node, target.beat, anchorBeats) { to }
+                }
+            }
+        }
+    }
+}
+
+private const val MOVE_LOUPE_ANCHOR_LABEL = "Move loupe anchor"
+
+/** Moves the anchor of the loupe [node] on every build: see [moveLoupeAnchor]. [beat] is the edited step. */
+private fun withMovedLoupeAnchors(node: NodeSpec, beat: Int, anchorBeats: Set<Int>, from: Vec2, to: Vec2): NodeSpec {
+    if (node.loupe == null) return node
+    val anchors = node.eachBuildState().map { it.loupe?.anchor }
+    // The edited step shows the last change up to it, or the first step.
+    val edited = node.builds.count { it is Build.Change && it.beat in 1..beat }
+    val wanted = anchors.mapIndexed { i, own ->
+        when {
+            i == edited -> to
+            own == null -> null
+            // Exactly [to], so steps with one anchor still have one after the move.
+            own == anchors[edited] -> to
+            else -> Vec2(own.x + (to.x - from.x), own.y + (to.y - from.y))
+        }
+    }
+    fun patch(anchor: Vec2?) = JsonMergePatch.nestedPatch(listOf("loupe", "anchor"), anchor?.let(::anchorJson) ?: JsonNull)
+    // The same anchor on every build: no build has to set it any more.
+    wanted.distinct().singleOrNull()?.let { return JsonMergePatch.applyToAllBeats(node, patch(it), anchorBeats) }
+    val next = wanted.iterator()
+    return editEachBuild(node, anchorBeats) { _, now, _ ->
+        val anchor = next.next()
+        if (anchor == now.loupe?.anchor) null else patch(anchor)
+    }
+}
+
+private fun anchorJson(anchor: Vec2) = buildJsonObject {
+    put("x", anchor.x)
+    put("y", anchor.y)
+}
+
 /** Applies [edit] to the anchor of the loupe [node] on [onlyBeat], or on every build when it is `null`. */
 private fun withLoupeAnchor(node: NodeSpec, onlyBeat: Int?, anchorBeats: Set<Int>, edit: (Vec2?) -> Vec2?): NodeSpec {
     if (node.loupe == null) return node
-    fun patch(anchor: Vec2) = JsonMergePatch.nestedPatch(
-        listOf("loupe", "anchor"),
-        buildJsonObject {
-            put("x", anchor.x)
-            put("y", anchor.y)
-        },
-    )
+    fun patch(anchor: Vec2) = JsonMergePatch.nestedPatch(listOf("loupe", "anchor"), anchorJson(anchor))
     fun change(was: NodeSpec, now: NodeSpec) = edit(was.loupe?.anchor)?.takeIf { it != now.loupe?.anchor }?.let(::patch)
     if (onlyBeat != null) {
         val shown = JsonMergePatch.resolveNodeAtBeat(node, onlyBeat)
@@ -423,8 +460,9 @@ private fun LoupeLiftPreview(loupe: LoupePayload) {
 }
 
 /**
- * On-stage handle for a selected glass loupe's anchor (the zoom centre). Dragging it writes
- * `loupe.anchor` at the active beat as one undo step; [nodeRect] gives a node's stage rectangle,
+ * On-stage handle for a selected glass loupe's anchor (the zoom centre). Dragging it moves
+ * `loupe.anchor` at the active beat, or on every build by the same distance, as one undo step
+ * ([moveLoupeAnchor]); [nodeRect] gives a node's stage rectangle,
  * used for the target's centre when the loupe has no explicit anchor.
  */
 @Composable
@@ -442,6 +480,7 @@ internal fun LoupeAnchorHandle(
             ?.center
         ?: return
     val current by rememberUpdatedState(anchor)
+    val currentAnchor by rememberUpdatedState(loupe.anchor)
     val scale by rememberUpdatedState(stageScale)
     val accent = inspectorAccent()
     Box(
@@ -457,13 +496,17 @@ internal fun LoupeAnchorHandle(
             .testTag("ciacola-loupe-anchor-handle")
             .pointerInput(node.id) {
                 var start = Offset.Zero
+                var shown = Vec2(0.0, 0.0)
                 var moved = Offset.Zero
                 var open = false
+                var target: NodeEditTarget? = null
                 detectDragGestures(
                     onDragStart = {
                         start = current
+                        shown = currentAnchor ?: Vec2(start.x.toDouble(), start.y.toDouble())
                         moved = Offset.Zero
-                        open = controller.beginGesture("Move loupe anchor")
+                        target = controller.nodeEditTarget(listOf(node.id))
+                        open = controller.beginGesture(MOVE_LOUPE_ANCHOR_LABEL)
                     },
                     onDrag = { change, delta ->
                         change.consume()
@@ -473,7 +516,12 @@ internal fun LoupeAnchorHandle(
                         if (open) {
                             moved += delta / scale.coerceAtLeast(0.05f)
                             val p = start + moved
-                            controller.setLoupeAnchor(p.x.roundToInt().toDouble(), p.y.roundToInt().toDouble(), useActiveGesture = true)
+                            controller.moveLoupeAnchor(
+                                from = shown,
+                                to = Vec2(p.x.roundToInt().toDouble(), p.y.roundToInt().toDouble()),
+                                useActiveGesture = true,
+                                target = target,
+                            )
                         }
                     },
                     onDragEnd = { if (open) controller.commitGesture() },

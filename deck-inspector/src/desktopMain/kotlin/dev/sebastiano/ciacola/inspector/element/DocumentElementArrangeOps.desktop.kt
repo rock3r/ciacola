@@ -5,7 +5,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import dev.sebastiano.ciacola.document.Affine2D
-import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckStructureEdits
 import dev.sebastiano.ciacola.document.FrameSpec
@@ -20,11 +19,8 @@ import dev.sebastiano.ciacola.inspector.document.snapHalfUnit
 import dev.sebastiano.ciacola.review.ReviewAgentRequester
 import dev.sebastiano.ciacola.ui.CiacolaContextMenuEntry
 import kotlin.math.abs
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.put
 
 data class StageHostCallbacks(
@@ -63,7 +59,7 @@ object DocumentElementArrangeOps {
     private const val MOVE_EPSILON = 1e-6
 
     private fun moved(value: Float): Boolean = abs(value) > MOVE_EPSILON
-    private fun moved(value: Double): Boolean = abs(value) > MOVE_EPSILON
+    internal fun moved(value: Double): Boolean = abs(value) > MOVE_EPSILON
 
     /**
      * Edit targets present on the active build: a multi-selection survives build changes, but
@@ -643,6 +639,7 @@ object DocumentElementArrangeOps {
      * Offsets [node]'s frame by [delta] on the base AND on every build override that sets that key,
      * so per-build differences (motion between builds) survive `All builds` moves and resizes.
      * Width / height stay at least 1 stage unit; everything snaps with [snap], to half units by default.
+     * A step where the container aligns the element keeps it aligned: see [offsetFrameOnEachBuild].
      */
     fun offsetFrameAcrossAllBuilds(
         node: NodeSpec,
@@ -650,115 +647,7 @@ object DocumentElementArrangeOps {
         fallbackBounds: Rect,
         activeBeat: Int = 0,
         snap: (Double) -> Double = ::snapHalfUnit,
-    ): NodeSpec {
-        fun frameSetsKey(set: JsonObject, key: String): Boolean {
-            val rawFrame = set["frame"] ?: return false
-            return rawFrame is JsonNull || (rawFrame as? JsonObject)?.containsKey(key) == true
-        }
-        fun hasBeat0Override(key: String) = node.builds.any { b ->
-            b is Build.Change && b.beat == 0 && frameSetsKey(b.set, key)
-        }
-        fun overriddenAtOrBeforeActiveBeat(key: String) = node.builds.any { b ->
-            b is Build.Change && b.beat <= activeBeat && frameSetsKey(b.set, key)
-        }
-        val implicitlyAlignedBase = node.frame?.x == null &&
-            node.frame?.y == null &&
-            !hasBeat0Override("x") &&
-            !hasBeat0Override("y")
-        val movingPos = moved(delta.dx) || moved(delta.dy)
-        val deltaByKey = mapOf(
-            "x" to delta.dx,
-            "y" to delta.dy,
-            "w" to delta.dw,
-            "h" to delta.dh,
-        )
-        val keys = listOf(
-            Triple("x", delta.dx, fallbackBounds.left.toDouble()),
-            Triple("y", delta.dy, fallbackBounds.top.toDouble()),
-            Triple("w", delta.dw, fallbackBounds.width.toDouble()),
-            Triple("h", delta.dh, fallbackBounds.height.toDouble()),
-        ).filter { (key, d, _) ->
-            moved(d) || (implicitlyAlignedBase && movingPos && (key == "x" || key == "y"))
-        }
-        if (keys.isEmpty()) return node
-        fun adjust(key: String, value: Double, d: Double): Double {
-            val next = snap(value + d)
-            return if (key == "w" || key == "h") next.coerceAtLeast(1.0) else next
-        }
-        fun effectiveResetValue(key: String, beat: Int): Double = when (key) {
-            "x" -> if (beat == activeBeat) fallbackBounds.left.toDouble() else 0.0
-            "y" -> if (beat == activeBeat) fallbackBounds.top.toDouble() else 0.0
-            "w" -> fallbackBounds.width.toDouble().takeIf { it > 0.0 } ?: DEFAULT_W
-            else -> fallbackBounds.height.toDouble().takeIf { it > 0.0 } ?: DEFAULT_H
-        }
-        var frame = node.frame ?: FrameSpec()
-        for ((key, d, fallback) in keys) {
-            val base = when (key) { "x" -> frame.x; "y" -> frame.y; "w" -> frame.w; else -> frame.h }
-            val next = when {
-                base != null -> adjust(key, base, d)
-                hasBeat0Override(key) -> null
-                !overriddenAtOrBeforeActiveBeat(key) -> adjust(key, fallback, d)
-                key == "x" || key == "y" -> adjust(key, 0.0, d)
-                else -> null
-            }
-            frame = when (key) {
-                "x" -> frame.copy(x = next)
-                "y" -> frame.copy(y = next)
-                "w" -> frame.copy(w = next)
-                else -> frame.copy(h = next)
-            }
-        }
-        val nextFrame = if (frame == (node.frame ?: FrameSpec())) node.frame else frame
-        val nextBuilds = node.builds.mapIndexed { buildIdx, build ->
-            val change = build as? Build.Change ?: return@mapIndexed build
-            val rawFrame = change.set["frame"] ?: return@mapIndexed build
-            val frameObj: JsonObject = when (rawFrame) {
-                is JsonObject -> rawFrame
-                is JsonNull -> buildJsonObject {
-                    put("x", JsonNull)
-                    put("y", JsonNull)
-                    put("w", JsonNull)
-                    put("h", JsonNull)
-                }
-                else -> return@mapIndexed build
-            }
-            val resolvedAfter = JsonMergePatch.resolveNodeAfterBuild(node, buildIdx).frame
-            val implicitlyAlignedAfterBuild = resolvedAfter?.x == null && resolvedAfter?.y == null
-            val resetsPositionAxis = frameObj["x"] is JsonNull || frameObj["y"] is JsonNull
-            val pinBothAxes = movingPos && implicitlyAlignedAfterBuild && resetsPositionAxis
-            val touchesAnyKey = deltaByKey.any { (key, d) ->
-                val activeMove = moved(d) || (pinBothAxes && (key == "x" || key == "y"))
-                if (!activeMove) return@any false
-                val v = frameObj[key]
-                (v as? JsonPrimitive)?.doubleOrNull != null || v is JsonNull || (pinBothAxes && (key == "x" || key == "y"))
-            }
-            if (!touchesAnyKey) return@mapIndexed build
-
-            val newFrameObj = buildJsonObject {
-                val writtenKeys = HashSet<String>()
-                for ((k, v) in frameObj) {
-                    val d = deltaByKey[k]
-                    val shouldTranslate = d != null && (moved(d) || (pinBothAxes && (k == "x" || k == "y")))
-                    val numeric = (v as? JsonPrimitive)?.doubleOrNull
-                    when {
-                        shouldTranslate && numeric != null -> put(k, adjust(k, numeric, d))
-                        shouldTranslate && v is JsonNull -> put(k, adjust(k, effectiveResetValue(k, change.beat), d))
-                        else -> put(k, v)
-                    }
-                    writtenKeys += k
-                }
-                if (pinBothAxes) {
-                    for (axis in listOf("x", "y")) {
-                        if (axis !in writtenKeys) {
-                            put(axis, adjust(axis, effectiveResetValue(axis, change.beat), deltaByKey.getValue(axis)))
-                        }
-                    }
-                }
-            }
-            change.copy(set = buildJsonObject { for ((k, v) in change.set) put(k, if (k == "frame") newFrameObj else v) })
-        }
-        return node.copy(frame = nextFrame, builds = nextBuilds)
-    }
+    ): NodeSpec = offsetFrameOnEachBuild(node, delta, fallbackBounds, activeBeat, snap)
 
     fun nudgeSelected(
         controller: DocumentElementInspectorController,

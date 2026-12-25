@@ -13,6 +13,7 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.document.Vec2
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -86,7 +87,7 @@ class LoupeInspectorTest {
     @Test
     fun `anchor edits and reset to the target centre`() {
         val (store, c) = controller(LoupePayload(target = "target", mode = "glass"))
-        c.setLoupeAnchor(400.0, 300.0)
+        c.moveLoupeAnchor(from = Vec2(960.0, 540.0), to = Vec2(400.0, 300.0))
         assertEquals(400.0, lens(store).loupe?.anchor?.x)
         assertEquals(300.0, lens(store).loupe?.anchor?.y)
         c.setLoupeField("anchor", null)
@@ -102,8 +103,8 @@ class LoupeInspectorTest {
         val (x, y) = c.displayedLoupeAnchor(lens(store).loupe!!)
         assertEquals(400.0, x, 1e-6)
         assertEquals(300.0, y, 1e-6)
-        // What the Anchor X slider writes: the new X with the displayed Y.
-        c.setLoupeAnchor(520.0, y)
+        // What the Anchor X field writes: the new X with the displayed Y.
+        c.setLoupeAnchorAxis(horizontal = true, 520.0)
         assertEquals(520.0, lens(store).loupe?.anchor?.x)
         assertEquals(300.0, lens(store).loupe?.anchor?.y)
         assertEquals(520.0 to 300.0, c.displayedLoupeAnchor(lens(store).loupe!!))
