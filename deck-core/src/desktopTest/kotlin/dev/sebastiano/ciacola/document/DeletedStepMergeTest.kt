@@ -103,6 +103,82 @@ class DeletedStepMergeTest {
         }
     }
 
+    private fun DeckDocument.starts(beat: Int) =
+        SegmentPlanner.planSegment(this, "s", beat).tracks.groupBy { it.nodeId }.mapValues { (_, tracks) -> tracks.map { it.startMs } }
+
+    @Test
+    fun `the merged step takes the stagger and the phases of the deleted one when nothing played before it`() {
+        val timed = BeatSpec(
+            phases = Phases(enter = Timing(delayMs = 100, durationMs = 700)),
+            stagger = Stagger(ms = 150, manual = mapOf("c" to 40)),
+        )
+        val plain = Build.Enter(beat = 2, effect = "dissolve")
+        val nodes = arrayOf(box("a", plain), box("b", plain), box("c", plain))
+        val afterEmptyStep = deck(listOf(BeatSpec(), BeatSpec(), timed), *nodes)
+        val starts = mapOf("a" to listOf(100), "b" to listOf(250), "c" to listOf(140))
+        assertEquals(starts, afterEmptyStep.starts(2))
+        val merged = DeckStructureEdits.deleteBeat(afterEmptyStep, "s", 2)
+        assertEquals(starts, merged.starts(1))
+        assertEquals(
+            SegmentPlanner.planSegment(afterEmptyStep, "s", 2).tracks.map { it.endMs },
+            SegmentPlanner.planSegment(merged, "s", 1).tracks.map { it.endMs },
+            "the phase also gives the duration",
+        )
+
+        // A clip that starts to play is on the step, but no stagger or phase moves it.
+        val clip = NodeSpec(
+            id = "clip",
+            frame = FrameSpec(0.0, 0.0, 80.0, 40.0),
+            image = ImagePayload("clip.webp"),
+            builds = listOf(Build.Playback(beat = 1, action = PlaybackAction.Play)),
+        )
+        val afterClip = deck(listOf(BeatSpec(), BeatSpec(), timed), clip, *nodes)
+        val withClip = BuildStartEdits.setStart(afterClip, "s", "a", 0, BuildStart.WithPrevious)
+        assertEquals(2, withClip.slides.single().beats.size)
+        assertEquals(starts, withClip.starts(1))
+    }
+
+    @Test
+    fun `animations that join a step with another stagger keep their own offsets`() {
+        val pulse = Build.Emphasis(beat = 2, effect = "pulse", durationMs = 200)
+        val doc = deck(
+            listOf(BeatSpec(), BeatSpec(), BeatSpec(stagger = Stagger(ms = 150, reverse = true))),
+            box("a", enter(1), pulse),
+            box("b", enter(2)),
+            box("c", enter(2)),
+            box("d", enter(2)),
+            box("e", enter(2).copy(after = "d")),
+        )
+        val joined = mapOf("b" to listOf(300), "c" to listOf(150), "d" to listOf(0), "e" to listOf(300))
+        assertEquals(joined + ("a" to listOf(450)), doc.starts(2))
+        val merged = DeckStructureEdits.deleteBeat(doc, "s", 2)
+        assertEquals(joined + ("a" to listOf(0, 300)), merged.starts(1), "a already plays there, so its pulse follows its enter")
+        assertEquals(Stagger(manual = mapOf("b" to 300, "c" to 150)), merged.slides.single().beats[1].stagger, "only what has an offset gets a delay")
+    }
+
+    @Test
+    fun `the stagger of the step before does not move the animations that join it`() {
+        val doc = deck(
+            listOf(BeatSpec(), BeatSpec(stagger = Stagger(ms = 100)), BeatSpec()),
+            box("a", enter(1)),
+            box("b", enter(1)),
+            box("c", enter(2)),
+            box("d", enter(2)),
+        )
+        val starts = mapOf("a" to listOf(0), "b" to listOf(100), "c" to listOf(0), "d" to listOf(0))
+        assertEquals(starts, DeckStructureEdits.deleteBeat(doc, "s", 2).starts(1))
+        assertEquals(starts, BuildStartEdits.setStart(doc, "s", "c", 0, BuildStart.WithPrevious).starts(1))
+    }
+
+    @Test
+    fun `a step that on click splits and with previous merges again is as it was`() {
+        val timed = BeatSpec(phases = Phases(enter = Timing(delayMs = 100)), stagger = Stagger(ms = 150, manual = mapOf("d" to 40)))
+        val doc = deck(listOf(BeatSpec(), timed), box("a", enter(1)), box("b", enter(1)), box("c", enter(1)), box("d", enter(1)))
+        val split = BuildStartEdits.setStart(doc, "s", "b", 0, BuildStart.OnClick)
+        assertEquals(3, split.slides.single().beats.size)
+        assertEquals(doc, BuildStartEdits.setStart(split, "s", "b", 0, BuildStart.WithPrevious))
+    }
+
     private fun loopDeck(vararg slides: SlideSpec, loops: Map<String, Int>) = DeckDocument(
         id = "loops",
         slides = slides.toList(),

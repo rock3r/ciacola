@@ -45,6 +45,8 @@ object DeckStructureEdits {
      * - A deleted beat that animates something hands over its `autoAdvanceMs` (or its wait for a click),
      *   because the merged beat ends where the deleted one did. An empty beat just goes.
      * - Its manual delays go along with the elements that did not animate on `beatIndex - 1` yet.
+     * - Its `phases` and `stagger` go along when nothing plays on `beatIndex - 1`. Otherwise that beat keeps
+     *   its own, and the elements that move keep their stagger offsets as manual delays ([MergedStepTiming]).
      */
     fun deleteBeat(document: DeckDocument, slideId: String, beatIndex: Int): DeckDocument =
         updateSlide(shiftLoopStarts(document, slideId, fromBeat = beatIndex, by = -1), slideId) { slide ->
@@ -62,14 +64,8 @@ object DeckStructureEdits {
             fun animates(node: NodeSpec, beat: Int) = SegmentPlanner.hasBuildOn(node, beat, slide.beats.lastIndex) ||
                 node.specimen?.tracks.orEmpty().values.any { it.beat == beat }
             val movedIds = allNodes.filter { animates(it, beatIndex) && !animates(it, beatIndex - 1) }.mapTo(HashSet()) { it.id }
-            val movedDelays = deletedBeat.stagger?.manual.orEmpty().filterKeys { it in movedIds }
-            val mergedBeat = prevBeat.copy(
+            val mergedBeat = MergedStepTiming.of(document, slide, beatIndex, movedIds).copy(
                 notes = mergedNotes,
-                stagger = if (movedDelays.isEmpty()) {
-                    prevBeat.stagger
-                } else {
-                    (prevBeat.stagger ?: Stagger()).let { it.copy(manual = it.manual + movedDelays) }
-                },
                 autoAdvanceMs = (if (allNodes.any { animates(it, beatIndex) }) deletedBeat else prevBeat).autoAdvanceMs,
             )
             val newBeats = slide.beats.toMutableList().apply {
