@@ -58,7 +58,7 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalTestApi::class, InternalComposeUiApi::class, ExperimentalComposeUiApi::class)
 class StageTextMarksTest {
 
-    private fun controller(text: String = "Initial world"): DocumentElementInspectorController {
+    private fun controller(text: String = "Initial world", steps: Int = 1): DocumentElementInspectorController {
         val doc = DeckDocument(
             id = "text-marks",
             title = "Text marks",
@@ -67,7 +67,7 @@ class StageTextMarksTest {
             slides = listOf(
                 SlideSpec(
                     id = "s1",
-                    beats = listOf(BeatSpec()),
+                    beats = List(steps) { BeatSpec() },
                     nodes = listOf(
                         NodeSpec(id = HEADLINE, frame = FrameSpec(x = 120.0, y = 300.0, w = 900.0, h = 80.0), text = TextPayload(value = RichTextValue.Plain(text))),
                     ),
@@ -128,6 +128,38 @@ class StageTextMarksTest {
         onNodeWithTag("$TOOLBAR-marks-popup").assertExists()
         onNodeWithTag("$TOOLBAR-mark-choice-$style", useUnmergedTree = true).performClick()
         waitForIdle()
+    }
+
+    @Test
+    fun aHighlightOfALaterStepIsNotTurnedOffFromTheFirstOne() {
+        val c = controller(steps = 2)
+        c.selectNode(HEADLINE)
+        c.selectLocation("s1", 1)
+        assertTrue(StageTextMarks.toggleBlock(c, MarkStyles.HIGHLIGHTER))
+        val later = c.store.document.slides.first().nodes.single { it.mark != null }
+
+        c.selectLocation("s1", 0)
+        c.selectNode(HEADLINE)
+        assertFalse(StageTextMarks.isOn(c, HEADLINE, MarkStyles.HIGHLIGHTER, 0, 0), "nothing is highlighted on the first step")
+        assertTrue(StageTextMarks.toggleBlock(c, MarkStyles.HIGHLIGHTER))
+        val marks = c.store.document.slides.first().nodes.filter { it.mark != null }
+        assertEquals(2, marks.size, "the first step gets a highlight of its own")
+        assertTrue(later in marks, "the one of the later step stays")
+        assertTrue(StageTextMarks.isOn(c, HEADLINE, MarkStyles.HIGHLIGHTER, 0, 0))
+    }
+
+    @Test
+    fun aHighlightOfALaterStepIsNotTurnedOffWhileTheTextIsEditedOnTheFirstOne() = runComposeUiTest {
+        val c = controller(steps = 2)
+        c.selectNode(HEADLINE)
+        c.selectLocation("s1", 1)
+        StageTextMarks.toggleBlock(c, MarkStyles.HIGHLIGHTER)
+        c.selectLocation("s1", 0)
+        openEditor(c)
+        select(0, 7)
+        toggleFromMenu(MarkStyles.HIGHLIGHTER)
+        keys { pressKey(Key.Escape) }
+        assertEquals(setOf(0 to null, 0 to 7), c.marks().map { it.start to it.end }.toSet())
     }
 
     private fun ComposeUiTest.leaveAndCountUndoSteps(controller: DocumentElementInspectorController): Int {

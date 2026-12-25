@@ -87,7 +87,8 @@ object MarkEdits {
      * The ids of the [style] marks on [slideId] anchored to text node [textNodeId] that overlap
      * `[start, end)` of its text, as shown on [beat]. An empty range stands for the whole text, so
      * it finds every [style] mark on that text. A mark with no style is a highlighter. A mark that
-     * draws nothing on [beat], for example because its words were deleted, is not found.
+     * draws nothing on [beat], for example because its words were deleted, is not found. Nor is one
+     * that is not on the slide on [beat], because it enters later or has left.
      */
     fun marksOver(document: DeckDocument, slideId: String, textNodeId: String, style: String, start: Int, end: Int, beat: Int = 0): List<String> {
         val slide = document.slides.firstOrNull { it.id == slideId } ?: return emptyList()
@@ -96,6 +97,7 @@ object MarkEdits {
         val out = ArrayList<String>()
         fun visit(nodes: List<NodeSpec>) {
             for (node in nodes) {
+                if (!JsonMergePatch.isNodePresentAtBeat(node, beat)) continue
                 visit(node.children)
                 val mark = (if (node.mark == null) null else JsonMergePatch.resolveNodeAtBeat(node, beat).mark) ?: continue
                 if (mark.anchor != textNodeId || (mark.style ?: MarkStyles.HIGHLIGHTER) != style) continue
@@ -112,7 +114,7 @@ object MarkEdits {
     /**
      * Turns [style] on or off over `[start, end)` of text node [textNodeId], as a toolbar toggle
      * does. [on] adds one mark over the range (the whole text when it is empty). Off removes every
-     * [style] mark that overlaps the range ([marksOver]), with what points to it. Returns `null`
+     * [style] mark on [beat] that overlaps the range ([marksOver]), with what points to it. Returns `null`
      * when nothing changes.
      */
     fun setMark(document: DeckDocument, slideId: String, textNodeId: String, style: String, start: Int, end: Int, on: Boolean, beat: Int = 0): DeckDocument? {
