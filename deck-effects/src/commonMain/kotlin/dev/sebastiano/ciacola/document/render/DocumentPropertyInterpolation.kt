@@ -659,18 +659,6 @@ internal fun colorToHexArgb(color: Color): String {
 private fun lerpDouble(a: Double, b: Double, t: Double): Double = a + (b - a) * t
 
 /**
- * Whether going from [from] to [to] needs a text morph between the two endpoint layouts. Payloads
- * that differ only in variable font axes keep the same glyphs, so they re-lay out at rest with
- * interpolated coordinates instead. The surface behind the text blends by itself: it moves the glyphs
- * only when its padding changes.
- */
-internal fun needsTextMorph(from: TextPayload, to: TextPayload): Boolean {
-    if (from == to) return false
-    val surface = if (from.surface?.padding == to.surface?.padding) to.surface else from.surface
-    return from.copy(axes = to.axes, morph = to.morph, surface = surface) != to
-}
-
-/**
  * The payload a travelling text node renders at rest: [to], with axes interpolated along the move
  * when [from] differs from it only in axes. [colorResolver] supplies the coordinate of a tag that one
  * side leaves out (see [interpolateAxes]).

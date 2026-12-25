@@ -27,6 +27,8 @@ import dev.sebastiano.ciacola.document.TrackKind
 import dev.sebastiano.ciacola.document.TrackPlan
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
+import dev.sebastiano.ciacola.document.forTextChange
+import dev.sebastiano.ciacola.document.relativeToMove
 import dev.sebastiano.ciacola.document.warpSchedule
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -276,10 +278,9 @@ internal object DocumentTimelineMutationSupport {
     ): ResolvedPhaseTimings {
         val morph = currentTextMorphSpec(doc, themeName, ref)
         val parentPhases = when (ref) {
-            is DocumentTimelineTrackRef.SlideBuildTrack ->
-                doc.slides.firstOrNull { it.id == ref.slideId }?.beats?.getOrNull(ref.beatIndex)?.phases
+            is DocumentTimelineTrackRef.SlideBuildTrack -> stepPhasesForText(doc, ref)
             is DocumentTimelineTrackRef.TransitionTrackBar ->
-                effectiveTransitionSpec(doc, themeName, ref.fromSlideId).phases
+                effectiveTransitionSpec(doc, themeName, ref.fromSlideId).phases?.relativeToMove()
             else -> null
         }
         val themeMotion = resolveActiveTheme(doc, themeName)?.motion
@@ -470,8 +471,7 @@ internal object DocumentTimelineMutationSupport {
         is DocumentTimelineTrackRef.SlideBuildTrack -> updateNodeOnSlide(doc, ref.slideId, ref.nodeId) { node ->
             val build = node.builds.getOrNull(ref.buildIndex) as? Build.Change ?: return@updateNodeOnSlide node
             val baseMorph = BuildChangeEdits.effectiveMorph(node, ref.buildIndex)
-            val basePhases = baseMorph.phases
-                ?: doc.slides.firstOrNull { it.id == ref.slideId }?.beats?.getOrNull(ref.beatIndex)?.phases
+            val basePhases = baseMorph.phases ?: stepPhasesForText(doc, ref)
             val nextMorph = baseMorph.copy(phases = updatePhases(basePhases, phase, delayMs, durationMs, curve))
             val updatedBuilds = node.builds.toMutableList()
             updatedBuilds[ref.buildIndex] = build.copy(morph = nextMorph)
@@ -483,7 +483,7 @@ internal object DocumentTimelineMutationSupport {
                 ?: TextMorphSpec()
             val element = tr.elements[ref.nodeId].takeIf { ref.trackPlan.kind == TrackKind.TransitionMove }
             val basePhases = baseMorph.phases
-                ?: MagicMoveElementTiming.textParentPhases(element, relativeTransitionParentPhases(tr.phases))
+                ?: MagicMoveElementTiming.textParentPhases(element, tr.phases?.relativeToMove())
             val nextMorph = baseMorph.copy(phases = updatePhases(basePhases, phase, delayMs, durationMs, curve))
             val nextMap = LinkedHashMap(tr.text)
             nextMap[ref.nodeId] = nextMorph
@@ -742,7 +742,7 @@ internal object DocumentTimelineMutationSupport {
         } else {
             null
         }
-        val effectivePhases = resolvedMorph?.phases ?: beatPhases
+        val effectivePhases = resolvedMorph?.phases ?: stepPhasesForText(doc, ref)
         val themeMotion = resolveActiveTheme(doc, themeName)?.motion
         val fallbackCurve = build?.curve
             ?: beatPhases?.move?.curve
@@ -788,7 +788,7 @@ internal object DocumentTimelineMutationSupport {
         val resolvedMorph = tr.text[ref.nodeId] ?: pairedTextMorph(doc, ref)
         // A Magic Move element's own duration and curve (`transition.elements`) are its morph base.
         val element = tr.elements[ref.nodeId].takeIf { ref.trackPlan.kind == TrackKind.TransitionMove }
-        val relativeParentPhases = MagicMoveElementTiming.textParentPhases(element, relativeTransitionParentPhases(tr.phases))
+        val relativeParentPhases = MagicMoveElementTiming.textParentPhases(element, tr.phases?.relativeToMove())
         val effectivePhases = resolvedMorph?.phases ?: relativeParentPhases
         val themeMotion = resolveActiveTheme(doc, themeName)?.motion
         val defaultCurve = tr.curve ?: themeMotion?.curve ?: Curve.EaseInOut
@@ -810,7 +810,7 @@ internal object DocumentTimelineMutationSupport {
         val parentPhasesAfterWrite: (Int) -> Phases? = { base ->
             MagicMoveElementTiming.textParentPhases(
                 (element ?: MagicMoveElementSpec()).copy(durationMs = base),
-                relativeTransitionParentPhases(tr.phases),
+                tr.phases?.relativeToMove(),
             )
         }
         return TextMorphResizePlanner.plan(
@@ -847,7 +847,7 @@ internal object DocumentTimelineMutationSupport {
         ref: DocumentTimelineTrackRef.SlideBuildTrack,
         plan: TextMorphResizePlan,
     ): DeckDocument {
-        val beatPhases = doc.slides.firstOrNull { it.id == ref.slideId }?.beats?.getOrNull(ref.beatIndex)?.phases
+        val beatPhases = stepPhasesForText(doc, ref)
         return updateNodeOnSlide(doc, ref.slideId, ref.nodeId) { node ->
             val build = node.builds.getOrNull(ref.buildIndex) as? Build.Change ?: return@updateNodeOnSlide node
             val beforeNode = JsonMergePatch.resolveNodeBeforeBuild(node, ref.buildIndex)
@@ -880,7 +880,7 @@ internal object DocumentTimelineMutationSupport {
             val element = tr.elements[ref.nodeId].takeIf { ref.trackPlan.kind == TrackKind.TransitionMove }
             val nextPhases = applyMorphPhaseDurations(
                 basePhases = baseMorph.phases
-                    ?: MagicMoveElementTiming.textParentPhases(element,relativeTransitionParentPhases(tr.phases)),
+                    ?: MagicMoveElementTiming.textParentPhases(element,tr.phases?.relativeToMove()),
                 plan = plan,
             )
             val nextMap = LinkedHashMap(tr.text)
@@ -903,18 +903,9 @@ internal object DocumentTimelineMutationSupport {
         return acc
     }
 
-    private fun relativeTransitionParentPhases(phases: Phases?): Phases? = phases?.let { p ->
-        val mDelay = p.move?.delayMs ?: 0
-        if (mDelay == 0) {
-            p
-        } else {
-            p.copy(
-                exit = p.exit?.let { it.copy(delayMs = ((it.delayMs ?: 0) - mDelay).coerceAtLeast(0)) },
-                move = p.move?.copy(delayMs = 0),
-                enter = p.enter?.let { it.copy(delayMs = ((it.delayMs ?: 0) - mDelay).coerceAtLeast(0)) },
-            )
-        }
-    }
+    /** The phases of [ref]'s step, as the planner gives them to a text morph without its own. */
+    private fun stepPhasesForText(doc: DeckDocument, ref: DocumentTimelineTrackRef.SlideBuildTrack): Phases? =
+        doc.slides.firstOrNull { it.id == ref.slideId }?.beats?.getOrNull(ref.beatIndex)?.phases?.forTextChange(ref.trackPlan.isSequenced)
 
     private fun phaseTiming(phases: Phases?, phase: SlotPhase): Timing? = when (phase) {
         SlotPhase.Exit -> phases?.exit

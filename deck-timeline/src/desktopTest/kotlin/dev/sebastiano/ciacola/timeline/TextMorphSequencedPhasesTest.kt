@@ -379,8 +379,10 @@ class TextMorphSequencedPhasesTest {
         val store = DeckDocumentStore(deck, initialLoad = DeckLoadState.Loaded)
         val controller = DocumentTimelineController(store = store)
         val before = controller.resolvedTextMorphPhases(controller.morphRef())
-        assertEquals(300, before.move.delayMs)
-        assertEquals(900, before.enter.delayMs)
+        // The bar starts with the step's move phase, and its phases count from there.
+        assertEquals(300, controller.morphRef().trackPlan.startMs)
+        assertEquals(0, before.move.delayMs)
+        assertEquals(600, before.enter.delayMs)
 
         assertTrue(controller.updateTextMorphPhaseTiming(controller.morphRef(), SlotPhase.Exit, durationMs = 120))
         val after = controller.resolvedTextMorphPhases(controller.morphRef())
