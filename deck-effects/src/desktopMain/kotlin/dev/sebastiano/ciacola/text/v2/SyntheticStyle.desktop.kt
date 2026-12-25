@@ -17,6 +17,9 @@ import org.jetbrains.skia.Typeface as SkiaTypeface
  * the face's own weight.
  *
  * Skia applies the skew around each glyph's baseline origin, so each glyph keeps its position.
+ *
+ * Decide it from the resting face, as the paragraph does. A clone of that face at an animated weight
+ * reports its own weight, so asking the clone could turn the bold on or off in the middle of a move.
  */
 internal class SyntheticStyle private constructor(val skewX: Float, val embolden: Boolean) {
     /** Sets the slant and bold on [font]. Both are always written, so a reused font is reset too. */
@@ -26,6 +29,9 @@ internal class SyntheticStyle private constructor(val skewX: Float, val embolden
     }
 
     companion object {
+        /** No slant and no bold: the glyphs as the face has them. */
+        val None: SyntheticStyle = SyntheticStyle(skewX = 0f, embolden = false)
+
         internal const val ITALIC_SKEW_X = -0.25f
         private const val BOLD_MIN_WEIGHT = 600
         private const val BOLD_MIN_WEIGHT_GAP = 200

@@ -21,6 +21,7 @@ import dev.sebastiano.ciacola.document.PhysicsBodySpec
 import dev.sebastiano.ciacola.sim.BodyShape
 import dev.sebastiano.ciacola.sim.RigidState
 import dev.sebastiano.ciacola.text.v2.SkiaTypefaceCache
+import dev.sebastiano.ciacola.text.v2.SyntheticStyle
 import org.jetbrains.skia.Font
 import org.jetbrains.skia.FontHinting
 import org.jetbrains.skia.Paint
@@ -118,7 +119,8 @@ internal fun cropOutline(outline: Path, crop: Rect): Path? {
  *
  * The piece is shaped in runs that share one line and one style, each placed where the layout put
  * its first character, so wrapped words and mixed fonts or sizes stay where the text draws them.
- * Tracked runs are placed one character at a time, so letter spacing is kept too.
+ * Tracked runs are placed one character at a time, so letter spacing is kept too. A family without an
+ * italic or bold face gets the same [SyntheticStyle] as the text.
  */
 internal fun glyphOutline(layout: TextLayoutResult, range: IntRange, fontResolver: DeckFontResolver?): Path? {
     val text = layout.layoutInput.text
@@ -138,10 +140,12 @@ internal fun glyphOutline(layout: TextLayoutResult, range: IntRange, fontResolve
             }
             val piece = chars.substring(i, end)
             if (piece.isNotBlank()) {
+                val weight = span.fontWeight ?: FontWeight.Normal
+                val fontStyle = span.fontStyle ?: FontStyle.Normal
                 val typeface = SkiaTypefaceCache.resolve(
                     fontFamily = span.fontFamily,
-                    weight = span.fontWeight ?: FontWeight.Normal,
-                    style = span.fontStyle ?: FontStyle.Normal,
+                    weight = weight,
+                    style = fontStyle,
                     fontResolver = fontResolver,
                     fontFamilyResolver = layout.layoutInput.fontFamilyResolver,
                 ) ?: return null
@@ -150,7 +154,8 @@ internal fun glyphOutline(layout: TextLayoutResult, range: IntRange, fontResolve
                 Font(typeface, sizePx).use { font ->
                     font.isSubpixel = true
                     font.hinting = FontHinting.NONE
-                    if (!addShaped(out, font, typeface.uniqueId, piece, layout, i)) return null
+                    val synthetic = SyntheticStyle.of(typeface, weight, fontStyle)
+                    if (!addShaped(out, font, typeface.uniqueId, synthetic, piece, layout, i)) return null
                 }
             }
             i = end
@@ -171,13 +176,26 @@ private fun spanStyleAt(layout: TextLayoutResult, offset: Int): SpanStyle {
 /** 2 for a surrogate pair starting at [i] (within [last]), else 1. */
 private fun charSize(text: String, i: Int, last: Int): Int = if (text[i].isHighSurrogate() && i < last) 2 else 1
 
-/** Adds [chars] shaped with [font] at the layout position of [offset] to [out]; false when a glyph has no outline. */
-private fun addShaped(out: PathBuilder, font: Font, typefaceId: Int, chars: String, layout: TextLayoutResult, offset: Int): Boolean {
+/**
+ * Adds [chars] shaped with [font] at the layout position of [offset] to [out]; false when a glyph has
+ * no outline. [synthetic] is set on [font] only after shaping, so it changes the outlines and neither
+ * the positions nor the shared [shapeRun] results.
+ */
+private fun addShaped(
+    out: PathBuilder,
+    font: Font,
+    typefaceId: Int,
+    synthetic: SyntheticStyle,
+    chars: String,
+    layout: TextLayoutResult,
+    offset: Int,
+): Boolean {
     val originX = layout.getHorizontalPosition(offset, usePrimaryDirection = true)
     val baseline = layout.getLineBaseline(layout.getLineForOffset(offset))
     val shaped = shapeRun(font, typefaceId, chars)
     val glyphs = shaped.glyphs
     val positions = shaped.positions
+    synthetic.applyTo(font)
     for (g in glyphs.indices) {
         // A space has no outline and no ink: skip it. A glyph with ink but no outline (a bitmap
         // emoji) cannot be drawn as a shape, so the whole piece falls back.
