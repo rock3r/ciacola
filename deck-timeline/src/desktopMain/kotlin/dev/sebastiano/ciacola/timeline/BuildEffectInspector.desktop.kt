@@ -587,6 +587,8 @@ internal object BuildEffectEdits {
      *
      * An enter ends, and an exit starts, with the element at its own size. Another scale there makes
      * the element jump, so a zoom shows that argument only when [build] already has it.
+     *
+     * An enter or exit does not show the arguments that only an emphasis plays: they would change nothing.
      */
     fun editableArgs(decl: BuildEffectDeclaration, build: Build): List<ParamSpec<*>> {
         val axisArgs = if (DocumentTimelineAxisEdits.isAxisPreset(decl.id)) DocumentTimelineAxisEdits.axisUnitArgs(decl.id) + "axis" else emptyList()
@@ -599,7 +601,8 @@ internal object BuildEffectEdits {
         val isExit = build is Build.Exit
         val restScale = if (decl.id == ZOOM) listOf(if (isExit) ZOOM_FROM else ZOOM_TO) - argsOf(build).keys else emptyList()
         return decl.argsFor(isExit).filter {
-            it !is ParamSpec.ColorParam && it.name !in axisArgs && it.name !in auroraArgs && it.name !in fontCycleArgs && it.name !in restScale
+            it !is ParamSpec.ColorParam && it.name !in axisArgs && it.name !in auroraArgs && it.name !in fontCycleArgs && it.name !in restScale &&
+                (build is Build.Emphasis || it.name !in decl.emphasisArgs)
         }
     }
 

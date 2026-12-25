@@ -114,7 +114,7 @@ object EmphasisPresetDeclarations {
             isEmphasis = true,
             args = listOf(
                 // Unset means the theme accent; this default only shows where no theme is at hand.
-                ParamSpec.ColorParam("color", label = "Color", defaultValue = COLOR_SWEEP_FALLBACK),
+                ParamSpec.ColorParam("color", label = "Color", defaultValue = COLOR_SWEEP_FALLBACK, themeToken = "accent"),
                 ParamSpec.FloatParam("strength", label = "Strength", defaultValue = 1f, range = 0f..1f, step = 0.05f),
                 stagger(0.6f),
             ),

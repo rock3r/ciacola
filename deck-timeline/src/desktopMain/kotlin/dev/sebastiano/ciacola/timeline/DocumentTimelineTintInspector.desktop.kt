@@ -19,6 +19,7 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.platform.testTag
@@ -26,7 +27,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.Build
-import dev.sebastiano.ciacola.document.MotionPresetDeclarations
+import dev.sebastiano.ciacola.document.BuildEffectRegistry
 import dev.sebastiano.ciacola.document.ParamResolver
 import dev.sebastiano.ciacola.document.ParamSpec
 import kotlinx.serialization.json.JsonPrimitive
@@ -37,19 +38,21 @@ import org.jetbrains.jewel.foundation.shortcut.claimShortcut
 import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
 import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
 
-/** Colour arguments of motion presets (for example `colorPulse`'s `color`), edited as hex or theme token. */
+/** Colour arguments of effects (for example `colorPulse`'s `color`), edited as hex or theme token. */
 internal object DocumentTimelineTintEdits {
     private val TOKEN: Regex = Regex("^[A-Za-z][A-Za-z0-9._-]*$")
 
-    /** The colour arguments [build]'s preset declares, in declaration order. */
+    /** The colour arguments [build]'s effect declares, in declaration order. */
     fun colorArgs(build: Build): List<ParamSpec.ColorParam> {
         val effectId = DocumentTimelineAxisEdits.effectOf(build) ?: return emptyList()
-        return MotionPresetDeclarations.all
-            .firstOrNull { it.id == effectId }
+        return BuildEffectRegistry.Standard.find(effectId)
             ?.args
             ?.filterIsInstance<ParamSpec.ColorParam>()
             .orEmpty()
     }
+
+    /** The colour that [spec] plays when it is not set, as the author would type it. */
+    fun unsetColor(spec: ParamSpec.ColorParam): String = spec.themeToken ?: "#%06X".format(spec.defaultValue.toArgb() and 0xFFFFFF)
 
     /** [text] as a colour argument (`#RRGGBB`, `#AARRGGBB` or a theme token), or `null` when it is neither. */
     fun normalize(text: String): String? {
@@ -62,7 +65,7 @@ internal object DocumentTimelineTintEdits {
 
 /**
  * `Tint` section of the Animate inspector for a preset build with colour arguments: a hex or theme
- * token field with a swatch per argument. An unset `colorPulse` colour plays the slide's accent.
+ * token field with a swatch per argument. An empty field shows the color that plays.
  */
 @Composable
 internal fun BuildTintInspectorSection(
@@ -91,7 +94,7 @@ private fun TintSection(
             TintColorRow(
                 label = spec.label,
                 value = current,
-                placeholder = "accent",
+                placeholder = DocumentTimelineTintEdits.unsetColor(spec),
                 enabled = !readOnly,
                 tag = "track-tint-${spec.name}",
                 isCurrent = { controller.holdsBuild(ref, build) },
@@ -100,7 +103,7 @@ private fun TintSection(
             )
         }
         Text(
-            text = "A hex color (#RRGGBB) or a theme token such as accent. Unset plays the slide's accent.",
+            text = "A hex color (#RRGGBB) or a theme token such as accent. An empty field plays the color it shows.",
             style = studioCaptionStyle(),
             color = JewelTheme.globalColors.text.normal.copy(alpha = 0.78f),
         )
@@ -138,7 +141,7 @@ private fun TintColorRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         ModifiedLabel(label = label, modified = value != null, enabled = enabled, tag = "ciacola-$tag", onReset = onReset)
-        val swatch = value?.let { ParamResolver.parseHexColorOrNull(it) }
+        val swatch = ParamResolver.parseHexColorOrNull(value ?: placeholder)
         Box(
             modifier = Modifier
                 .size(16.dp)

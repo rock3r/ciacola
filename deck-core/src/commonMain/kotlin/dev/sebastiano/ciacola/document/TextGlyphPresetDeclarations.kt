@@ -50,7 +50,7 @@ object TextGlyphPresetDeclarations {
             supportsPieceDelivery = true,
             args = listOf(
                 // Unset means the theme accent; this default only shows where no theme is at hand.
-                ParamSpec.ColorParam("strokeColor", label = "Stroke color", defaultValue = OUTLINE_FALLBACK_COLOR),
+                ParamSpec.ColorParam("strokeColor", label = "Stroke color", defaultValue = OUTLINE_FALLBACK_COLOR, themeToken = "accent"),
                 ParamSpec.FloatParam("strokeWidth", label = "Stroke width (em)", defaultValue = 0.025f, range = 0.002f..0.3f, step = 0.005f),
                 ParamSpec.FloatParam("trace", label = "Trace share", defaultValue = 0.7f, range = 0.05f..1f, step = 0.05f),
                 ParamSpec.FloatParam("fillAt", label = "Fill starts at", defaultValue = 0.55f, range = 0f..1f, step = 0.05f),
