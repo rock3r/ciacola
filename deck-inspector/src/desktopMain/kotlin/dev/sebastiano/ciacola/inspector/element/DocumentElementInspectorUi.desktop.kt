@@ -158,10 +158,10 @@ private fun ElementInspectorContent(
                             DocumentParticlesSection(controller = controller, node = node)
                         }
                         if (node.zoom != null) {
-                            DocumentZoomSection(controller = controller, node = node)
+                            DocumentZoomSection(controller = controller, node = node, targets = presentTargets)
                         }
                         if (node.chart != null) {
-                            DocumentChartSection(controller = controller, node = node)
+                            DocumentChartSection(controller = controller, node = node, targets = presentTargets)
                         }
                         if (node.mark != null) {
                             DocumentMarkSection(controller = controller, node = node)

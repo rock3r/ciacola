@@ -32,39 +32,42 @@ internal fun DocumentElementInspectorController.setZoomField(field: String, valu
 
 /**
  * `Zoom` section of the Design inspector for a zoom node: which slide it shows, whether at its
- * first or last beat, and whether it keeps that slide's background or blends into this one.
+ * first or last beat, and whether it keeps that slide's background or blends into this one. The
+ * rows edit every selected zoom, and show a value the zooms do not share as mixed.
  */
 @Composable
-internal fun DocumentZoomSection(controller: DocumentElementInspectorController, node: NodeSpec) {
-    val zoom = node.zoom ?: return
+internal fun DocumentZoomSection(controller: DocumentElementInspectorController, node: NodeSpec, targets: List<EditTarget>) {
+    if (node.zoom == null) return
+    val zooms = targets.mapNotNull { it.resolved.zoom }
     val slides = controller.store.document.slides.filter { it.reprise == null }
     InspectorSection(title = "Zoom", testTag = "ciacola-doc-zoom-section") {
         ZoomChoiceRow(
             label = "Target",
             tag = "target",
             choices = slides.map { it.id to (it.title?.takeIf { t -> t.isNotBlank() } ?: it.id) },
-            current = zoom.target,
+            current = zooms.map { it.target }.distinct().singleOrNull(),
         ) { controller.setZoomField("target", JsonPrimitive(it)) }
         ZoomChoiceRow(
             label = "Shows",
             tag = "beat",
             choices = listOf("first" to "First build step", "last" to "Last build step"),
-            current = zoom.beat.name.lowercase(),
+            current = zooms.map { it.beat.name.lowercase() }.distinct().singleOrNull(),
         ) { controller.setZoomField("beat", JsonPrimitive(it)) }
         ZoomChoiceRow(
             label = "Background",
             tag = "background",
             choices = listOf("target" to "Target slide's", "hub" to "This slide's"),
-            current = zoom.background.name.lowercase(),
+            current = zooms.map { it.background.name.lowercase() }.distinct().singleOrNull(),
         ) { controller.setZoomField("background", JsonPrimitive(it)) }
     }
 }
 
+/** One choice of the zooms. [current] is the value they share, or `null` when they differ. */
 @Composable
-private fun ZoomChoiceRow(label: String, tag: String, choices: List<Pair<String, String>>, current: String, onPick: (String) -> Unit) {
+private fun ZoomChoiceRow(label: String, tag: String, choices: List<Pair<String, String>>, current: String?, onPick: (String) -> Unit) {
     InspectorLabeledRow(label) {
         InspectorMenuComboBox(
-            labelContent = { Text(choices.firstOrNull { it.first == current }?.second ?: current, style = inspectorBodyStyle()) },
+            labelContent = { Text(choices.firstOrNull { it.first == current }?.second ?: current ?: MIXED_VALUE_PLACEHOLDER, style = inspectorBodyStyle()) },
             enabled = LocalInspectorEnabled.current,
             modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag("ciacola-zoom-$tag"),
             content = {

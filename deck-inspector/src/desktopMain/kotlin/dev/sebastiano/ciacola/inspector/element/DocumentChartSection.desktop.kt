@@ -42,20 +42,23 @@ internal fun DocumentElementInspectorController.setChartType(type: ChartType): B
 
 /**
  * `Chart` section of the Design inspector for a chart node: the chart type, and a summary of its
- * data, which is edited in the deck file.
+ * data, which is edited in the deck file. The type edits every selected chart; what the charts do
+ * not share shows as mixed.
  */
 @Composable
-internal fun DocumentChartSection(controller: DocumentElementInspectorController, node: NodeSpec) {
+internal fun DocumentChartSection(controller: DocumentElementInspectorController, node: NodeSpec, targets: List<EditTarget>) {
     val chart = node.chart ?: return
+    val charts = targets.mapNotNull { it.resolved.chart }
+    val type = charts.distinctBy { it.type }.singleOrNull()?.type
     InspectorSection(title = "Chart", testTag = "ciacola-doc-chart-section") {
         InspectorLabeledRow("Type") {
             InspectorMenuComboBox(
-                labelContent = { Text(chartTypeLabels.first { it.first == chart.type }.second, style = inspectorBodyStyle()) },
+                labelContent = { Text(chartTypeLabels.firstOrNull { it.first == type }?.second ?: MIXED_VALUE_PLACEHOLDER, style = inspectorBodyStyle()) },
                 enabled = LocalInspectorEnabled.current,
                 modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag("ciacola-chart-type"),
                 content = {
-                    for ((type, text) in chartTypeLabels) {
-                        selectableItem(selected = chart.type == type, onClick = { controller.setChartType(type) }) {
+                    for ((choice, text) in chartTypeLabels) {
+                        selectableItem(selected = choice == type, onClick = { controller.setChartType(choice) }) {
                             Text(text, style = inspectorBodyStyle())
                         }
                     }
@@ -65,7 +68,11 @@ internal fun DocumentChartSection(controller: DocumentElementInspectorController
         val series = chart.series.size
         val categories = chart.categories.size
         Text(
-            "$series series × $categories ${if (categories == 1) "category" else "categories"}",
+            if (charts.distinctBy { it.series.size to it.categories.size }.size > 1) {
+                "Mixed sizes"
+            } else {
+                "$series series × $categories ${if (categories == 1) "category" else "categories"}"
+            },
             style = inspectorBodyStyle(),
             color = inspectorSecondaryTextColor(),
             modifier = Modifier.height(InspectorTokens.RowHeight).testTag("ciacola-chart-summary"),

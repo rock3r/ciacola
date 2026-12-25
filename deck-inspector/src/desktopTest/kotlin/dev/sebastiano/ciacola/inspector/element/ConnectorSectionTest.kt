@@ -9,13 +9,10 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
@@ -92,14 +89,6 @@ class ConnectorSectionTest {
                 Box(Modifier.size(380.dp, height)) { DocumentElementInspectorUi(controller = c, onCopyText = { true }) }
             }
         }
-        waitForIdle()
-    }
-
-    private fun ComposeUiTest.pick(tag: String, item: String) {
-        onNodeWithTag(tag, useUnmergedTree = true).performMouseInput { click() }
-        waitForIdle()
-        // The menu is the last match: element names also show in the Layers list.
-        onAllNodesWithText(item).let { it[it.fetchSemanticsNodes().lastIndex] }.performClick()
         waitForIdle()
     }
 

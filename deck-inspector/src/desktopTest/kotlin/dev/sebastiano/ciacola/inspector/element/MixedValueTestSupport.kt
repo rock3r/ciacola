@@ -9,13 +9,17 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performSemanticsAction
 
 /** The state of a checkbox whose elements differ. */
@@ -40,6 +44,16 @@ internal fun ComposeUiTest.assertNoneSelected(vararg tags: String) {
 @OptIn(ExperimentalTestApi::class)
 internal fun ComposeUiTest.press(node: SemanticsNodeInteraction) {
     node.performSemanticsAction(SemanticsActions.OnClick)
+    waitForIdle()
+}
+
+/** Opens the menu with [tag] and picks [item]. */
+@OptIn(ExperimentalTestApi::class)
+internal fun ComposeUiTest.pick(tag: String, item: String) {
+    onNodeWithTag(tag, useUnmergedTree = true).performMouseInput { click() }
+    waitForIdle()
+    // The menu is the last match: element names also show in the Layers list.
+    onAllNodesWithText(item).let { it[it.fetchSemanticsNodes().lastIndex] }.performClick()
     waitForIdle()
 }
 
