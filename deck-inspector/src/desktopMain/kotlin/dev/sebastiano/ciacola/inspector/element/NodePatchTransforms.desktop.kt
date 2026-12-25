@@ -26,7 +26,6 @@ fun DocumentElementInspectorController.patchNodesTransform(
     val slideId = at?.slideId ?: activeSlide()?.id ?: return null
     val beat = at?.beat ?: activeBeat
     val allBuilds = at?.allBuilds ?: (editAllBuilds && beat > 0)
-    fun textFields(patch: JsonObject): Set<String> = (patch["text"] as? JsonObject)?.keys.orEmpty()
     return { doc ->
         val slide = doc.slides.firstOrNull { it.id == slideId }
         patches.entries.fold(prepare(doc)) { acc, (id, patch) ->
@@ -39,7 +38,7 @@ fun DocumentElementInspectorController.patchNodesTransform(
                     else -> JsonMergePatch.applyEditAtBeat(node, beat, patch, anchorBeats).takeUnless { showsTheSame(node, it, beat) } ?: node
                 }
             }
-            growFrameAfterTextEdit(acc, patched, slideId, id, beat, allBuilds, textFields(patch))
+            growFrameAfterTextEdit(acc, patched, slideId, id, beat, allBuilds, patch)
         }
     }
 }

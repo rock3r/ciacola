@@ -468,7 +468,7 @@ class DocumentElementInspectorController(
                 val anchorBeats = slide?.let { JsonMergePatch.referencedNodeAnchorBeats(it, id) }.orEmpty()
                 DocumentThemeResolver.updateNodeInSlide(acc, slideId, id) { node ->
                     if (isPatchCompatible(node, patch.keys)) JsonMergePatch.applyToAllBeats(node, patch, anchorBeats) else node
-                }.let { growFrameAfterTextEdit(acc, it, slideId, id, 0, true, (patch["text"] as? JsonObject)?.keys.orEmpty()) }
+                }.let { growFrameAfterTextEdit(acc, it, slideId, id, 0, true, patch) }
             }
         }
     }

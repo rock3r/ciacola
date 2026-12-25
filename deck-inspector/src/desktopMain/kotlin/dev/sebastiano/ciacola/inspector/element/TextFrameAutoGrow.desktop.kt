@@ -6,6 +6,8 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.render.DocumentTextHeightMeasurer
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import kotlin.math.ceil
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -37,11 +39,24 @@ internal fun growFrameToFitText(
 /** The `text` fields that change how much room the text needs. */
 private val TEXT_ROOM_FIELDS = setOf("size", "lineHeight", "tracking", "font", "weight", "italic", "style", "axes")
 
-/** Whether an edit of `text.<field>`, for one of [fields], can make the text need a taller frame. */
-private fun changesTextRoom(fields: Collection<String>): Boolean = fields.any { it in TEXT_ROOM_FIELDS }
+/**
+ * Whether an edit that writes [patch] can make the text need a taller frame: its type, the padding of
+ * its surface, or the width of its frame. A patch that also gives the height has chosen it.
+ */
+private fun changesTextRoom(patch: JsonObject): Boolean {
+    val text = (patch["text"] as? JsonObject).orEmpty()
+    val frame = (patch["frame"] as? JsonObject).orEmpty()
+    val surface = text["surface"]
+    val changesPadding = surface is JsonNull || "padding" in (surface as? JsonObject).orEmpty()
+    return changesPadding || text.keys.any { it in TEXT_ROOM_FIELDS } || ("w" in frame && "h" !in frame)
+}
+
+/** Whether a stage resize is open. Its handles choose the height themselves, so the frame does not grow again. */
+private val DocumentElementInspectorController.isStageResizing: Boolean
+    get() = resizePreviewNodeId != null || groupResizeIds.isNotEmpty()
 
 /**
- * [after], an edit of [fields] of `text` in [before], with the frame of [nodeId] grown to fit its text.
+ * [after], an edit that wrote [patch] to [nodeId] in [before], with the frame grown to fit its text.
  * An edit that left the node as it was leaves its frame alone too.
  */
 internal fun DocumentElementInspectorController.growFrameAfterTextEdit(
@@ -51,9 +66,9 @@ internal fun DocumentElementInspectorController.growFrameAfterTextEdit(
     nodeId: String,
     beat: Int,
     allBuilds: Boolean,
-    fields: Collection<String>,
+    patch: JsonObject,
 ): DeckDocument {
-    if (!changesTextRoom(fields)) return after
+    if (!changesTextRoom(patch) || isStageResizing) return after
     fun node(doc: DeckDocument) = doc.slides.firstOrNull { it.id == slideId }?.let { DocumentThemeResolver.findNode(it.nodes, nodeId) }
     if (node(before) == node(after)) return after
     return growFrameToFitText(after, slideId, nodeId, beat, allBuilds, textHeightMeasurer)
