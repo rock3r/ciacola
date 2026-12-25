@@ -8,7 +8,6 @@ import dev.sebastiano.ciacola.document.DataDelivery
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.KeyboardTyping
-import dev.sebastiano.ciacola.document.MagicMoveUnmatchedTiming
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlotPhase
 import dev.sebastiano.ciacola.document.Stagger
@@ -45,7 +44,8 @@ internal enum class TimelineBarEdge {
  *   from where that lead ends after the move ([TimelineStepReplan]), so it still moves by the delta
  *   when its lead moves by all of it, part of it, or none of it.
  * - A **duration** delta (End) goes to every bar, click-started ones included.
- * - Loop bars take neither: the timeline never drags them.
+ * - Loop bars take neither: the timeline never drags them. Nor do unmatched Magic Move bars whose
+ *   timing playback ignores ([takesOwnStart]).
  * - A group resize (End, Start) takes only bars whose span follows their duration one to one
  *   ([resizesOneToOne]). Text morphs, spring-timed bars and charts delivered piece by piece
  *   with no stagger spread cannot take the same delta, so they move with the group but do not resize with
@@ -205,7 +205,7 @@ internal class TimelineGroupBarEdit private constructor(
             val bars = snapshot.snapshot.tracks.asSequence().flatMap { it.blocks }.associateBy { it.trackId }
             val captured = trackIds.distinct().mapNotNull { id ->
                 val ref = snapshot.trackRefsByTrackId[id]
-                    ?.takeIf { takesPartInGroup(doc, c.activeThemeName, it) && (edge == TimelineBarEdge.Move || resizesOneToOne(doc, snapshot, it)) }
+                    ?.takeIf { it.takesOwnStart(doc, c.activeThemeName) && (edge == TimelineBarEdge.Move || resizesOneToOne(doc, snapshot, it)) }
                 val bar = bars[id]
                 if (ref == null || bar == null) return@mapNotNull null
                 Member(
@@ -344,33 +344,11 @@ internal class TimelineGroupBarEdit private constructor(
         }
 
         /**
-         * Whether [ref] can take part in a group edit at all. Not a loop bar. Not an unmatched Magic
-         * Move row whose timing playback ignores: a top-level row on a transition that cuts unmatched
-         * objects (the cut ignores its delay and duration), or a nested row that its unmatched
-         * container carries (its track is a copy of the container's).
-         */
-        internal fun takesPartInGroup(doc: DeckDocument, themeName: String?, ref: DocumentTimelineTrackRef): Boolean = when (ref) {
-            is DocumentTimelineTrackRef.LoopTrackBar -> false
-            is DocumentTimelineTrackRef.TransitionTrackBar -> !isCarriedUnmatchedRow(doc, ref) &&
-                !(ref.magicMoveUnmatchedElement(doc) != null &&
-                    MagicMoveElementEdits.effectiveTransition(doc, themeName, ref.fromSlideId)?.fadeUnmatched == false)
-            else -> true
-        }
-
-        /** Whether [ref] is the exit or enter row of a node nested in an unmatched container, which carries it. */
-        private fun isCarriedUnmatchedRow(doc: DeckDocument, ref: DocumentTimelineTrackRef.TransitionTrackBar): Boolean {
-            val kind = ref.trackPlan.kind
-            if ((kind != TrackKind.TransitionExit && kind != TrackKind.TransitionEnter) || ref.nodeId.startsWith("@")) return false
-            val slide = drawnSlide(doc, ref.unmatchedSlideId) ?: return false
-            return !MagicMoveUnmatchedTiming.playsOwnMotion(slide, ref.nodeId)
-        }
-
-        /**
          * Whether a group resize can give [ref] exactly the group's span delta by writing its duration.
          * Not for a text morph (its spans depend on its spring phases), a spring-timed bar (its span
          * is the spring's settle time, whatever the duration says), or a chart delivered piece by
          * piece with no stagger spread (each piece starts at its rank times the duration, so the
-         * span grows by the delta once per piece). [takesPartInGroup] has already left out the
+         * span grows by the delta once per piece). [takesOwnStart] has already left out the
          * unmatched rows whose timing playback ignores.
          */
         internal fun resizesOneToOne(

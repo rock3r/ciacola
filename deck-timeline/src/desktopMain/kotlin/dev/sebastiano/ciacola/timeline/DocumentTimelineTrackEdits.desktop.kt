@@ -31,6 +31,8 @@ internal object DocumentTimelineTrackEdits {
      * - Sequenced beat builds (`after` / prior same-node build) write `build.delayMs = max(0, target - depEnd)`.
      * - Cross-slide transition node tracks write `slide.transition.stagger.manual[nodeId]`.
      * - Specimen tracks write `specimen.tracks[trackName].delayMs`.
+     *
+     * A bar whose start playback ignores ([takesOwnStart]) stays as it is, and nothing is written.
      */
     fun dragTrackBarStart(
         c: DocumentTimelineController,
@@ -38,6 +40,10 @@ internal object DocumentTimelineTrackEdits {
         newRelativeStartMs: Int,
         useActiveGesture: Boolean,
     ): Boolean {
+        if (!ref.takesOwnStart(c.store.committedDocument, c.activeThemeName)) {
+            if (useActiveGesture && c.hasActiveGesture) c.restoreGestureStart()
+            return false
+        }
         val clamped = newRelativeStartMs.coerceAtLeast(0)
         if (useActiveGesture && c.hasActiveGesture && clamped == c.editBasePlan(ref)?.startMs) return c.restoreGestureStart()
         // Every move of a drag is written onto the document as it was when the drag began (the open
@@ -154,8 +160,9 @@ internal object DocumentTimelineTrackEdits {
             if (inGesture) c.restoreGestureStart()
             return false
         }
-        // The duration of a spring-timed bar would be stored without any effect.
-        if (!ref.hasEditableLength) return refuse()
+        // The duration of a spring-timed bar would be stored without any effect. That of an object an
+        // unmatched container carries would change the transition's phase for every other object.
+        if (!ref.takesOwnLength(doc)) return refuse()
         return when (ref) {
             is DocumentTimelineTrackRef.SlideBuildTrack -> {
                 if (ref.isTextMorph) {

@@ -71,7 +71,7 @@ internal fun DocumentTimelineController.timelinePanelModel(): TimelinePanelModel
         val groupScene = groupScenes[index]
         val opensGroup = allScope && groupScene != null && (index == 0 || groupScenes[index - 1] != groupScene)
         TimelineTrackListItem(
-            view = timelineRowView(row, refs, document),
+            view = timelineRowView(row, refs, document, activeThemeName),
             noTracksNoteBefore = index == noTracksBeforeRow,
             groupHeaderScene = groupScene.takeIf { opensGroup },
             groupHeaderLabel = if (opensGroup) slideGroupLabels.getOrNull(groupScene!!) ?: timelineSlideGroupLabel(null, groupScene) else null,
@@ -179,12 +179,15 @@ internal data class TimelineBarView(
     val isPhaseHost: Boolean,
     /** The bar shows a handle at its end that changes its length. */
     val isResizable: Boolean,
+    /** A drag on the bar moves its start. */
+    val isMovable: Boolean,
 )
 
 internal fun timelineRowView(
     row: TimelineTrackRow,
     refs: Map<String, DocumentTimelineTrackRef>,
     document: DeckDocument,
+    themeName: String?,
 ): TimelineRowView {
     val memberIds = row.memberTrackIds()
     val ref = refs[row.trackId]
@@ -198,7 +201,8 @@ internal fun timelineRowView(
             hasLeadLine = b.leadAnchorMs != null,
             isChained = b.isChained,
             isPhaseHost = isTextMorphPhaseHost(refs[b.trackId]),
-            isResizable = refs[b.trackId]?.hasEditableLength == true,
+            isResizable = refs[b.trackId]?.takesOwnLength(document) == true,
+            isMovable = refs[b.trackId]?.takesOwnStart(document, themeName) == true,
         )
     }
     return TimelineRowView(

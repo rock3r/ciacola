@@ -198,6 +198,8 @@ internal data class SelectedTrackFacts(
     val unmatched: DocumentTimelineTrackRef.TransitionTrackBar?,
     val sharedPhaseNote: String?,
     val showsFragments: Boolean,
+    val takesOwnStart: Boolean,
+    val takesOwnLength: Boolean,
 )
 
 internal fun selectedTrackFacts(controller: DocumentTimelineController, ref: DocumentTimelineTrackRef, nodeId: String): SelectedTrackFacts {
@@ -232,5 +234,7 @@ internal fun selectedTrackFacts(controller: DocumentTimelineController, ref: Doc
         unmatched = ref.magicMoveUnmatchedElement(doc),
         sharedPhaseNote = sharedPhaseNote,
         showsFragments = controller.fragmentSlotsFor(ref).isNotEmpty() || controller.currentTextMorphSpec(ref) != null,
+        takesOwnStart = ref.takesOwnStart(doc, controller.activeThemeName),
+        takesOwnLength = ref.takesOwnLength(doc),
     )
 }
