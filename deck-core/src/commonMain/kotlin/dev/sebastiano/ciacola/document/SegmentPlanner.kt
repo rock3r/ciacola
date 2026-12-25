@@ -419,9 +419,13 @@ object SegmentPlanner {
      * when there is none. A manual delay of the node on that beat moves this build only: the others start
      * after it.
      */
-    internal fun firstPlannedBuildOn(node: NodeSpec, beat: Int, lastBeat: Int): Int? = node.builds.indices.firstOrNull { index ->
+    internal fun firstPlannedBuildOn(node: NodeSpec, beat: Int, lastBeat: Int): Int? =
+        node.builds.indices.firstOrNull { isPlannedOn(node, it, beat, lastBeat) }
+
+    /** Whether [planSegment] puts build [index] of [node] on the timeline of [beat]. A `perBeat` delivery is on several. */
+    internal fun isPlannedOn(node: NodeSpec, index: Int, beat: Int, lastBeat: Int): Boolean {
         val build = node.builds[index]
-        build !is Build.Playback && build !is Build.Sim && !(beat == 0 && build is Build.Change) &&
+        return build !is Build.Playback && build !is Build.Sim && !(beat == 0 && build is Build.Change) &&
             (build.beat == beat || perBeatStep(node, index, build, beat, lastBeat, BuildEffectRegistry.Standard) != null)
     }
 
