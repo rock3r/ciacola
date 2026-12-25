@@ -1,7 +1,6 @@
 package dev.sebastiano.ciacola.document.render
 
 import dev.sebastiano.ciacola.effects.connectorStyleOf
-import dev.sebastiano.ciacola.effects.connectorAnchorOf
 import dev.sebastiano.ciacola.effects.connectorHeadsOf
 import dev.sebastiano.ciacola.effects.LocalLoupeBitmapRegistry
 import dev.sebastiano.ciacola.effects.loupeBitmapSource
@@ -77,15 +76,13 @@ import dev.sebastiano.ciacola.document.StrokeSpec
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TextStyleOverride
 import dev.sebastiano.ciacola.document.effectiveStroke
-import dev.sebastiano.ciacola.effects.ConnectorAnchor
+import dev.sebastiano.ciacola.effects.ConnectorRouteBlend
 import dev.sebastiano.ciacola.effects.ConnectorStyle
 import dev.sebastiano.ciacola.effects.LocalOverlayStageAnchorRegistry
 import dev.sebastiano.ciacola.effects.LocalStageAnchorRegistry
 import dev.sebastiano.ciacola.effects.buildConnectorPath
 import dev.sebastiano.ciacola.effects.connectorBendMarginPx
 import dev.sebastiano.ciacola.effects.deckHeadLengthPx
-import dev.sebastiano.ciacola.effects.resolveConnectorEndpoints
-import dev.sebastiano.ciacola.effects.resolveStageBounds
 import dev.sebastiano.ciacola.effects.v2.CurveV2
 import dev.sebastiano.ciacola.effects.v2.EffectArgs
 import dev.sebastiano.ciacola.effects.v2.EffectBuildKind
@@ -660,6 +657,10 @@ actual fun DocumentConnectorPayloadView(
     val dragPreview = LocalStageDragPreview.current
     val canvasCoordsHolder = remember { object { var coords: LayoutCoordinates? = null } }
     val sourcePath = remember { Path() }
+    val routeBlend = remember { ConnectorRouteBlend() }
+    val targets = remember(anchorRegistry, overlayAnchorRegistry, inspectionRegistry, rootHolder, dragPreview) {
+        ConnectorTargets(anchorRegistry, overlayAnchorRegistry, inspectionRegistry, rootHolder, dragPreview)
+    }
     // What the last frame drew: the visible part of the line and its arrowheads.
     val drawnShapes = remember { mutableListOf<StageDrawnShape>() }
     if (inspectionRegistry != null && elementId != null) {
@@ -680,47 +681,24 @@ actual fun DocumentConnectorPayloadView(
     Canvas(modifier = modifier.fillMaxSize().onPlaced { canvasCoordsHolder.coords = it }) {
         drawnShapes.clear()
         val activePayload = payloadProvider?.invoke() ?: payload
-        // Unknown names fall back to the defaults here; the deck lint reports them.
-        val fromAnchor = connectorAnchorOf(activePayload.fromAnchor) ?: ConnectorAnchor.Auto
-        val toAnchor = connectorAnchorOf(activePayload.toAnchor) ?: ConnectorAnchor.Auto
         val style = connectorStyleOf(activePayload.style) ?: ConnectorStyle.Arrow
         val strokeSpec = activePayload.effectiveStroke
         val strokeColor = colorResolver.resolve(activePayload.stroke?.color, defaultColor)
-        val gapPx = (activePayload.gap ?: 0.0).toFloat().coerceAtLeast(0f)
         val effectiveHeads = connectorHeadsOf(activePayload)
+        val headLengthPx = deckHeadLengthPx(deckStrokePx(strokeSpec, MIN_CONNECTOR_STROKE_PX))
+        val bendMarginPx = connectorBendMarginPx(headLengthPx)
 
         val canvasCoords = canvasCoordsHolder.coords
-        overlayAnchorRegistry?.versionOf(activePayload.from)
-        overlayAnchorRegistry?.versionOf(activePayload.to)
-        anchorRegistry?.versionOf(activePayload.from)
-        anchorRegistry?.versionOf(activePayload.to)
-        dragPreview?.offsetFor(activePayload.from)
-        dragPreview?.offsetFor(activePayload.to)
-
-        val origin by lazy(LazyThreadSafetyMode.NONE) {
-            resolveStageBounds(canvasCoords, rootHolder)?.topLeft ?: Offset.Zero
+        val blend = activePayload.endsBlend
+        val oldEnds = if (blend == null) null else targets.endpointsOf(blend.from, canvasCoords, layoutDirection)
+        val newEnds = if (blend == null) null else targets.endpointsOf(blend.to, canvasCoords, layoutDirection)
+        if (blend != null && oldEnds != null && newEnds != null) {
+            routeBlend.build(oldEnds, newEnds, blend.share, style, bendMarginPx, sourcePath)
+        } else {
+            // At rest, or with an element that is not on stage: the ends this payload names itself.
+            val endpoints = targets.endpointsOf(activePayload, canvasCoords, layoutDirection) ?: return@Canvas
+            buildConnectorPath(endpoints, style, sourcePath, bendMarginPx = bendMarginPx)
         }
-        val fromLocal = overlayAnchorRegistry?.boundsRelativeTo(activePayload.from, canvasCoords)
-            ?: anchorRegistry?.boundsRelativeTo(activePayload.from, canvasCoords)
-            ?: (inspectionRegistry?.liveStageBoundsOf(activePayload.from) ?: inspectionRegistry?.nodes?.get(activePayload.from)?.stageBounds)
-                ?.translate(-origin.x, -origin.y)
-            ?: return@Canvas
-        val toLocal = overlayAnchorRegistry?.boundsRelativeTo(activePayload.to, canvasCoords)
-            ?: anchorRegistry?.boundsRelativeTo(activePayload.to, canvasCoords)
-            ?: (inspectionRegistry?.liveStageBoundsOf(activePayload.to) ?: inspectionRegistry?.nodes?.get(activePayload.to)?.stageBounds)
-                ?.translate(-origin.x, -origin.y)
-            ?: return@Canvas
-
-        val endpoints = resolveConnectorEndpoints(
-            fromRect = fromLocal,
-            toRect = toLocal,
-            fromAnchor = fromAnchor,
-            toAnchor = toAnchor,
-            gapPx = gapPx,
-            layoutDirection = layoutDirection,
-        )
-        val headLengthPx = deckHeadLengthPx(deckStrokePx(strokeSpec, MIN_CONNECTOR_STROKE_PX))
-        buildConnectorPath(endpoints, style, sourcePath, bendMarginPx = connectorBendMarginPx(headLengthPx))
         drawStrokedPathWithHeads(
             source = sourcePath,
             strokeSpec = strokeSpec,

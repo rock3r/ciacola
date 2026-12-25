@@ -485,6 +485,10 @@ data class ConnectorPayload(
     val stroke: StrokeSpec? = null,
     val heads: LineHeads? = null,
     val gap: Double? = null,
+    /**
+     * Set only while an animation changes the ends. The renderer sets it; it is not part of the document.
+     */
+    @Transient val endsBlend: ConnectorEndsBlend? = null,
 )
 
 @Immutable
