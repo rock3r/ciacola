@@ -114,6 +114,9 @@ class RenderSession private constructor(
     private val mountedLoopOrigins = HashMap<String, Long>()
     private val mountedLoopOriginSlides = HashMap<String, String>()
     private val mountedLoopOriginStarts = HashMap<String, LoopStartSpec?>()
+
+    /** Where the slide that shows each loop rests, for loops on a still mount. See [loopSegment]. */
+    private val stillLoopSegments = HashMap<String, DocSegment>()
     private var lastPresentClockDomain: PresentClockDomain? = null
 
     /**
@@ -359,8 +362,14 @@ class RenderSession private constructor(
     fun effectiveLoopIterations(loopId: String, declaredIterations: Int?): Int? =
         LoopConfigSpec.resolveIterations(document.loopConfigs[loopId], declaredIterations)
 
-    /** Records a live specimen mount declaring [loopId] (ref-counted across cross-slide transitions). */
-    fun onLoopMounted(loopId: String) {
+    /**
+     * Records a live specimen mount declaring [loopId] (ref-counted across cross-slide transitions).
+     *
+     * A still mount, such as a Presenter preview, has no root transition that tells which slide and
+     * step it shows. It passes them as [stillSegment], so the loop's start is checked against them.
+     */
+    fun onLoopMounted(loopId: String, stillSegment: DocSegment? = null) {
+        if (stillSegment != null) stillLoopSegments[loopId] = stillSegment
         mountedLoopCounts[loopId] = (mountedLoopCounts[loopId] ?: 0) + 1
     }
 
@@ -369,6 +378,7 @@ class RenderSession private constructor(
         val next = (mountedLoopCounts[loopId] ?: 0) - 1
         if (next <= 0) {
             mountedLoopCounts.remove(loopId)
+            stillLoopSegments.remove(loopId)
             forgetLoopOrigin(loopId)
         } else {
             mountedLoopCounts[loopId] = next
@@ -398,12 +408,18 @@ class RenderSession private constructor(
                 if ((mountedLoopCounts[loopId] ?: 0) <= 0) continue
                 val start = document.loopConfigs[loopId]?.start?.takeUnless { it.isDefault }
                 mountedLoopOrigins[loopId] = rawMs - age
-                mountedLoopOriginSlides[loopId] = currentStructuralClock().segment.loopStartSlideId()
+                mountedLoopOriginSlides[loopId] = loopSegment(loopId).loopStartSlideId()
                 mountedLoopOriginStarts[loopId] = start
             }
         }
         lastPresentClockDomain = domain
         return rawMs
+    }
+
+    /** The segment that decides whether [loopId] has started: the root transition's, or the still mount's own. */
+    private fun loopSegment(loopId: String): DocSegment {
+        val still = if (boundRootTransition == null) stillLoopSegments[loopId] else null
+        return still ?: currentStructuralClock().segment
     }
 
     private fun forgetLoopOrigin(loopId: String) {
@@ -431,7 +447,7 @@ class RenderSession private constructor(
             }
             var startSlideId: String? = null
             if (start != null) {
-                val segment = currentStructuralClock().segment
+                val segment = loopSegment(loopId)
                 startSlideId = segment.loopStartSlideId()
                 // A loop carried over from an earlier slide keeps running; a loop that starts on this
                 // slide holds its first frame (and drops its origin, for a step back) until its start.
@@ -446,7 +462,7 @@ class RenderSession private constructor(
                 mountedLoopOrigins[loopId] = rawMs
                 // Record where and under which start the loop began, for every loop, so a later
                 // start edit or a step back on the same slide can tell it from a carried-over loop.
-                mountedLoopOriginSlides[loopId] = startSlideId ?: currentStructuralClock().segment.loopStartSlideId()
+                mountedLoopOriginSlides[loopId] = startSlideId ?: loopSegment(loopId).loopStartSlideId()
                 mountedLoopOriginStarts[loopId] = start
                 rawMs
             } else {
