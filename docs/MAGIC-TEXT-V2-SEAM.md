@@ -216,7 +216,7 @@ cannot hide under channel rounding). If offscreen pixel readback fails or return
      per-frame re-hinting.
    - **Builds (`dissolve`, `fadeMove`, `keyboard`):** Drawn in the same single `DrawScope` via
      `LayerState`; `keyboard` uses planner-provided keystroke slots verbatim, draws a caret after the
-     last visible piece, and backspaces right-to-left on exit.
+     last visible piece (on its left for a right-to-left piece), and backspaces from the end on exit.
    - **Container size (`@size`) & reduced motion:** Measured size interpolates strictly over the
      planner's `@size` slot during in-beat morphs (never cross-slide moves); reduced motion falls
      back to whole-paragraph cross-fade.

@@ -736,6 +736,50 @@ class MagicTextV2EffectsAndRenderingTest {
     }
 
     @Test
+    fun keyboardCaretIsWhereTheNextWordOfRightToLeftTextAppears() {
+        val resolver = MagicTextV2TestSupport.createBundledFontResolver()
+        val density = Density(2f)
+        val measurer = MagicTextV2TestSupport.createMeasurer(density)
+        val renderer = MagicTextV2Renderer()
+        val config = MagicTextV2Config(fontResolver = resolver)
+        val text = "שלום עולם יפה"
+        val style = resolver.resolveTextStyle("HankenGrotesk", TextStyle(color = Color.White, fontSize = 36.sp))
+        val styled = StyledTextV2(AnnotatedString(text), style, maxWidthPx = 800)
+
+        for (kind in listOf(EffectBuildKind.Enter, EffectBuildKind.Exit)) {
+            fun effect(caret: Boolean) = EffectCallV2(BuildEffects.KEYBOARD, kind, EffectArgs(mapOf("caret" to caret)))
+            val (schedule, _) = planRealTextBuildSchedule(text, BuildEffects.KEYBOARD, kind)
+            val base = TextContentV2.Build(styled, PartitionGranularity.Character, effect(true), schedule, 0f)
+            val plan = renderer.planBuild(base, measurer, density, config = config)
+            assertTrue(plan.partition.admitted)
+            val words = plan.pieceTimings.filter { it.piece.layout.layoutInput.text.text.isNotBlank() }.sortedBy { it.piece.start }
+            assertTrue(words.size > 1 && words.all { it.piece.isRtl }, "The words are pieces: ${words.map { it.piece.start }}")
+
+            fun caretXs(atMs: Float): IntRange {
+                fun frame(caret: Boolean) = MagicTextV2TestSupport.renderCanvasToRgba(820, 160, density) {
+                    drawBuildFrame(plan, base.copy(effect = effect(caret), elapsedMs = atMs), config)
+                }
+                val without = frame(caret = false)
+                val xs = frame(caret = true).let { with -> with.indices.filter { with[it] != without[it] }.map { (it / 4) % 820 } }
+                assertTrue(xs.isNotEmpty(), "$kind: a caret at $atMs ms")
+                return xs.min()..xs.max()
+            }
+
+            // Only the first word shows: right after it is typed, or right after the second one is deleted.
+            val firstWord = words.first()
+            val onlyFirstMs = (if (kind == EffectBuildKind.Enter) firstWord else words[1]).endMs + 1f
+            val caret = caretXs(onlyFirstMs)
+            val left = firstWord.piece.originX
+            assertTrue(caret.last <= left && caret.last > left - 12f, "$kind: caret at $caret, the word starts at its left edge $left")
+            if (kind == EffectBuildKind.Enter) {
+                val right = plan.partition.wholeLayout.getLineRight(0)
+                val empty = caretXs(0f)
+                assertTrue(empty.last <= right && empty.last > right - 12f, "caret at $empty before typing, the line starts at $right")
+            }
+        }
+    }
+
+    @Test
     fun characterBuildsDissolveFadeMoveAndKeyboardWithRealPlannerSlots() {
         val resolver = MagicTextV2TestSupport.createBundledFontResolver()
         val density = Density(2f)

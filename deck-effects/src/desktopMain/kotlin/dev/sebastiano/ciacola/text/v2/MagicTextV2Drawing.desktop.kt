@@ -696,14 +696,19 @@ internal object MagicTextV2Drawing {
             if (blinkVisible) {
                 val whole = plan.partition.wholeLayout
                 val line = lastVisiblePiece?.line ?: 0
-                val caretX = if (lastVisiblePiece != null) {
-                    lastVisiblePiece.originX + lastVisiblePiece.layout.size.width.toFloat() + 1f
-                } else {
-                    if (whole.lineCount > 0) whole.getLineLeft(0) else 0f
+                val caretWidth = (2.5f * density).coerceAtLeast(2f)
+                // Right-to-left text goes on to the left: there the caret starts on the right of the first
+                // piece, and is then on the left of the last one.
+                val firstPiece = timings.firstOrNull()?.piece
+                val caretX = when {
+                    lastVisiblePiece?.isRtl == true -> lastVisiblePiece.originX - 1f - caretWidth
+                    lastVisiblePiece != null -> lastVisiblePiece.originX + lastVisiblePiece.layout.size.width.toFloat() + 1f
+                    firstPiece?.isRtl == true -> firstPiece.originX + firstPiece.layout.size.width.toFloat() - caretWidth
+                    whole.lineCount > 0 -> whole.getLineLeft(0)
+                    else -> 0f
                 }
                 val caretTop = if (line < whole.lineCount) whole.getLineTop(line) else 0f
                 val caretBottom = if (line < whole.lineCount) whole.getLineBottom(line) else 24f * density
-                val caretWidth = (2.5f * density).coerceAtLeast(2f)
                 val resolvedCaretColor = when {
                     caretColor != Color.Unspecified -> caretColor
                     effect.args.values["caretColor"] != null -> effect.args.color("caretColor", Color.White)
