@@ -492,32 +492,14 @@ fun DeckWarpCodeCard(
                                                             )
                                                         }
                                                     } else {
-                                                        with(this@WarpStateHost) {
-                                                            Text(
-                                                                text = text,
-                                                                style = fittedStyle.merge(colorToken.styleIn(palette)),
-                                                                softWrap = false,
-                                                                maxLines = 1,
-                                                                modifier = Modifier
-                                                                    .animateEnterExit(
-                                                                        enter = fadeIn(
-                                                                            tween(
-                                                                                insertDurationMs,
-                                                                                delayMillis = insertDelayMs,
-                                                                                easing = EaseOutCubic,
-                                                                            )
-                                                                        ),
-                                                                        exit = fadeOut(
-                                                                            tween(
-                                                                                deleteDurationMs,
-                                                                                delayMillis = startDelayMs,
-                                                                                easing = EaseInCubic,
-                                                                            )
-                                                                        ),
-                                                                    )
-                                                                    .graphicsLayer { alpha = lineAlpha },
-                                                            )
-                                                        }
+                                                        // The host already fades the whole state in and out, so a token has only its line's opacity.
+                                                        Text(
+                                                            text = text,
+                                                            style = fittedStyle.merge(colorToken.styleIn(palette)),
+                                                            softWrap = false,
+                                                            maxLines = 1,
+                                                            modifier = Modifier.graphicsLayer { alpha = lineAlpha },
+                                                        )
                                                     }
                                                 }
                                             }

@@ -463,20 +463,14 @@ fun WarpCodeAdapter(
                                                             )
                                                         }
                                                     } else {
-                                                        with(this@DocWarpStateHost) {
-                                                            Text(
-                                                                text = text,
-                                                                style = fittedStyle.merge(colorToken.docStyleIn(codePalette)),
-                                                                softWrap = false,
-                                                                maxLines = 1,
-                                                                modifier = Modifier
-                                                                    .animateEnterExit(
-                                                                        enter = fadeIn(arriveSpec),
-                                                                        exit = fadeOut(leaveSpec),
-                                                                    )
-                                                                    .graphicsLayer { alpha = rowAlpha },
-                                                            )
-                                                        }
+                                                        // The host already fades the whole state in and out, so a token has only its line's opacity.
+                                                        Text(
+                                                            text = text,
+                                                            style = fittedStyle.merge(colorToken.docStyleIn(codePalette)),
+                                                            softWrap = false,
+                                                            maxLines = 1,
+                                                            modifier = Modifier.graphicsLayer { alpha = rowAlpha },
+                                                        )
                                                     }
                                                 }
                                             }
