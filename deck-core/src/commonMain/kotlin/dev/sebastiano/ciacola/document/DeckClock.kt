@@ -516,7 +516,7 @@ class AutoAdvanceController(
         }
 
     /**
-     * `true` while the audience cannot see the slide, for example behind a blackout. The pending
+     * `true` while the deck must stay where it is, for example behind a blackout. The pending
      * advance then waits, and its whole time starts again when this turns `false`.
      */
     var isHeld: Boolean = false
