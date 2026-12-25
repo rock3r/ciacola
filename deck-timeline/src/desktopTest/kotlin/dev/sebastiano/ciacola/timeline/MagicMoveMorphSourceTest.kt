@@ -174,6 +174,42 @@ class MagicMoveMorphSourceTest {
     }
 
     @Test
+    fun morphByReachesAMagicMoveWhoseTimingWasEdited() {
+        val c = controller(from = listOf(textNode("title", "one two")), to = textNode("title", "one three"))
+        assertTrue(c.updateTextMorphPhaseTiming(c.bar("title"), SlotPhase.Move, durationMs = 400))
+        assertTrue(c.updateTextMorphStagger(c.bar("title"), ms = 30))
+        val words = c.fragmentSlotsFor(c.bar("title")).size
+        val before = c.store.document
+
+        assertTrue(c.setTextMorphBy("s2", "title", TextMorphByOption.Character))
+
+        val saved = c.savedMorph("title")
+        assertEquals(MorphBy.Character, saved?.by)
+        assertEquals(400, saved?.phases?.move?.durationMs, "the timing stays")
+        assertEquals(30, saved?.stagger?.ms)
+        assertTrue(c.fragmentSlotsFor(c.bar("title")).size > words, "it plays by character")
+
+        c.store.undo()
+        assertEquals(before, c.store.document, "one undo step")
+    }
+
+    @Test
+    fun morphByOfTheLeavingElementReachesAMagicMoveOnlyWhileItSetsTheMorph() {
+        val c = pairedByMatchKey()
+        assertTrue(c.updateTextMorphPhaseTiming(c.bar("new-title"), SlotPhase.Move, durationMs = 400))
+
+        assertTrue(c.setTextMorphBy("s1", "new-title", TextMorphByOption.Paragraph))
+        assertEquals(MorphBy.Character, c.savedMorph("new-title")?.by, "another element with the same id")
+
+        assertTrue(c.setTextMorphBy("s1", "old-title", TextMorphByOption.Word))
+        assertEquals(MorphBy.Word, c.savedMorph("new-title")?.by)
+
+        assertTrue(c.setTextMorphBy("s2", "new-title", TextMorphByOption.Character))
+        assertTrue(c.setTextMorphBy("s1", "old-title", TextMorphByOption.Paragraph))
+        assertEquals(MorphBy.Character, c.savedMorph("new-title")?.by, "the arriving element sets it now")
+    }
+
+    @Test
     fun aPieceDelayKeepsTheMorphOfAMatchKeyPair() {
         val c = pairedByMatchKey()
         val address = c.fragmentSlotsFor(c.bar("new-title")).first().address
