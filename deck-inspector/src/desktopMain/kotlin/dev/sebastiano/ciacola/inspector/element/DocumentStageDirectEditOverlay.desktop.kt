@@ -742,6 +742,7 @@ fun DocumentStageDirectEditOverlay(
                 editorPxScale = windowScale,
             )
             StageReadOnlyNotice(textToolbar, stageSize = chromeSizePx, nodeBoundsPx = nodeBoundsPx)
+            StagePasteNotice(controller, Modifier.align(Alignment.TopCenter).padding(12.dp))
 
             if (controller.remapNotices.isNotEmpty()) {
                 val warning = JewelTheme.globalColors.outlines.warning
