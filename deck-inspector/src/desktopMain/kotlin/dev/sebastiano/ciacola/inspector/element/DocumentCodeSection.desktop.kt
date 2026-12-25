@@ -123,13 +123,14 @@ internal fun DocumentElementInspectorController.setCodeField(
  * here), the language, the fit, and the highlighted lines. The text size is the theme's Code type
  * role, so a banner says where to change it.
  *
- * Language and fit apply to every selected block. The source and the highlighted lines belong to one
- * block, so with several selected they are locked (writing one block's to all would overwrite the
- * others) and a banner asks for a single block.
+ * Language and fit apply to every selected block, and show a value the blocks do not share as mixed.
+ * The source and the highlighted lines belong to one block, so with several selected they are locked
+ * (writing one block's to all would overwrite the others) and a banner asks for a single block.
  */
 @Composable
-internal fun DocumentCodeSection(controller: DocumentElementInspectorController, node: NodeSpec) {
+internal fun DocumentCodeSection(controller: DocumentElementInspectorController, node: NodeSpec, targets: List<EditTarget>) {
     val code = node.code ?: return
+    val blocks = targets.mapNotNull { it.resolved.code }
     val single = controller.selectedNodeIds.size <= 1
     val target = controller.nodeEditTarget(listOf(node.id)) ?: return
     InspectorSection(title = "Code", testTag = "ciacola-doc-inspector-code-section") {
@@ -142,10 +143,12 @@ internal fun DocumentCodeSection(controller: DocumentElementInspectorController,
         // Keyed by block and build: leaving either disposes this editor, which saves where it was typed.
         key(target) { CodeSourceEditor(controller, target, code, enabled = single) }
         InspectorLabeledRow("Language") {
-            val current = code.shownLanguage()
+            fun languageName(block: CodePayload) = block.shownLanguage()?.label() ?: block.language.orEmpty()
+            val mixed = blocks.distinctBy(::languageName).size > 1
+            val current = code.shownLanguage().takeUnless { mixed }
             InspectorMenuComboBox(
                 labelContent = {
-                    Text(current?.label() ?: code.language.orEmpty(), style = inspectorBodyStyle())
+                    Text(if (mixed) MIXED_VALUE_PLACEHOLDER else languageName(code), style = inspectorBodyStyle())
                 },
                 enabled = LocalInspectorEnabled.current,
                 modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag("ciacola-doc-code-language"),
@@ -166,12 +169,13 @@ internal fun DocumentCodeSection(controller: DocumentElementInspectorController,
         InspectorLabeledRow("Fit") {
             InspectorChoiceControl(
                 options = CodeFits.map { it.first },
-                selected = code.fit ?: "default",
+                selected = blocks.map { it.fit ?: "default" }.distinct().singleOrNull(),
                 label = { key -> CodeFits.first { it.first == key }.second },
                 onSelect = { key ->
                     controller.setCodeField("fit", if (key == "default") JsonNull else JsonPrimitive(key), "Edit code fit")
                 },
                 modifier = Modifier.weight(1f),
+                placeholder = MIXED_VALUE_PLACEHOLDER,
                 controlTag = "ciacola-doc-code-fit",
                 tag = { "ciacola-doc-code-fit-${it.lowercase()}" },
                 textStyle = inspectorBodyStyle(),

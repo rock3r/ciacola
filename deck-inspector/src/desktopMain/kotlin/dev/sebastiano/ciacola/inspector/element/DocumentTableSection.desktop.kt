@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.state.ToggleableState
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
@@ -16,8 +17,8 @@ import dev.sebastiano.ciacola.ui.inspectorSecondaryTextColor
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
-import org.jetbrains.jewel.ui.component.CheckboxRow
 import org.jetbrains.jewel.ui.component.Text
+import org.jetbrains.jewel.ui.component.TriStateCheckboxRow
 
 /**
  * Writes `table.<field>` at the active beat, or at [target]; `null` removes it, so the default
@@ -54,11 +55,13 @@ internal fun DocumentElementInspectorController.setTableHeaderCount(field: Strin
 
 /**
  * `Table` section of the Design inspector for a table node: its size, its header rows and columns
- * and banding. Cell text and colours are edited in the deck file.
+ * and banding. The rows edit every selected table, and show a value the tables do not share as mixed.
+ * Cell text and colours are edited in the deck file.
  */
 @Composable
-internal fun DocumentTableSection(controller: DocumentElementInspectorController, node: NodeSpec) {
+internal fun DocumentTableSection(controller: DocumentElementInspectorController, node: NodeSpec, targets: List<EditTarget>) {
     val table = node.table ?: return
+    val tables = targets.mapNotNull { it.resolved.table }
     val rows = table.rows.size
     val columns = table.columnCount
     InspectorSection(title = "Table", testTag = "ciacola-doc-table-section") {
@@ -75,12 +78,13 @@ internal fun DocumentTableSection(controller: DocumentElementInspectorController
             color = inspectorSecondaryTextColor(),
             modifier = Modifier.height(InspectorTokens.RowHeight),
         )
-        TableCount(controller, "Rows", "Header rows", "headerRows", table.headerRows, rows)
-        TableCount(controller, "Columns", "Header columns", "headerColumns", table.headerColumns, columns)
-        CheckboxRow(
+        TableCount(controller, "Rows", "Header rows", "headerRows", tables.map { it.headerRows to it.rows.size })
+        TableCount(controller, "Columns", "Header columns", "headerColumns", tables.map { it.headerColumns to it.columnCount })
+        val banded = sharedToggleState(tables.map { it.banded })
+        TriStateCheckboxRow(
             text = "Banded rows",
-            checked = table.banded,
-            onCheckedChange = { controller.setTableField("banded", if (it) JsonPrimitive(true) else null) },
+            state = banded,
+            onClick = { controller.setTableField("banded", if (banded == ToggleableState.On) null else JsonPrimitive(true)) },
             enabled = LocalInspectorEnabled.current,
             textStyle = inspectorBodyStyle(),
             modifier = Modifier.testTag("ciacola-table-banded"),
@@ -88,18 +92,21 @@ internal fun DocumentTableSection(controller: DocumentElementInspectorController
     }
 }
 
+/** A header count of the selected tables: [counts] pairs the count of each with its number of rows or columns. */
 @Composable
-private fun TableCount(controller: DocumentElementInspectorController, label: String, accessibleName: String, field: String, value: Int, max: Int) {
+private fun TableCount(controller: DocumentElementInspectorController, label: String, accessibleName: String, field: String, counts: List<Pair<Int, Int>>) {
+    val shown = counts.map { (count, size) -> count.coerceIn(0, size) }
     // The tables selected now, on this build: a typed count is saved here even if either changes first.
     val target = controller.nodeEditTarget(controller.targetsFor(null))
     InspectorNumberField(
-        value = value.coerceIn(0, max),
+        value = shown.first(),
+        mixed = shown.distinct().size > 1,
         onValueChange = { v, inGesture -> controller.setTableHeaderCount(field, v, inGesture, target) },
         tag = "ciacola-table-$field",
         label = label,
         accessibleName = accessibleName,
         step = 1,
-        range = 0..max,
+        range = 0..counts.maxOf { it.second },
         editTarget = target,
         enabled = LocalInspectorEnabled.current,
         onBeginGesture = { controller.beginGesture("Edit table ${InspectorDisplayNames.fieldWords(field)}") },

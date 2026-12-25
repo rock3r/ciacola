@@ -167,7 +167,7 @@ private fun ElementInspectorContent(
                             DocumentMarkSection(controller = controller, node = node)
                         }
                         if (node.table != null) {
-                            DocumentTableSection(controller = controller, node = node)
+                            DocumentTableSection(controller = controller, node = node, targets = presentTargets)
                         }
                         // A connector's ends place it, and a mark sits on its text: their X/Y/W/H would be
                         // their container's, and editing them would move that container. Layout is for the
@@ -177,8 +177,8 @@ private fun ElementInspectorContent(
                             targets = presentTargets.filter { it.resolved.connector == null && it.resolved.mark == null },
                         )
                         DocumentShapeSection(controller = controller, node = node, targets = presentTargets)
-                        DocumentCodeSection(controller = controller, node = node)
-                        DocumentImageSection(controller = controller, node = node)
+                        DocumentCodeSection(controller = controller, node = node, targets = presentTargets)
+                        DocumentImageSection(controller = controller, node = node, targets = presentTargets)
                         DocumentConnectorSection(controller = controller, node = node)
                         DocumentFillStrokeSurfaceSection(controller = controller, node = node, targets = presentTargets)
                         if (node.text != null) {
