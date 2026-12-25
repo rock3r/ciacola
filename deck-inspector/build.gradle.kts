@@ -19,3 +19,13 @@ kotlin {
         }
     }
 }
+
+// The tests read these files from the source tree, so a change to one of them alone must run the tests again.
+tasks.named<Test>("desktopTest") {
+    val root = rootProject.layout.projectDirectory
+    inputs.files(root.file("docs/SEB-STYLE-GUIDE.md"))
+        .withPropertyName("styleGuideDocument").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(
+        listOf("Inter-Regular.ttf", "JetBrainsMono-Regular.ttf").map { root.file("deck/src/desktopMain/resources/fonts/$it") },
+    ).withPropertyName("bundledFonts").withPathSensitivity(PathSensitivity.RELATIVE)
+}

@@ -428,3 +428,15 @@ configure<DokkaExtension> {
         }
     }
 }
+
+// SyntaxHighlightPackagingTest reads these files from the source tree, so a change to one of them alone must run
+// the tests again.
+tasks.named<Test>("jvmTest") {
+    inputs.files(
+        layout.projectDirectory.file("NOTICE.txt"),
+        fileTree("src/commonMain/antlr/shared") { include("Unicode*.g4") },
+        fileTree("src/commonMain/kotlin/dev/sebastiano/ciacola/syntax") {
+            include("antlr/**/*.kt", "lexer/**/*.kt", "internal/**/*.kt")
+        },
+    ).withPropertyName("packagingSources").withPathSensitivity(PathSensitivity.RELATIVE)
+}
