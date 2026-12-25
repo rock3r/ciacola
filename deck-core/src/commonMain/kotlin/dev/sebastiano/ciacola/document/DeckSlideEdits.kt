@@ -15,7 +15,7 @@ import kotlinx.serialization.json.contentOrNull
  *   [DeckSlideEdits.materializeReprise]).
  * - [retargetedZooms]: `slideId/nodeId` of zoom nodes that showed the deleted slide, in their own
  *   payload, in a `change` build's patch or in a reprise override. They now show the slide that
- *   took its place.
+ *   took its place, or a later one when that slide would be a picture of the slide with the zoom.
  * - [orphanedZooms]: the same references when no slide follows the deleted one. Lint reports them
  *   (`ZOOM_TARGET_UNKNOWN`).
  * - [removedLoopKeys]: the deleted slide's keys in `loopPeriodsMs` and `loopConfigs`.
@@ -49,7 +49,7 @@ data class SlideDeleteReport(
         if (materializedReprises.isNotEmpty()) {
             add("${materializedReprises.size} reprise slide(s) now keep the hub's content as their own")
         }
-        if (retargetedZooms.isNotEmpty()) add("${retargetedZooms.size} zoom(s) now show the next slide")
+        if (retargetedZooms.isNotEmpty()) add("${retargetedZooms.size} zoom(s) now show a later slide")
         if (orphanedZooms.isNotEmpty()) add("${orphanedZooms.size} zoom(s) have no slide to show")
         if (removedLoopKeys.isNotEmpty()) add("${removedLoopKeys.size} loop setting(s) removed")
         relinkedMagicMove?.let { (from, to) ->
@@ -177,9 +177,11 @@ object DeckSlideEdits {
         val byId = document.slides.associateBy { it.id }
         val following = document.slides.drop(index + 1)
         // The slide a zoom on [onSlide] shows now. Not that slide itself while another one follows: a
-        // recap right after the deleted slide would show a picture of itself.
+        // recap right after the deleted slide would show a picture of itself. So would a hub that shows its
+        // own return slide, which looks like the hub, after the only slide of a section is deleted.
         fun replacementFor(onSlide: String): String? {
-            val others = following.filter { it.id != onSlide }.ifEmpty { following }
+            val hub = byId[onSlide]?.reprise ?: onSlide
+            val others = following.filter { it.id != onSlide && it.id != hub && it.reprise != hub }.ifEmpty { following }
             return (others.firstOrNull { !it.skipped && it.reprise != slideId } ?: others.firstOrNull())?.id
         }
 
