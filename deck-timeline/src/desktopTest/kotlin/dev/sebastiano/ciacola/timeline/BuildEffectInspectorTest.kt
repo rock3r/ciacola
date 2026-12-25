@@ -21,9 +21,12 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.BuildEffectRegistry
 import dev.sebastiano.ciacola.document.DeliveryBy
+import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.MotionPath
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.TrackKind
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
@@ -34,6 +37,9 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 
 /** The Animate pane's Effect section edits a build's effect, direction, arguments and delivery (#147). */
 @OptIn(ExperimentalTestApi::class)
@@ -80,6 +86,62 @@ class BuildEffectInspectorTest {
         runOnIdle { controller.store.undo() }
         val enter = assertIs<Build.Enter>(controller.build("s1:prose"))
         assertEquals("fadeMove", enter.effect)
+    }
+
+    private fun moveTo(beat: Int, x: Double, path: String?) =
+        Build.Change(beat = beat, set = buildJsonObject { putJsonObject("frame") { put("x", x) } }, path = path, durationMs = 400)
+
+    /** An element moves from 100 to 400 on step 1, along [firstPath], and to 800 on step 2. Picks Pulse in place of the first move. */
+    private fun androidx.compose.ui.test.ComposeUiTest.checkPulseInPlaceOfMove(firstPath: String?) {
+        val fixture = TimelineFixtures.deck()
+        val moves = listOf(moveTo(1, 400.0, firstPath), moveTo(2, 800.0, "M 0 0 C 100 80 300 80 400 0"))
+        val deck = fixture.copy(
+            slides = fixture.slides.map { slide ->
+                if (slide.id != "s001") return@map slide
+                slide.copy(
+                    beats = List(3) { BeatSpec() },
+                    nodes = slide.nodes.map { if (it.id == "s1:prose") it.copy(frame = FrameSpec(100.0, 100.0, 900.0, 100.0), builds = moves) else it },
+                )
+            },
+        )
+        val controller = TimelineFixtures.controller(deck)
+        controller.updatePresentedLocation("s001", sceneIndex = 0, beatIndex = 1)
+        val track = controller.snapshot.trackRefsByTrackId.values
+            .filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
+            .single { it.slideId == "s001" && it.nodeId == "s1:prose" && it.buildIndex == 0 }
+        controller.selectTrack(track.trackId)
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(480.dp, 1200.dp)) { DocumentTimelineMotionInspector(controller = controller) }
+            }
+        }
+        waitForIdle()
+        for (tag in listOf("ciacola-track-effect", "ciacola-effect-browser-group-emphasis")) {
+            onNodeWithTag(tag, useUnmergedTree = true).performClick()
+            waitForIdle()
+        }
+        // The list only has the rows that are in view.
+        onNodeWithTag("ciacola-effect-browser-search", useUnmergedTree = true).performTextInput("pulse")
+        waitForIdle()
+        onNodeWithTag("ciacola-effect-browser-emphasis-pulse", useUnmergedTree = true).performClick()
+        waitForIdle()
+
+        val builds = controller.store.document.slides.first { it.id == "s001" }.nodes.first { it.id == "s1:prose" }.builds
+        assertEquals("pulse", assertIs<Build.Emphasis>(builds[0]).effect)
+        // The second move now goes from 100 to 800.
+        assertEquals(MotionPath.Point(700.0, 0.0), MotionPath.parse(assertIs<Build.Change>(builds[1]).path!!)?.end)
+        runOnIdle { controller.store.undo() }
+        assertEquals(deck, controller.store.document, "one undo step")
+    }
+
+    @Test
+    fun `an effect picked in place of a straight move keeps the end of the next motion path`() = runComposeUiTest {
+        checkPulseInPlaceOfMove(firstPath = null)
+    }
+
+    @Test
+    fun `an effect picked in place of a move along a path keeps the end of the next motion path`() = runComposeUiTest {
+        checkPulseInPlaceOfMove(firstPath = "M 0 0 C 100 50 200 50 300 0")
     }
 
     @Test

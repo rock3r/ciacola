@@ -38,6 +38,7 @@ import dev.sebastiano.ciacola.document.LoupeGlass
 import dev.sebastiano.ciacola.document.ManualStarts
 import dev.sebastiano.ciacola.document.MarkStyles
 import dev.sebastiano.ciacola.document.MorphBy
+import dev.sebastiano.ciacola.document.MotionPathEnds
 import dev.sebastiano.ciacola.document.MotionPresetDeclarations
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
@@ -180,9 +181,7 @@ private fun BuildChangeInspectorSection(
                     label = TimelineDisplayNames.changeLabel(build),
                     onPick = { nextKind, next ->
                         controller.applyDocumentMutation("Set effect to ${TimelineDisplayNames.humanizeId(next.id)}", useActiveGesture = false) { doc ->
-                            DocumentTimelineAxisEdits.updateBuild(doc, ref.slideId, ref.nodeId, ref.buildIndex) {
-                                BuildEffectEdits.withEffect(it, nextKind, next, EffectAvailability.nodeForPicker(node, ref.buildIndex))
-                            }
+                            BuildChangeEdits.replaceWithEffect(doc, ref, nextKind, next)
                         }
                     },
                     labelTag = "ciacola-track-change-summary",
@@ -217,6 +216,27 @@ private fun BuildChangeInspectorSection(
 
 /** Edits and names for a Change build's options. */
 internal object BuildChangeEdits {
+    /**
+     * [doc] with the Change build of [ref] replaced by a [kind] build of [decl]. The element no longer makes
+     * that change, so later builds can start in another place. They keep the place where they end, and
+     * their motion paths follow ([MotionPathEnds]).
+     */
+    fun replaceWithEffect(
+        doc: DeckDocument,
+        ref: DocumentTimelineTrackRef.SlideBuildTrack,
+        kind: BuildEffectEdits.Kind,
+        decl: BuildEffectDeclaration,
+    ): DeckDocument = DocumentTimelineMutationSupport.updateNodeOnSlide(doc, ref.slideId, ref.nodeId) { node ->
+        val pickerNode = EffectAvailability.nodeForPicker(node, ref.buildIndex)
+        val edited = node.copy(
+            builds = node.builds.mapIndexed { index, build ->
+                if (index == ref.buildIndex) BuildEffectEdits.withEffect(build, kind, decl, pickerNode) else build
+            },
+        )
+        // The builds keep their places. The replaced one can have had a path, so the paths cannot be paired by count.
+        MotionPathEnds.follow(node, edited) { it }
+    }
+
     fun matchLabel(by: MorphBy): String = when (by) {
         MorphBy.Word -> "Word"
         MorphBy.Character -> "Letter"
