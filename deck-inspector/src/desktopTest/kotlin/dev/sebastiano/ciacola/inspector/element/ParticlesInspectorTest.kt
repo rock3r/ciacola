@@ -6,6 +6,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -126,6 +127,30 @@ class ParticlesInspectorTest {
             onAllNodesWithText("B").let { it[it.fetchSemanticsNodes().lastIndex] }.performClick()
         }
         assertEquals(listOf(55.0, 20.0), sparks(store).particles!!.emitters.map { it.rate })
+    }
+
+    @Test
+    fun `a note says that only the first of several selected systems changes`() = runComposeUiTest {
+        val system = { id: String -> NodeSpec(id = id, particles = ParticlesPayload()) }
+        val doc = DeckDocument(id = "p", slides = listOf(SlideSpec(id = "s1", nodes = listOf(system("sparks"), system("smoke")))))
+        val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
+        val c = DocumentElementInspectorController(store)
+        c.selectLocation("s1", 0)
+        c.selectNode("sparks")
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(380.dp, 3000.dp)) { DocumentElementInspectorUi(controller = c) }
+            }
+        }
+        waitForIdle()
+        onNodeWithTag("ciacola-particles-first-only-note", useUnmergedTree = true).assertDoesNotExist()
+
+        runOnIdle { c.selectNodes(setOf("sparks", "smoke"), primaryId = "sparks") }
+        waitForIdle()
+        onNodeWithTag("ciacola-particles-first-only-note", useUnmergedTree = true)
+            .assertTextEquals("Only the first selected particle system changes.")
+        press(onNodeWithTag("ciacola-particles-reseed", useUnmergedTree = true))
+        assertEquals(listOf(2, 1), store.document.slides.single().nodes.map { it.particles?.seed })
     }
 
     @Test

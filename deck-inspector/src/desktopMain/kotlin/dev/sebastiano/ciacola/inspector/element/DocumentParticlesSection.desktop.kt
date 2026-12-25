@@ -75,10 +75,11 @@ internal fun ParticlesPayload.withField(id: String, transform: (ParticleFieldSpe
 /**
  * The `particles` inspector: system settings (seed, budget, lifespan, gravity, drag, pre-warm and the
  * still point), one emitter and one field at a time, and the physics world. Edits apply to the
- * whole slide; the stage re-simulates from the start with the new settings.
+ * whole slide; the stage re-simulates from the start with the new settings. Seed, emitters and fields
+ * belong to one system, so with several selected it edits the first one, and a note says so.
  */
 @Composable
-internal fun DocumentParticlesSection(controller: DocumentElementInspectorController, node: NodeSpec) {
+internal fun DocumentParticlesSection(controller: DocumentElementInspectorController, node: NodeSpec, targets: List<EditTarget>) {
     val particles = node.particles ?: return
     val defaults = ParticlesPayload()
     // The number fields write here, not to whatever is selected when a typed edit is saved.
@@ -118,6 +119,14 @@ internal fun DocumentParticlesSection(controller: DocumentElementInspectorContro
             color = inspectorSecondaryTextColor(),
             modifier = Modifier.padding(start = InspectorRowDefaults.LabelInset, bottom = 4.dp).testTag("ciacola-particles-slide-note"),
         )
+        if (targets.count { it.resolved.particles != null } > 1) {
+            Text(
+                "Only the first selected particle system changes.",
+                style = inspectorBodyStyle(),
+                color = inspectorSecondaryTextColor(),
+                modifier = Modifier.padding(start = InspectorRowDefaults.LabelInset, bottom = 4.dp).testTag("ciacola-particles-first-only-note"),
+            )
+        }
         Row(
             modifier = Modifier.fillMaxWidth().height(InspectorTokens.RowHeight),
             verticalAlignment = Alignment.CenterVertically,
