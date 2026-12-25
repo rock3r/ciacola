@@ -348,13 +348,10 @@ object DeckDocumentCodec {
                 validateAxisTags(style.axes, "<root>/themes/$themeName/$role", issues)
             }
             themeSpec.motion?.let { motion ->
-                validateTimingFields(
-                    delayMs = null,
-                    durationMs = motion.durationMs,
-                    curve = motion.curve,
-                    address = "<root>/themes/$themeName/motion",
-                    issues = issues,
-                )
+                // Checked apart: the default duration goes with a spring, because animations with another curve use it.
+                val address = "<root>/themes/$themeName/motion"
+                validateTimingFields(delayMs = null, motion.durationMs, curve = null, address, issues)
+                validateTimingFields(delayMs = null, durationMs = null, motion.curve, address, issues)
             }
         }
         return declaredFonts
