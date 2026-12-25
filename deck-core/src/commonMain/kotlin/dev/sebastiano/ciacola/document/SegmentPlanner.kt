@@ -426,6 +426,17 @@ object SegmentPlanner {
     }
 
     /**
+     * The index of the first build of [node] that [planSegment] puts on the timeline of [beat], or `null`
+     * when there is none. A manual delay of the node on that beat moves this build only: the others start
+     * after it.
+     */
+    internal fun firstPlannedBuildOn(node: NodeSpec, beat: Int, lastBeat: Int): Int? = node.builds.indices.firstOrNull { index ->
+        val build = node.builds[index]
+        build !is Build.Playback && build !is Build.Sim && !(beat == 0 && build is Build.Change) &&
+            (build.beat == beat || perBeatStep(node, index, build, beat, lastBeat, BuildEffectRegistry.Standard) != null)
+    }
+
+    /**
      * The data pieces a `perBeat` chart or table enter [build] delivers on [beat] (see
      * [ChartDelivery.stepPieces]), or `null` when the build does not step or has nothing here.
      */

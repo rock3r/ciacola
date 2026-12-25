@@ -324,22 +324,13 @@ object DeckSlideEdits {
                 val zoomOut = ZoomNavigation.isZoomOut(t)
                 // A manual delay names an element that leaves this slide, or one on the next slide. Both
                 // can have the same id, so the copy's element gets the delay and the old key stays.
-                val stagger = t.stagger?.let { s ->
-                    s.copy(manual = s.manual + s.manual.mapNotNull { (key, delay) -> idMap[key]?.let { it to delay } })
-                }
-                t.copy(via = if (zoomOut) t.via else remap(t.via), stagger = stagger)
+                t.copy(via = if (zoomOut) t.via else remap(t.via), stagger = t.stagger?.withCopiedDelays(idMap))
             },
         )
 
-        fun copiedLoopKey(key: String): String? {
-            if (!isLoopKeyOf(slideId, key)) return null
-            val rest = key.removePrefix("$slideId/")
-            val nodeId = rest.substringBefore('/')
-            val tail = rest.substring(nodeId.length)
-            return "$newSlideId/${idMap[nodeId] ?: nodeId}$tail"
-        }
-        val loopPeriods = document.loopPeriodsMs + document.loopPeriodsMs.mapNotNull { (k, v) -> copiedLoopKey(k)?.let { it to v } }
-        val loopConfigs = document.loopConfigs + document.loopConfigs.mapNotNull { (k, v) -> copiedLoopKey(k)?.let { it to v } }
+        fun copyId(nodeId: String) = idMap[nodeId] ?: nodeId
+        val loopPeriods = document.loopPeriodsMs + document.loopPeriodsMs.copiedLoops(slideId, newSlideId, ::copyId)
+        val loopConfigs = document.loopConfigs + document.loopConfigs.copiedLoops(slideId, newSlideId, ::copyId)
 
         val slides = document.slides.toMutableList().apply { add(index + 1, copy) }
         return document.copy(slides = slides, loopPeriodsMs = loopPeriods, loopConfigs = loopConfigs) to newSlideId
