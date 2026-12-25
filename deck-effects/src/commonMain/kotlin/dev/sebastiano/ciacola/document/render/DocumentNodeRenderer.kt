@@ -757,7 +757,8 @@ internal fun DocumentNodeItem(
             scaleX = (liveNode.scale?.scaleX ?: 1.0).toFloat()
             scaleY = (liveNode.scale?.scaleY ?: 1.0).toFloat()
             transformOrigin = liveNode.origin?.let { TransformOrigin(it.x.toFloat(), it.y.toFloat()) } ?: TransformOrigin.Center
-            alpha = if (fadesUnbounded) 1f else liveNode.opacity.toFloat().coerceIn(0f, 1f)
+            // A hidden node keeps alpha 0 here, so the PDF text layer and the slide checks leave out its text.
+            alpha = if (fadesUnbounded && liveNode.opacity > 0.0) 1f else liveNode.opacity.toFloat().coerceIn(0f, 1f)
             overflow.applyTo(this)
         }.unboundedFade(fadesUnbounded) { evalProvider().resolvedNode.opacity.toFloat() }
     }
