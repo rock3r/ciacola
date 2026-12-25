@@ -235,9 +235,12 @@ class DocumentElementInspectorController(
     }
 
     fun selectLocation(slideId: String, beat: Int) {
-        if (activeSlideId != slideId || activeBeat != beat) saveInlineTextEdit().also { commitLiveTextEdit() }
+        if (activeSlideId != slideId || activeBeat != beat) {
+            saveInlineTextEdit()
+            commitLiveTextEdit()
+            cancelStageDragPreview() // A move is saved on the active build step, so it cannot go on to another one.
+        }
         if (activeSlideId != slideId) {
-            cancelStageDragPreview()
             activeSlideId = slideId
             val slide = store.document.slides.firstOrNull { it.id == slideId }
             if (slide != null && selectedNodeIds.isNotEmpty()) {
