@@ -8,6 +8,9 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -15,6 +18,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
@@ -290,6 +294,23 @@ class FontSheetsRecoveryTest {
         source.offline = false
         // The sheet looks every two seconds of the test clock, which runs with the wait.
         waitUntil(timeoutMillis = 10_000) { !isShown("${FontSheetTags.BROWSE_STATUS}-offline") }
+    }
+
+    @Test
+    fun `offline, only a family that does not come with Ciacola needs a download`() = runComposeUiTest {
+        val source = FailingGoogleFonts().apply { offline = true }
+        val sheets = show(source) { browseGoogleFonts(FontSheetTarget(pairRole = null)) }
+        waitForTag("${FontSheetTags.BROWSE_STATUS}-offline")
+        val bundled = listOf("Inter", "Roboto", "Montserrat", "Fredoka").map { name -> rowsOf(sheets, name).first { it.family.family == name } }.first { !it.inDeck }
+        val other = rowsOf(sheets, "lobster").first()
+        val search = onNodeWithTag(FontSheetTags.BROWSE_SEARCH, useUnmergedTree = true)
+        for ((row, needsDownload) in listOf(bundled to false, other to true)) {
+            search.performTextReplacement(row.family.family)
+            waitForTag(rowTag(row))
+            waitForTag("${rowTag(row)}-add")
+            val note = hasText("Needs a download") and hasAnyAncestor(hasTestTag(rowTag(row)))
+            assertEquals(if (needsDownload) 1 else 0, onAllNodes(note, useUnmergedTree = true).fetchSemanticsNodes().size, row.family.family)
+        }
     }
 
     @Test

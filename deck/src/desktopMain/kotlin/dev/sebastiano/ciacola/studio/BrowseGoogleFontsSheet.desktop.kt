@@ -138,8 +138,10 @@ internal fun BrowseGoogleFontsSheet(sheets: StudioFontSheets, request: FontSheet
         target.apply != null -> "Use"
         else -> null
     }
+    // Already downloaded, or one of the families that come with Ciacola.
+    fun isOnThisComputer(row: BrowseFontsRow) = row.family.slug in downloaded || bundledFaces(row.family.family).isNotEmpty()
     fun canAdd(row: BrowseFontsRow): Boolean = !busy && addLabel(row) != null &&
-        (row.inDeck || !offline || row.family.slug in downloaded || bundledFaces(row.family.family).isNotEmpty())
+        (row.inDeck || !offline || isOnThisComputer(row))
 
     fun add(row: BrowseFontsRow) {
         if (!canAdd(row)) return
@@ -249,7 +251,7 @@ internal fun BrowseGoogleFontsSheet(sheets: StudioFontSheets, request: FontSheet
                                     addLabel = addLabel(row),
                                     canAdd = canAdd(row),
                                     canPair = !busy,
-                                    needsDownload = offline && !row.inDeck && row.family.slug !in downloaded,
+                                    needsDownload = offline && !row.inDeck && !isOnThisComputer(row),
                                     onHover = { hovered = it },
                                     onClick = { active = index },
                                     onAdd = { add(row) },
@@ -263,7 +265,7 @@ internal fun BrowseGoogleFontsSheet(sheets: StudioFontSheets, request: FontSheet
             FontSheetStatusStrip(
                 work = work,
                 offline = offline,
-                offlineText = "This computer is offline. You can add only the families that Studio already downloaded.",
+                offlineText = "This computer is offline. You can add only the families that come with Ciacola or that Studio already downloaded.",
                 tag = FontSheetTags.BROWSE_STATUS,
                 onRetry = { lastAdded?.let(::add) },
             )
