@@ -5,8 +5,9 @@ import androidx.compose.ui.geometry.Offset
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeDrawTransform
-import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.RichTextValue
+import dev.sebastiano.ciacola.document.RichTextValueEdits
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.explicitPosition
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
@@ -300,11 +301,7 @@ internal fun lintFixPatch(
     if (fixId != DEFAULT_LINT_FIX) return null
     return when (issue.code) {
         "STAGE_OUT_OF_BOUNDS", "SAFE_AREA_BLEED" -> moveInsidePatch(issue, document, slide, node)
-        "LOW_CONTRAST" -> if (node.kind == NodeKind.Text && !drawsInForeground(node, slide, document, issue.themeName)) {
-            buildJsonObject { put("text", buildJsonObject { put("color", JsonPrimitive("foreground")) }) }
-        } else {
-            null
-        }
+        "LOW_CONTRAST" -> contrastPatch(issue, node, slide, document)
         else -> null
     }
 }
@@ -366,6 +363,30 @@ private fun drawnWhereLaidOut(slide: SlideSpec, beat: Int, node: NodeSpec): Bool
         !NodeDrawTransform.hasTransform(container) &&
             !DocumentElementArrangeOps.isFlowChild(slide, container.id) &&
             (container.frame.explicitPosition != null || container.align == null)
+    }
+}
+
+/**
+ * Gives the words of [node] that are hard to read the foreground colour, and leaves the other words as
+ * they are. `null` when they already draw in it.
+ */
+private fun contrastPatch(issue: DocumentLintIssue, node: NodeSpec, slide: SlideSpec, document: DeckDocument): JsonObject? {
+    val text = node.text ?: return null
+    val runs = (text.value as? RichTextValue.Runs)?.runs
+    if (runs == null) {
+        if (drawsInForeground(node, slide, document, issue.themeName)) return null
+        return buildJsonObject { put("text", buildJsonObject { put("color", JsonPrimitive("foreground")) }) }
+    }
+    val theme = DocumentThemeResolver.resolveThemeSpec(document, issue.themeName)
+    val ink = DocumentThemeResolver.resolveDefaultInkColor(slide, document, theme)
+    val foreground = DocumentThemeResolver.resolveColor("foreground", slide.palette?.let { document.palettes[it] }, theme) ?: ink
+    val unreadable = DocumentDeckLintLayout.drawnTextColors(text, ink, slide, document, theme)
+        .filter { it.foreground != foreground && (issue.unreadableColors.isEmpty() || it.pair in issue.unreadableColors) }
+        .flatMapTo(HashSet()) { it.runs }
+    if (unreadable.isEmpty()) return null
+    val fixed = runs.mapIndexed { index, run -> if (index in unreadable) run.copy(color = "foreground") else run }
+    return buildJsonObject {
+        put("text", buildJsonObject { put("value", RichTextValueEdits.encodeJson(RichTextValue.Runs(fixed))) })
     }
 }
 

@@ -52,7 +52,13 @@ internal data class LaidOutNode(
 
 /** A color of drawn text, the highlight behind it if it has one, and the indices of the runs that use both. */
 @Immutable
-internal data class DrawnTextColor(val foreground: Color, val highlight: Color?, val runs: List<Int>)
+internal data class DrawnTextColor(val foreground: Color, val highlight: Color?, val runs: List<Int>) {
+    val pair: TextColorPair get() = TextColorPair(foreground, highlight)
+}
+
+/** A color of letters and the highlight behind them, if they have one. */
+@Immutable
+data class TextColorPair(val foreground: Color, val highlight: Color?)
 
 @Immutable
 internal sealed interface StaticContrastDecision {
@@ -64,6 +70,8 @@ internal sealed interface StaticContrastDecision {
         val requiredRatio: Float,
         val fontSizeUnits: Double,
         val isBold: Boolean,
+        /** The colors of a text with runs that do not reach [requiredRatio]. */
+        val unreadableColors: List<TextColorPair> = emptyList(),
     ) : StaticContrastDecision
 
     @Immutable
@@ -431,6 +439,9 @@ internal object DocumentDeckLintLayout {
                     requiredRatio = requiredRatio,
                     fontSizeUnits = fontSizeUnits,
                     isBold = isBold,
+                    unreadableColors = drawnTextColors(textPayload, foreground, slide, document, themeSpec)
+                        .filter { contrastRatio(it.foreground, it.highlight ?: bg) < requiredRatio }
+                        .map { it.pair },
                 )
             }
         }
