@@ -270,6 +270,31 @@ class InPlaceTextEditorTest {
     }
 
     @Test
+    fun aPasteKeepsTheTextBeingTypedAndIsAnUndoStepOfItsOwn() = runComposeUiTest {
+        val controller = controller()
+        mountStage(controller)
+        runOnIdle {
+            controller.selectNode("s1:shape")
+            assertTrue(DocumentElementArrangeOps.copySelectedNodes(controller))
+            controller.selectNode("s1:headline")
+        }
+        openWithEnter(controller)
+        onNodeWithTag(field).performTextInput("!")
+        waitForIdle()
+
+        runOnIdle { assertTrue(DocumentElementArrangeOps.pasteNodes(controller)) }
+        waitForIdle()
+        assertEquals("Initial!", controller.headline())
+        assertEquals(3, controller.activeSlideNodes().size)
+
+        runOnIdle { controller.performUndo() }
+        waitForIdle()
+        assertEquals("Initial!", controller.headline(), "the first undo takes back only the paste")
+        assertEquals(2, controller.activeSlideNodes().size)
+        DocumentElementArrangeOps.clearNodeClipboardForTests()
+    }
+
+    @Test
     fun readOnlyDecksNeverStartAnEditAndSayWhyOnTheText() = runComposeUiTest {
         val controller = controller(sync = SyncState.ReadOnly("Read-only fixture"))
         mountStage(controller)
