@@ -356,6 +356,8 @@ object DeckStructureEdits {
     /**
      * Duplicates build [buildIndex] on node [nodeId] in slide [slideId] (clearing `id` and `after`,
      * optionally targeting [targetBeat]), returning the updated [DeckDocument].
+     * The copy ends where the original ends, but it can start in another place, so its motion path
+     * follows ([MotionPathEnds]), as does the path of a build that now starts after the copy.
      */
     fun duplicateBuild(
         document: DeckDocument,
@@ -396,7 +398,13 @@ object DeckStructureEdits {
                     }
                     insertedAt = idx
                     val nextBuilds = n.builds.toMutableList().apply { add(idx, copy) }
-                    n.copy(builds = nextBuilds)
+                    MotionPathEnds.follow(n, n.copy(builds = nextBuilds)) { index ->
+                        when {
+                            index == idx -> buildIndex
+                            index > idx -> index - 1
+                            else -> index
+                        }
+                    }
                 }
             }
             slide.copy(nodes = newNodes)

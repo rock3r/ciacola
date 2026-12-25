@@ -344,6 +344,7 @@ class MotionPath private constructor(val segments: List<Segment>) {
  *   (`from + heading(t) - heading(0)`).
  * - With [offsetDeg] the node faces along the path: its x axis sits [offsetDeg] clockwise from the
  *   direction of travel (`heading(t) + offset`), e.g. `90` for artwork drawn facing up.
+ * - A path with no length has no direction of travel, so the node keeps its starting pose.
  *
  * Any difference between that target and the build's start or end rotation eases out across the
  * build, so nothing pops at either end. [alignedEndDeg] is the end rotation that holds the aligned
@@ -360,5 +361,5 @@ object PathAlignment {
     fun alignedEndDeg(path: MotionPath, fromDeg: Double, offsetDeg: Double?): Double = target(path, 1f, fromDeg, offsetDeg)
 
     private fun target(path: MotionPath, t: Float, fromDeg: Double, offsetDeg: Double?): Double =
-        if (offsetDeg == null) fromDeg + path.headingDeg(t) - path.headingDeg(0f) else path.headingDeg(t) + offsetDeg
+        if (offsetDeg == null || path.length == 0.0) fromDeg + path.headingDeg(t) - path.headingDeg(0f) else path.headingDeg(t) + offsetDeg
 }

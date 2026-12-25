@@ -136,6 +136,25 @@ class DocumentTimelineMotionPathTest {
         assertFalse(store.document.change().alignToPath)
     }
 
+    @Test
+    fun `duplicating a move in the timeline leaves no jump at the end of the copy`() {
+        val store = DeckDocumentStore(doc(), initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentTimelineController(store = store)
+        assertTrue(controller.duplicateBuild("s0", "car", 0))
+        val node = store.document.slides.single().nodes.single()
+        val copy = node.builds[1] as Build.Change
+        assertEquals("M 0 0 C 100 0 0 -100 0 0", copy.path)
+        assertEquals(doc().change(), node.builds[0])
+        assertTrue(DeckDocumentCodec.validate(store.document).none { it.code == "MOTION_PATH_ENDPOINT_MISMATCH" })
+        // The end point of the copy is still there to drag on the stage.
+        val end = MotionPath.parse(copy.path!!)!!.handles().last()
+        val dragged = DocumentTimelineMotionPathEdits.movePoint(store.document, "s0", "car", 1, end.index, MotionPath.Point(50.0, 0.0))
+        val set = (dragged.slides.single().nodes.single().builds[1] as Build.Change).set
+        assertEquals(JsonPrimitive(350.0), (set.getValue("frame") as JsonObject)["x"])
+        store.undo()
+        assertEquals(doc(), store.document, "one undo removes the copy")
+    }
+
     private fun straightDoc() = doc().let { d ->
         d.copy(slides = d.slides.map { slide -> slide.copy(nodes = slide.nodes.map { it.copy(builds = it.builds.map { b -> (b as Build.Change).copy(path = null) }) }) })
     }

@@ -32,8 +32,8 @@ object MotionPathEnds {
     }
 
     /**
-     * As [follow] above, for an edit that deletes or reorders builds. [originalIndex] gives the index
-     * in [before] of the build at an index in [after].
+     * As [follow] above, for an edit that deletes, reorders or copies builds. [originalIndex] gives the
+     * index in [before] of the build at an index in [after]: for a copy, of the build it was made from.
      */
     fun follow(before: NodeSpec, after: NodeSpec, originalIndex: (Int) -> Int): NodeSpec =
         followAll(before, after, pathBuildIndices(after).map { originalIndex(it) to it })
@@ -53,8 +53,8 @@ object MotionPathEnds {
         val path = build.path?.let(MotionPath::parse) ?: return node
         val followed = movedEnd(path, was = frameDelta(before, oldIndex), now = frameDelta(node, index))
         val from = JsonMergePatch.resolveNodeBeforeBuild(node, index).rotation
-        // Without an offset the element keeps the pose it starts with, so its end turns with its start.
-        val turned = build.alignToPath && build.alignOffset == null &&
+        // Without an offset, or on a path without length, the element keeps the pose it starts with, so its end turns with its start.
+        val turned = build.alignToPath && (build.alignOffset == null || path.length == 0.0) &&
             from != JsonMergePatch.resolveNodeBeforeBuild(before, oldIndex).rotation
         if (followed == null && !turned) return node
         var set = build.set
