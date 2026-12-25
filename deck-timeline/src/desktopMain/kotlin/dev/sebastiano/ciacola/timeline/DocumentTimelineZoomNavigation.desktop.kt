@@ -75,17 +75,34 @@ internal object ZoomNavigationEdits {
     }
 
     /**
-     * Index range of the section that [fromSlideId]'s zoom-in enters: from the via node's target
-     * up to the slide before the next return to the hub, the hub itself, or another section of it.
+     * The zoom node and the index range of the section that [fromSlideId]'s zoom-in enters. A section
+     * inside the section of an earlier hub ends where that one does, at the latest.
      */
     private fun section(doc: DeckDocument, fromSlideId: String): Pair<String, IntRange>? {
+        val earlier = mutableListOf<IntRange>()
+        doc.slides.forEachIndexed { index, slide ->
+            val section = sectionAlone(doc, slide)?.let { (via, range) ->
+                val ends = earlier.filter { index in it && range.first in it }.map { it.last }
+                via to (range.first..minOf(range.last, ends.minOrNull() ?: range.last))
+            }
+            if (slide.id == fromSlideId) return section
+            section?.let { (_, range) -> earlier += range }
+        }
+        return null
+    }
+
+    /**
+     * The section that [from] zooms into, without the sections around it: from the via node's target
+     * up to the slide before the next return to the hub, the hub itself, or another section of it.
+     */
+    private fun sectionAlone(doc: DeckDocument, from: SlideSpec): Pair<String, IntRange>? {
         val slides = doc.slides
-        val from = slides.firstOrNull { it.id == fromSlideId } ?: return null
         val t = from.transition?.takeIf { it.type == TransitionType.Zoom && !isZoomOut(it) } ?: return null
         val hubId = hubIdOf(from)
-        val node = zoomNodes(doc, from).firstOrNull { it.id == t.via } ?: return null
+        val nodes = zoomNodes(doc, from)
+        val node = nodes.firstOrNull { it.id == t.via } ?: return null
         val start = slides.indexOfFirst { it.id == node.zoom!!.target }.takeIf { it >= 0 } ?: return null
-        val targets = zoomNodes(doc, from).mapNotNullTo(HashSet()) { it.zoom?.target }
+        val targets = nodes.mapNotNullTo(HashSet()) { it.zoom?.target }
         var end = start
         while (end + 1 < slides.size) {
             val next = slides[end + 1]
@@ -93,6 +110,33 @@ internal object ZoomNavigationEdits {
             end++
         }
         return node.id to (start..end)
+    }
+
+    /**
+     * The return slides that can play right after [index]: those with only skipped slides before them, up to and
+     * including the first one that is not skipped. A skipped one can play again later.
+     */
+    private fun followingReturns(slides: List<SlideSpec>, index: Int): List<SlideSpec> {
+        val following = slides.drop(index + 1)
+        val playing = following.indexOfFirst { !it.skipped }
+        return (if (playing < 0) following else following.take(playing + 1)).filter { it.reprise != null }
+    }
+
+    private fun hubHasZoomNode(slides: List<SlideSpec>, returnSlide: SlideSpec, via: String?): Boolean =
+        slides.any { hub -> hub.id == returnSlide.reprise && hub.nodes.any { it.zoom != null && it.id == via } }
+
+    /** The return slide that the zoom-out on [index] leads to: one to a hub with the zoom node it goes through. */
+    private fun returnZoomedInto(slides: List<SlideSpec>, index: Int): SlideSpec? {
+        val via = slides[index].transition?.takeIf(::isZoomOut)?.via
+        val returns = followingReturns(slides, index)
+        val throughVia = returns.filter { hubHasZoomNode(slides, it, via) }
+        // Hubs can use the same id for their zoom nodes. Each return leads on to the next one, so a skipped return
+        // without a zoom-out before the last one shows that an outer return was turned on while these were skipped.
+        // The zoom-out on this slide then leads to that one, unless this slide is skipped too: turning a return on
+        // changes only the last playing slide.
+        val candidates = throughVia.ifEmpty { returns }
+        val leadsToNext = slides[index].skipped || candidates.dropLast(1).all { isZoomOut(it.transition) }
+        return if (leadsToNext) candidates.firstOrNull() else candidates.last()
     }
 
     /** True when the section [fromSlideId] zooms into is followed by a (playing) return to its hub. */
@@ -107,7 +151,8 @@ internal object ZoomNavigationEdits {
      * Turns "Return to hub after this section" on (a hub reprise after the section, which the
      * section's last playing slide zooms out into through the same node) or off (removes both).
      * Skipped slides keep their place in the document but never carry the zoom-out, and a section
-     * whose slides are all skipped never plays, so it cannot return.
+     * whose slides are all skipped never plays, so it cannot return. When the return of an outer hub
+     * follows directly, the zoom-out into it moves to the new return slide, and back when that goes.
      */
     fun setReturnToHub(doc: DeckDocument, fromSlideId: String, on: Boolean): DeckDocument {
         val (via, range) = section(doc, fromSlideId) ?: return doc
@@ -131,12 +176,36 @@ internal object ZoomNavigationEdits {
                 val hubTitle = doc.slides.firstOrNull { it.id == hubId }?.title
                 slides.add(range.last + 1, SlideSpec(id = id, title = hubTitle?.let { "$it (return)" }, reprise = hubId))
             }
+            // A zoom-out into the return of an outer hub moves to the new return, which now comes before that one. It
+            // is on the last playing slide, or on a skipped slide after it. Both then lead to the new return.
+            val outerReturns = followingReturns(slides, range.last + 1).mapTo(HashSet()) { it.id }
+            val leadingOutward = (lastPlaying..range.last).filter { i ->
+                isZoomOut(doc.slides[i].transition) && returnZoomedInto(doc.slides, i)?.id in outerReturns
+            }
+            leadingOutward.firstOrNull()?.let { slides[range.last + 1] = slides[range.last + 1].copy(transition = doc.slides[it].transition) }
+            for (i in leadingOutward) slides[i] = slides[i].copy(transition = zoomOut)
             slides[lastPlaying] = slides[lastPlaying].copy(transition = zoomOut)
         } else {
             if (!hasReprise) return doc
             slides.removeAt(range.last + 1)
+            val outerReturns = followingReturns(slides, range.last).mapTo(HashSet()) { it.id }
             for (i in range) {
-                if (isZoomOut(slides[i].transition)) slides[i] = slides[i].copy(transition = null)
+                val zoomOut = slides[i].transition?.takeIf(::isZoomOut) ?: continue
+                // The zoom-out into the return of a hub inside the section, or around it, stays. One through this
+                // hub's node is in front of an inner return when that was skipped while this return was turned on.
+                val target = returnZoomedInto(doc.slides, i)?.takeIf { it.id != after!!.id }
+                val throughThisHub = hubHasZoomNode(doc.slides, after!!, zoomOut.via)
+                val leadsElsewhere = target != null && (!throughThisHub || hubHasZoomNode(doc.slides, target, zoomOut.via))
+                if (!leadsElsewhere) slides[i] = slides[i].copy(transition = null)
+            }
+            val lastPlaying = range.lastOrNull { !slides[it].skipped }
+            val outerZoomOut = after!!.transition?.takeIf { isZoomOut(it) && outerReturns.isNotEmpty() }
+            if (lastPlaying != null && outerZoomOut != null) {
+                val leadsOutward = isZoomOut(slides[lastPlaying].transition) && returnZoomedInto(doc.slides, lastPlaying)?.id in outerReturns
+                if (!leadsOutward) slides[lastPlaying] = slides[lastPlaying].copy(transition = outerZoomOut)
+                // A skipped slide at the end of the section leads to the outer return when it plays again.
+                val last = slides[range.last]
+                if (last.transition == null) slides[range.last] = last.copy(transition = outerZoomOut)
             }
         }
         return doc.copy(slides = slides)
