@@ -406,7 +406,10 @@ fun DocumentMotionStaggerInspector(
     }
 }
 
-/** Stagger rule: scrubbable `Stagger` ms field, order chips (with [showOrder]) and reverse toggle. */
+/**
+ * Stagger rule: scrubbable `Stagger` ms field, order chips (with [showOrder]) and reverse toggle. The chips
+ * are [orders]. One with an [orderProblem] is faded and cannot be picked, and says why in its tooltip.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun StaggerControlsSection(
@@ -420,7 +423,11 @@ internal fun StaggerControlsSection(
     onReverseChanged: (Boolean) -> Unit,
     editTarget: Any? = null,
     showOrder: Boolean = true,
+    orders: List<StaggerOrder> = StaggerOrder.entries,
+    orderProblem: (StaggerOrder) -> String? = { null },
 ) {
+    fun describe(order: StaggerOrder): String =
+        orderProblem(order)?.let { "${staggerOrderLabel(order)}. $it" } ?: staggerOrderLabel(order)
     Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.testTag("ciacola-$tagPrefix-stagger-controls")) {
         InspectorNumberField(
             label = "Stagger",
@@ -445,15 +452,16 @@ internal fun StaggerControlsSection(
             )
             // A Jewel segmented control (#152): one Tab stop, the arrows pick the order.
             InspectorChoiceControl(
-                options = StaggerOrder.entries,
+                options = orders,
                 selected = stagger.order,
                 label = ::staggerOrderChipLabel,
                 onSelect = onOrderSelected,
                 modifier = Modifier.fillMaxWidth(),
                 controlTag = "ciacola-$tagPrefix-order",
-                description = ::staggerOrderLabel,
+                description = { describe(it) },
                 tag = { "ciacola-$tagPrefix-order-${it.name}" },
-                tooltip = ::staggerOrderLabel,
+                isAvailable = { orderProblem(it) == null },
+                tooltip = { describe(it) },
                 textStyle = studioLabelStyle(),
                 segmentedButtonStyle = rememberInspectorRowSegmentedStyle(),
                 tagSegmentsForWindowTests = true,
@@ -585,11 +593,18 @@ fun IntraTextFragmentStaggerEditor(
     val deliveryBuild = if (morphSpec == null) controller.pieceDeliveryBuild(trackRef) else null
     // Containers, charts and tables have pieces too, but no bars of their own in the timeline.
     val hasBars = controller.isExpandableTextTrack(trackRef)
-    val summary = if (deliveryBuild != null) {
-        deliverySummaryLabel(slots.size, BuildEffectEdits.byOf(deliveryBuild), pieceStaggerOf(deliveryBuild))
-    } else {
-        fragmentSummaryLabel(slots.size, morphSpec?.by, morphSpec?.stagger)
+    val stagger = if (deliveryBuild != null) pieceStaggerOf(deliveryBuild) else morphSpec?.stagger
+    val fromTopTogether = remember(controller.store.document, controller.activeThemeName, trackRef.trackId) {
+        controller.fromTopStartsTogether(trackRef)
     }
+    val startTogether = fromTopTogether && stagger?.order == StaggerOrder.TopToBottom
+    val summary = if (deliveryBuild != null) {
+        deliverySummaryLabel(slots.size, BuildEffectEdits.byOf(deliveryBuild), stagger, startTogether)
+    } else {
+        fragmentSummaryLabel(slots.size, morphSpec?.by, stagger, startTogether)
+    }
+    val textOrders = textStaggerOrders(stagger?.order ?: StaggerOrder.Document)
+    val textOrderProblem = { order: StaggerOrder -> textStaggerOrderProblem(order, fromTopTogether) }
 
     Column(modifier = modifier.fillMaxWidth().testTag("ciacola-intra-text-stagger-editor")) {
         InspectorSection(title = if (hasBars || morphSpec != null) "Text fragments" else "Pieces", testTag = "ciacola-animate-section-text-fragments") {
@@ -601,9 +616,11 @@ fun IntraTextFragmentStaggerEditor(
             )
             if (morphSpec != null) {
                 StaggerControlsSection(
-                    stagger = morphSpec.stagger ?: Stagger(),
+                    stagger = stagger ?: Stagger(),
                     focusRingColor = focusRingColor,
                     tagPrefix = "text-morph",
+                    orders = textOrders,
+                    orderProblem = textOrderProblem,
                     editTarget = trackRef.trackId,
                     onBeginGesture = { controller.beginGesture("Adjust text fragment stagger") },
                     onCommitGesture = { controller.commitActiveGesture() },
@@ -614,12 +631,16 @@ fun IntraTextFragmentStaggerEditor(
             } else if (deliveryBuild != null) {
                 // The same edit as a morph's: the controller writes the build's own `stagger`, keeping
                 // its manual per-piece offsets, as one undo step (one per scrub gesture).
+                // Only a text limits the orders: the children of a container have a place on the stage.
+                val isText = splitsText(BuildEffectEdits.byOf(deliveryBuild))
                 StaggerControlsSection(
-                    stagger = pieceStaggerOf(deliveryBuild) ?: Stagger(),
+                    stagger = stagger ?: Stagger(),
                     focusRingColor = focusRingColor,
                     tagPrefix = "delivery",
                     // Chart and table pieces always come in the order of their data.
                     showOrder = !DataDelivery.isDataUnit(BuildEffectEdits.byOf(deliveryBuild)),
+                    orders = if (isText) textOrders else StaggerOrder.entries,
+                    orderProblem = { order -> if (isText) textOrderProblem(order) else null },
                     editTarget = trackRef.trackId,
                     onBeginGesture = { controller.beginGesture("Adjust piece stagger") },
                     onCommitGesture = { controller.commitActiveGesture() },

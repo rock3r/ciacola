@@ -920,15 +920,18 @@ private fun SelectedTrackInspectorSection(
     }
 }
 
-/** `12 words · 45ms cascade` summary for a text track's fragments (bars live in timeline sub-rows). */
-internal fun fragmentSummaryLabel(count: Int, by: MorphBy?, stagger: Stagger?): String {
+/**
+ * `12 words · 45ms cascade` summary for a text track's fragments (bars live in timeline sub-rows). With
+ * [startTogether] the order gives all pieces one start, whatever the stagger is.
+ */
+internal fun fragmentSummaryLabel(count: Int, by: MorphBy?, stagger: Stagger?, startTogether: Boolean = false): String {
     val unit = when (by) {
         MorphBy.Character -> if (count == 1) "character" else "characters"
         MorphBy.Line -> if (count == 1) "line" else "lines"
         MorphBy.Paragraph -> if (count == 1) "paragraph" else "paragraphs"
         MorphBy.Word, null -> if (count == 1) "word" else "words"
     }
-    val ms = stagger?.ms ?: 0
+    val ms = if (startTogether) 0 else stagger?.ms ?: 0
     return if (ms > 0) "$count $unit · ${ms}ms cascade" else "$count $unit · together"
 }
 
