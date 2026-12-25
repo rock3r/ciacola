@@ -4,6 +4,7 @@ import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.MagicMoveElementSpec
 import dev.sebastiano.ciacola.document.MotionPath
+import dev.sebastiano.ciacola.document.TextMorphSpec
 import dev.sebastiano.ciacola.document.TrackKind
 import dev.sebastiano.ciacola.document.TransitionSpec
 
@@ -13,6 +14,16 @@ import dev.sebastiano.ciacola.document.TransitionSpec
  */
 internal fun hasOwnMoveTiming(spec: TransitionSpec?, nodeId: String): Boolean =
     spec != null && (spec.stagger?.manual?.containsKey(nodeId) == true || spec.elements[nodeId]?.isEmpty == false)
+
+/**
+ * Whether the text element of [ref] has its own morph phases in `transition.text`: other phases than
+ * the morph it would play without that entry ([pairedTextMorph]). An entry replaces the element's
+ * whole morph, so one without phases drops those of the element's own morph, and counts too.
+ */
+internal fun hasOwnMovePhases(doc: DeckDocument, spec: TransitionSpec?, ref: DocumentTimelineTrackRef.TransitionTrackBar): Boolean {
+    val own = spec?.text?.get(ref.nodeId)?.takeIf { ref.isTextMorph } ?: return false
+    return own.phases != pairedTextMorph(doc, ref)?.phases
+}
 
 /** The Magic Move element a selected move bar edits, or `null` for any other track. */
 internal fun DocumentTimelineTrackRef.magicMoveElement(): DocumentTimelineTrackRef.TransitionTrackBar? =
@@ -43,17 +54,33 @@ internal object MagicMoveElementEdits {
     fun setPath(c: DocumentTimelineController, ref: DocumentTimelineTrackRef.TransitionTrackBar, path: String?, useActiveGesture: Boolean) =
         update(c, ref, "Change move path", useActiveGesture) { it.copy(path = path) }
 
-    /** Removes the element's own delay, duration, easing and path, so it moves with the transition again. */
+    /**
+     * Removes the element's own delay, duration, easing, path and morph phases, so it moves with the
+     * transition again. How its text splits and the delays of its pieces stay.
+     */
     fun resetToTransition(c: DocumentTimelineController, ref: DocumentTimelineTrackRef.TransitionTrackBar): Boolean =
         c.applyDocumentMutation("Reset move to transition", useActiveGesture = false) { d ->
             DocumentTimelineMutationSupport.updateSlideTransition(d, c.activeThemeName, ref.fromSlideId) { tr ->
                 val stagger = tr.stagger
                 tr.copy(
                     elements = tr.elements - ref.nodeId,
+                    text = if (hasOwnMovePhases(d, tr, ref)) withoutOwnPhases(d, tr.text, ref) else tr.text,
                     stagger = if (stagger != null && ref.nodeId in stagger.manual) stagger.copy(manual = stagger.manual - ref.nodeId) else stagger,
                 )
             }
         }
+
+    /** [text] with the phases of [ref]'s element as they are without its entry, which goes when it then changes nothing. */
+    private fun withoutOwnPhases(
+        doc: DeckDocument,
+        text: Map<String, TextMorphSpec>,
+        ref: DocumentTimelineTrackRef.TransitionTrackBar,
+    ): Map<String, TextMorphSpec> {
+        val entry = text[ref.nodeId] ?: return text
+        val inherited = pairedTextMorph(doc, ref) ?: TextMorphSpec()
+        val next = entry.copy(phases = inherited.phases)
+        return if (next == inherited) text - ref.nodeId else text + (ref.nodeId to next)
+    }
 
     /**
      * Replaces the element's own path with [transform] of it, as the stage path editor does. An

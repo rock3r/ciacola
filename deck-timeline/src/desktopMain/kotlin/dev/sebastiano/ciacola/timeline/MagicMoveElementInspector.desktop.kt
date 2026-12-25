@@ -212,6 +212,6 @@ private fun magicMoveElementFacts(
         dy = pair?.let { it.toTransform.ty - it.fromTransform.ty } ?: 0.0,
         curve = element?.curve,
         path = element?.path,
-        hasOwnTiming = hasOwnMoveTiming(transition, ref.nodeId),
+        hasOwnTiming = hasOwnMoveTiming(transition, ref.nodeId) || hasOwnMovePhases(doc, transition, ref),
     )
 }
