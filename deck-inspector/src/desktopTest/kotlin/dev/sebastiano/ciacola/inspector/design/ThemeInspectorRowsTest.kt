@@ -7,11 +7,14 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
@@ -75,6 +78,29 @@ class ThemeInspectorRowsTest {
         assertNull(store.document.themes.getValue("dark").motion?.durationMs, "the dot resets the duration")
         assertEquals("Reset theme motion duration", store.undoLabel)
         onNodeWithTag("ciacola-doc-theme-motion-duration-modified-dot", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun aSpringSaysHowLongItTakesAndWhatDurationStillSets() = runComposeUiTest {
+        val (store, controller) = show(
+            DeckThemeSpec(preset = "stageDark", motion = ThemeMotionDefaults(durationMs = 350, curve = Curve.Preset("linear"))),
+        )
+        openTab("motion")
+        val note = onNodeWithTag("ciacola-doc-theme-motion-spring-note", useUnmergedTree = true)
+        fun savedDuration() = store.document.themes.getValue("dark").motion?.durationMs
+        note.assertDoesNotExist()
+
+        controller.setMotionDefaultCurve(Curve.Spring(damping = 0.8, stiffness = 380.0))
+        waitForIdle()
+        note.assertTextEquals("Animations with this spring take 667 ms. Duration is only used with other curves.")
+        // Animations with a curve of their own still take the theme's duration.
+        onNodeWithTag("ciacola-doc-theme-motion-duration-slider", useUnmergedTree = true).assertIsEnabled()
+        assertEquals(350, savedDuration(), "the spring keeps the saved duration")
+
+        controller.setMotionDefaultCurve(Curve.Preset("easeOut"))
+        waitForIdle()
+        note.assertDoesNotExist()
+        assertEquals(350, savedDuration(), "the next curve gets the saved duration back")
     }
 
     @Test

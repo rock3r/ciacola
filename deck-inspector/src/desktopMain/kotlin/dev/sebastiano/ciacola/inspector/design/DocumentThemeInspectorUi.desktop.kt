@@ -70,6 +70,7 @@ import androidx.compose.ui.window.MenuScope
 import dev.bnorm.storyboard.easel.EaselWindow
 import dev.sebastiano.ciacola.core.fonts.FontAxes
 import dev.sebastiano.ciacola.document.Curve
+import dev.sebastiano.ciacola.document.CurveEvaluator
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
@@ -742,6 +743,15 @@ private fun ThemeMotionEditorSection(controller: DocumentThemeInspectorControlle
             },
             onGestureEnd = { controller.commitGesture() },
         )
+        (motion?.curve as? Curve.Spring)?.let { spring ->
+            val settleMs = CurveEvaluator.springSettleDurationMs(spring.damping, spring.stiffness)
+            Text(
+                "Animations with this spring take $settleMs ms. Duration is only used with other curves.",
+                style = inspectorCaptionStyle(),
+                color = colors.text.info,
+                modifier = Modifier.testTag("ciacola-doc-theme-motion-spring-note"),
+            )
+        }
         // The same row grid as Duration: an empty dot column, then the shared label column.
         InspectorRow(label = "Curve", modifier = Modifier.height(InspectorTokens.RowHeight), labelStyle = inspectorBodyStyle()) {
             InspectorMenuComboBox(
