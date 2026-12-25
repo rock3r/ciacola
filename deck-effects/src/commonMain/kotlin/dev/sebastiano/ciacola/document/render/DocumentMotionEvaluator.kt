@@ -22,6 +22,7 @@ import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.PaddingSpec
 import dev.sebastiano.ciacola.document.PieceDelivery
+import dev.sebastiano.ciacola.document.PieceSchedule
 import dev.sebastiano.ciacola.document.SegmentPlan
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SpecimenDeclaration
@@ -728,6 +729,7 @@ object DocumentMotionEvaluator {
         transitionSpec: TransitionSpec,
         toSlideTransition: TransitionSpec? = null,
         isDescendant: Boolean = false,
+        nestedSchedule: PieceSchedule? = null,
         fromEndpointLayoutWidthPx: Int? = null,
         toEndpointLayoutWidthPx: Int? = null,
         colorResolver: DocumentColorResolver? = null,
@@ -773,7 +775,7 @@ object DocumentMotionEvaluator {
             to = toTxt,
             by = morphSpec.by,
             pruneStopwords = morphSpec.pruneStopwords,
-            schedule = if (isDescendant) null else moveTrack?.pieces,
+            schedule = if (isDescendant) nestedSchedule else moveTrack?.pieces,
             totalDurationMs = durMs,
             elapsedMs = elapsedMs,
             moveCurve = (morphSpec.phases?.move?.curve ?: moveCurve).toCurveV2(),
