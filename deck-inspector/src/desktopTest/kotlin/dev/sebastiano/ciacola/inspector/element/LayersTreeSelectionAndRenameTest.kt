@@ -351,6 +351,8 @@ class LayersTreeSelectionAndRenameTest {
             waitForIdle()
             assertEquals(listOf("Typed", otherName), controller.titleNames(), "next to ${other.nodes.single().id}")
             assertRenameEnded()
+            runOnIdle { controller.store.undo() }
+            assertEquals(listOf(null, otherName), controller.titleNames(), "one undo step takes the name back")
         }
     }
 
