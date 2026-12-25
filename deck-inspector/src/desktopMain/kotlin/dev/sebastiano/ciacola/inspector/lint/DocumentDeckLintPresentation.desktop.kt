@@ -105,12 +105,23 @@ fun lintGroupModels(
     issues: List<DocumentLintIssue>,
     document: DeckDocument?,
     isHidden: (DocumentLintIssue) -> Boolean = { false },
+): List<LintGroupModel> = lintGroupModels(issues, document, LintFixBasis(), isHidden)
+
+/** The same with the [basis] of the last checks, so that a row offers no fix that only works after a new check. */
+internal fun lintGroupModels(
+    issues: List<DocumentLintIssue>,
+    document: DeckDocument?,
+    basis: LintFixBasis,
+    isHidden: (DocumentLintIssue) -> Boolean,
 ): List<LintGroupModel> =
     groupLintIssuesBySlide(issues, document).map { group ->
+        val sameSteps = if (document == null) Int.MAX_VALUE else basis.sameSteps(document, group.slideId)
         LintGroupModel(
             group = group,
             rows = group.issues.map { issue ->
-                val fixes = lintFixOptions(issue).filter { fixChangesDocument(it, issue, document) }
+                val fixes = lintFixOptions(issue).filter {
+                    issue.beatIndex < sameSteps && !basis.isRefused(issue, it.id) && fixChangesDocument(it, issue, document)
+                }
                 LintIssueRowModel(
                     issue = issue,
                     sentence = plainLintSentence(issue, document),
@@ -278,7 +289,8 @@ internal fun lintFixUndoLabel(issue: DocumentLintIssue, fixId: String, document:
 
 /**
  * Computes the beat-aware merge patch that fixes [issue], or `null` when there is no automatic fix
- * (or the node is not found). Pure; applied by [DocumentDeckLintController.fixIssue].
+ * (or the node is not found). Pure; applied by [DocumentDeckLintController.fixIssue] on the step that
+ * [lintFixBeat] gives. It trusts the measurements in [issue]: see [LintFixBasis.upToDate] for new ones.
  */
 internal fun lintFixPatch(
     issue: DocumentLintIssue,
