@@ -515,7 +515,16 @@ private fun AddAnimationPopupMenu(
 
     fun effectBuild(kind: BuildEffectEdits.Kind, decl: BuildEffectDeclaration): Build = when (kind) {
         BuildEffectEdits.Kind.Enter -> Build.Enter(beat = enterBeat, effect = decl.id, durationMs = KeyboardTyping.newBuildDurationMs(decl), curve = decl.defaultCurve)
-        BuildEffectEdits.Kind.Emphasis -> Build.Emphasis(beat = nonEnterBeat, effect = decl.id, durationMs = KeyboardTyping.newBuildDurationMs(decl), curve = decl.defaultCurve)
+        BuildEffectEdits.Kind.Emphasis -> {
+            val node = DocumentTimelineMutationSupport.findNodeOnSlide(controller.store.document, slideId, nodeId)
+            Build.Emphasis(
+                beat = nonEnterBeat,
+                effect = decl.id,
+                args = node?.let { AccentTintStart.argsFor(decl, EffectAvailability.nodeAtBeat(it, nonEnterBeat)) }.orEmpty(),
+                durationMs = KeyboardTyping.newBuildDurationMs(decl),
+                curve = decl.defaultCurve,
+            )
+        }
         BuildEffectEdits.Kind.Exit -> Build.Exit(beat = nonEnterBeat, effect = decl.id, durationMs = KeyboardTyping.newBuildDurationMs(decl), curve = decl.defaultCurve)
     }
 

@@ -181,7 +181,7 @@ private fun BuildChangeInspectorSection(
                     onPick = { nextKind, next ->
                         controller.applyDocumentMutation("Set effect to ${TimelineDisplayNames.humanizeId(next.id)}", useActiveGesture = false) { doc ->
                             DocumentTimelineAxisEdits.updateBuild(doc, ref.slideId, ref.nodeId, ref.buildIndex) {
-                                BuildEffectEdits.withEffect(it, nextKind, next, node)
+                                BuildEffectEdits.withEffect(it, nextKind, next, EffectAvailability.nodeForPicker(node, ref.buildIndex))
                             }
                         }
                     },
@@ -712,7 +712,7 @@ internal object BuildEffectEdits {
     /**
      * [build] as a [kind] build of [decl]: its step, id, `after`, timing, curve and stagger stay. Its
      * direction and delivery unit stay where [decl] supports them. A new effect starts from its own
-     * default arguments and drops the old one's channel overrides. A zoom that changes between enter and
+     * default arguments (see [AccentTintStart] for a tint) and drops the old one's channel overrides. A zoom that changes between enter and
      * exit swaps its start and end scale, so it shrinks to the size it grew from. Kind-only fields (an enter's `perBeat`, an emphasis's repeat)
      * stay only within the same kind. When [decl] cannot split the element into the old pieces, the
      * build plays whole, and the stagger and `perBeat` that only pieces use go too (#486).
@@ -722,7 +722,7 @@ internal object BuildEffectEdits {
         val direction = directionOf(build)?.takeIf { it in decl.supportedDirections }
         val turnsAround = decl.id == ZOOM && kindOf(build) != kind
         val args = when {
-            !sameEffect -> emptyMap()
+            !sameEffect -> AccentTintStart.argsFor(decl, node)
             turnsAround -> argsOf(build).mapKeys { (name, _) -> ZOOM_MIRROR[name] ?: name }
             else -> argsOf(build)
         }

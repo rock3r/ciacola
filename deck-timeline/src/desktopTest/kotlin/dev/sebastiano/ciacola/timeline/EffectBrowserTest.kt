@@ -26,9 +26,13 @@ import dev.sebastiano.ciacola.core.fonts.VariationAxisRange
 import dev.sebastiano.ciacola.document.AxisEffects
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.BuildEffectRegistry
+import dev.sebastiano.ciacola.document.DeckStructureEdits
+import dev.sebastiano.ciacola.document.InsertElementKind
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -124,6 +128,61 @@ class EffectBrowserTest {
             nodeKind = null,
         )
         assertNull(request.build.durationMs, "the preview types too")
+    }
+
+    @Test
+    fun `a Color Pulse added to a new shape has a color that shows on it`() = runComposeUiTest {
+        val (doc, shapeId) = DeckStructureEdits.insertNode(TimelineFixtures.deck(), "s001", InsertElementKind.Shape)
+        val controller = TimelineFixtures.controller(doc)
+        controller.updatePresentedLocation("s001", sceneIndex = 0, beatIndex = 1)
+        controller.selectTracksForNode("s001", shapeId)
+        controller.requestOpenAddAnimationMenu()
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(420.dp, 1000.dp)) { DocumentTimelineMotionInspector(controller = controller) }
+            }
+        }
+        waitForIdle()
+        onNodeWithTag("ciacola-add-anim-group-emphasis", useUnmergedTree = true).performClick()
+        onNodeWithTag("ciacola-add-anim-search", useUnmergedTree = true).performTextInput("color pulse")
+        waitForIdle()
+        onNodeWithTag("ciacola-add-anim-emphasis-colorPulse", useUnmergedTree = true).performClick()
+        waitForIdle()
+
+        val added = assertIs<Build.Emphasis>(controller.buildsOf(shapeId).single())
+        assertEquals(mapOf("color" to JsonPrimitive("foreground")), added.args)
+    }
+
+    @Test
+    fun `a Color Pulse that replaces a Change starts from the color the element has then`() = runComposeUiTest {
+        val (doc, shapeId) = DeckStructureEdits.insertNode(TimelineFixtures.deck(), "s001", InsertElementKind.Shape)
+        fun change(json: String) = Build.Change(beat = 1, set = Json.parseToJsonElement(json).jsonObject)
+        val changed = DocumentTimelineMutationSupport.updateNodeOnSlide(doc, "s001", shapeId) {
+            it.copy(builds = listOf(change("""{"shape":{"fill":"foreground"}}"""), change("""{"opacity":0.5}""")))
+        }
+        val controller = TimelineFixtures.controller(changed)
+        controller.updatePresentedLocation("s001", sceneIndex = 0, beatIndex = 1)
+        val track = controller.snapshot.trackRefsByTrackId.values
+            .filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
+            .single { it.nodeId == shapeId && it.buildIndex == 1 }
+        controller.selectTrack(track.trackId)
+        setContent {
+            CiacolaJewelTheme(isDark = false) {
+                Box(Modifier.size(420.dp, 1200.dp)) { DocumentTimelineMotionInspector(controller = controller) }
+            }
+        }
+        waitForIdle()
+        onNodeWithTag("ciacola-track-effect", useUnmergedTree = true).performClick()
+        waitForIdle()
+        onNodeWithTag("ciacola-effect-browser-group-emphasis", useUnmergedTree = true).performClick()
+        onNodeWithTag("ciacola-effect-browser-search", useUnmergedTree = true).performTextInput("color pulse")
+        waitForIdle()
+        onNodeWithTag("ciacola-effect-browser-emphasis-colorPulse", useUnmergedTree = true).performClick()
+        waitForIdle()
+
+        val pulse = assertIs<Build.Emphasis>(controller.buildsOf(shapeId)[1])
+        assertEquals("colorPulse", pulse.effect)
+        assertEquals(emptyMap(), pulse.args, "the accent shows on the foreground color")
     }
 
     @Test

@@ -9,11 +9,16 @@ import dev.sebastiano.ciacola.document.ChartSeries
 import dev.sebastiano.ciacola.document.ChartType
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.DeliveryBy
+import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
+import dev.sebastiano.ciacola.document.ShapeGeometry
+import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.Stagger
+import dev.sebastiano.ciacola.document.StrokeSpec
 import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.document.TextRun
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -103,6 +108,40 @@ class BuildEffectSwitchTest {
         fun switched(from: Build) = BuildEffectEdits.withEffect(from, BuildEffectEdits.Kind.Enter, decl("fadeMove"), text).durationMs
         assertEquals(decl("fadeMove").defaultDurationMs, switched(keyboard))
         assertEquals(1200, switched(keyboard.copy(durationMs = 1200)), "typed by the author")
+    }
+
+    @Test
+    fun `a tint on an element in the accent starts with another color`() {
+        val accent = JsonPrimitive("foreground")
+        fun colorOn(node: NodeSpec, effect: String = "colorPulse") = BuildEffectEdits.argsOf(
+            BuildEffectEdits.withEffect(Build.Emphasis(beat = 1, effect = "pulse"), BuildEffectEdits.Kind.Emphasis, decl(effect), node),
+        )["color"]
+        fun shape(fill: Fill?, stroke: StrokeSpec? = null) = NodeSpec(id = "box", shape = ShapePayload(ShapeGeometry.Rect, fill = fill, stroke = stroke))
+        fun words(color: String?, value: RichTextValue = RichTextValue.Plain("One")) = NodeSpec(id = "words", text = TextPayload(value = value, color = color))
+
+        assertEquals(accent, colorOn(shape(Fill.Solid("accent"))))
+        assertEquals(accent, colorOn(shape(Fill.Solid("accent")), "colorSweep"))
+        assertEquals(accent, colorOn(shape(Fill.Solid("@palette.accent"))))
+        assertEquals(accent, colorOn(shape(fill = null, stroke = StrokeSpec(color = "accent", width = 4.0))))
+        assertEquals(accent, colorOn(words("accent")))
+        fun line(stroke: String) = NodeSpec(
+            id = "line",
+            shape = ShapePayload(ShapeGeometry.Line, fill = Fill.Solid("accent"), stroke = StrokeSpec(color = stroke, width = 4.0)),
+        )
+        assertEquals(accent, colorOn(line("accent")))
+        assertNull(colorOn(line("foreground")), "the fill of a line does not show")
+
+        assertNull(colorOn(shape(Fill.Solid("surface"))), "the accent shows on another color")
+        assertNull(colorOn(words(null)))
+        assertNull(colorOn(words("accent", RichTextValue.Runs(listOf(TextRun(text = "One", color = "muted"))))), "it shows on some words")
+        assertNull(colorOn(shape(Fill.Solid("accent")), "depthStack"))
+    }
+
+    @Test
+    fun `the color that the author chose for a tint stays`() {
+        val box = NodeSpec(id = "box", shape = ShapePayload(ShapeGeometry.Rect, fill = Fill.Solid("accent")))
+        val chosen = Build.Emphasis(beat = 1, effect = "colorPulse", args = mapOf("color" to JsonPrimitive("#FF0000")))
+        assertEquals(chosen.args, BuildEffectEdits.argsOf(BuildEffectEdits.withEffect(chosen, BuildEffectEdits.Kind.Emphasis, decl("colorPulse"), box)))
     }
 
     @Test
