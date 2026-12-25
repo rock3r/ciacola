@@ -154,7 +154,7 @@ private val REQUIRED_RATIO = Regex("""WCAG ([0-9]+(?:\.[0-9]+)?):1""")
 private val QUOTED_IDS = Regex("""'([^']+)'""")
 private val OVERLAP_PERCENT = Regex("""overlap by ([0-9]+)%""")
 private val HIDDEN_BUILD = Regex("""The (\w+) build of .* its container '(.+)' is not on the slide""")
-private val FONT_SP = Regex("""\(([0-9]+)sp\) is below ([0-9]+)sp""")
+private val FONT_SP = Regex("""\(([0-9]+(?:\.[0-9]+)?)sp\) is below ([0-9]+)sp""")
 
 private fun trimRatio(raw: String): String = raw.toDoubleOrNull()?.let {
     val one = Math.round(it * 10) / 10.0
@@ -190,8 +190,10 @@ fun plainLintSentence(issue: DocumentLintIssue, document: DeckDocument? = null):
         }
         "TINY_STAGE_TEXT" -> {
             val m = FONT_SP.find(issue.detail)
-            if (m != null) "$name is too small to read from the room (${m.groupValues[1]}sp, needs ${m.groupValues[2]}sp)."
-            else "$name is too small to read from the room."
+            val subject = if (issue.detail.startsWith(TINY_PART_PREFIX)) "Part of $name" else name
+            val scaled = if (issue.detail.removeSuffix(".").endsWith(TINY_SCALED_SUFFIX)) TINY_SCALED_SUFFIX else ""
+            if (m != null) "$subject is too small to read from the room (${m.groupValues[1]}sp$scaled, needs ${m.groupValues[2]}sp)."
+            else "$subject is too small to read from the room."
         }
         "CODE_NATURAL_SIZE_EXCEEDS_BOX" -> "The code in $name doesn\u2019t fit inside its box."
         DocumentTextOverflowLint.CODE -> "The text in $name doesn\u2019t fit inside its frame."

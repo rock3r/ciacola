@@ -1,11 +1,13 @@
 package dev.sebastiano.ciacola.inspector.lint
 
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Rect
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.DocumentIssue
 import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.IssueSeverity
+import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlidePaletteSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.StageSize
@@ -13,6 +15,7 @@ import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 internal data class DeckWideSummaryKey(
@@ -21,6 +24,14 @@ internal data class DeckWideSummaryKey(
     val paletteSpec: SlidePaletteSpec?,
     val slide: SlideSpec,
 )
+
+/** How the detail of a `TINY_STAGE_TEXT` finding starts when only some of the words are too small. */
+internal const val TINY_PART_PREFIX = "Part of "
+
+/** How that detail ends when a scale is part of the size. */
+internal const val TINY_SCALED_SUFFIX = " with its scale"
+
+private const val SIZE_TOLERANCE_SP = 0.05
 
 internal object DocumentDeckLintAssets {
 
@@ -165,16 +176,38 @@ internal object DocumentDeckLintAssets {
         }
     }
 
+    /**
+     * Warns when some of the text of [entry] is drawn smaller than [TINY_TEXT_MIN_SP]. Words can have a
+     * size of their own, and the text and its containers can be scaled, so the size that counts is the
+     * smallest one as the slide shows it. [fontSizeUnits] is the size of the words without their own.
+     */
     fun checkTinyText(
         slide: SlideSpec,
         slideIndex: Int,
         beat: Int,
         entry: LaidOutNode,
         fontSizeUnits: Double,
+        document: DeckDocument,
+        themeSpec: DeckThemeSpec,
         out: MutableList<DocumentLintIssue>,
     ) {
-        val fontSizeSp = (fontSizeUnits / 2.0).toFloat()
-        if (fontSizeSp > 0f && fontSizeSp < TINY_TEXT_MIN_SP) {
+        val text = entry.node.text ?: return
+        val runs = (text.value as? RichTextValue.Runs)?.runs
+        // Words in a transparent color do not show.
+        val sizes = if (runs == null) {
+            listOf(fontSizeUnits)
+        } else {
+            DocumentDeckLintLayout.drawnTextColors(text, Color.White, slide, document, themeSpec).flatMap { it.runs }.map { runs[it].size ?: fontSizeUnits }
+        }
+        val scale = entry.drawnTextScale()
+        // Text at size or scale 0 does not show.
+        val drawnSp = sizes.map { it * scale / 2.0 }.filter { it > 0.0 }
+        val smallest = drawnSp.minOrNull() ?: return
+        // 40 units at 70% are 14 sp, but not exactly so in binary.
+        fun isTiny(sp: Double) = sp < TINY_TEXT_MIN_SP - SIZE_TOLERANCE_SP
+        if (isTiny(smallest)) {
+            val subject = if (drawnSp.all(::isTiny)) "'${entry.node.id}'" else "$TINY_PART_PREFIX'${entry.node.id}'"
+            val scaled = if (abs(scale - 1.0) > 0.001) TINY_SCALED_SUFFIX else ""
             out += DocumentLintIssue(
                 id = "tiny-text:${slide.id}:$beat:${entry.node.id}",
                 code = "TINY_STAGE_TEXT",
@@ -185,11 +218,14 @@ internal object DocumentDeckLintAssets {
                 beatIndex = beat,
                 nodeId = entry.node.id,
                 title = "Text smaller than stage minimum",
-                detail = "'${entry.node.id}' font size ${fontSizeUnits.roundToInt()}u (${fontSizeSp.roundToInt()}sp) is below ${TINY_TEXT_MIN_SP.roundToInt()}sp.",
+                detail = "$subject font size ${sizeLabel(smallest * 2.0)}u (${sizeLabel(smallest)}sp) is below ${TINY_TEXT_MIN_SP.roundToInt()}sp$scaled.",
                 stageBounds = entry.bounds,
             )
         }
     }
+
+    /** [size] with one decimal at most, so that 13.6 does not read as 14. */
+    private fun sizeLabel(size: Double): String = String.format(Locale.ROOT, "%.1f", size).removeSuffix(".0")
 
     fun lowContrastIssue(
         slide: SlideSpec,
