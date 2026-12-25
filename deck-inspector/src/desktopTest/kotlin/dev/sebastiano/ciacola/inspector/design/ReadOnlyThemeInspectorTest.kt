@@ -5,9 +5,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
@@ -46,7 +51,10 @@ class ReadOnlyThemeInspectorTest {
     )
 
     /** Shows [tab] of the theme: [tag] can be edited in a normal deck, and is disabled in a read-only one. */
-    private fun assertDisabledOnlyWhenReadOnly(tab: String, tag: String, alsoCheck: ComposeUiTest.() -> Unit = {}) {
+    private fun assertDisabledOnlyWhenReadOnly(tab: String, tag: String, alsoCheck: ComposeUiTest.() -> Unit = {}) =
+        assertDisabledOnlyWhenReadOnly(tab, hasTestTag(tag), alsoCheck)
+
+    private fun assertDisabledOnlyWhenReadOnly(tab: String, control: SemanticsMatcher, alsoCheck: ComposeUiTest.() -> Unit) {
         for (readOnly in listOf(false, true)) runComposeUiTest {
             val sync = if (readOnly) SyncState.ReadOnly("Read-only fixture") else SyncState.Saved
             val controller = DocumentThemeInspectorController(DeckDocumentStore(deck, initialLoad = DeckLoadState.Loaded, initialSync = sync))
@@ -57,8 +65,16 @@ class ReadOnlyThemeInspectorTest {
             }
             onNodeWithTag("ciacola-doc-theme-tab-$tab", useUnmergedTree = true).performClick()
             waitForIdle()
-            onNodeWithTag(tag, useUnmergedTree = true).run { if (readOnly) assertIsNotEnabled() else assertIsEnabled() }
+            onNode(control, useUnmergedTree = true).run { if (readOnly) assertIsNotEnabled() else assertIsEnabled() }
             alsoCheck()
+        }
+    }
+
+    @Test
+    fun `the base of the theme`() {
+        fun base(preset: String) = isSelectable() and hasAnyDescendant(hasTestTag("ciacola-doc-theme-preset-$preset"))
+        assertDisabledOnlyWhenReadOnly("motion", base("keynoteLight")) {
+            onNode(base("stageDark"), useUnmergedTree = true).assertIsSelected()
         }
     }
 

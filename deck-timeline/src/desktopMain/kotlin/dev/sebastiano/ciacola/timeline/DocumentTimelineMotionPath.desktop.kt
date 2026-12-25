@@ -201,7 +201,8 @@ internal fun BuildPathInspectorSection(
         CheckboxRow(
             text = "Align to path",
             checked = build.alignToPath,
-            onCheckedChange = { on -> if (!readOnly) controller.setPathAlign(ref, on, build.alignOffset) },
+            onCheckedChange = { on -> controller.setPathAlign(ref, on, build.alignOffset) },
+            enabled = !readOnly,
             textStyle = studioLabelStyle(),
             modifier = Modifier.testTag("ciacola-track-path-align"),
         )
@@ -210,7 +211,8 @@ internal fun BuildPathInspectorSection(
             CheckboxRow(
                 text = "Face along the path",
                 checked = faces,
-                onCheckedChange = { on -> if (!readOnly) controller.setPathAlign(ref, true, if (on) 0.0 else null) },
+                onCheckedChange = { on -> controller.setPathAlign(ref, true, if (on) 0.0 else null) },
+                enabled = !readOnly,
                 textStyle = studioLabelStyle(),
                 modifier = Modifier.testTag("ciacola-track-path-face"),
             )

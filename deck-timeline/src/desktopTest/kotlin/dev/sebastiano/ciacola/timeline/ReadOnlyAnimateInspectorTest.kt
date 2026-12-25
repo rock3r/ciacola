@@ -19,6 +19,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
@@ -26,6 +27,8 @@ import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.Phases
+import dev.sebastiano.ciacola.document.ShapeGeometry
+import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.SyncState
 import dev.sebastiano.ciacola.document.Timing
 import dev.sebastiano.ciacola.document.TransitionSpec
@@ -34,6 +37,8 @@ import dev.sebastiano.ciacola.document.ZoomPayload
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
 import kotlin.test.assertTrue
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /** On a read-only deck the Animate inspector shows its values but offers no edit (#179). */
 @OptIn(ExperimentalTestApi::class)
@@ -134,6 +139,44 @@ class ReadOnlyAnimateInspectorTest {
         assertDisabledOnlyWhenReadOnly("ciacola-transition-zoom-return", "Return to hub after this section", zoomDeck()) {
             selectTransitionHeader("s001", "s002")
         }
+
+    /** The fixture deck with a node that only plays [build], whose track is then selected. */
+    private fun assertBuildControlDisabledOnlyWhenReadOnly(tag: String, value: String, build: Build) {
+        val deck = TimelineFixtures.deck().let { deck ->
+            val node = NodeSpec(id = "car", frame = FrameSpec(100.0, 300.0, 80.0, 40.0), shape = ShapePayload(geometry = ShapeGeometry.Rect), builds = listOf(build))
+            val slide = deck.slides.first()
+            deck.copy(slides = listOf(slide.copy(nodes = slide.nodes + node)) + deck.slides.drop(1))
+        }
+        assertDisabledOnlyWhenReadOnly(tag, value, deck) {
+            selectTrack(snapshot.trackRefsByTrackId.values.first { it is DocumentTimelineTrackRef.SlideBuildTrack && it.nodeId == "car" }.trackId)
+        }
+    }
+
+    private val pulse = Build.Emphasis(beat = 1, effect = "pulse", durationMs = 400)
+
+    @Test
+    fun `the loop of an emphasis is disabled only when read-only`() =
+        assertBuildControlDisabledOnlyWhenReadOnly("ciacola-track-repeat-loop", "Loop while the build step is held", pulse)
+
+    @Test
+    fun `the auto-reverse of an emphasis is disabled only when read-only`() =
+        assertBuildControlDisabledOnlyWhenReadOnly("ciacola-track-repeat-auto-reverse", "Auto-reverse", pulse)
+
+    /** A move along a path the node is already aligned to, so both path checkboxes show. */
+    private val alongPath = Build.Change(
+        beat = 1,
+        set = buildJsonObject { put("frame", buildJsonObject { put("x", 500); put("y", 400) }) },
+        path = "M 0 0 C 0.3 0.6 0.7 0.6 1 1",
+        alignToPath = true,
+    )
+
+    @Test
+    fun `align to path is disabled only when read-only`() =
+        assertBuildControlDisabledOnlyWhenReadOnly("ciacola-track-path-align", "Align to path", alongPath)
+
+    @Test
+    fun `face along the path is disabled only when read-only`() =
+        assertBuildControlDisabledOnlyWhenReadOnly("ciacola-track-path-face", "Face along the path", alongPath)
 }
 
 /**
