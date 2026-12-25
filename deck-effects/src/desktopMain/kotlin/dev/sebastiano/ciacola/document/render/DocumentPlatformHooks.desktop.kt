@@ -82,6 +82,8 @@ import dev.sebastiano.ciacola.effects.ConnectorStyle
 import dev.sebastiano.ciacola.effects.LocalOverlayStageAnchorRegistry
 import dev.sebastiano.ciacola.effects.LocalStageAnchorRegistry
 import dev.sebastiano.ciacola.effects.buildConnectorPath
+import dev.sebastiano.ciacola.effects.connectorBendMarginPx
+import dev.sebastiano.ciacola.effects.deckHeadLengthPx
 import dev.sebastiano.ciacola.effects.resolveConnectorEndpoints
 import dev.sebastiano.ciacola.effects.resolveStageBounds
 import dev.sebastiano.ciacola.effects.v2.CurveV2
@@ -717,18 +719,24 @@ actual fun DocumentConnectorPayloadView(
             gapPx = gapPx,
             layoutDirection = layoutDirection,
         )
-        buildConnectorPath(endpoints, style, sourcePath)
+        val headLengthPx = deckHeadLengthPx(deckStrokePx(strokeSpec, MIN_CONNECTOR_STROKE_PX))
+        buildConnectorPath(endpoints, style, sourcePath, bendMarginPx = connectorBendMarginPx(headLengthPx))
         drawStrokedPathWithHeads(
             source = sourcePath,
             strokeSpec = strokeSpec,
             strokeColor = strokeColor,
-            minStrokePx = 1f,
+            minStrokePx = MIN_CONNECTOR_STROKE_PX,
             heads = effectiveHeads,
             pathTrim = pathTrimProvider?.invoke() ?: pathTrim,
             onShape = { path, widthPx -> drawnShapes += StageDrawnShape(path, widthPx) },
         )
     }
 }
+
+/** The thinnest line that a deck connector draws. */
+private const val MIN_CONNECTOR_STROKE_PX = 1f
+
+private fun deckStrokePx(stroke: StrokeSpec, minStrokePx: Float): Float = stroke.width.toFloat().coerceAtLeast(minStrokePx)
 
 private fun DrawScope.drawStrokedPathWithHeads(
     source: Path,
@@ -739,10 +747,10 @@ private fun DrawScope.drawStrokedPathWithHeads(
     pathTrim: PathTrimState?,
     onShape: ((path: Path, strokeWidthPx: Float?) -> Unit)? = null,
 ) {
-    val strokePx = strokeSpec.width.toFloat().coerceAtLeast(minStrokePx)
+    val strokePx = deckStrokePx(strokeSpec, minStrokePx)
     val cap = parseStrokeCap(strokeSpec.cap)
     val join = parseStrokeJoin(strokeSpec.join)
-    val headLenPx = (strokePx * 4.2f).coerceIn(10f, 36f)
+    val headLenPx = deckHeadLengthPx(strokePx)
     val hasActiveHeads = heads != null && (heads.start != HeadStyle.None || heads.end != HeadStyle.None)
     if (pathTrim == null && !hasActiveHeads) {
         onShape?.invoke(source, strokePx)

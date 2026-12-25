@@ -244,7 +244,7 @@ Common layout/transform properties on `NodeSpec`:
 5. **`connector` (`ConnectorPayload`)**:
    - `from`, `to`: target node IDs on the same slide
    - `fromAnchor`, `toAnchor`: optional side, `"auto"` (default: the facing edges), `"top"`, `"bottom"`, `"left"`, `"right"` or `"center"`. Also read: `"start"` / `"end"` for left / right, and the older `"topCenter"`, `"bottomCenter"`, `"leftCenter"`, `"rightCenter"`.
-   - `style`: optional route, `"arrow"` (default), `"line"`, `"curvedArrow"`, `"orthogonal"` or `"treeEdge"`. Also read: the older `"straight"` (line), `"elbow"` (orthogonal) and `"curved"` (curvedArrow).
+   - `style`: optional route, `"arrow"` (default), `"line"`, `"curvedArrow"`, `"orthogonal"` or `"treeEdge"`. Also read: the older `"straight"` (line), `"elbow"` (orthogonal) and `"curved"` (curvedArrow). An orthogonal line between two equal sides, such as `"top"` and `"top"`, bends outside both elements.
    - Names are case-insensitive. Any other side or style is drawn as its default, and the deck lint reports it (`CONNECTOR_UNKNOWN_NAME`).
    - `stroke` (default: the `accent` colour, 4 px), `heads`, `gap`
 6. **`specimen` (`SpecimenPayload`)**:
