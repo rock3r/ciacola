@@ -26,7 +26,7 @@ import kotlinx.serialization.json.put
 
 /**
  * Switching a build's effect keeps what the new effect can use and drops only what it cannot (#486):
- * the step, start, delay, duration and curve always stay; the direction, delivery unit, stagger and
+ * the step, start, delay, duration and curve stay (but not the 0 ms of an instant effect); the direction, delivery unit, stagger and
  * `perBeat` stay while the new effect supports them.
  */
 class BuildEffectSwitchTest {
@@ -73,6 +73,19 @@ class BuildEffectSwitchTest {
         val back = assertIs<Build.Change>(BuildChangeEdits.withBuildAsChange(node, 0).builds.single())
         assertEquals(listOf<Any?>(1, "title", 50, 400, curve), listOf(back.beat, back.after, back.delayMs, back.durationMs, back.curve))
         assertEquals(JsonPrimitive(1.0), back.set["opacity"], "the new Change starts where the element is")
+    }
+
+    @Test
+    fun `an effect picked in place of an instant one gets its own duration`() {
+        val appear = Build.Enter(beat = 1, effect = "appear", durationMs = 0)
+        for (kind in BuildEffectEdits.Kind.entries) {
+            val target = decl(if (kind == BuildEffectEdits.Kind.Emphasis) "jiggle" else "dissolve")
+            assertEquals(target.defaultDurationMs, BuildEffectEdits.withEffect(appear, kind, target, text).durationMs, "$kind")
+        }
+        val kept = mapOf(appear.copy(durationMs = 300) to 300, Build.Enter(beat = 1, effect = "dissolve", durationMs = 0) to 0)
+        for ((build, durationMs) in kept) {
+            assertEquals(durationMs, BuildEffectEdits.withEffect(build, BuildEffectEdits.Kind.Enter, decl("fadeMove"), text).durationMs, "typed by the author")
+        }
     }
 
     @Test

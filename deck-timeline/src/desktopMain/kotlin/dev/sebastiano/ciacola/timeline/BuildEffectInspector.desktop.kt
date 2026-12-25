@@ -689,19 +689,23 @@ internal object BuildEffectEdits {
             else -> null
         }?.takeIf { keepsPieces }
         val perBeat = keepsPieces && (build as? Build.Enter)?.perBeat == true
+        // The 0 ms of an instant effect, such as Appear, is not a choice of the author: with it, no other effect shows.
+        val wasInstant = !sameEffect && build.durationMs == 0 &&
+            DocumentTimelineAxisEdits.effectOf(build)?.let { BuildEffectRegistry.Standard.find(it) }?.defaultDurationMs == 0
+        val durationMs = if (wasInstant) decl.defaultDurationMs else build.durationMs
         return when (kind) {
             Kind.Enter -> Build.Enter(
                 beat = build.beat, id = build.id, effect = decl.id, direction = direction, args = args, channels = channels,
                 by = by, stagger = stagger, perBeat = perBeat, after = build.after,
-                delayMs = build.delayMs, durationMs = build.durationMs, curve = build.curve,
+                delayMs = build.delayMs, durationMs = durationMs, curve = build.curve,
             )
             Kind.Exit -> Build.Exit(
                 beat = build.beat, id = build.id, effect = decl.id, direction = direction, args = args, channels = channels,
-                by = by, stagger = stagger, after = build.after, delayMs = build.delayMs, durationMs = build.durationMs, curve = build.curve,
+                by = by, stagger = stagger, after = build.after, delayMs = build.delayMs, durationMs = durationMs, curve = build.curve,
             )
             Kind.Emphasis -> Build.Emphasis(
                 beat = build.beat, id = build.id, effect = decl.id, direction = direction, args = args, channels = channels,
-                by = by, stagger = stagger, after = build.after, delayMs = build.delayMs, durationMs = build.durationMs, curve = build.curve,
+                by = by, stagger = stagger, after = build.after, delayMs = build.delayMs, durationMs = durationMs, curve = build.curve,
                 repeat = (build as? Build.Emphasis)?.repeat, autoReverse = (build as? Build.Emphasis)?.autoReverse ?: false,
             )
         }
