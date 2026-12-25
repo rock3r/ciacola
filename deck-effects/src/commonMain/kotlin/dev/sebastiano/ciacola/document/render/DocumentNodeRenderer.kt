@@ -35,6 +35,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
@@ -389,11 +390,9 @@ internal fun DocumentStackChildrenLayout(
 
         for (i in measurables.indices) {
             val desc = descriptors[i]
-            val resolvedNode = if (desc.hasBeatChangeBuild) {
-                evalHolders[i].evaluate().resolvedNode
-            } else {
-                desc.settledNode
-            }
+            val evaluated = if (desc.hasBeatChangeBuild) evalHolders[i].evaluate() else null
+            val resolvedNode = evaluated?.resolvedNode ?: desc.settledNode
+            val blend = evaluated?.placementBlend
             val frame = resolvedNode.frame
             val position = frame.explicitPosition
             val hasExplicitPos = position != null
@@ -405,6 +404,7 @@ internal fun DocumentStackChildrenLayout(
             val childMaxW = when {
                 wPx != null -> wPx
                 resolvedNode.isWidthlessTextBox -> Constraints.Infinity
+                blend != null -> blend.lerp { boxW - (it.frame.explicitPosition?.x ?: 0.0) }.roundToInt().coerceAtLeast(0)
                 hasExplicitPos -> (boxW - xPx).coerceAtLeast(0)
                 else -> boxW
             }
@@ -412,6 +412,7 @@ internal fun DocumentStackChildrenLayout(
                 hPx != null -> hPx
                 // A text box hugs its text: it is never cut to the space left in its parent.
                 resolvedNode.text?.isTextBox == true -> Constraints.Infinity
+                blend != null -> blend.lerp { boxH - (it.frame.explicitPosition?.y ?: 0.0) }.roundToInt().coerceAtLeast(0)
                 hasExplicitPos -> (boxH - yPx).coerceAtLeast(0)
                 else -> boxH
             }
@@ -424,16 +425,17 @@ internal fun DocumentStackChildrenLayout(
             val placeable = measurables[i].measure(childConstraints)
             placeables += placeable
 
-            if (hasExplicitPos) {
-                positions += (xPx to yPx)
-            } else {
-                val align = parseBoxAlignment(resolvedNode.align ?: defaultAlign)
-                val offset = align.align(
-                    size = androidx.compose.ui.unit.IntSize(placeable.width, placeable.height),
-                    space = androidx.compose.ui.unit.IntSize(boxW, boxH),
-                    layoutDirection = layoutDirection,
-                )
-                positions += (offset.x to offset.y)
+            val size = IntSize(placeable.width, placeable.height)
+            fun alignedPlace(node: NodeSpec): IntOffset =
+                parseBoxAlignment(node.align ?: defaultAlign).align(size, IntSize(boxW, boxH), layoutDirection)
+            positions += when {
+                blend != null -> {
+                    val x = blend.lerp { it.frame.explicitPosition?.x ?: alignedPlace(it).x.toDouble() }
+                    val y = blend.lerp { it.frame.explicitPosition?.y ?: alignedPlace(it).y.toDouble() }
+                    x.roundToInt() to y.roundToInt()
+                }
+                hasExplicitPos -> xPx to yPx
+                else -> alignedPlace(resolvedNode).let { it.x to it.y }
             }
         }
 

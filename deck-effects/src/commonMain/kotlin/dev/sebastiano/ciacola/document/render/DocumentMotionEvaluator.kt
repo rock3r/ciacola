@@ -77,6 +77,7 @@ data class EvaluatedNodeFrame(
     val specimenTrackProgress: (TrackHandle) -> Float,
     val shapeReferenceSize: Size? = null,
     val isOnStage: Boolean = true, // On stage by the timeline (see isNodeOnStage); opacity plays no part.
+    val placementBlend: PlacementBlend? = null,
 )
 
 /** Evaluated travelling state for a matched cross-slide `magicMove` node in the root overlay. */
@@ -220,6 +221,7 @@ object DocumentMotionEvaluator {
         var fromSpecParams = fromNode.specimen?.params.orEmpty()
         var toSpecParams: Map<String, JsonElement>? = if (toBeat != fromBeat) toNode.specimen?.params else null
         var shapeRefSize: Size? = null
+        var placementBlend: PlacementBlend? = null
         var lastCompletedBuildIdx: Int? = null
 
         if (!isRestingOnSlide && activeBuildBeat != null) {
@@ -242,6 +244,7 @@ object DocumentMotionEvaluator {
                             colorResolver = colorResolver,
                             interpolateFramePosition = true,
                         )
+                        placementBlend = PlacementBlend.between(fromNode, finalTarget, easedP)
                         shapeRefSize = resolveChangeShapeReferenceSize(
                             rawNode = rawNode,
                             fromNode = fromNode,
@@ -296,6 +299,7 @@ object DocumentMotionEvaluator {
                             // sampleSvgPathOffset(path, easedP) once so the node does not move by 2Δ!
                             interpolateFramePosition = !hasMotionPath,
                         )
+                        placementBlend = PlacementBlend.between(currentState, targetAfterThis, if (hasMotionPath) 0f else easedP)
                         shapeRefSize = resolveChangeShapeReferenceSize(
                             rawNode = rawNode,
                             fromNode = currentState,
@@ -520,6 +524,7 @@ object DocumentMotionEvaluator {
             specimenTrackProgress = specimenTrackProgress,
             shapeReferenceSize = shapeRefSize,
             isOnStage = onStage,
+            placementBlend = placementBlend,
         )
     }
 
