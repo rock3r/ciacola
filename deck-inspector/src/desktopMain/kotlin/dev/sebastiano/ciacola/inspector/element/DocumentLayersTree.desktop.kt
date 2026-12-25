@@ -394,7 +394,8 @@ internal fun DocumentLayersTree(
                         val index = roving.current
                         menuScope.launch {
                             listState.revealRow(index, rowPx, motion)
-                            rename.start(slideId, row.node.id)
+                            // The stage can move on while the row scrolls into view.
+                            if (controller.activeSlide()?.id == slideId) rename.start(slideId, row.node.id)
                         }
                     }
                     .shortcut(StudioActions.ShowContextMenu, enabled = rows.isNotEmpty() && !rename.isActive) {
@@ -553,7 +554,11 @@ private fun LayerTreeRow(
     // Derived per row, as the selection: a move of the ring recomposes the two rows it moves between.
     val ringed = remember(roving, index) { derivedStateOf { roving.hasFocus && roving.current == index } }
     // Derived per row, as the selection: starting or ending a rename recomposes only the renamed row.
-    val renaming = remember(actions.rename, row.id) { derivedStateOf { actions.rename.nodeId == row.id } }
+    // Another slide can have a layer with the same ID, and its row takes this one's place: the field
+    // closes, and saves, when the stage leaves the slide it was opened on.
+    val renaming = remember(actions.rename, controller, row.id) {
+        derivedStateOf { actions.rename.nodeId == row.id && actions.rename.slideId == controller.activeSlide()?.id }
+    }
     val typeLabel = row.typeLabel
     val rowInteraction = remember(row.id) { MutableInteractionSource() }
     val rowHovered by rowInteraction.collectIsHoveredAsState()

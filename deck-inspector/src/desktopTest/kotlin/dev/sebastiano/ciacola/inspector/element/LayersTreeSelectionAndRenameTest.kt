@@ -316,6 +316,71 @@ class LayersTreeSelectionAndRenameTest {
         assertEquals("footer", controller.selectedNodeId, "the selection stays on the clicked row")
     }
 
+    /** Opens the rename field on the first row, Title, and types [name] without saving it. */
+    private fun ComposeUiTest.typeNameOfTitle(name: String) {
+        list().requestFocus()
+        waitForIdle()
+        list().performKeyInput { withKeyDown(Key.ShiftLeft) { pressKey(Key.F6) } }
+        waitForIdle()
+        field().performTextReplacement(name)
+        waitForIdle()
+    }
+
+    private fun DocumentElementInspectorController.titleNames(): List<String?> =
+        store.document.slides.map { slide -> slide.nodes.firstOrNull { it.id == "title" }?.name }
+
+    /** Asserts that no rename is open or pending: the tree's own rename key opens the field again. */
+    private fun ComposeUiTest.assertRenameEnded() {
+        field().assertDoesNotExist()
+        list().requestFocus()
+        waitForIdle()
+        list().performKeyInput { withKeyDown(Key.ShiftLeft) { pressKey(Key.F6) } }
+        waitForIdle()
+        field().assertIsFocused()
+    }
+
+    @Test
+    fun `a slide change saves the typed name on its own slide and closes the field`() {
+        val first = SlideSpec(id = "s1", nodes = listOf(text("title", "Title")))
+        val sameId = SlideSpec(id = "s2", nodes = listOf(text("title", "Other title").copy(name = "Other")))
+        val noSuchId = SlideSpec(id = "s2", nodes = listOf(text("footer", "Footer")))
+        for ((other, otherName) in listOf(sameId to "Other", noSuchId to null)) runComposeUiTest {
+            val controller = show(groupDoc().copy(slides = listOf(first, other)))
+            typeNameOfTitle("Typed")
+            runOnIdle { controller.selectLocation("s2", 0) }
+            waitForIdle()
+            assertEquals(listOf("Typed", otherName), controller.titleNames(), "next to ${other.nodes.single().id}")
+            assertRenameEnded()
+        }
+    }
+
+    @Test
+    fun `a layer that goes while its name is typed takes the rename with it`() {
+        val without = groupDoc().let { doc -> doc.copy(slides = doc.slides.map { s -> s.copy(nodes = s.nodes.filter { it.id != "title" }) }) }
+        class Removal(val how: String, val remove: DeckDocumentStore.() -> Unit, val bringBack: DeckDocumentStore.() -> Unit)
+        val removals = listOf(
+            Removal("undo", { undo() }, { redo() }),
+            Removal("delete", { edit("Delete") { without } }, { undo() }),
+            Removal("a change of the file", { applyExternalChange(without) }, { applyExternalChange(groupDoc()) }),
+        )
+        for (removal in removals) runComposeUiTest {
+            val how = removal.how
+            val controller = show(without)
+            runOnIdle { controller.store.edit("Add") { groupDoc() } }
+            waitForIdle()
+            typeNameOfTitle("Typed")
+            runOnIdle { removal.remove(controller.store) }
+            waitForIdle()
+            assertEquals(without, controller.store.document, "$how leaves no trace of the typed name")
+
+            // The layer comes back: its field does not.
+            runOnIdle { removal.bringBack(controller.store) }
+            waitForIdle()
+            assertEquals(groupDoc(), controller.store.document, how)
+            assertRenameEnded()
+        }
+    }
+
     @Test
     fun `a multi-selection menu has no Rename`() = runComposeUiTest {
         val controller = show()
