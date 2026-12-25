@@ -505,6 +505,10 @@ internal fun RenderTravellingChildEntry(
                         surfaceProvider = if (hasAnySurface) ({ ev().resolvedNode.text?.surface }) else null,
                         verticalAlign = travellingVerticalAlign,
                         autofitHeight = settledNode.autofitFrameHeight,
+                        // Set when the source shrinks, so a morph from such a text is fitted too.
+                        autofitHeightProvider = remember(entry) {
+                            entry.fromNode.autofitFrameHeight?.let { { settledNode.autofitFrameHeight } }
+                        },
                     )
                     }
                 }

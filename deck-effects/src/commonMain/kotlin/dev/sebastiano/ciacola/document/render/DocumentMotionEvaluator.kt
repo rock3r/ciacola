@@ -26,12 +26,12 @@ import dev.sebastiano.ciacola.document.SegmentPlan
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SpecimenDeclaration
 import dev.sebastiano.ciacola.document.TextMorphSpec
-import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.ThemeMotionDefaults
 import dev.sebastiano.ciacola.document.TrackHandle
 import dev.sebastiano.ciacola.document.TrackKind
 import dev.sebastiano.ciacola.document.TrackPlan
 import dev.sebastiano.ciacola.document.TransitionSpec
+import dev.sebastiano.ciacola.document.autofitFrameHeight
 import dev.sebastiano.ciacola.effects.v2.BuildEffects
 import dev.sebastiano.ciacola.effects.v2.EffectArgs
 import dev.sebastiano.ciacola.effects.v2.EffectBuildKind
@@ -257,7 +257,7 @@ object DocumentMotionEvaluator {
                             specimenParamProgress = easedP
                             toSpecParams = finalTarget.specimen?.params
                         }
-                        textMorphState = buildChangeTextMorphState(rawNode, fromNode.text, finalTarget.text, lastChange, track, clock)
+                        textMorphState = buildChangeTextMorphState(rawNode, fromNode, finalTarget, lastChange, track, clock)
                         axesInFlight = fromNode.text?.axes != finalTarget.text?.axes
                     }
                 } else {
@@ -315,7 +315,7 @@ object DocumentMotionEvaluator {
                             toSpecParams = targetAfterThis.specimen?.params
                             specimenParamProgress = easedP
                         }
-                        textMorphState = buildChangeTextMorphState(rawNode, currentState.text, targetAfterThis.text, change, track, clock)
+                        textMorphState = buildChangeTextMorphState(rawNode, currentState, targetAfterThis, change, track, clock)
                         axesInFlight = currentState.text?.axes != targetAfterThis.text?.axes
                         val aligned = alignedPathRotation(change, easedP, currentState.rotation, targetAfterThis.rotation, hasMotionPath)
                         currentState = if (aligned != null) interpolated.copy(rotation = aligned) else interpolated
@@ -738,14 +738,18 @@ object DocumentMotionEvaluator {
             fromEndpointLayoutWidthPx == toEndpointLayoutWidthPx &&
             fromEndpointLayoutWidthPx < fromMaxW &&
             toEndpointLayoutWidthPx < toMaxW
+        var restIfSameFit: DocumentTextRenderState.Rest? = null
         if (!needsTextMorph(fromTxt, toTxt) && fromMinW == toMinW && fromSurfPad == toSurfPad && (fromMaxW == toMaxW || sameUnwrappedLayout)) {
             val charDelivery = isCharacterDeliveryNode(fromNode, transitionSpec) ||
                 isCharacterDeliveryNode(toNode, toSlideTransition, transitionSpec)
-            return DocumentTextRenderState.Rest(
+            val rest = DocumentTextRenderState.Rest(
                 payload = restPayloadAlongMove(fromTxt, toTxt, moveTrack, transitionSpec, clock, colorResolver),
                 characterDeliveryNode = charDelivery,
                 axesInFlight = fromTxt.axes != toTxt.axes,
             )
+            // Frames of different heights can shrink the same text to different sizes: morph those.
+            if (rest.axesInFlight || fromNode.autofitFrameHeight == toNode.autofitFrameHeight) return rest
+            restIfSameFit = rest
         }
 
         val moveCurve = moveTrack?.curve ?: transitionSpec.phases?.move?.curve ?: transitionSpec.curve ?: Curve.EaseInOut
@@ -773,33 +777,9 @@ object DocumentMotionEvaluator {
             toMaxWidthIsInner = toMaxIsInner,
             clockSegment = clock.segment.takeIf { clock.isActive },
             trackStartMs = startMs,
-        )
-    }
-
-    private fun buildChangeTextMorphState(
-        rawNode: NodeSpec,
-        fromTxt: TextPayload?,
-        toTxt: TextPayload?,
-        change: Build.Change,
-        track: TrackPlan,
-        clock: DeckClock,
-    ): DocumentTextRenderState.Morph? {
-        if (rawNode.kind != NodeKind.Text || fromTxt == null || toTxt == null || !needsTextMorph(fromTxt, toTxt)) return null
-        val morphSpec = change.morph ?: toTxt.morph ?: fromTxt.morph ?: TextMorphSpec()
-        val durMs = track.durationMs.coerceAtLeast(1)
-        val elapsedMs = (clock.t - track.startMs.toFloat()).coerceIn(0f, durMs.toFloat())
-        return DocumentTextRenderState.Morph(
-            from = fromTxt,
-            to = toTxt,
-            by = morphSpec.by,
-            pruneStopwords = morphSpec.pruneStopwords,
-            schedule = track.pieces,
-            totalDurationMs = durMs,
-            elapsedMs = elapsedMs,
-            moveCurve = (morphSpec.phases?.move?.curve ?: track.curve).toCurveV2(),
-            interpolateLayoutSize = true,
-            clockSegment = clock.segment.takeIf { clock.isActive },
-            trackStartMs = track.startMs,
+            fromFit = fromNode.textFitFrame(outerWidthPx(fromMaxW, if (fromMaxIsInner) fromSurfPad else 0)),
+            toFit = toNode.textFitFrame(outerWidthPx(toMaxW, if (toMaxIsInner) toSurfPad else 0)),
+            restIfSameFit = restIfSameFit,
         )
     }
 

@@ -332,6 +332,10 @@ internal fun DocumentTravellingOverlayNode(
                 modifier = overlayTransformMod,
                 verticalAlign = travellingVerticalAlign,
                 autofitHeight = pair.toNode.autofitFrameHeight,
+                // Set when either side shrinks, so a morph from such a text is fitted too.
+                autofitHeightProvider = remember(pair) {
+                    (pair.fromNode.autofitFrameHeight ?: pair.toNode.autofitFrameHeight)?.let { { pair.toNode.autofitFrameHeight } }
+                },
                 surfaceProvider = if (pair.fromNode.text?.surface != null || pair.toNode.text?.surface != null) {
                     { evalProvider().resolvedNode.text?.surface }
                 } else {
