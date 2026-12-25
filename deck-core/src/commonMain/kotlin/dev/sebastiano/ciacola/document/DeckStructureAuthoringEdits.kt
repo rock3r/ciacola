@@ -479,14 +479,15 @@ internal object DeckStructureAuthoringEdits {
             .first { it !in usedIds }
 
     /**
-     * The first free copy id for [sourceId], added to [usedIds]. It is none of [reservedIds], except that
-     * the source gets its own reserved id back when [keepReserved] is on.
+     * The first free copy id for [sourceId], added to [usedIds]. It is none of [reservedIds]. When
+     * [keepReserved] is on, the source gets its own id back while no other element has it.
      */
     private fun nextCopyNodeId(sourceId: String, usedIds: MutableSet<String>, reservedIds: Set<String>, keepReserved: Boolean): String {
+        if (keepReserved && usedIds.add(sourceId)) return sourceId
         val stripped = sourceId.replace(Regex("-copy(?:-\\d+)?$"), "")
         return generateSequence(1) { it + 1 }
             .map { if (it == 1) "$stripped-copy" else "$stripped-copy-$it" }
-            .first { (it !in reservedIds || (keepReserved && it == sourceId)) && usedIds.add(it) }
+            .first { it !in reservedIds && usedIds.add(it) }
     }
 
     private fun cloneNodeSubtree(
@@ -500,7 +501,9 @@ internal object DeckStructureAuthoringEdits {
             val newId = nextCopyNodeId(n.id, usedIds, reservedIds, keepReservedIds)
             idMap[n.id] = newId
             val clonedChildren = n.children.map(::clone)
-            return n.copy(id = newId, match = null).withChildren(clonedChildren)
+            // An element that comes back under its own id still pairs with the same elements on other slides.
+            val isSameElement = keepReservedIds && newId == n.id
+            return n.copy(id = newId, match = if (isSameElement) n.match else null).withChildren(clonedChildren)
         }
         return clone(node) to idMap
     }

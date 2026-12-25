@@ -72,6 +72,6 @@ class PasteAnimationLinksTest {
 
         val cut = controller(shape("title"))
         assertTrue(DocumentElementArrangeOps.cutSelectedNodes(cut, setOf("subtitle")))
-        assertEquals(mapOf<String, String?>("subtitle-copy" to "title"), cut.pasteOn("a"))
+        assertEquals(mapOf<String, String?>("subtitle" to "title"), cut.pasteOn("a"))
     }
 }
