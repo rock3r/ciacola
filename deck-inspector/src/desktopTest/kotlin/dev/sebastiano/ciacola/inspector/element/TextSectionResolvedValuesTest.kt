@@ -7,13 +7,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -34,6 +41,7 @@ import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.TextLayouts
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TextStyleOverride
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
@@ -64,7 +72,20 @@ class TextSectionResolvedValuesTest {
                 nodes = listOf(
                     text("themed", TextPayload(value = RichTextValue.Plain("Themed body"), style = "body", font = "JetBrains Mono")),
                     text("preset", TextPayload(value = RichTextValue.Plain("Preset subheading"), style = "subheading")),
-                    text("sized", TextPayload(value = RichTextValue.Plain("Own size"), style = "body", size = 50.0, align = "center", color = "accent")),
+                    text(
+                        "sized",
+                        TextPayload(
+                            value = RichTextValue.Plain("Own size"),
+                            style = "body",
+                            size = 50.0,
+                            align = "center",
+                            color = "accent",
+                            italic = true,
+                            verticalAlign = "bottom",
+                            autofit = true,
+                        ),
+                    ),
+                    text("boxed", TextPayload(value = RichTextValue.Plain("Text box"), style = "body", layout = TextLayouts.BOX)),
                 ),
             ),
         ),
@@ -191,6 +212,61 @@ class TextSectionResolvedValuesTest {
         onNodeWithTag("ciacola-doc-text-color-token-foreground", useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick)
         waitForIdle()
         store.assertPickedInOneStep(listOf("themed", "sized"), "foreground", listOf(null, "accent")) { it.color }
+    }
+
+    private fun ComposeUiTest.toggle(tag: String) =
+        onNode(isToggleable() and (hasTestTag(tag) or hasAnyAncestor(hasTestTag(tag))), useUnmergedTree = true)
+
+    /** The button of a segmented control whose label has [tag]. */
+    private fun ComposeUiTest.segment(tag: String) =
+        onNode(isSelectable() and hasAnyDescendant(hasTestTag(tag)), useUnmergedTree = true)
+
+    private fun ComposeUiTest.assertNoneSelected(vararg tags: String) {
+        for (tag in tags) segment(tag).assertIsNotSelected()
+    }
+
+    private fun ComposeUiTest.press(tag: String) {
+        // These rows are below the test window, where a pointer click does not reach.
+        segment(tag).performSemanticsAction(SemanticsActions.OnClick)
+        waitForIdle()
+    }
+
+    private val mixedState = SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.Indeterminate)
+
+    @Test
+    fun `an italic text next to an upright one is in between, and a click turns both italic`() = runComposeUiTest {
+        val store = showInspectorFor("sized", "themed")
+        toggle("ciacola-doc-text-italic").assert(mixedState)
+        toggle("ciacola-doc-text-italic").performSemanticsAction(SemanticsActions.OnClick)
+        waitForIdle()
+        store.assertPickedInOneStep(listOf("sized", "themed"), true, listOf(true, null)) { it.italic }
+    }
+
+    @Test
+    fun `a text box next to a text area selects no layout, and a pick reaches both`() = runComposeUiTest {
+        val store = showInspectorFor("boxed", "themed")
+        assertNoneSelected("ciacola-doc-text-layout-box", "ciacola-doc-text-layout-area")
+        press("ciacola-doc-text-layout-box")
+        store.assertPickedInOneStep(listOf("boxed", "themed"), true, listOf(true, false)) { it.isTextBox }
+    }
+
+    @Test
+    fun `different vertical alignments select none, and a pick reaches only the text areas`() = runComposeUiTest {
+        val store = showInspectorFor("boxed", "themed", "sized")
+        assertNoneSelected("ciacola-doc-text-vertical-top", "ciacola-doc-text-vertical-middle", "ciacola-doc-text-vertical-bottom")
+        press("ciacola-doc-text-vertical-middle")
+        assertNull(store.document.slides.single().nodes.first { it.id == "boxed" }.text?.verticalAlign, "a text box has no vertical alignment")
+        store.assertPickedInOneStep(listOf("themed", "sized"), "middle", listOf(null, "bottom")) { it.verticalAlign }
+    }
+
+    @Test
+    fun `text areas that differ in Shrink text to fit are in between, and a click turns it on for them only`() = runComposeUiTest {
+        val store = showInspectorFor("boxed", "sized", "themed")
+        toggle("ciacola-doc-text-autofit").assert(mixedState)
+        toggle("ciacola-doc-text-autofit").performSemanticsAction(SemanticsActions.OnClick)
+        waitForIdle()
+        assertNull(store.document.slides.single().nodes.first { it.id == "boxed" }.text?.autofit, "a text box does not shrink its text")
+        store.assertPickedInOneStep(listOf("sized", "themed"), true, listOf(true, null)) { it.autofit }
     }
 
     private fun DeckDocumentStore.lineHeights(vararg ids: String): Map<String, Double?> =

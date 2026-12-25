@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -17,7 +18,11 @@ import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.DeckThemeSpec
+import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TextStyleOverride
 import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
 import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorUi
@@ -151,6 +156,50 @@ class FontAxisControlsTest {
             .performSemanticsAction(SemanticsActions.OnClick)
         waitForIdle()
         assertFalse("wght" in nodeAxes(), "Reset removes the node's own coordinate")
+    }
+
+    @Test
+    fun `an axis with different values shows Mixed, and a drag reaches only the texts whose font has it`() = runComposeUiTest {
+        fun text(id: String, font: String, vararg axes: Pair<String, Double>) = NodeSpec(
+            id = id,
+            frame = FrameSpec(x = 100.0, y = 100.0, w = 800.0, h = 200.0),
+            text = TextPayload(value = RichTextValue.Plain(id), font = font, axes = mapOf(*axes)),
+        )
+        val doc = DeckDocument(
+            id = "mixed-axes",
+            defaultTheme = "dark",
+            themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark")),
+            slides = listOf(
+                SlideSpec(
+                    id = "s1",
+                    nodes = listOf(text("light", "Google Sans", "GRAD" to 10.0), text("heavy", "Google Sans", "GRAD" to 90.0), text("static", "Static Sans")),
+                ),
+            ),
+        )
+        val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
+        val c = DocumentElementInspectorController(store).apply { fontAxisCatalog = catalog }
+        c.selectLocation("s1", 0)
+        c.selectNodes(setOf("light", "heavy", "static"), primaryId = "light")
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(380.dp, 3000.dp)) { DocumentElementInspectorUi(controller = c, onCopyText = { true }) }
+            }
+        }
+        waitForIdle()
+        onNodeWithTag("ciacola-doc-text-axis-GRAD-value").assertTextEquals("Mixed")
+
+        onNodeWithTag("ciacola-doc-text-axis-GRAD-slider", useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(150f) }
+        waitForIdle()
+        runOnIdle { if (c.hasActiveTransaction) c.commitGesture() }
+        fun grades() = store.document.slides.single().nodes.map { it.text?.axes?.get("GRAD") }
+        val (light, heavy, static) = grades()
+        assertNotNull(light)
+        assertTrue(light in 140.0..160.0, "Expected GRAD near 150, got $light")
+        assertEquals(light, heavy, "the drag reaches every text whose font has the axis")
+        assertEquals(null, static, "a font without the axis gets no value")
+        runOnIdle { store.undo() }
+        assertEquals(listOf(10.0, 90.0, null), grades(), "one drag is one undo step")
     }
 
     private fun themeDoc(title: TextStyleOverride) = DeckDocument(
