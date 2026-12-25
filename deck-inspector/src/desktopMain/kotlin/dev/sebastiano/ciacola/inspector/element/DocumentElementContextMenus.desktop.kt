@@ -322,9 +322,10 @@ internal object DocumentElementAuthoringOps {
         val stepOffset = if (targetStagePoint == null) 24.0 * stepMultiplier else 0.0
         val stagePt = targetStagePoint?.let { it.x.toDouble() to it.y.toDouble() }
         var createdIds: List<String> = emptyList()
+        var noticeText: String? = null
         val reservedIds = reservedIds(controller, slide.id)
-        val count = clipboard.nodes.count { it.id !in clipboard.markIds }
-        val label = if (count == 1) "Paste element" else "Paste $count elements"
+        val copied = clipboard.nodes.filter { it.id !in clipboard.markIds }
+        val label = if (copied.size == 1) "Paste element" else "Paste ${copied.size} elements"
         val ok = controller.applyMutation(label, useActiveGesture = false) { doc ->
             val (updated, ids) = DeckStructureEdits.insertCopiedNodes(
                 document = doc,
@@ -342,6 +343,7 @@ internal object DocumentElementAuthoringOps {
                 markIds = clipboard.markIds,
             )
             createdIds = ids
+            noticeText = pasteNoticeText(copied, updated.slides.first { it.id == slide.id }.nodes.filter { it.id in ids })
             updated
         }
         if (ok && createdIds.isNotEmpty()) {
@@ -352,6 +354,9 @@ internal object DocumentElementAuthoringOps {
             }
             controller.selectNodes(createdIds.toSet(), primaryId = createdIds.first())
         }
+        // An edit that the store refused is explained elsewhere.
+        controller.pasteNotice = noticeText?.takeIf { ok || createdIds.isEmpty() }
+            ?.let { PasteNotice(it, slide.id, controller.selectedNodeIds, controller.store.revision) }
         return ok && createdIds.isNotEmpty()
     }
 

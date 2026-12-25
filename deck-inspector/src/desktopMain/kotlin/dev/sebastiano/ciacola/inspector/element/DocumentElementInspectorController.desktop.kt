@@ -182,6 +182,9 @@ class DocumentElementInspectorController(
     var remapNotices: List<ManualDelayRemapNotice> by mutableStateOf(emptyList())
         internal set
 
+    /** What the last paste left out, or `null`. The stage shows it ([StagePasteNotice]). */
+    internal var pasteNotice: PasteNotice? by mutableStateOf(null)
+
     private var activeTx: EditTransaction? = null
     private var gestureStartDocument: DeckDocument? = null
     /** The open live text edit: its owner and its remap notices (published on commit), or `null`. */
