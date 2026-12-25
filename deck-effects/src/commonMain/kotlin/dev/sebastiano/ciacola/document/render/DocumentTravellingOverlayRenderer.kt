@@ -92,11 +92,12 @@ internal fun DocumentMagicMoveOverlayLayer(
     lookaheadStore: CrossSlideLookaheadGeometryStore?,
     overlayAnchorRegistry: StageAnchorRegistry?,
 ) {
-    val colorResolverA = remember(activeThemeSpec, theme, fromSlide.palette, doc.palettes) {
+    val colorResolverA = remember(activeThemeSpec, theme, fromSlide.palette, doc.palettes, fontResolverHandle) {
         DocumentColorResolver(
             themeSpec = activeThemeSpec,
             baseTheme = theme,
             slidePaletteSpec = fromSlide.palette?.let { doc.palettes[it] },
+            fontResolverHandle = fontResolverHandle,
         )
     }
     val slidePaletteA = remember(fromSlide.palette, doc.palettes, colorResolverA) {
@@ -105,13 +106,13 @@ internal fun DocumentMagicMoveOverlayLayer(
     val solidBgA = remember(fromSlide.background, colorResolverA) {
         resolveEffectiveSolidBackground(fromSlide, colorResolverA)
     }
-    val colorResolverB = remember(activeThemeSpec, theme, toSlide.palette, doc.palettes, colorResolverA) {
+    val colorResolverB = remember(activeThemeSpec, theme, toSlide.palette, doc.palettes, colorResolverA, fontResolverHandle) {
         val paletteB = toSlide.palette?.let { doc.palettes[it] }
         DocumentColorResolver(
             themeSpec = activeThemeSpec,
             baseTheme = theme,
             slidePaletteSpec = paletteB,
-            blendGradientStops = paletteB != colorResolverA.slidePaletteSpec,
+            fontResolverHandle = fontResolverHandle,
         )
     }
     val coloredPairs = remember(matchedPairs, colorResolverA, colorResolverB) {

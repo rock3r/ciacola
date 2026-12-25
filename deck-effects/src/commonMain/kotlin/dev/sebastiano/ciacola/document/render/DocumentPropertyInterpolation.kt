@@ -158,7 +158,12 @@ internal fun interpolateDocumentNodeProperties(
     val toCode = to.code
     val code = if (fromCode != null && toCode != null) {
         val base = if (clampedT >= 0.5f) toCode else fromCode
-        base.copy(surface = interpolateSurface(fromCode.surface, toCode.surface, clampedT, colorResolver))
+        if (fromCode.surface == null || toCode.surface == null) {
+            // Code without a surface draws the default card, which only the renderer knows.
+            base
+        } else {
+            base.copy(surface = interpolateSurface(fromCode.surface, toCode.surface, clampedT, colorResolver))
+        }
     } else {
         if (clampedT >= 0.5f) toCode else fromCode
     }
@@ -193,7 +198,12 @@ internal fun interpolateDocumentNodeProperties(
             thickness = lerpWithDefault(fromLoupe.thickness, toLoupe.thickness, LOUPE_DEFAULT_THICKNESS, td),
             ior = lerpWithDefault(fromLoupe.ior, toLoupe.ior, LOUPE_DEFAULT_IOR, td),
             dispersion = lerpWithDefault(fromLoupe.dispersion, toLoupe.dispersion, LOUPE_DEFAULT_DISPERSION, td),
-            lensFill = interpolateFill(fromLoupe.lensFill, toLoupe.lensFill, clampedT, colorResolver),
+            // A lens without a solid fill shows the slide's background, so there is no colour to blend.
+            lensFill = if (fromLoupe.lensFill is Fill.Solid && toLoupe.lensFill is Fill.Solid) {
+                interpolateFill(fromLoupe.lensFill, toLoupe.lensFill, clampedT, colorResolver)
+            } else {
+                base.lensFill
+            },
         )
     } else {
         if (clampedT >= 0.5f) toLoupe else fromLoupe
@@ -498,33 +508,59 @@ private fun interpolateSurface(
     )
 }
 
+/**
+ * The fill between [a] and [b]. A fill that only one side has fades in or out. A solid colour blends
+ * with a gradient as a gradient of that one colour. An image, and gradients of another shape, switch
+ * at the midpoint.
+ */
 private fun interpolateFill(
     a: Fill?,
     b: Fill?,
     t: Float,
     colorResolver: DocumentColorResolver,
 ): Fill? {
-    if (a is Fill.Solid && b is Fill.Solid) {
-        val ca = colorResolver.resolveOrNull(a.color)
-        val cb = colorResolver.resolveOrNull(b.color)
-        if (ca != null && cb != null) {
-            return Fill.Solid(colorToHexArgb(lerpColor(ca, cb, t)))
-        }
+    val from = a ?: b?.recolored { transparent(it, colorResolver) }
+    val to = b ?: a?.recolored { transparent(it, colorResolver) }
+    val blended = when {
+        from is Fill.Solid && to is Fill.Solid ->
+            blendColors(from.color, to.color, t, colorResolver)?.let { Fill.Solid(it) }
+        from is Fill.Gradient && to is Fill.Gradient ->
+            blendGradients(from.gradient, to.gradient, t, colorResolver)?.let { Fill.Gradient(it) }
+        from is Fill.Solid && to is Fill.Gradient ->
+            blendGradients(to.gradient.recolored { from.color }, to.gradient, t, colorResolver)?.let { Fill.Gradient(it) }
+        from is Fill.Gradient && to is Fill.Solid ->
+            blendGradients(from.gradient, from.gradient.recolored { to.color }, t, colorResolver)?.let { Fill.Gradient(it) }
+        else -> null
     }
-    if (colorResolver.blendGradientStops && a is Fill.Gradient && b is Fill.Gradient) {
-        blendGradients(a.gradient, b.gradient, t, colorResolver)?.let { return Fill.Gradient(it) }
-    }
-    return if (t >= 0.5f) b else a
+    return blended ?: if (t >= 0.5f) b else a
+}
+
+private fun Fill.recolored(color: (String) -> String): Fill = when (this) {
+    is Fill.Solid -> Fill.Solid(color(this.color))
+    is Fill.Gradient -> Fill.Gradient(gradient.recolored(color))
+    is Fill.Image -> this
+}
+
+private fun GradientSpec.recolored(color: (String) -> String): GradientSpec =
+    copy(stops = stops.map { it.copy(color = color(it.color)) })
+
+/** [spec] with no opacity; a colour that does not resolve stays as it is. */
+private fun transparent(spec: String, colorResolver: DocumentColorResolver): String =
+    colorResolver.resolveOrNull(spec)?.let { colorToHexArgb(it.copy(alpha = 0f)) } ?: spec
+
+/** The colour between [a] and [b], or `null` when one of them does not resolve. */
+private fun blendColors(a: String, b: String, t: Float, colorResolver: DocumentColorResolver): String? {
+    val ca = colorResolver.resolveOrNull(a) ?: return null
+    val cb = colorResolver.resolveOrNull(b) ?: return null
+    return colorToHexArgb(lerpColor(ca, cb, t))
 }
 
 /** Two gradients that differ only in their stop colours, blended. `null` when anything else differs. */
 private fun blendGradients(a: GradientSpec, b: GradientSpec, t: Float, colorResolver: DocumentColorResolver): GradientSpec? {
     if (a.stops.size != b.stops.size || a.copy(stops = b.stops) != b) return null
     val stops = a.stops.zip(b.stops) { from, to ->
-        val ca = colorResolver.resolveOrNull(from.color)
-        val cb = colorResolver.resolveOrNull(to.color)
-        if (from.at != to.at || ca == null || cb == null) return null
-        to.copy(color = colorToHexArgb(lerpColor(ca, cb, t)))
+        if (from.at != to.at) return null
+        to.copy(color = blendColors(from.color, to.color, t, colorResolver) ?: return null)
     }
     return b.copy(stops = stops)
 }
@@ -535,15 +571,14 @@ private fun interpolateStroke(
     t: Float,
     colorResolver: DocumentColorResolver,
 ): StrokeSpec? {
-    if (a == null && b == null) return null
-    if (a != null && b != null) {
-        val col = interpolateColorString(a.color, b.color, t, colorResolver) ?: b.color
-        return (if (t >= 0.5f) b else a).copy(
-            color = col,
-            width = lerpDouble(a.width, b.width, t.toDouble()),
-        )
-    }
-    return if (t >= 0.5f) b else a
+    // A stroke that only one side has fades in or out at its own width.
+    val from = a ?: b?.let { it.copy(color = transparent(it.color, colorResolver)) } ?: return null
+    val to = b ?: from.copy(color = transparent(from.color, colorResolver))
+    val col = interpolateColorString(from.color, to.color, t, colorResolver) ?: to.color
+    return (if (t >= 0.5f) to else from).copy(
+        color = col,
+        width = lerpDouble(from.width, to.width, t.toDouble()),
+    )
 }
 
 private fun interpolateColorString(
