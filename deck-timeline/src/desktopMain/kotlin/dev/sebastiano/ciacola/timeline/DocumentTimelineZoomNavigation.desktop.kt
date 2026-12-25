@@ -18,6 +18,7 @@ import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.document.ZoomNavigation
 import dev.sebastiano.ciacola.ui.InspectorRow
+import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.CheckboxRow
 import org.jetbrains.jewel.ui.component.Text
@@ -237,6 +238,7 @@ internal fun ZoomTransitionControls(
     InspectorRow("Through", labelStyle = studioLabelStyle()) {
         InspectorMenuComboBox(
             labelContent = { Text(transition.via?.let(TimelineDisplayNames::humanizeId) ?: "Choose a zoom node", style = studioLabelStyle()) },
+            enabled = LocalInspectorEnabled.current,
             modifier = Modifier.weight(1f).studioActivatableControl().testTag("ciacola-transition-zoom-via"),
             content = {
                 for (node in nodes) {
@@ -258,7 +260,8 @@ internal fun ZoomTransitionControls(
         CheckboxRow(
             text = "Return to hub after this section",
             checked = ZoomNavigationEdits.returnsToHub(doc, fromSlideId),
-            onCheckedChange = { on -> if (!controller.store.isReadOnly) controller.setReturnToHub(fromSlideId, on) },
+            onCheckedChange = { on -> controller.setReturnToHub(fromSlideId, on) },
+            enabled = LocalInspectorEnabled.current,
             textStyle = studioLabelStyle(),
             modifier = Modifier.testTag("ciacola-transition-zoom-return"),
         )

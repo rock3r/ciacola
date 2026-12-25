@@ -68,6 +68,7 @@ import dev.sebastiano.ciacola.document.Timing
 import dev.sebastiano.ciacola.ui.InspectorFieldGridDefaults
 import dev.sebastiano.ciacola.ui.InspectorRowDefaults
 import dev.sebastiano.ciacola.ui.InspectorNumberField
+import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.MeasuredMaxWidth
 import dev.sebastiano.ciacola.ui.measureMaxWidth
 import kotlin.math.max
@@ -685,6 +686,7 @@ private fun PhaseTimingGrid(
                 )
                 InspectorMenuComboBox(
                     labelContent = { CurveComboLabel(curveShortLabel(timing.curve)) },
+                    enabled = LocalInspectorEnabled.current,
                     modifier = Modifier.weight(1f).testTag("ciacola-$tagPrefix-phase-$key-curve"),
                     content = {
                         curvePresetItems(timing.curve) { curve ->
