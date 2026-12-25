@@ -38,7 +38,8 @@ class BuildStartEditsTest {
     fun `reads each build's start`() {
         val slide = deck().slide()
         assertEquals(
-            listOf(BuildStart.OnClick, BuildStart.AfterPrevious, BuildStart.WithPrevious, BuildStart.OnClick, BuildStart.OnClick),
+            // c starts with the step while b, the one before it, waits for a: no start describes that.
+            listOf(BuildStart.OnClick, BuildStart.AfterPrevious, null, BuildStart.OnClick, BuildStart.OnClick),
             listOf("a", "b", "c", "d", "e").map { BuildStartEdits.startOf(slide, it, 0) },
         )
     }
@@ -441,5 +442,178 @@ class BuildStartEditsTest {
         }.slide()
         assertEquals(BuildStart.AfterPrevious, BuildStartEdits.startOf(auto, "c", 0))
         assertEquals(setOf(BuildStart.OnClick, BuildStart.AfterPrevious), BuildStartEdits.available(auto, "c", 0))
+    }
+
+    private fun DeckDocument.start(nodeId: String, index: Int = 0) = BuildStartEdits.startOf(slide(), nodeId, index)
+    private fun DeckDocument.withPrevious(nodeId: String) = BuildStartEdits.setStart(this, "s", nodeId, 0, BuildStart.WithPrevious)
+    private fun DeckDocument.afterPrevious(nodeId: String) = BuildStartEdits.setStart(this, "s", nodeId, 0, BuildStart.AfterPrevious)
+    private fun DeckDocument.onClick(nodeId: String) = BuildStartEdits.setStart(this, "s", nodeId, 0, BuildStart.OnClick)
+    private fun DeckDocument.afters(vararg ids: String) = ids.map { build(it).after }
+
+    @Test
+    fun `with previous starts with a build that waits, and only its own delay counts from there`() {
+        val before = deck(
+            text("a", enter(1)),
+            text("b", enter(1, after = "a").copy(delayMs = 70)),
+            text("c", enter(2).copy(delayMs = 30)),
+        )
+        val doc = before.withPrevious("c")
+        assertEquals(listOf(1, 1, 1), doc.beats("a", "b", "c"))
+        assertEquals("a", doc.build("c").after)
+        assertEquals(listOf(270, 230), listOf("b", "c").map { startMs(doc, 1, it) })
+        assertEquals(BuildStart.WithPrevious, doc.start("c"))
+        assertEquals(BuildStart.AfterPrevious, doc.start("b"))
+        assertEquals(emptyList(), afterIssues(doc))
+    }
+
+    @Test
+    fun `several in a row start with the same build, and the next one after them`() {
+        val ids = listOf("a", "b", "c", "d", "e")
+        val doc = deck(*ids.map { text(it, enter(1)) }.toTypedArray()).afterPrevious("b").withPrevious("c").withPrevious("d").afterPrevious("e")
+        assertEquals(listOf(null, "a", "a", "a", "d"), doc.afters("a", "b", "c", "d", "e"))
+        assertEquals(listOf(0, 200, 200, 200, 400), ids.map { startMs(doc, 1, it) })
+        assertEquals(
+            listOf(BuildStart.OnClick, BuildStart.AfterPrevious, BuildStart.WithPrevious, BuildStart.WithPrevious, BuildStart.AfterPrevious),
+            ids.map { doc.start(it) },
+        )
+    }
+
+    @Test
+    fun `with previous starts with the second build of an element, which waits without an after`() {
+        val doc = deck(text("a", enter(1), Build.Emphasis(beat = 1, effect = "pulse", durationMs = 300)), text("c", enter(2))).withPrevious("c")
+        assertEquals("b1", doc.build("a").id, "the name of a alone means its pulse")
+        assertEquals("a#b1", doc.build("c").after)
+        assertEquals(200, startMs(doc, 1, "c"))
+        assertEquals(BuildStart.WithPrevious, doc.start("c"))
+    }
+
+    @Test
+    fun `with previous takes the longer wait of a build that waits for two`() {
+        val pulse = Build.Emphasis(beat = 1, effect = "pulse", durationMs = 200, after = "x")
+        val doc = deck(text("x", enter(1).copy(durationMs = 500)), text("y", enter(1), pulse), text("z", enter(2))).withPrevious("z")
+        assertEquals("x", doc.build("z").after)
+        assertEquals(500, startMs(doc, 1, "z"))
+        assertEquals(BuildStart.WithPrevious, doc.start("z"))
+    }
+
+    @Test
+    fun `sharing only the shorter of two waits is not with previous`() {
+        // y's pulse waits for y's entrance (200 ms) and for x (500 ms). z waits for y's entrance only.
+        val entrance = enter(1).copy(id = "in")
+        val pulse = Build.Emphasis(beat = 1, effect = "pulse", durationMs = 200, after = "x")
+        val doc = deck(
+            text("x", enter(1).copy(durationMs = 500)),
+            text("y", entrance, pulse),
+            text("z", enter(1, after = "y#in")),
+        )
+        assertEquals(200, startMs(doc, 1, "z"))
+        assertEquals(BuildStart.AfterPrevious, doc.start("z"))
+
+        val with = doc.withPrevious("z")
+        assertEquals("x", with.build("z").after)
+        assertEquals(500, startMs(with, 1, "z"))
+        assertEquals(BuildStart.WithPrevious, with.start("z"))
+    }
+
+    @Test
+    fun `the lengths of the theme decide which of two waits counts`() {
+        val move = Build.Change(beat = 1, set = kotlinx.serialization.json.buildJsonObject { put("opacity", kotlinx.serialization.json.JsonPrimitive(0.5)) })
+        val pulse = Build.Emphasis(beat = 1, effect = "pulse", durationMs = 200, after = "x")
+        val doc = deck(text("x", move), text("y", enter(1).copy(durationMs = 2_000), pulse), text("z", enter(2))).copy(
+            defaultTheme = "slow",
+            themes = mapOf("slow" to DeckThemeSpec(preset = "stageDark", motion = ThemeMotionDefaults(durationMs = 3_000))),
+        ).withPrevious("z")
+        assertEquals("x", doc.build("z").after)
+        assertEquals(3_000, startMs(doc, 1, "z"))
+        assertEquals(BuildStart.WithPrevious, BuildStartEdits.startOf(doc.slide(), "z", 0, doc))
+    }
+
+    @Test
+    fun `a stored build without a wait behind one that waits keeps its timing until a start is chosen`() {
+        val old = deck()
+        assertEquals(0, startMs(old, 1, "c"))
+        assertNull(old.start("c"))
+        assertEquals(true, BuildStartEdits.startsApart(old.slide(), "c", 0))
+        assertEquals(listOf(false, false), listOf("a", "b").map { BuildStartEdits.startsApart(old.slide(), it, 0) })
+        assertEquals(BuildStart.entries.toSet() - BuildStart.WithSlide, BuildStartEdits.available(old.slide(), "c", 0))
+
+        val with = old.withPrevious("c")
+        assertEquals("a", with.build("c").after)
+        assertEquals(200, startMs(with, 1, "c"))
+        assertEquals(BuildStart.WithPrevious, with.start("c"))
+        assertEquals("b", old.afterPrevious("c").build("c").after)
+        assertEquals(BuildStart.OnClick, old.onClick("c").start("c"))
+    }
+
+    @Test
+    fun `a wait for a build further back reads after previous`() {
+        val doc = deck(text("a", enter(1)), text("b", enter(1)), text("c", enter(1, after = "a")))
+        assertEquals(BuildStart.WithPrevious, doc.start("b"))
+        assertEquals(BuildStart.AfterPrevious, doc.start("c"))
+    }
+
+    @Test
+    fun `builds that start on the click of a merged step get the new wait of its first one`() {
+        val before = deck(text("a", enter(1)), text("b", enter(1, after = "a")), text("c", enter(2)), text("d", enter(2)), text("e", enter(3)))
+        val with = before.withPrevious("c")
+        assertEquals(listOf("a", "a"), with.afters("c", "d"))
+        assertEquals(listOf(200, 200), listOf("c", "d").map { startMs(with, 1, it) })
+        assertEquals(BuildStart.WithPrevious, with.start("d"))
+        assertEquals(2, with.build("e").beat)
+
+        val after = before.afterPrevious("c")
+        assertEquals(listOf("b", "b"), after.afters("c", "d"))
+        assertEquals(listOf(400, 400), listOf("c", "d").map { startMs(after, 1, it) })
+        assertEquals(BuildStart.WithPrevious, after.start("d"))
+    }
+
+    @Test
+    fun `builds that start with another one go along when its start changes`() {
+        val waiting = deck(text("a", enter(1)), text("b", enter(1, after = "a")), text("c", enter(1, after = "a")), text("d", enter(1, after = "c")))
+        val with = waiting.withPrevious("b")
+        assertEquals(listOf(null, null, "c"), with.afters("b", "c", "d"))
+        assertEquals(BuildStart.WithPrevious, with.start("c"))
+        assertEquals(waiting, with.afterPrevious("b"), "and back")
+
+        val split = waiting.onClick("b")
+        assertEquals(listOf(1, 2, 2, 2), split.beats("a", "b", "c", "d"))
+        assertEquals(listOf(null, null, "c"), split.afters("b", "c", "d"))
+        assertEquals(listOf(0, 0), listOf("b", "c").map { startMs(split, 2, it) })
+        assertEquals(listOf(BuildStart.OnClick, BuildStart.WithPrevious), listOf("b", "c").map { split.start(it) })
+    }
+
+    @Test
+    fun `with previous after on click gives the same slide again`() {
+        val with = deck(text("a", enter(1)), text("b", enter(1, after = "a")), text("c", enter(1, after = "a")))
+        val split = with.onClick("c")
+        assertEquals(BuildStart.OnClick, split.start("c"))
+        assertNull(split.build("c").after)
+        assertEquals(with.slide().nodes, split.withPrevious("c").slide().nodes)
+    }
+
+    @Test
+    fun `both keep playing together when the build they wait for is deleted`() {
+        val doc = deck(text("z", enter(1)), text("a", enter(1, after = "z")), text("b", enter(1, after = "a")), text("c", enter(2))).withPrevious("c")
+        val deleted = DeckStructureEdits.deleteBuild(doc, "s", "a", 0)
+        assertEquals(listOf("z", "z"), deleted.afters("b", "c"))
+        assertEquals(BuildStart.WithPrevious, deleted.start("c"))
+    }
+
+    @Test
+    fun `with previous puts a hand-set start out of use, and on click drops it`() {
+        val with = deck().withManualDelays("c" to 90).withPrevious("c")
+        assertEquals(200, startMs(with, 1, "c"))
+        val split = with.onClick("c")
+        assertEquals(0, startMs(split, 2, "c"))
+        assertEquals(true, split.slide().beats.all { it.stagger?.manual.isNullOrEmpty() })
+    }
+
+    @Test
+    fun `with previous on a node that is earlier on the slide shares the wait, and the node order names the first`() {
+        val doc = deck(text("back", enter(2)), text("a", enter(1)), text("front", enter(1, after = "a"))).withPrevious("back")
+        assertEquals("a", doc.build("back").after)
+        assertEquals(startMs(doc, 1, "front"), startMs(doc, 1, "back"))
+        assertEquals(BuildStart.AfterPrevious, doc.start("back"))
+        assertEquals(BuildStart.WithPrevious, doc.start("front"))
     }
 }

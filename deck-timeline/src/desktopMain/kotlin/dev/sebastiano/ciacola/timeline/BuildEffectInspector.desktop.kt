@@ -403,6 +403,7 @@ private fun <T> ChoiceRow(
     controlTag: String,
     isAvailable: (T) -> Boolean = { true },
     icon: (T) -> IconKey? = { null },
+    placeholder: String = "Default",
     onSelect: (T) -> Unit,
 ) {
     InspectorChoiceControl(
@@ -416,6 +417,7 @@ private fun <T> ChoiceRow(
         description = description,
         tag = tag,
         isAvailable = isAvailable,
+        placeholder = placeholder,
         textStyle = studioLabelStyle(),
         segmentedButtonStyle = rememberCompactSegmentedStyle(),
         icon = icon,
@@ -426,8 +428,9 @@ private const val MAX_SEGMENTS = 4
 
 /**
  * `Start`: On click, With previous or After previous ([BuildStartEdits]). The first build of step 0
- * shows "With slide", disabled. A change can move the build to another step, so the selection
- * follows it there.
+ * shows "With slide", disabled. A build that starts with its step while the one before it waits has
+ * none of these starts ([BuildStartEdits.startsApart]): nothing is selected, so each can be picked.
+ * A change can move the build to another step, so the selection follows it there.
  */
 @Composable
 private fun BuildStartRow(controller: DocumentTimelineController, ref: DocumentTimelineTrackRef.SlideBuildTrack) {
@@ -454,6 +457,7 @@ private fun BuildStartRow(controller: DocumentTimelineController, ref: DocumentT
                 tag = { "ciacola-track-start-${it.name.lowercase()}" },
                 controlTag = "ciacola-track-start",
                 isAvailable = { it in available },
+                placeholder = "",
             ) { start ->
                 controller.onBeforeBuildStepEdit?.invoke()
                 val (_, index) = BuildStartEdits.setStartLocating(controller.store.document, ref.slideId, ref.nodeId, ref.buildIndex, start)
@@ -468,14 +472,16 @@ private fun BuildStartRow(controller: DocumentTimelineController, ref: DocumentT
     }
 }
 
-/** What the Start row shows: the build's start, the starts it can take, and an auto-advance wait. */
-private data class BuildStartFacts(val current: BuildStart, val available: Set<BuildStart>, val autoWaitMs: Int?)
+/** What the Start row shows: the build's start (`null` selects none), the starts it can take, and an auto-advance wait. */
+private data class BuildStartFacts(val current: BuildStart?, val available: Set<BuildStart>, val autoWaitMs: Int?)
 
 private fun buildStartFacts(controller: DocumentTimelineController, ref: DocumentTimelineTrackRef.SlideBuildTrack): BuildStartFacts? {
-    val slide = controller.store.document.slides.firstOrNull { it.id == ref.slideId } ?: return null
-    val current = BuildStartEdits.startOf(slide, ref.nodeId, ref.buildIndex) ?: return null
-    val available = BuildStartEdits.available(slide, ref.nodeId, ref.buildIndex)
-    val build = DocumentTimelineMutationSupport.findNodeOnSlide(controller.store.document, ref.slideId, ref.nodeId)?.builds?.getOrNull(ref.buildIndex)
+    val document = controller.store.document
+    val slide = document.slides.firstOrNull { it.id == ref.slideId } ?: return null
+    val current = BuildStartEdits.startOf(slide, ref.nodeId, ref.buildIndex, document)
+    if (current == null && !BuildStartEdits.startsApart(slide, ref.nodeId, ref.buildIndex)) return null
+    val available = BuildStartEdits.available(slide, ref.nodeId, ref.buildIndex, document)
+    val build = DocumentTimelineMutationSupport.findNodeOnSlide(document, ref.slideId, ref.nodeId)?.builds?.getOrNull(ref.buildIndex)
     val autoWaitMs = BuildStartEdits.autoAdvanceWaitMs(slide, ref.nodeId, ref.buildIndex, inheritedOffsetMs(controller.liveRefOf(ref), build))
     return BuildStartFacts(current, available, autoWaitMs)
 }

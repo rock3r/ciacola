@@ -9,6 +9,9 @@ package dev.sebastiano.ciacola.document
  */
 internal class BuildWaits(private val document: DeckDocument, private val slideId: String) {
 
+    /** The waits on [slide] alone. Without the deck's theme, [lastEnding] and [waitsLike] can not compare every length. */
+    constructor(slide: SlideSpec) : this(DeckDocument(id = slide.id, slides = listOf(slide)), slide.id)
+
     /** Build [index] of the element [nodeId]. */
     data class Place(val nodeId: String, val index: Int)
 
@@ -39,6 +42,60 @@ internal class BuildWaits(private val document: DeckDocument, private val slideI
         return Place(nodeId, index)
     }
 
+    /** The build before [place] in its own element that plays on the same step: [place] starts after it. */
+    private fun previousInElement(place: Place): Place? {
+        val beat = buildAt(place).beat
+        val index = nodes.getValue(place.nodeId).builds.subList(0, place.index).indexOfLast { it.playsOn(beat) }
+        return if (index >= 0) Place(place.nodeId, index) else null
+    }
+
+    /**
+     * What the build at [place] waits for on its step: the build that its `after` names, and the one before it
+     * in its own element. When one of the two waits for the other, only the later one counts, so there are two
+     * only when neither leads to the other. Empty for a build that starts with its step.
+     */
+    fun waits(place: Place): List<Wait> {
+        val build = buildAt(place)
+        if (!build.playsOn(build.beat)) return emptyList()
+        val named = target(place)?.let { Wait(it, build.after) }
+        val previous = previousInElement(place)?.takeIf { it != named?.place }?.let { Wait(it, null) }
+        return when {
+            named == null || previous == null -> listOfNotNull(named ?: previous)
+            waitsFor(named.place, previous.place) -> listOf(named)
+            waitsFor(previous.place, named.place) -> listOf(previous)
+            else -> listOf(named, previous)
+        }
+    }
+
+    /**
+     * Whether the build at [place] waits for the same as the one at [other]: both for nothing, or [place] only
+     * for what [other] waits for too. An `after` names one build, so when [other] waits for two, the one that
+     * ends last is enough: that one decides when [other] starts.
+     */
+    fun waitsLike(place: Place, other: Place): Boolean {
+        val own = waits(place).map { it.place }
+        val others = waits(other).map { it.place }
+        if (own.isEmpty() || others.isEmpty()) return own.isEmpty() && others.isEmpty()
+        return others.containsAll(own) && (own.size == others.size || own.maxOf(::endMs) == others.maxOf(::endMs))
+    }
+
+    /** The one of [waits] that ends last, or `null` when there is none. */
+    fun lastEnding(waits: List<Wait>): Wait? = if (waits.size <= 1) waits.firstOrNull() else waits.maxByOrNull { endMs(it.place) }
+
+    /** Whether the waits of the build at [place] lead to the one at [other]. */
+    private fun waitsFor(place: Place, other: Place): Boolean {
+        val waiting = ArrayDeque(listOf(place))
+        val seen = HashSet<Place>()
+        while (waiting.isNotEmpty()) {
+            val next = waiting.removeLast()
+            for (waited in listOfNotNull(target(next), previousInElement(next))) {
+                if (waited == other) return true
+                if (seen.add(waited)) waiting += waited
+            }
+        }
+        return false
+    }
+
     /**
      * What a build of [followerId] waits for once [gone] goes, and with it every build that [isRemoved]. It
      * follows the waits of the removed builds to the ones that stay, and takes the one that ends last. `null`
@@ -55,11 +112,10 @@ internal class BuildWaits(private val document: DeckDocument, private val slideI
             }
             val build = buildAt(place)
             target(place)?.let { visit(it, build.after) }
-            val previous = nodes.getValue(place.nodeId).builds.subList(0, place.index).indexOfLast { it.playsOn(build.beat) }
-            if (previous >= 0) visit(Place(place.nodeId, previous), null)
+            previousInElement(place)?.let { visit(it, null) }
         }
         visit(gone, null)
-        return if (staying.size <= 1) staying.firstOrNull() else staying.maxByOrNull { endMs(it.place) }
+        return lastEnding(staying)
     }
 
     private fun endMs(place: Place): Int {

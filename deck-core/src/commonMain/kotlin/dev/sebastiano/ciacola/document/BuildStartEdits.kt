@@ -5,7 +5,11 @@ enum class BuildStart(val label: String) {
     /** It opens its own step: it plays on a click. */
     OnClick("On click"),
 
-    /** It plays with the build before it in the slide's order, on the same click. */
+    /**
+     * It starts together with the build before it in the slide's order: it waits for the same as that one, or
+     * both wait for nothing and start with their step. Its own delay counts from there. The previous build's
+     * delay does not move it.
+     */
     WithPrevious("With previous"),
 
     /**
@@ -33,11 +37,26 @@ enum class BuildStart(val label: String) {
  *   previous then sets `after` to the previous build: `node#id`, or `node` when it is that node's
  *   last build on the step, giving it a free `bN` id when it needs one. The merged step keeps the
  *   removed step's `autoAdvanceMs`, so the deck still leaves it the way it left the removed step.
+ * - **With previous** gives the build the wait of the previous one ([BuildWaits.waits]): the same `after`, or
+ *   the build before the previous one in its element, which that one follows by list order. When the previous
+ *   build waits for two builds, it is the one that ends last. When it waits for nothing, `after` is cleared.
+ *   A manual delay does not count on a build that waits, as with **After previous**.
+ *
+ * Reading a build that does not open its step:
+ * - The previous build is of the same element: **After previous**.
+ * - It waits for the same as the previous build, or both wait for nothing: **With previous**.
+ * - It waits for something else, the previous build or one further back: **After previous**.
+ * - It waits for nothing and the previous build waits: none of these ([startsApart]). It starts with the step,
+ *   long before the previous one. Decks can have this, and it stays as it is until the author picks a start.
+ *
+ * The builds that start with a build go along when it takes **With previous** or **After previous**: those that
+ * read **With previous** in a row behind it, and on a merged step all that started on its click. On a build
+ * that takes **On click**, the ones behind it move to the new step with it and start on that click.
  *
  * Two builds that play together have no order of their own in the document, so the node order decides. When a
  * build takes **With previous** and its node is earlier on the slide, it reads as **On click** afterwards, and
  * the other build reads as **With previous**. Both still play on the same click. **On click** on the other build
- * separates them again.
+ * separates them again. When both wait for a third build, the first of the two reads as **After previous**.
  *
  * Exits and emphasis merged into step 0 play in the slide's entrance, timed like on any other step.
  * A change cannot join step 0: there it is part of the slide's resting state and never animates.
@@ -89,11 +108,26 @@ object BuildStartEdits {
         return ordered
     }
 
-    fun startOf(slide: SlideSpec, nodeId: String, buildIndex: Int): BuildStart? {
+    /**
+     * How [nodeId]'s build [buildIndex] starts. `null` when there is no such build, and when no start describes
+     * it ([startsApart]). Pass the [document] of the slide when there is one: its theme can set how long a build
+     * takes, and that decides which of two waits ends last.
+     */
+    fun startOf(slide: SlideSpec, nodeId: String, buildIndex: Int, document: DeckDocument? = null): BuildStart? {
         val order = order(slide)
         val i = order.indexOfFirst { it.nodeId == nodeId && it.index == buildIndex }
         if (i < 0) return null
-        return if (autoAdvanceAt(slide, order, i) != null) BuildStart.AfterPrevious else startAt(order, i)
+        return if (autoAdvanceAt(slide, order, i) != null) BuildStart.AfterPrevious else startAt(slide, order, i, document)
+    }
+
+    /**
+     * Whether [nodeId]'s build [buildIndex] starts with its step although the build before it waits for another
+     * one. It plays neither with nor after that one, and it does not open the step, so [startOf] is `null`.
+     */
+    fun startsApart(slide: SlideSpec, nodeId: String, buildIndex: Int): Boolean {
+        val order = order(slide)
+        val i = order.indexOfFirst { it.nodeId == nodeId && it.index == buildIndex }
+        return i >= 0 && startAt(slide, order, i) == null
     }
 
     /**
@@ -135,21 +169,21 @@ object BuildStartEdits {
     }
 
     /** The starts [nodeId]'s build [buildIndex] can take, current one included. */
-    fun available(slide: SlideSpec, nodeId: String, buildIndex: Int): Set<BuildStart> {
+    fun available(slide: SlideSpec, nodeId: String, buildIndex: Int, document: DeckDocument? = null): Set<BuildStart> {
         val order = order(slide)
         val i = order.indexOfFirst { it.nodeId == nodeId && it.index == buildIndex }
         if (i < 0) return emptySet()
         val target = order[i]
         // A previous build behind empty steps is out of reach: joining it would drop those clicks.
         val prev = order.getOrNull(i - 1)?.takeIf { it.build.beat >= target.build.beat - 1 }
-        val current = startAt(order, i)
+        val current = startAt(slide, order, i, document)
         if (current == BuildStart.WithSlide) return setOf(BuildStart.WithSlide)
         // Step 0 plays the slide's entrance, where a change is the slide's resting state and never animates.
         val landsOnStepZero = target.build.beat == 0 || (target.build.beat == 1 && prev?.build?.beat == 0)
         val autoAdvanced = autoAdvanceAt(slide, order, i) != null
         // An auto-advanced step opener shows After previous; it stays selectable as the current start.
         if (target.build is Build.Change && landsOnStepZero) {
-            return setOf(BuildStart.OnClick, if (autoAdvanced) BuildStart.AfterPrevious else current)
+            return setOfNotNull(BuildStart.OnClick, if (autoAdvanced) BuildStart.AfterPrevious else current)
         }
         return buildSet {
             add(BuildStart.OnClick)
@@ -174,39 +208,45 @@ object BuildStartEdits {
         val slide = document.slides.firstOrNull { it.id == slideId } ?: return document to buildIndex
         val order = order(slide)
         val i = order.indexOfFirst { it.nodeId == nodeId && it.index == buildIndex }
-        if (i < 0 || start !in available(slide, nodeId, buildIndex)) return document to buildIndex
+        if (i < 0 || start !in available(slide, nodeId, buildIndex, document)) return document to buildIndex
         val target = order[i]
         val auto = autoAdvanceAt(slide, order, i)
         if (auto != null && start == BuildStart.OnClick) {
             // The build already opens its step: waiting for a click only turns off the step before's auto-advance.
             return setStepAutoAdvance(document, slideId, target.build.beat - 1, null) to buildIndex
         }
-        if ((if (auto != null) BuildStart.AfterPrevious else startAt(order, i)) == start) return document to buildIndex
+        if ((if (auto != null) BuildStart.AfterPrevious else startAt(slide, order, i, document)) == start) return document to buildIndex
         val prev = if (start == BuildStart.AfterPrevious) waitedFor(order, i) else order.getOrNull(i - 1)
         return when (start) {
             BuildStart.OnClick -> splitOff(document, slide, order, i) to buildIndex
             BuildStart.WithPrevious, BuildStart.AfterPrevious -> {
                 val opensStep = prev == null || prev.build.beat != target.build.beat
-                var doc = document
-                var targetIndex = buildIndex
-                var prevIndex = prev?.index
-                if (opensStep) {
-                    val beat = target.build.beat
-                    val nodes = allNodes(slide)
-                    targetIndex = indexAfterMerge(nodes.getValue(nodeId).builds, buildIndex, beat)
-                    prevIndex = prev?.let { indexAfterMerge(nodes.getValue(it.nodeId).builds, it.index, beat) }
-                    // The merged step moves on the way the removed one did: deleteBeat takes care of it.
-                    doc = DeckStructureEdits.deleteBeat(doc, slideId, beat)
+                val beat = target.build.beat
+                val nodes = allNodes(slide)
+                fun landed(entry: Entry): Int =
+                    if (opensStep) indexAfterMerge(nodes.getValue(entry.nodeId).builds, entry.index, beat) else entry.index
+                // The merged step moves on the way the removed one did: deleteBeat takes care of it.
+                val doc = if (opensStep) DeckStructureEdits.deleteBeat(document, slideId, beat) else document
+                val targetIndex = landed(target)
+                val landedNodes = allNodes(doc.slides.first { it.id == slideId })
+                val targetBeat = landedNodes.getValue(nodeId).builds[targetIndex].beat
+                val previous = prev?.let { BuildWaits.Place(it.nodeId, landed(it)) }
+                    ?.takeIf { landedNodes[it.nodeId]?.builds?.getOrNull(it.index)?.beat == targetBeat }
+                val wait = when {
+                    // Playback and simulation builds are not on the step's timeline, so they never wait.
+                    previous == null || !target.build.playsOnStep -> null
+                    start == BuildStart.AfterPrevious -> BuildWaits.Wait(previous, null)
+                    else -> BuildWaits(doc, slideId).let { it.lastEnding(it.waits(previous)) }
                 }
-                val merged = doc.slides.first { it.id == slideId }
-                val prevBuild = prev?.let { p -> allNodes(merged)[p.nodeId]?.builds?.getOrNull(prevIndex!!) }
-                val targetBeat = allNodes(merged).getValue(nodeId).builds[targetIndex].beat
-                val result = if (start == BuildStart.WithPrevious || prev == null || prevBuild == null || prevBuild.beat != targetBeat) {
-                    setAfter(doc, slideId, nodeId, targetIndex, null)
-                } else {
-                    val (withId, ref) = afterRef(doc, slideId, prev.nodeId, prevIndex!!)
-                    setAfter(withId, slideId, nodeId, targetIndex, ref)
+                val (withId, after) = when {
+                    wait == null -> doc to null
+                    wait.after != null -> doc to wait.after
+                    else -> afterRef(doc, slideId, wait.place.nodeId, wait.place.index)
                 }
+                val result = companions(document, slide, order, i, wholeStep = opensStep, waits = wait != null)
+                    .fold(setAfter(withId, slideId, nodeId, targetIndex, after)) { edited, companion ->
+                        setAfter(edited, slideId, companion.nodeId, landed(companion), after)
+                    }
                 // A manual delay that `after` kept from counting must not start to count. A merged step has
                 // other step numbers, but the build that opened it waited for nothing.
                 (if (opensStep) result else ManualStarts.withoutRevived(document, result, slideId)) to targetIndex
@@ -217,7 +257,7 @@ object BuildStartEdits {
 
     /** Step N - 1's `autoAdvanceMs` when `order[i]` opens step N (`>= 1`), else `null`. */
     private fun autoAdvanceAt(slide: SlideSpec, order: List<Entry>, i: Int): Int? {
-        if (startAt(order, i) != BuildStart.OnClick) return null
+        if (!opensStep(order, i)) return null
         return slide.beats.getOrNull(order[i].build.beat - 1)?.autoAdvanceMs
     }
 
@@ -239,14 +279,46 @@ object BuildStartEdits {
         is Build.Playback -> this
     }
 
-    private fun startAt(order: List<Entry>, i: Int): BuildStart {
+    private fun opensStep(order: List<Entry>, i: Int): Boolean = order.getOrNull(i - 1)?.build?.beat != order[i].build.beat
+
+    /** The start of `order[i]` without auto-advance, or `null` when none describes it ([startsApart]). */
+    private fun startAt(slide: SlideSpec, order: List<Entry>, i: Int, document: DeckDocument? = null): BuildStart? {
         val target = order[i]
-        val prev = order.getOrNull(i - 1)?.takeIf { it.build.beat == target.build.beat }
+        if (opensStep(order, i)) return if (target.build.beat == 0) BuildStart.WithSlide else BuildStart.OnClick
+        val prev = order[i - 1]
+        if (prev.nodeId == target.nodeId) return BuildStart.AfterPrevious
+        // Not on the step's timeline, so it can not wait.
+        if (!target.build.playsOn(target.build.beat)) return BuildStart.WithPrevious
+        val waits = if (document != null) BuildWaits(document, slide.id) else BuildWaits(slide)
         return when {
-            prev == null -> if (target.build.beat == 0) BuildStart.WithSlide else BuildStart.OnClick
-            target.build.after != null || prev.nodeId == target.nodeId -> BuildStart.AfterPrevious
-            else -> BuildStart.WithPrevious
+            waits.waitsLike(target.place, prev.place) -> BuildStart.WithPrevious
+            waits.waits(target.place).isNotEmpty() -> BuildStart.AfterPrevious
+            else -> null
         }
+    }
+
+    private val Entry.place: BuildWaits.Place get() = BuildWaits.Place(nodeId, index)
+
+    /**
+     * The builds that start with `order[i]` and get its new wait: the ones in a row behind it, or with
+     * [wholeStep] all of its step. When the new start has no wait ([waits] is `false`), only those that wait now.
+     */
+    private fun companions(
+        document: DeckDocument,
+        slide: SlideSpec,
+        order: List<Entry>,
+        i: Int,
+        wholeStep: Boolean,
+        waits: Boolean,
+    ): List<Entry> {
+        val target = order[i]
+        val now = BuildWaits(document, slide.id)
+        val behind = order.drop(i + 1)
+            .takeWhile { it.build.beat == target.build.beat }
+            .filter { it.build.playsOn(it.build.beat) }
+        fun startsWithTarget(entry: Entry) = now.waitsLike(entry.place, target.place)
+        val together = if (wholeStep) behind.filter(::startsWithTarget) else behind.takeWhile(::startsWithTarget)
+        return if (waits) together else together.filter { now.waits(it.place).isNotEmpty() }
     }
 
     /**
