@@ -386,7 +386,7 @@ private fun DocumentDeckLintController.issuesPanelModel(showHidden: Boolean): Is
     val filtered = filteredIssues
     val listed = if (shownHidden.isEmpty()) filtered else (filtered + shownHidden).sortedWith(LintIssueOrder)
     return IssuesPanelModel(
-        groups = lintGroupModels(listed, store.document) { showHidden && isHidden(it) },
+        groups = lintGroupModels(listed, store.document, fixBasis) { showHidden && isHidden(it) },
         hiddenCount = hidden.size,
     )
 }

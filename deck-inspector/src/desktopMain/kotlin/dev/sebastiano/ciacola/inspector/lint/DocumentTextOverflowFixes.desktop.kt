@@ -27,7 +27,7 @@ import kotlinx.serialization.json.put
  *   offered only when that size is at least [MIN_FONT_SIZE_UNITS], the stage minimum.
  *
  * Both work on the node as it resolves at the issue's build and return a merge patch, so the Issues
- * panel applies them like every other fix: one undo step at that build.
+ * panel applies them like every other fix: one undo step, on the build that [lintFixBeat] gives.
  */
 internal object TextOverflowFixes {
     const val FIT_FRAME: String = "fit-frame"

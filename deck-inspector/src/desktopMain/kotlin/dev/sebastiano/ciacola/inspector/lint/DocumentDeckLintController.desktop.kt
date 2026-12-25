@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import dev.sebastiano.ciacola.document.BuildEffectRegistry
@@ -127,6 +128,13 @@ class DocumentDeckLintController(
         private set
     /** Every finding from the last checks, hidden ones included. */
     var allIssues: List<DocumentLintIssue> by mutableStateOf(emptyList())
+        private set
+
+    /**
+     * What the fixes of [allIssues] know about the last checks. Each check replaces it, also when it finds
+     * the same: the rows then offer their fixes again.
+     */
+    internal var fixBasis: LintFixBasis by mutableStateOf(LintFixBasis(), referentialEqualityPolicy())
         private set
 
     /**
@@ -606,13 +614,7 @@ class DocumentDeckLintController(
                                     )
                             )
                 } + publishedReportIssues + report.staticIssuesOnSlides
-                merged.distinctBy { it.id }.sortedWith(
-                    compareBy<DocumentLintIssue> { it.severity.ordinal }
-                        .thenBy { it.slideIndex }
-                        .thenBy { it.beatIndex }
-                        .thenBy { it.code }
-                        .thenBy { it.id },
-                )
+                merged.distinctBy { it.id }.sortedWith(LintIssueOrder)
             } else {
                 val preservedExternalInsights = if (currentIncludeStructural) {
                     allIssues.filter { existing ->
@@ -625,14 +627,10 @@ class DocumentDeckLintController(
                 } else {
                     emptyList()
                 }
-                (publishedReportIssues + preservedExternalInsights).distinctBy { it.id }.sortedWith(
-                    compareBy<DocumentLintIssue> { it.severity.ordinal }
-                        .thenBy { it.slideIndex }
-                        .thenBy { it.beatIndex }
-                        .thenBy { it.code }
-                        .thenBy { it.id },
-                )
+                (publishedReportIssues + preservedExternalInsights).distinctBy { it.id }.sortedWith(LintIssueOrder)
             }
+            // [document] is what was checked, also when an edit came in the meantime.
+            fixBasis = fixBasis.afterSlideCheck(document, slideIndex, keepOthers = isFullDeckRefresh && auditScope == LintAuditScope.Deck)
             lastStats = report.stats
             lastError = null
             lastAuditedSlideIndex = slideIndex
@@ -695,6 +693,7 @@ class DocumentDeckLintController(
                 // makes that snapshot stale: the run stops and starts again on the edited document. Slides
                 // that the stopped run finished come from the engine's cache, so a restart is cheap.
                 var checked: DocumentLintReport? = null
+                var checkedDocument = store.document
                 while (checked == null) {
                     val document = store.document
                     slideTotal = document.slides.size.coerceAtLeast(1)
@@ -718,6 +717,7 @@ class DocumentDeckLintController(
                     // publication below.
                     if (outcome != null && store.document === document) {
                         checked = outcome
+                        checkedDocument = document
                     } else {
                         if (activeRunId != runId || isPaused || closed) return@launch
                         progress = 0f
@@ -747,13 +747,8 @@ class DocumentDeckLintController(
                     reloadHideRules()
                     allIssues = (structuralAndLintIssues + preservedExternalInsights)
                         .distinctBy { it.id }
-                        .sortedWith(
-                            compareBy<DocumentLintIssue> { it.severity.ordinal }
-                                .thenBy { it.slideIndex }
-                                .thenBy { it.beatIndex }
-                                .thenBy { it.code }
-                                .thenBy { it.id },
-                        )
+                        .sortedWith(LintIssueOrder)
+                    fixBasis = LintFixBasis.afterDeckCheck(checkedDocument)
                     lastStats = report.stats
                     progress = 1f
                     auditedSlides = slideTotal
@@ -824,20 +819,32 @@ class DocumentDeckLintController(
 
     /**
      * Applies the automatic fix [fixId] for [issue] (see [lintFixOptions]; its first fix when `null`)
-     * as ONE undo step at the issue's beat, then drops the issue from the list. Returns `false` when
-     * there is no such fix, or it can no longer help.
+     * as ONE undo step, then drops the issue from the list. It writes to the issue's beat, or to the
+     * element's own values when it first shows there (see [lintFixBeat]).
+     *
+     * Returns `false` when it changed nothing. An issue that an edit already solved leaves the list. A fix
+     * that cannot work, or not before a new check, is not offered until the next check of the slide.
      */
     fun fixIssue(issue: DocumentLintIssue, fixId: String? = null): Boolean {
         if (store.isReadOnly) return false
         val nodeId = issue.nodeId ?: return false
         val fix = fixId ?: lintFixOptions(issue).firstOrNull()?.id ?: return false
-        val patch = lintFixPatch(issue, store.document, fix, lintFontsDir(deckDir, assetsDir)) ?: return false
+        val fontsDir = lintFontsDir(deckDir, assetsDir)
+        val now = fixBasis.upToDate(issue, store.document, fontsDir)
+        if (now == LintFindingNow.Solved) {
+            allIssues = allIssues.filterNot { it.id == issue.id }
+            return false
+        }
+        val patch = (now as? LintFindingNow.Present)?.let { lintFixPatch(it.issue, store.document, fix, fontsDir) }
+        if (patch == null) {
+            fixBasis = fixBasis.refusing(issue, fix)
+            return false
+        }
         val ok = store.edit(lintFixUndoLabel(issue, fix, store.document)) { doc ->
-            val anchorBeats = doc.slides.firstOrNull { it.id == issue.slideId }
-                ?.let { JsonMergePatch.referencedNodeAnchorBeats(it, nodeId) }
-                .orEmpty()
+            val slide = doc.slides.firstOrNull { it.id == issue.slideId } ?: return@edit doc
+            val anchorBeats = JsonMergePatch.referencedNodeAnchorBeats(slide, nodeId)
             DocumentThemeResolver.updateNodeInSlide(doc, issue.slideId, nodeId) { node ->
-                JsonMergePatch.applyEditAtBeat(node, issue.beatIndex, patch, anchorBeats)
+                JsonMergePatch.applyEditAtBeat(node, lintFixBeat(issue, slide), patch, anchorBeats)
             }
         }
         if (ok) allIssues = allIssues.filterNot { it.id == issue.id }
