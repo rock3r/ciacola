@@ -24,7 +24,7 @@ import dev.c5inco.charts.core.SceneTween
  * a presentation timeline that scrubs, steps back and exports frames at fixed times, where
  * [Chart]'s own animation (which starts when the spec changes and runs on the frame clock) cannot
  * be used. From [from]'s scene when given, with the library's keyed tween (matched marks move,
- * new ones grow, removed ones fade); without it, the library's entrance (marks growing in from the
+ * new ones grow, removed ones fade, see [changeStart]); without it, the library's entrance (marks growing in from the
  * baseline, staggered). At 1 it is [spec]'s scene.
  *
  * Scenes compile in place, in the composition that has the size, so the first frame already has
@@ -54,7 +54,7 @@ public fun ChartFrame(
             BaseInputs.of(chart, size, metrics, texts, fonts)?.let { SceneInputs(it, null).compileHere() }
         val to = remember(spec, size, metrics, texts, fonts) { compile(spec) }
         val start = remember(from, to, size, metrics, texts, fonts) {
-            if (to == null) null else if (from == null) SceneMotion.reveal(to) else compile(from)
+            if (to == null) null else if (from == null) SceneMotion.reveal(to) else compile(from)?.let { changeStart(it, from, to, spec) }
         }
         val tween = remember(start, to) { if (start != null && to != null) SceneTween(start, to) else null }
         Spacer(

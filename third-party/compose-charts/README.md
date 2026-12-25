@@ -37,8 +37,8 @@ it by then. `ChartNumberFormatTest` in `deck-effects` fails without it.
 
 ## Local addition
 
-`ciacola/kotlin/dev/c5inco/charts/compose/ChartFrame.kt` is Ciacola's own code, kept outside `src/`
-so updates never touch it. It is compiled into this module (as an extra `jvmMain` source directory)
+The files in `ciacola/kotlin/dev/c5inco/charts/compose/` are Ciacola's own code, kept outside `src/`
+so updates never touch them. The main one is `ChartFrame.kt`. It is compiled into this module (as an extra `jvmMain` source directory)
 because it uses the library's internal scene pipeline.
 
 Upstream's `Chart` composable animates on its own clock (an `Animatable` that runs when the spec
@@ -46,6 +46,8 @@ changes), may compile scenes on a background dispatcher, and handles pointer foc
 frame to be a pure function of the deck clock, so that scrubbing, stills and video export repeat the
 same pixels. `ChartFrame` compiles both scenes in place during composition, tweens them with the
 public `SceneTween` at a caller-supplied progress read in the draw phase, and takes no input.
+`ChartChangeStart.kt` prepares the first scene of a data change. It relies on the keys that the
+library gives to bars, category labels, category grid lines and pie slices.
 
 ## Build integration and checks
 
