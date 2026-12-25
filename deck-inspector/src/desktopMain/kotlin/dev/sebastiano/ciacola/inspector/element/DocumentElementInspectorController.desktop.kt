@@ -743,7 +743,7 @@ class DocumentElementInspectorController(
         } else {
             setOf(grabbedNodeId)
         }
-        val moving = rawMoving.filterTo(LinkedHashSet()) { !DocumentElementArrangeOps.isFlowChild(this, it) }
+        val moving = rawMoving.filterTo(LinkedHashSet()) { DocumentElementArrangeOps.canMove(this, it) }
         if (moving.isEmpty()) {
             cancelStageDragPreview()
             return

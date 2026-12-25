@@ -615,7 +615,7 @@ fun DocumentStageDirectEditOverlay(
                                         if (movingSet.isNotEmpty()) {
                                             dragging = true
                                             dragStartBounds = StageArrangeMath.unionBounds(
-                                                latestResolvedNodes.filter { it.id in movingSet }.mapNotNull { nodeDrawnBounds(it) },
+                                                latestResolvedNodes.filter { it.id in movingSet && DocumentElementArrangeOps.hasOwnBox(it) }.mapNotNull { nodeDrawnBounds(it) },
                                             )
                                             guideSpace = smartGuides.spaceProvider(movingSet)
                                             movingBaselines = movingSet.singleOrNull()?.let { smartGuides.baselinesProvider(it) }
@@ -913,7 +913,12 @@ private fun StageSelectionChrome(
     }
     val selectedStageRects = selectedIds.mapNotNull { id -> displayRects[id]?.let { id to it } }.toMap()
     val selectedRects = selectedStageRects.values.map { it.scaled(safeScale) }
-    val unionStage = if (selectedStageRects.size > 1) StageArrangeMath.unionBounds(selectedStageRects.values) else null
+    // The frame of several elements goes around those with a box of their own, and only those resize and turn with it.
+    val boxIds = resolvedNodes.filter(DocumentElementArrangeOps::hasOwnBox).mapTo(HashSet()) { it.id }
+    fun unionOf(ids: Collection<String>, rects: Map<String, Rect>): Rect? =
+        StageArrangeMath.unionBounds(ids.filter { it in boxIds }.mapNotNull { rects[it] }) ?: StageArrangeMath.unionBounds(ids.mapNotNull { rects[it] })
+    val unionStage = if (selectedStageRects.size > 1) unionOf(selectedStageRects.keys, displayRects) else null
+    val resizableIds = selectedStageRects.keys.filter { it in boxIds }
     val union = unionStage?.scaled(safeScale)
     if (selectedRects.isNotEmpty() && controller.inlineEditingNodeId == null) {
         val selectedAncestors = selectedStageRects.keys.associateWith { stageAncestorIdsOf(slide?.nodes.orEmpty(), it) }
@@ -953,7 +958,7 @@ private fun StageSelectionChrome(
             )
         }
     }
-    if (unionStage != null && controller.inlineEditingNodeId == null && movingIds.isEmpty()) {
+    if (unionStage != null && resizableIds.size > 1 && controller.inlineEditingNodeId == null && movingIds.isEmpty()) {
         // Eight outside handles on the union frame resize the whole selection proportionally.
         StageSelectionHandlesOverlay(
             nodeId = MULTI_SELECTION_HANDLE_KEY,
@@ -964,7 +969,7 @@ private fun StageSelectionChrome(
             stageScale = safeScale,
             controller = controller,
             // The union frame is drawn bounds; the proportional resize maps each authored frame.
-            groupStartRects = selectedStageRects.keys.associateWith { layoutRects[it] ?: selectedStageRects.getValue(it) },
+            groupStartRects = resizableIds.associateWith { layoutRects[it] ?: selectedStageRects.getValue(it) },
             rotateState = rotateState,
         )
     }
@@ -1007,9 +1012,9 @@ private fun StageSelectionChrome(
             isMoving -> movingIds
             else -> resizingIds
         }
-        val activeStage = StageArrangeMath.unionBounds(activeIds.mapNotNull { displayRects[it] }) ?: return
+        val activeStage = unionOf(activeIds, displayRects) ?: return
         // The readout shows the authored frame, not the scaled bounds it draws at.
-        val activeLayout = StageArrangeMath.unionBounds(activeIds.mapNotNull { layoutRects[it] }) ?: activeStage
+        val activeLayout = unionOf(activeIds, layoutRects) ?: activeStage
         val text = when {
             rotateReadout != null -> rotateReadout
             isMoving -> "X ${formatHalfUnit(activeLayout.left.toDouble())}  Y ${formatHalfUnit(activeLayout.top.toDouble())}"

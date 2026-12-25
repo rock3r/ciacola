@@ -472,4 +472,35 @@ class MultiSelectionArrangeTest {
         c.selectNodes(setOf("a", "b", "link"), primaryId = "a")
         assertFalse(c.distributeSelectedNodes(DistributeAxis.Vertical))
     }
+
+    @Test
+    fun aMoveLeavesAConnectorAndAMarkToWhatPlacesThem() {
+        val base = arrangeTestDocument()
+        val slide = base.slides.single()
+        val link = NodeSpec(id = "link", connector = ConnectorPayload(from = "a", to = "b"))
+        val mark = NodeSpec(id = "mark", mark = MarkPayload(anchor = "a"))
+        val store = DeckDocumentStore(base.copy(slides = listOf(slide.copy(nodes = slide.nodes + link + mark))), initialLoad = DeckLoadState.Loaded)
+        val c = DocumentElementInspectorController(store)
+        c.selectLocation("s1", 0)
+        val measured = mapOf("link" to Rect(0f, 0f, 1920f, 1080f), "mark" to Rect(110f, 110f, 180f, 150f))
+        c.stageBoundsProvider = { measured[it] }
+        fun node(id: String) = store.document.slides.single().nodes.first { it.id == id }
+
+        for (alone in listOf("link", "mark")) {
+            c.selectNodes(setOf(alone), primaryId = alone)
+            assertFalse(c.nudgeSelectedNodes(10.0, 0.0), "$alone does not move with the arrows")
+            c.beginMultiDrag(alone)
+            assertFalse(c.commitMultiDrag(400.0, 0.0), "$alone does not move with a drag")
+        }
+        assertEquals(emptyList(), store.undoHistoryLabels())
+
+        c.selectNodes(setOf("a", "b", "link", "mark"), primaryId = "link")
+        val before = frameOf(store, "a").x!!
+        assertTrue(c.nudgeSelectedNodes(10.0, 0.0))
+        c.beginMultiDrag("link")
+        assertTrue(c.commitMultiDrag(400.0, 0.0), "a drag of the line moves the selected elements")
+        assertEquals(before + 410.0, frameOf(store, "a").x)
+        assertEquals(link, node("link"))
+        assertEquals(mark, node("mark"))
+    }
 }
