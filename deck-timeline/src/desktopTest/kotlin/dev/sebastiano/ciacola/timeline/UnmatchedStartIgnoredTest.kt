@@ -282,17 +282,13 @@ class UnmatchedStartIgnoredTest {
         tag("ciacola-scrub-input-track-duration").assertIsNotEnabled()
     }
 
-    /** The column enters on a click, so the transition does not draw it. The planner still gives its child a bar. */
+    /** The column enters on a click, so the transition draws neither it nor its child. */
     @Test
-    fun `an object in a container that is not there yet takes no start`() {
+    fun `an object in a container that is not there yet has no bar`() {
         val c = controller(deck().withColumn { it.copy(magicMove = null, builds = listOf(Build.Enter(beat = 1, effect = "dissolve", durationMs = 300))) })
-        val before = c.store.document
         assertTrue(c.bars("column").isEmpty(), "the transition does not play the column")
-        val length = c.transitionLength
-
-        assertFalse(c.dragTrackBarStart(c.bar("child"), 700, useActiveGesture = false))
-        assertEquals(before, c.store.document)
-        assertEquals(length, c.transitionLength, "nothing that is not drawn makes the transition longer")
+        assertTrue(c.bars("child").isEmpty(), "nor what is in it")
+        assertEquals(600, c.transitionLength, "the transition ends with what it draws")
     }
 
     /**
