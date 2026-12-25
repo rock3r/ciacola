@@ -239,6 +239,22 @@ class DeckCliMistakesTest {
     }
 
     @Test
+    fun `a render that stops halfway leaves no manifest from the render before`() {
+        val out = root.resolve("stills")
+        fun names() = Files.list(out).use { files -> files.map { it.fileName.toString() }.toList() }.toSet()
+        assertEquals(0, renderFirstSlide(out, beats = "0,1").code)
+        val before = names()
+        // The second picture cannot be written over a folder, so the render stops after the first one.
+        val second = out.resolve(before.single { it.endsWith("-b01.png") })
+        Files.delete(second)
+        Files.createDirectory(second)
+
+        val result = renderFirstSlide(out, beats = "0,1")
+        assertEquals(1, result.code, result.out)
+        assertEquals(before - "manifest.json", names())
+    }
+
+    @Test
     fun `an output folder that cannot be written is one clear message in every command that draws`() {
         val taken = Files.writeString(root.resolve("taken.txt"), "keep")
         val locked = Files.createDirectories(root.resolve("locked"))
