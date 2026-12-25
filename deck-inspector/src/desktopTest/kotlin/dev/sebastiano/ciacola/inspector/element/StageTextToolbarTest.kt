@@ -53,6 +53,7 @@ import dev.sebastiano.ciacola.document.TextFormat
 import dev.sebastiano.ciacola.document.TextFormatToggle
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TextRun
+import dev.sebastiano.ciacola.document.TextStyleOverride
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -372,6 +373,53 @@ class StageTextToolbarTest {
         onNodeWithTag(TOOLBAR).assertIsNotFocused()
         assertFalse(controller.textInputHasFocus)
         assertEquals(listOf("s1:headline"), controller.selectedNodeIds.toList(), "Esc in the toolbar keeps the selection")
+    }
+
+    /** The rows that the [menu] of the toolbar shows as selected. */
+    private fun ComposeUiTest.selectedIn(controller: DocumentElementInspectorController, menu: String): List<String> {
+        onNodeWithTag("$TOOLBAR-$menu").performClick()
+        waitForIdle()
+        val rows = onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true) and hasAnyAncestor(hasTestTag("$TOOLBAR-$menu-popup")))
+            .fetchSemanticsNodes()
+            .map { row -> row.config[SemanticsProperties.Text].joinToString("") { it.text } }
+        runOnIdle { StageTextToolbars.of(controller)!!.openPicker = null }
+        waitForIdle()
+        return rows
+    }
+
+    @Test
+    fun theSizeMenuSelectsStyleSizeUnlessTheTextSetsItsOwn() = runComposeUiTest {
+        val controller = controller()
+        showStage(controller)
+        assertEquals(listOf("Style size"), selectedIn(controller, "size"))
+        runOnIdle { StageTextFormatOps.applyToBlock(controller, TextFormat.Size(48.0)) }
+        assertEquals(listOf("48"), selectedIn(controller, "size"))
+        runOnIdle { StageTextFormatOps.applyToBlock(controller, TextFormat.Size(null)) }
+        assertEquals(listOf("Style size"), selectedIn(controller, "size"))
+    }
+
+    @Test
+    fun theSizeMenuSelectsNothingForMixedSizesAndFollowsTheCaret() = runComposeUiTest {
+        val controller = controller(text = RichTextValue.Runs(listOf(TextRun(text = "Init"), TextRun(text = "ial", size = 48.0))))
+        openEditor(controller)
+        assertEquals(listOf("48"), selectedIn(controller, "size"), "the caret is at the end")
+        runOnIdle { StageTextToolbars.of(controller)!!.apply(TextFormat.Size(null)) }
+        assertEquals(listOf("Style size"), selectedIn(controller, "size"), "the text typed next takes the style's size")
+        keys { selectBack(5) }
+        assertEquals(emptyList(), selectedIn(controller, "size"), "the selection has both")
+    }
+
+    @Test
+    fun theFontMenuSelectsThemeDefaultForAFontThatComesFromTheTheme() = runComposeUiTest {
+        val controller = controller()
+        controller.store.edit("Theme font") { doc ->
+            doc.copy(themes = mapOf("dark" to DeckThemeSpec(typography = mapOf("title" to TextStyleOverride(font = "JetBrains Mono")))))
+        }
+        showStage(controller)
+        runOnIdle { StageTextFormatOps.applyToBlock(controller, TextFormat.Style("title")) }
+        assertEquals(listOf("Theme default"), selectedIn(controller, "font"))
+        runOnIdle { StageTextFormatOps.applyToBlock(controller, TextFormat.Font("JetBrains Mono")) }
+        assertEquals(listOf("JetBrains Mono"), selectedIn(controller, "font"))
     }
 
     private fun KeyInjectionScope.undoKey() = withKeyDown(PrimaryModifierKey) { pressKey(Key.Z) }
