@@ -69,4 +69,36 @@ class DeletedAnimationStartTest {
         controller.performUndo()
         assertEquals(deck, controller.store.document)
     }
+
+    @Test
+    fun `an element keeps its place after another one when its first animation goes or moves, in one undo step`() {
+        val waiting = deck.copy(
+            slides = deck.slides.map { slide ->
+                if (slide.id != "s001") {
+                    slide
+                } else {
+                    slide.copy(
+                        beats = slide.beats.map { it.copy(stagger = null) },
+                        nodes = slide.nodes.map { node ->
+                            if (node.id != "s1:prose") node else node.copy(builds = listOf((node.builds[0] as Build.Enter).copy(after = "s1:aside"), node.builds[1]))
+                        },
+                    )
+                }
+            },
+        )
+        val edits = mapOf<String, DocumentTimelineController.() -> Boolean>(
+            "delete" to { deleteBuild("s001", "s1:prose", 0) },
+            "reorder" to { moveBuild("s001", "s1:prose", fromIndex = 1, toIndex = 0) },
+        )
+        for ((name, edit) in edits) {
+            val controller = TimelineFixtures.controller(waiting).apply { refreshSnapshot() }
+            assertEquals(listOf(500, 0), controller.starts(), "it starts when the other element has entered and pulsed")
+
+            assertTrue(controller.edit())
+
+            assertEquals(listOf(500, 0), controller.starts(), name)
+            controller.performUndo()
+            assertEquals(waiting, controller.store.document, name)
+        }
+    }
 }

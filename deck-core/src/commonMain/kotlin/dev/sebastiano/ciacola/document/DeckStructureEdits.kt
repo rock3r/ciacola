@@ -87,9 +87,11 @@ object DeckStructureEdits {
 
     /**
      * Deletes build [buildIndex] from node [nodeId] on slide [slideId]:
-     * any dependent build on the same beat whose `after` pointed at the deleted build takes over
-     * the deleted build's own `after`. A manual delay of the node goes from each beat where it moved the
-     * deleted build. One that did not count goes too when its build no longer waits ([ManualStarts]).
+     * a build on the same beat whose `after` pointed at the deleted build now waits for what the deleted
+     * one waited for ([BuildWaits]). So does the node's next build there when it has no `after` of its own,
+     * because it no longer starts after the deleted one. A manual delay of the node goes from each beat
+     * where it moved the deleted build. One that did not count goes too when its build no longer waits
+     * ([ManualStarts]).
      * Later builds keep the place where they end, so their motion paths follow ([MotionPathEnds]).
      */
     fun deleteBuild(
@@ -104,80 +106,61 @@ object DeckStructureEdits {
             "Build index $buildIndex out of bounds for node '$nodeId'."
         }
         val deleted = targetNode.builds[buildIndex]
-        val remainingSameBeat = targetNode.builds.withIndex().filter { (idx, b) ->
-            idx != buildIndex && b.beat == deleted.beat
-        }
-        val precedingSameBeat = targetNode.builds.withIndex().lastOrNull { (idx, b) ->
-            idx < buildIndex && b.beat == deleted.beat
-        }
-        val wasLastOnBeat = targetNode.builds.indexOfLast { it.beat == deleted.beat } == buildIndex
+        val beat = deleted.beat
+        val place = BuildWaits.Place(nodeId, buildIndex)
+        val waits = BuildWaits(document, slideId)
         val deletedExactRef = deleted.id?.let { "$nodeId#$it" }
-
-        fun hasOtherNodeExactDependent(nodes: List<NodeSpec>): Boolean = nodes.any { n ->
-            (n.id != nodeId && deletedExactRef != null && n.builds.any { it.beat == deleted.beat && it.after == deletedExactRef }) ||
-                hasOtherNodeExactDependent(n.children)
+        val laterIndex = targetNode.builds.withIndex().firstOrNull { (idx, b) -> idx > buildIndex && b.playsOn(beat) }?.index
+        val isOnlyOneOnBeat = targetNode.builds.withIndex().none { (idx, b) ->
+            idx != buildIndex && b.beat == beat && b !is Build.Playback && b !is Build.Sim
         }
 
-        // If an external dependent must redirect to an anonymous predecessor that is not the last
-        // remaining build on the beat, assign a unique id to that predecessor so dependents do not
-        // fall through to a later build on the same node.
-        val needsSyntheticPredId = deleted.after == null &&
-            precedingSameBeat != null &&
-            precedingSameBeat.value.id == null &&
-            !wasLastOnBeat &&
-            hasOtherNodeExactDependent(slide.nodes)
-        val assignedPredId: String? = if (needsSyntheticPredId) {
-            val usedIds = targetNode.builds.mapNotNull { it.id }.toSet()
-            generateSequence(1) { it + 1 }.map { "b$it" }.first { it !in usedIds }
-        } else {
-            null
-        }
-
-        val replacementAfter: String? = when {
-            deleted.after != null -> deleted.after
-            precedingSameBeat != null -> {
-                val predId = precedingSameBeat.value.id ?: assignedPredId
-                when {
-                    predId != null -> "$nodeId#$predId"
-                    wasLastOnBeat -> nodeId
-                    else -> null
-                }
+        // A build that now waits for an anonymous predecessor needs an id for it when a later build of the
+        // node follows on the beat: the node's name alone would mean that later one.
+        var assignedPredecessor: Pair<Int, String>? = null
+        fun refTo(wait: BuildWaits.Wait, oldAfter: String?): String {
+            wait.after?.let { return it }
+            val index = wait.place.index
+            val id = targetNode.builds[index].id
+            if (laterIndex == null && (id == null || oldAfter == nodeId)) return nodeId
+            if (id != null) return "$nodeId#$id"
+            val (_, assignedId) = assignedPredecessor ?: run {
+                val usedIds = targetNode.builds.mapNotNull { it.id }.toSet()
+                (index to generateSequence(1) { it + 1 }.map { "b$it" }.first { it !in usedIds }).also { assignedPredecessor = it }
             }
-            else -> null
+            return "$nodeId#$assignedId"
         }
 
+        /** The `after` of [build], which is at [at], once the deleted build is gone. */
+        fun rewired(at: BuildWaits.Place, build: Build): String? {
+            val after = build.after
+            val target = if (build.beat == beat) waits.target(at) else null
+            fun takenOver() = waits.remaining(at.nodeId, place) { it == place }?.let { refTo(it, after) }
+            return when {
+                build.beat != beat -> after
+                target == place -> takenOver()
+                // The node's next build started after the deleted one by list order.
+                target == null && deleted.playsOn(beat) && at.nodeId == nodeId && at.index == laterIndex -> takenOver() ?: after
+                // It named the deleted build but did not wait for it, so there is nothing to take over.
+                target == null && after != null && (after == deletedExactRef || (after == nodeId && isOnlyOneOnBeat)) -> null
+                else -> after
+            }
+        }
+
+        val aftersByNode = SegmentStaggerOrdering.flattenSlideNodes(slide.nodes).associate { (n) ->
+            n.id to n.builds.mapIndexed { idx, b -> rewired(BuildWaits.Place(n.id, idx), b) }
+        }
         val rewiringNodes = slide.nodes.map { node ->
             rewriteNodeTree(node) { n ->
-                val baseBuilds = if (n.id == nodeId) {
-                    n.builds.mapIndexedNotNull { idx, b ->
-                        when {
-                            idx == buildIndex -> null
-                            assignedPredId != null && precedingSameBeat != null && idx == precedingSameBeat.index ->
-                                b.withId(assignedPredId)
-                            else -> b
-                        }
-                    }
-                } else {
-                    n.builds
+                val afters = aftersByNode.getValue(n.id)
+                val builds = n.builds.mapIndexed { idx, b ->
+                    val linked = if (b.after == afters[idx]) b else b.withAfter(afters[idx])
+                    assignedPredecessor?.takeIf { n.id == nodeId && it.first == idx }?.let { linked.withId(it.second) } ?: linked
                 }
-                val rewired = baseBuilds.map { b ->
-                    if (b.beat != deleted.beat || b.after == null) {
-                        b
-                    } else {
-                        val matchesExact = deletedExactRef != null && b.after == deletedExactRef
-                        val matchesNodeLast = wasLastOnBeat && remainingSameBeat.isEmpty() && b.after == nodeId
-                        if (matchesExact || matchesNodeLast) {
-                            val targetReplacement = if (n.id == nodeId && deleted.after == null) null else replacementAfter
-                            b.withAfter(targetReplacement)
-                        } else {
-                            b
-                        }
-                    }
-                }
-                val edited = n.copy(builds = rewired)
                 if (n.id != nodeId) {
-                    edited
+                    n.copy(builds = builds)
                 } else {
+                    val edited = n.copy(builds = builds.filterIndexed { idx, _ -> idx != buildIndex })
                     MotionPathEnds.follow(n, edited) { if (it >= buildIndex) it + 1 else it }
                 }
             }
@@ -239,7 +222,9 @@ object DeckStructureEdits {
 
     /**
      * Moves build [fromIndex] to [toIndex] on node [nodeId] in slide [slideId]. Both are on the same beat.
-     * A build of the node that would wait for itself in the new order loses its `after`.
+     * A build of the node that would wait for itself in the new order loses its `after`. When another build
+     * now plays first on the beat and waits for nothing, it takes over the `after` of the old first one, so
+     * the node keeps its place in the beat.
      * Each build keeps the place where it ends, so its motion path follows ([MotionPathEnds]).
      * A manual delay of the node goes from each beat where another build now plays first ([ManualStarts]).
      */
@@ -297,10 +282,52 @@ object DeckStructureEdits {
                     }
                 }
             }
-            BuildStartEdits.withoutNewLoops(slide, slide.copy(nodes = newNodes), nodeId, originalIndices)
+            val loopFree = BuildStartEdits.withoutNewLoops(slide, slide.copy(nodes = newNodes), nodeId, originalIndices)
+            withWaitOfFirst(document, slide, loopFree, nodeId, targetNode.builds[fromIndex].beat, originalIndices)
         }
         if (newOrder.isEmpty()) return moved
         return ManualStarts.followBuilds(document, moved, slideId, nodeId) { newOrder[it] }
+    }
+
+    /**
+     * [reordered], which is the slide [before] of [document] with the builds of [nodeId] in another order. When
+     * another build now plays first on [beat] and waits for nothing, it gets the `after` of the old first
+     * build. That one waits for it now, by list order, so it needs no `after` of its own.
+     */
+    private fun withWaitOfFirst(
+        document: DeckDocument,
+        before: SlideSpec,
+        reordered: SlideSpec,
+        nodeId: String,
+        beat: Int,
+        originalIndices: List<Int>,
+    ): SlideSpec {
+        val oldBuilds = findNode(before.nodes, nodeId)?.builds ?: return reordered
+        val oldFirst = oldBuilds.indexOfFirst { it.playsOn(beat) }
+        val newFirst = originalIndices.indexOfFirst { oldBuilds[it].playsOn(beat) }
+        if (oldFirst < 0 || originalIndices[newFirst] == oldFirst) return reordered
+        if (BuildWaits(document, before.id).target(BuildWaits.Place(nodeId, oldFirst)) == null) return reordered
+        val edited = updateSlide(document, before.id) { reordered }
+        if (BuildWaits(edited, before.id).target(BuildWaits.Place(nodeId, newFirst)) != null) return reordered
+        val movedWait = oldBuilds[oldFirst].after
+        // A `perBeat` build plays on later beats too, where it does not follow the new first one.
+        val keepsWait = (oldBuilds[oldFirst] as? Build.Enter)?.perBeat == true
+        return reordered.copy(
+            nodes = reordered.nodes.map { root ->
+                rewriteNodeTree(root) { n ->
+                    if (n.id != nodeId) return@rewriteNodeTree n
+                    n.copy(
+                        builds = n.builds.mapIndexed { idx, b ->
+                            when {
+                                idx == newFirst -> b.withAfter(movedWait)
+                                originalIndices[idx] == oldFirst && !keepsWait -> b.withAfter(null)
+                                else -> b
+                            }
+                        },
+                    )
+                }
+            },
+        )
     }
 
     /**
@@ -742,7 +769,8 @@ object DeckStructureEdits {
 
     private data class BeatMergePinning(
         val syntheticBuildIds: Map<Pair<String, Int>, String>,
-        val rewrittenTargetAfters: Map<Pair<String, Int>, String>,
+        /** The new `after` of a build, or `null` when it waited for nothing and must not start to. */
+        val rewrittenTargetAfters: Map<Pair<String, Int>, String?>,
     )
 
     private fun computeBeatMergePinning(
@@ -761,7 +789,7 @@ object DeckStructureEdits {
 
         val syntheticBuildIds = HashMap<Pair<String, Int>, String>()
         val usedIdsByNode = HashMap<String, MutableSet<String>>()
-        val rewrittenTargetAfters = HashMap<Pair<String, Int>, String>()
+        val rewrittenTargetAfters = HashMap<Pair<String, Int>, String?>()
 
         for (node in nodesById.values) {
             for ((bIdx, build) in node.builds.withIndex()) {
@@ -772,15 +800,13 @@ object DeckStructureEdits {
                 val targetNode = nodesById[afterRaw] ?: continue
                 if (targetNode.builds.none { it.beat == deletedBeat && it !is Build.Playback && it !is Build.Sim }) continue
 
-                val targetBuildIdx = if (targetBeat == 0 && build is Build.Enter) {
-                    targetNode.builds.indexOfLast { it.beat == targetBeat && it is Build.Enter }
-                        .takeIf { it >= 0 }
-                        ?: targetNode.builds.indexOfLast { it.beat == targetBeat && it !is Build.Playback && it !is Build.Sim }
-                } else {
-                    // Playback builds are not on the beat timeline, so `after` never binds to them.
-                    targetNode.builds.indexOfLast { it.beat == targetBeat && it !is Build.Playback && it !is Build.Sim }
+                // The build that the planner reads the name as: the last one that plays on the beat, of any kind.
+                val targetBuildIdx = targetNode.builds.indexOfLast { it.playsOn(targetBeat) }
+                if (targetBuildIdx < 0) {
+                    val movesIn = targetNode.builds.any { it.beat == deletedBeat && it.withBeat(targetBeat).playsOn(targetBeat) }
+                    if (movesIn && targetNode.builds.any { it.beat == targetBeat }) rewrittenTargetAfters[node.id to bIdx] = null
+                    continue
                 }
-                if (targetBuildIdx < 0) continue
 
                 val targetBuild = targetNode.builds[targetBuildIdx]
                 val targetKey = targetNode.id to targetBuildIdx
@@ -813,7 +839,8 @@ object DeckStructureEdits {
         val targetBeat = deletedBeat - 1
         val preparedBuilds = node.builds.mapIndexed { idx, b ->
             val withPinnedId = pinning.syntheticBuildIds[node.id to idx]?.let { b.withId(it) } ?: b
-            pinning.rewrittenTargetAfters[node.id to idx]?.let { withPinnedId.withAfter(it) } ?: withPinnedId
+            val key = node.id to idx
+            if (key in pinning.rewrittenTargetAfters) withPinnedId.withAfter(pinning.rewrittenTargetAfters[key]) else withPinnedId
         }
         // Builds already on targetBeat stay first, then builds moved from deletedBeat keep their order.
         val alreadyOnTarget = preparedBuilds.filter { it.beat == targetBeat }
