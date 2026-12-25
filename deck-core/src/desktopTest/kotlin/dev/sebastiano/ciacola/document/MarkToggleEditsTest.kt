@@ -71,4 +71,21 @@ class MarkToggleEditsTest {
         assertEquals(base, off)
         assertTrue(MarkEdits.marksOver(on, "s", "t", MarkStyles.HIGHLIGHTER, 1, 2).isNotEmpty())
     }
+
+    @Test
+    fun `a mark counts as on only on the steps where it is on the slide`() {
+        val late = mark("h", 5, 14).copy(builds = listOf(Build.Enter(beat = 1, effect = MarkStyles.DRAW_EFFECT)))
+        val gone = mark("u", 5, 14, MarkStyles.UNDERLINE).copy(builds = listOf(Build.Exit(beat = 1, effect = "dissolve")))
+        val group = NodeSpec(
+            id = "group",
+            stack = ContainerPayload(children = listOf(mark("b", 5, 14, MarkStyles.BOX))),
+            builds = listOf(Build.Enter(beat = 1, effect = "dissolve")),
+        )
+        val d = deck(late, gone, group)
+        fun found(style: String) = (0..1).map { MarkEdits.marksOver(d, "s", "t", style, 0, 0, beat = it) }
+        assertEquals(listOf(emptyList(), listOf("h")), found(MarkStyles.HIGHLIGHTER))
+        assertEquals(listOf(listOf("u"), emptyList()), found(MarkStyles.UNDERLINE))
+        assertEquals(listOf(emptyList(), listOf("b")), found(MarkStyles.BOX))
+        assertNull(MarkEdits.setMark(d, "s", "t", MarkStyles.HIGHLIGHTER, 0, 0, on = false, beat = 0), "nothing to remove on the first step")
+    }
 }
