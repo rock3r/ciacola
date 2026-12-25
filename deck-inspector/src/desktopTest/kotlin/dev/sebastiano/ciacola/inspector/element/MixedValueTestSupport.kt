@@ -57,6 +57,20 @@ internal fun ComposeUiTest.pick(tag: String, item: String) {
     waitForIdle()
 }
 
+/** The [names] that the menu of the picker with [tag] offers. */
+@OptIn(ExperimentalTestApi::class)
+internal fun ComposeUiTest.itemsOf(tag: String, names: List<String>): List<String> {
+    fun shown() = names.map { onAllNodesWithText(it).fetchSemanticsNodes().size }
+    val closed = shown()
+    onNodeWithTag(tag, useUnmergedTree = true).performMouseInput { click() }
+    waitForIdle()
+    // Names also show in the Layers list, so the menu's items are the ones that came with it.
+    val open = shown()
+    onNodeWithTag(tag, useUnmergedTree = true).performMouseInput { click() }
+    waitForIdle()
+    return names.filterIndexed { i, _ -> open[i] > closed[i] }
+}
+
 /** Asserts that the picker with [tag] shows [value]. */
 @OptIn(ExperimentalTestApi::class)
 internal fun ComposeUiTest.assertPickerShows(tag: String, value: String) {

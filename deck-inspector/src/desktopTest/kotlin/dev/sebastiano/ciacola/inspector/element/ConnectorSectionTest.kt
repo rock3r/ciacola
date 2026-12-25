@@ -49,7 +49,7 @@ import kotlin.test.assertEquals
 class ConnectorSectionTest {
 
     private fun setup(): Pair<DeckDocumentStore, DocumentElementInspectorController> {
-        val box = { id: String, x: Double -> NodeSpec(id = id, frame = FrameSpec(x = x, y = 100.0, w = 200.0, h = 100.0), shape = ShapePayload(geometry = ShapeGeometry.Rect, fill = Fill.Solid("accent"))) }
+        val box = { id: String, x: Double -> NodeSpec(id = id, name = "Box $id", frame = FrameSpec(x = x, y = 100.0, w = 200.0, h = 100.0), shape = ShapePayload(geometry = ShapeGeometry.Rect, fill = Fill.Solid("accent"))) }
         val doc = DeckDocument(
             id = "connector-doc",
             title = "Connectors",
@@ -109,6 +109,27 @@ class ConnectorSectionTest {
         waitForIdle()
         onNodeWithTag("ciacola-doc-connector-single-notice", useUnmergedTree = true).assertExists()
         onNodeWithTag("ciacola-doc-connector-from", useUnmergedTree = true).assertIsNotEnabled()
+    }
+
+    @Test
+    fun anEndLeavesOutTheElementAtTheOtherEnd() = runComposeUiTest {
+        val (_, c) = setup()
+        show(c)
+        val names = listOf("Box a", "Box b", "Label")
+        assertEquals(listOf("Box a", "Label"), itemsOf("ciacola-doc-connector-from", names))
+        assertEquals(listOf("Box b", "Label"), itemsOf("ciacola-doc-connector-to", names))
+    }
+
+    @Test
+    fun aConnectorFromAnElementToItselfStillShowsBothEndsAndCanBeChanged() = runComposeUiTest {
+        val (store, c) = setup()
+        c.setConnectorField(listOf("to"), JsonPrimitive("label"), "Edit connector end", nodeId = "link")
+        c.setConnectorField(listOf("from"), JsonPrimitive("label"), "Edit connector end", nodeId = "link")
+        show(c)
+        assertPickerShows("ciacola-doc-connector-from", "Label")
+        assertPickerShows("ciacola-doc-connector-to", "Label")
+        pick("ciacola-doc-connector-from", "Box a")
+        assertEquals("a" to "label", store.connector("link").let { it.from to it.to })
     }
 
     @Test

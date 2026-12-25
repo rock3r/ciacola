@@ -41,12 +41,16 @@ internal fun DocumentZoomSection(controller: DocumentElementInspectorController,
     if (node.zoom == null) return
     val zooms = targets.mapNotNull { it.resolved.zoom }
     val slides = controller.store.document.slides
+    val target = zooms.map { it.target }.distinct().singleOrNull()
+    val ownSlideId = controller.activeSlide()?.id
     InspectorSection(title = "Zoom", testTag = "ciacola-doc-zoom-section") {
         ZoomChoiceRow(
             label = "Target",
             tag = "target",
-            choices = slides.filter { it.reprise == null }.map { it.id to DeckDisplayNames.slideLabel(slides, it.id) },
-            current = zooms.map { it.target }.distinct().singleOrNull(),
+            // A zoom goes to another slide that plays. A target that cannot work stays, so it shows by its name.
+            choices = slides.filter { it.id == target || (it.reprise == null && !it.skipped && it.id != ownSlideId) }
+                .map { it.id to DeckDisplayNames.slideLabel(slides, it.id) },
+            current = target,
         ) { controller.setZoomField("target", JsonPrimitive(it)) }
         ZoomChoiceRow(
             label = "Shows",
