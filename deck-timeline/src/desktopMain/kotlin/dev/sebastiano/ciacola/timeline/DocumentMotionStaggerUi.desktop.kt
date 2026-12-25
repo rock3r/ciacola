@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.timeline
 
+import dev.sebastiano.ciacola.document.DataDelivery
 import dev.sebastiano.ciacola.ui.rememberNumberScrubLink
 import dev.sebastiano.ciacola.ui.numberScrubLabel
 import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
@@ -387,7 +388,7 @@ fun DocumentMotionStaggerInspector(
     }
 }
 
-/** Stagger rule: scrubbable `Stagger` ms field, order chips and reverse toggle. */
+/** Stagger rule: scrubbable `Stagger` ms field, order chips (with [showOrder]) and reverse toggle. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun StaggerControlsSection(
@@ -400,6 +401,7 @@ internal fun StaggerControlsSection(
     onOrderSelected: (StaggerOrder) -> Unit,
     onReverseChanged: (Boolean) -> Unit,
     editTarget: Any? = null,
+    showOrder: Boolean = true,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.testTag("ciacola-$tagPrefix-stagger-controls")) {
         InspectorNumberField(
@@ -416,27 +418,29 @@ internal fun StaggerControlsSection(
             modifier = Modifier.fillMaxWidth(),
             textInputModifier = Modifier.studioTextInputFocus(),
         )
-        Text(
-            "Order",
-            style = studioLabelStyle(),
-            color = JewelTheme.globalColors.text.normal,
-            modifier = Modifier.padding(start = InspectorRowDefaults.LabelInset),
-        )
-        // A Jewel segmented control (#152): one Tab stop, the arrows pick the order.
-        InspectorChoiceControl(
-            options = StaggerOrder.entries,
-            selected = stagger.order,
-            label = ::staggerOrderChipLabel,
-            onSelect = onOrderSelected,
-            modifier = Modifier.fillMaxWidth(),
-            controlTag = "ciacola-$tagPrefix-order",
-            description = ::staggerOrderLabel,
-            tag = { "ciacola-$tagPrefix-order-${it.name}" },
-            tooltip = ::staggerOrderLabel,
-            textStyle = studioLabelStyle(),
-            segmentedButtonStyle = rememberInspectorRowSegmentedStyle(),
-            tagSegmentsForWindowTests = true,
-        )
+        if (showOrder) {
+            Text(
+                "Order",
+                style = studioLabelStyle(),
+                color = JewelTheme.globalColors.text.normal,
+                modifier = Modifier.padding(start = InspectorRowDefaults.LabelInset),
+            )
+            // A Jewel segmented control (#152): one Tab stop, the arrows pick the order.
+            InspectorChoiceControl(
+                options = StaggerOrder.entries,
+                selected = stagger.order,
+                label = ::staggerOrderChipLabel,
+                onSelect = onOrderSelected,
+                modifier = Modifier.fillMaxWidth(),
+                controlTag = "ciacola-$tagPrefix-order",
+                description = ::staggerOrderLabel,
+                tag = { "ciacola-$tagPrefix-order-${it.name}" },
+                tooltip = ::staggerOrderLabel,
+                textStyle = studioLabelStyle(),
+                segmentedButtonStyle = rememberInspectorRowSegmentedStyle(),
+                tagSegmentsForWindowTests = true,
+            )
+        }
         CheckboxRow(
             enabled = LocalInspectorEnabled.current,
             text = "Reverse order",
@@ -590,6 +594,8 @@ fun IntraTextFragmentStaggerEditor(
                     stagger = pieceStaggerOf(deliveryBuild) ?: Stagger(),
                     focusRingColor = focusRingColor,
                     tagPrefix = "delivery",
+                    // Chart and table pieces always come in the order of their data.
+                    showOrder = !DataDelivery.isDataUnit(BuildEffectEdits.byOf(deliveryBuild)),
                     editTarget = trackRef.trackId,
                     onBeginGesture = { controller.beginGesture("Adjust piece stagger") },
                     onCommitGesture = { controller.commitActiveGesture() },
