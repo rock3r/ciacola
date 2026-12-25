@@ -28,29 +28,13 @@ import dev.bnorm.storyboard.easel.EaselColors
 import dev.bnorm.storyboard.easel.LocalEaselColors
 import dev.bnorm.storyboard.text.ProvideTextStyle
 import dev.bnorm.storyboard.text.highlight.CodeStyle
+import dev.sebastiano.ciacola.core.fonts.DefaultDeckFonts
 import dev.sebastiano.ciacola.inspector.LocalEffectiveBackgroundColor
 import dev.sebastiano.ciacola.syntax.SyntaxTokenKind
 import dev.sebastiano.ciacola.syntax.theme.SyntaxColorScheme
 import dev.sebastiano.ciacola.syntax.theme.SyntaxColorSchemes
 import dev.sebastiano.ciacola.syntax.theme.SyntaxTokenStyle
 import kotlin.math.pow
-import ciacola.deck.generated.resources.Inter_Black
-import ciacola.deck.generated.resources.Inter_Bold
-import ciacola.deck.generated.resources.Inter_ExtraBold
-import ciacola.deck.generated.resources.Inter_Light
-import ciacola.deck.generated.resources.Inter_Medium
-import ciacola.deck.generated.resources.Inter_Regular
-import ciacola.deck.generated.resources.Inter_SemiBold
-import ciacola.deck.generated.resources.JetBrainsMono_Bold
-import ciacola.deck.generated.resources.JetBrainsMono_BoldItalic
-import ciacola.deck.generated.resources.JetBrainsMono_Italic
-import ciacola.deck.generated.resources.JetBrainsMono_Medium
-import ciacola.deck.generated.resources.JetBrainsMono_MediumItalic
-import ciacola.deck.generated.resources.JetBrainsMono_Regular
-import ciacola.deck.generated.resources.JetBrainsMono_SemiBold
-import ciacola.deck.generated.resources.JetBrainsMono_SemiBoldItalic
-import ciacola.deck.generated.resources.Res
-import org.jetbrains.compose.resources.Font
 
 enum class DeckThemePreset {
     StageDark,
@@ -478,9 +462,9 @@ object DeckThemes {
     )
 
     fun buildTypography(
-        displayFont: FontFamily = FontFamily.Default,
+        displayFont: FontFamily = DefaultDeckFonts.sans,
         bodyFont: FontFamily = displayFont,
-        monoFont: FontFamily = FontFamily.Monospace,
+        monoFont: FontFamily = DefaultDeckFonts.mono,
     ): DeckTypography = DeckTypography(
         displayFontFamily = displayFont,
         bodyFontFamily = bodyFont,
@@ -582,9 +566,9 @@ object DeckThemes {
     )
 
     fun stageDark(
-        displayFont: FontFamily = FontFamily.Default,
+        displayFont: FontFamily = DefaultDeckFonts.sans,
         bodyFont: FontFamily = displayFont,
-        monoFont: FontFamily = FontFamily.Monospace,
+        monoFont: FontFamily = DefaultDeckFonts.mono,
     ): DeckTheme = DeckTheme(
         name = "Stage Dark",
         isLight = false,
@@ -593,9 +577,9 @@ object DeckThemes {
     )
 
     fun keynoteLight(
-        displayFont: FontFamily = FontFamily.Default,
+        displayFont: FontFamily = DefaultDeckFonts.sans,
         bodyFont: FontFamily = displayFont,
-        monoFont: FontFamily = FontFamily.Monospace,
+        monoFont: FontFamily = DefaultDeckFonts.mono,
     ): DeckTheme = DeckTheme(
         name = "Keynote Light",
         isLight = true,
@@ -605,91 +589,12 @@ object DeckThemes {
 
     fun forPreset(
         preset: DeckThemePreset,
-        displayFont: FontFamily = FontFamily.Default,
+        displayFont: FontFamily = DefaultDeckFonts.sans,
         bodyFont: FontFamily = displayFont,
-        monoFont: FontFamily = FontFamily.Monospace,
+        monoFont: FontFamily = DefaultDeckFonts.mono,
     ): DeckTheme = when (preset) {
         DeckThemePreset.StageDark -> stageDark(displayFont, bodyFont, monoFont)
         DeckThemePreset.KeynoteLight -> keynoteLight(displayFont, bodyFont, monoFont)
-    }
-
-    @Composable
-    fun rememberBundledDeckTheme(
-        preset: DeckThemePreset = DeckThemePreset.StageDark,
-    ): DeckTheme {
-        val interLight = Font(Res.font.Inter_Light, FontWeight.Light, FontStyle.Normal)
-        val interRegular = Font(Res.font.Inter_Regular, FontWeight.Normal, FontStyle.Normal)
-        val interMedium = Font(Res.font.Inter_Medium, FontWeight.Medium, FontStyle.Normal)
-        val interSemiBold = Font(Res.font.Inter_SemiBold, FontWeight.SemiBold, FontStyle.Normal)
-        val interBold = Font(Res.font.Inter_Bold, FontWeight.Bold, FontStyle.Normal)
-        val interExtraBold = Font(Res.font.Inter_ExtraBold, FontWeight.ExtraBold, FontStyle.Normal)
-        val interBlack = Font(Res.font.Inter_Black, FontWeight.Black, FontStyle.Normal)
-
-        val monoRegular = Font(Res.font.JetBrainsMono_Regular, FontWeight.Normal, FontStyle.Normal)
-        val monoItalic = Font(Res.font.JetBrainsMono_Italic, FontWeight.Normal, FontStyle.Italic)
-        val monoMedium = Font(Res.font.JetBrainsMono_Medium, FontWeight.Medium, FontStyle.Normal)
-        val monoMediumItalic = Font(Res.font.JetBrainsMono_MediumItalic, FontWeight.Medium, FontStyle.Italic)
-        val monoSemiBold = Font(Res.font.JetBrainsMono_SemiBold, FontWeight.SemiBold, FontStyle.Normal)
-        val monoSemiBoldItalic = Font(Res.font.JetBrainsMono_SemiBoldItalic, FontWeight.SemiBold, FontStyle.Italic)
-        val monoBold = Font(Res.font.JetBrainsMono_Bold, FontWeight.Bold, FontStyle.Normal)
-        val monoBoldItalic = Font(Res.font.JetBrainsMono_BoldItalic, FontWeight.Bold, FontStyle.Italic)
-
-        val sansFamily = remember(
-            interLight,
-            interRegular,
-            interMedium,
-            interSemiBold,
-            interBold,
-            interExtraBold,
-            interBlack,
-        ) {
-            FontFamily(
-                interLight,
-                interRegular,
-                interMedium,
-                interSemiBold,
-                interBold,
-                interExtraBold,
-                interBlack,
-            )
-        }
-
-        val monoFamily = remember(
-            monoRegular,
-            monoItalic,
-            monoMedium,
-            monoMediumItalic,
-            monoSemiBold,
-            monoSemiBoldItalic,
-            monoBold,
-            monoBoldItalic,
-        ) {
-            FontFamily(
-                monoRegular,
-                monoItalic,
-                monoMedium,
-                monoMediumItalic,
-                monoSemiBold,
-                monoSemiBoldItalic,
-                monoBold,
-                monoBoldItalic,
-            )
-        }
-
-        return remember(preset, sansFamily, monoFamily) {
-            when (preset) {
-                DeckThemePreset.StageDark -> stageDark(
-                    displayFont = sansFamily,
-                    bodyFont = sansFamily,
-                    monoFont = monoFamily,
-                )
-                DeckThemePreset.KeynoteLight -> keynoteLight(
-                    displayFont = sansFamily,
-                    bodyFont = sansFamily,
-                    monoFont = monoFamily,
-                )
-            }
-        }
     }
 }
 

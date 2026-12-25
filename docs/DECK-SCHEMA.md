@@ -51,6 +51,8 @@ This document is the authoritative schema reference for `<deckId>.deck.json` fil
 
 ### Bundled Fonts (`BundledFontCatalog`)
 
+Text without a `font` uses `Inter`, and code uses `JetBrains Mono`. A deck does not have to declare them for that.
+
 Bundled families available in `deck/src/desktopMain/resources/fonts/`:
 - `Inter` (weights 100..900)
 - `JetBrains Mono` (weights 100..800, normal & italic)

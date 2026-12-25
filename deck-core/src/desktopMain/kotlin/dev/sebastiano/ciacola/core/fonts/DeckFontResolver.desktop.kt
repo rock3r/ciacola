@@ -810,7 +810,7 @@ class DeckFontResolver(
         ResolvedFontFamily(
             familyName = familyName,
             resolvedFamilyName = "Default",
-            fontFamily = FontFamily.Default,
+            fontFamily = DefaultDeckFonts.sans,
             minWeight = 400,
             maxWeight = 400,
             origin = FontOrigin.DefaultFallback,

@@ -268,7 +268,7 @@ class PresentationWarmUpKeysTest {
     @Test
     fun `text that names no family cannot reach a declared font the theme does not name`() {
         // With no font in the theme typography, unnamed text keeps the theme's Compose FontFamily
-        // (a bundled family or FontFamily.Default). The resolver matches that by object identity
+        // (DefaultDeckFonts). The resolver matches that by object identity
         // (DeckFontResolver.findResolvedFamily), never by name, so a declaration that shares its
         // name with the bundled family is reached only by text that names it.
         val slides = TwoSlides()

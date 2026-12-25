@@ -446,12 +446,16 @@ internal class DocumentStageHarness(
     /**
      * Drives a single `advance(direction)` and captures the closest frame to each canonical fraction
      * in [targetCanonicalFractions] on the segment matching [matchSegment].
+     *
+     * Backward playback can stop a rounding step away from a target, such as at 0.35000002: [onCapture]
+     * gets each target with the exact fraction of its frame.
      */
     fun advanceAndCaptureMultiple(
         direction: AdvanceDirection,
         targetCanonicalFractions: List<Float>,
         stepMs: Long = 10L,
         matchSegment: (fromState: Int, toState: Int) -> Boolean = { _, _ -> true },
+        onCapture: (target: Float, fraction: Float) -> Unit = { _, _ -> },
     ): Pair<Map<Float, RenderedFrame>, Long> = onUiThread {
         val job = scope.launch { animatic.advance(direction) }
         val bestFrames = LinkedHashMap<Float, RenderedFrame>()
@@ -473,6 +477,7 @@ internal class DocumentStageHarness(
                         if (err < (bestErrors[target] ?: Float.MAX_VALUE)) {
                             bestErrors[target] = err
                             bestFrames[target] = frame
+                            onCapture(target, canonicalFrac)
                         }
                     }
                 }

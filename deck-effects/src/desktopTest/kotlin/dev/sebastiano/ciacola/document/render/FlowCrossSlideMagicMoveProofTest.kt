@@ -548,6 +548,7 @@ class FlowCrossSlideMagicMoveProofTest {
         val checkFracs = listOf(0.0f, 0.35f, 0.70f, 1.0f)
         val warmFwd: Map<Float, RenderedFrame>
         val warmBwd: Map<Float, RenderedFrame>
+        val bwdFractions = HashMap<Float, Float>()
         val restA: RenderedFrame
         val restB: RenderedFrame
         val cfg = DocumentRenderConfig(baseDensity = 1f, specimens = specimens, fontsDir = bundledFontsDirPath())
@@ -572,6 +573,7 @@ class FlowCrossSlideMagicMoveProofTest {
                 targetCanonicalFractions = listOf(0.35f, 0.70f),
                 stepMs = 10L,
                 matchSegment = { f, t -> t == crossIdx && f == crossIdx + 1 },
+                onCapture = { target, fraction -> bwdFractions[target] = fraction },
             ).first
         }
 
@@ -595,11 +597,16 @@ class FlowCrossSlideMagicMoveProofTest {
                     }
                     else -> {
                         val dFwd = diffFrames(warmFwd.getValue(frac), coldFrame0, tolerance = 2)
-                        val dBwd = diffFrames(warmBwd.getValue(frac), coldFrame0, tolerance = 2)
+                        // At the exact fraction of the backward frame: a rounding step can move the edge of a letter.
+                        val bwdFrac = bwdFractions.getValue(frac)
+                        val coldBwd = DocumentStageHarness(doc, initialConfig = cfg).use {
+                            it.seekSegmentCaptureFirstLiveFrame(it.crossFromStateIndex(0), bwdFrac, rebuildScene = true)
+                        }
+                        val dBwd = diffFrames(warmBwd.getValue(frac), coldBwd, tolerance = 2)
                         maxColdVsFwd = maxOf(maxColdVsFwd, dFwd.maxChannelDelta)
                         maxColdVsBwd = maxOf(maxColdVsBwd, dBwd.maxChannelDelta)
                         assertEquals(0, dFwd.differingPixels, "Cold Frame 0 p=$frac != warm forward (maxDelta=${dFwd.maxChannelDelta})")
-                        assertEquals(0, dBwd.differingPixels, "Cold Frame 0 p=$frac != warm backward (maxDelta=${dBwd.maxChannelDelta})")
+                        assertEquals(0, dBwd.differingPixels, "Cold Frame 0 p=$bwdFrac != warm backward (maxDelta=${dBwd.maxChannelDelta})")
                     }
                 }
             }
