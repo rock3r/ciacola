@@ -59,9 +59,11 @@ import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.document.rememberDocCrossCarrier
 import dev.sebastiano.ciacola.document.rememberDocIntraCarrier
 import dev.sebastiano.ciacola.document.rootSegmentStructure
+import dev.sebastiano.ciacola.effects.LocalGlassLensBackdrop
 import dev.sebastiano.ciacola.effects.LocalOverlayStageAnchorRegistry
 import dev.sebastiano.ciacola.effects.LocalStageAnchorRegistry
 import dev.sebastiano.ciacola.effects.StageAnchorRegistry
+import dev.sebastiano.ciacola.effects.recordGlassLensBackdrop
 import dev.sebastiano.ciacola.effects.v2.SlideTransitionComposition
 import dev.sebastiano.ciacola.effects.v2.SlideTransitionV2
 import dev.sebastiano.ciacola.effects.v2.composeSlideTransition
@@ -593,6 +595,12 @@ private fun DocumentStageHostDecorator(
         null
     }
 
+    val moveLensBackdrop = if (crossCtx != null && crossCtx.isMagicMoveActive) {
+        rememberSlideLensBackdrop(crossCtx.fromSlide, crossCtx.toSlide)
+    } else {
+        null
+    }
+
     CompositionLocalProvider(
         LocalRenderSession provides session,
         LocalDeckClock provides structuralClock,
@@ -606,6 +614,7 @@ private fun DocumentStageHostDecorator(
         LocalActiveCrossSlideContext provides crossCtx,
         LocalDocumentRenderCache provides renderCache,
         LocalStageRootCoordinates provides stageRootHolder,
+        LocalGlassLensBackdrop provides moveLensBackdrop,
         LocalCrossSlideLookaheadGeometryStore provides lookaheadStore,
         LocalOverlayStageAnchorRegistry provides (if (crossCtx?.isMagicMoveActive == true) overlayAnchorRegistry else null),
     ) {
@@ -632,52 +641,16 @@ private fun DocumentStageHostDecorator(
                 ) {
                     // Layer 1 (underneath scenes): host-separated backgrounds ONLY for active magicMove!
                     if (crossCtx != null && crossCtx.isMagicMoveActive) {
-                        val resolverA = remember(activeThemeSpec, theme, crossCtx.fromSlide.palette, doc.palettes) {
-                            DocumentColorResolver(
-                                themeSpec = activeThemeSpec,
-                                baseTheme = theme,
-                                slidePaletteSpec = crossCtx.fromSlide.palette?.let { doc.palettes[it] },
-                            )
-                        }
-                        val resolverB = remember(activeThemeSpec, theme, crossCtx.toSlide.palette, doc.palettes) {
-                            DocumentColorResolver(
-                                themeSpec = activeThemeSpec,
-                                baseTheme = theme,
-                                slidePaletteSpec = crossCtx.toSlide.palette?.let { doc.palettes[it] },
-                            )
-                        }
-
-                        DocumentFillBackgroundBox(
-                            fill = crossCtx.fromSlide.background,
-                            fallbackColor = resolverA.resolve("canvas", theme.colors.background),
-                            colorResolver = resolverA,
-                            deckId = doc.id,
+                        MagicMoveSlideBackgrounds(
+                            crossCtx = crossCtx,
+                            lensBackdrop = moveLensBackdrop,
+                            doc = doc,
                             assetsRootDir = config.assetsRootDir,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .testTag("doc-magicmove-bg-a")
-                                .graphicsLayer {
-                                    val clk = clockProvider() ?: structuralClock
-                                    val comp = clk?.let { crossCtx.evaluateComposition(it, stageSize) }
-                                    val rawA = comp?.magicMove?.backgroundAAlpha ?: (1f - (clk?.progress() ?: 0f))
-                                    alpha = if (rawA > 0.0005f) rawA.coerceIn(0f, 1f) else 0f
-                                },
-                        )
-                        DocumentFillBackgroundBox(
-                            fill = crossCtx.toSlide.background,
-                            fallbackColor = resolverB.resolve("canvas", theme.colors.background),
-                            colorResolver = resolverB,
-                            deckId = doc.id,
-                            assetsRootDir = config.assetsRootDir,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .testTag("doc-magicmove-bg-b")
-                                .graphicsLayer {
-                                    val clk = clockProvider() ?: structuralClock
-                                    val comp = clk?.let { crossCtx.evaluateComposition(it, stageSize) }
-                                    val rawB = comp?.magicMove?.backgroundBAlpha ?: (clk?.progress() ?: 0f)
-                                    alpha = if (rawB > 0.0005f) rawB.coerceIn(0f, 1f) else 0f
-                                },
+                            theme = theme,
+                            activeThemeSpec = activeThemeSpec,
+                            structuralClock = structuralClock,
+                            clockProvider = clockProvider,
+                            stageSize = stageSize,
                         )
                     }
 
@@ -955,10 +928,14 @@ private fun DocumentSlideSceneBody(
         stageRecordRefresher = recordRefresher,
     )
 
+    // During a Magic Move the stage paints the backgrounds, so its backdrop stays in place.
+    val lensBackdrop = if (isActiveMagicMove) LocalGlassLensBackdrop.current else rememberSlideLensBackdrop(slide)
+
     CompositionLocalProvider(
         LocalStageAnchorRegistry provides anchorRegistry,
         LocalSlidePalette provides slidePalette,
         LocalEffectiveBackgroundColor provides (effectiveSolidBg ?: theme.colors.background),
+        LocalGlassLensBackdrop provides lensBackdrop,
     ) {
         Box(
             modifier = Modifier
@@ -975,7 +952,7 @@ private fun DocumentSlideSceneBody(
                     colorResolver = colorResolver,
                     deckId = doc.id,
                     assetsRootDir = config.assetsRootDir,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().recordGlassLensBackdrop(lensBackdrop),
                 )
             }
 
