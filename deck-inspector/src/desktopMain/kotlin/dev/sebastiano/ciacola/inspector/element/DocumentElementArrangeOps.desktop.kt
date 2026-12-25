@@ -134,6 +134,13 @@ object DocumentElementArrangeOps {
         return parent.row != null || parent.column != null
     }
 
+    /** False for what something else places: a child of a `row` or `column`, a connector and a mark ([hasOwnBox]). */
+    private fun canMove(chain: List<NodeSpec>): Boolean = !isFlowChild(chain) && hasOwnBox(chain.last())
+
+    /** Whether a drag or a nudge can move [nodeId] on the active slide. */
+    fun canMove(controller: DocumentElementInspectorController, nodeId: String): Boolean =
+        controller.activeSlide()?.let { findAncestorChain(it.nodes, nodeId) }?.let(::canMove) == true
+
     /** Whether [nodeId] on [slide] is a direct child of a `row` or `column` flow container. */
     fun isFlowChild(slide: SlideSpec?, nodeId: String): Boolean {
         if (slide == null) return false
@@ -567,7 +574,7 @@ object DocumentElementArrangeOps {
         )
         val candidates = deltas.entries.mapNotNull { (id, delta) ->
             val chain = findAncestorChain(slide.nodes, id) ?: return@mapNotNull null
-            if (isFlowChild(chain)) return@mapNotNull null
+            if (!canMove(chain)) return@mapNotNull null
             var resolved = resolveArrangeNode(controller, id) ?: return@mapNotNull null
             if (asDrawn) controller.alignedBoxInContainer(chain)?.let { resolved = resolved.copy(stageBounds = it.translate(resolved.parentOrigin)) }
             MoveCandidate(id, delta, chain, resolved)
@@ -759,7 +766,7 @@ object DocumentElementArrangeOps {
         dy: Double,
         nowMs: Long = System.currentTimeMillis(),
     ): Boolean {
-        val ids = presentTargetIds(controller)
+        val ids = presentTargetIds(controller).filter { canMove(controller, it) }
         if (ids.isEmpty()) return false
         val delta = Offset(dx.toFloat(), dy.toFloat())
         val burst = controller.nudgeBurst.mergeKey(controller.nodeEditTarget(ids), nowMs)
@@ -784,14 +791,15 @@ object DocumentElementArrangeOps {
         return moveNodesBy(controller, StageArrangeMath.distributionDeltas(bounds, axis), axis.label)
     }
 
+    /** False for a connector, whose ends place it and whose box is its whole container, and for a mark, which sits on its text. */
+    internal fun hasOwnBox(node: NodeSpec): Boolean = node.connector == null && node.mark == null
+
     private fun selectedBounds(controller: DocumentElementInspectorController): Map<String, Rect> {
         val out = LinkedHashMap<String, Rect>()
         val nodes = controller.activeSlide()?.nodes.orEmpty()
         for (id in presentTargetIds(controller)) {
             if (isFlowChild(controller, id)) continue
-            // A connector's ends place it, and its box is its whole container. A mark sits on its text.
-            val node = DocumentThemeResolver.findNode(nodes, id)
-            if (node?.connector != null || node?.mark != null) continue
+            if (DocumentThemeResolver.findNode(nodes, id)?.let(::hasOwnBox) == false) continue
             nodeStageBounds(controller, id)?.let { out[id] = it }
         }
         return out

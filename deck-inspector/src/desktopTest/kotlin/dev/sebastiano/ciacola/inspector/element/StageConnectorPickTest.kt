@@ -138,6 +138,17 @@ class StageConnectorPickTest {
     }
 
     @Test
+    fun `a drag of the line changes nothing in the deck`() = runComposeUiTest {
+        val controller = launch()
+        val before = controller.store.document
+
+        dragStage(Offset(650f, 352f), Offset(1050f, 352f))
+
+        assertEquals(setOf("link"), controller.selectedNodeIds)
+        assertEquals(before, controller.store.document)
+    }
+
+    @Test
     fun `a drag on empty canvas draws a marquee and leaves the connector alone`() = runComposeUiTest {
         val controller = launch()
         val before = controller.store.document
