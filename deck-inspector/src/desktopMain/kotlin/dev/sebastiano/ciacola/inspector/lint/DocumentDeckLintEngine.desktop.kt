@@ -15,6 +15,7 @@ import dev.sebastiano.ciacola.document.imageSources
 import dev.sebastiano.ciacola.document.render.DocumentImageReloads
 import dev.sebastiano.ciacola.document.zoomedSlides
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
+import dev.sebastiano.ciacola.inspector.element.documentFontAxisCatalog
 import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreStore
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintAssets.buildAssetExistsFn
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintAssets.checkBounds
@@ -728,6 +729,7 @@ class DocumentDeckLintEngine(
         var restingLaidOut: List<LaidOutNode> = emptyList()
         val restingBeatIndex = (beatCount - 1).coerceAtLeast(0)
         val textOverflow = DocumentTextOverflowLint(document, slide, slideIndex, themeName, lintFontsDir(deckDir, assetsDir))
+        val fonts = documentFontAxisCatalog({ document }, { lintFontsDir(deckDir, assetsDir) })
 
         for (beat in 0 until beatCount) {
             currentCoroutineContext().ensureActive()
@@ -779,7 +781,7 @@ class DocumentDeckLintEngine(
 
                 // 3. Text tiny-size + static contrast fast-path.
                 if (n.text != null) {
-                    when (val decision = DocumentDeckLintLayout.evaluateStaticContrast(entry, laidOut, slide, document, themeSpec)) {
+                    when (val decision = DocumentDeckLintLayout.evaluateStaticContrast(entry, laidOut, slide, document, themeSpec, fonts)) {
                         is StaticContrastDecision.Eligible -> {
                             staticChecks++
                             checkTinyText(slide, slideIndex, beat, entry, decision.fontSizeUnits, issues)
@@ -794,7 +796,7 @@ class DocumentDeckLintEngine(
                                     ratio = decision.ratio,
                                     requiredRatio = decision.requiredRatio,
                                     note = "static analytical contrast",
-                                    unreadableColors = decision.unreadableColors,
+                                    unreadableRuns = decision.unreadableRuns,
                                 )
                             }
                         }
@@ -885,7 +887,7 @@ class DocumentDeckLintEngine(
                         ?.takeIf { runs -> text.value is RichTextValue.Runs || runs.any { lines -> lines.any { it.isTurned } } }
                     return backdropRenderer.textContrast(
                         buffer = buffer,
-                        colors = DocumentDeckLintLayout.drawnTextColors(text, fg, slide, document, themeSpec),
+                        colors = DocumentDeckLintLayout.drawnTextColors(text, fg, slide, document, themeSpec, fonts),
                         runAreas = areas,
                         textRect = sampleRect,
                         stageWidth = stageW,
@@ -911,9 +913,9 @@ class DocumentDeckLintEngine(
                                 themeName = themeName,
                                 source = DocumentLintSource.PixelContrast480x270,
                                 ratio = worst.ratio,
-                                requiredRatio = worst.requiredRatio,
+                                requiredRatio = worst.colors.requiredRatio,
                                 note = "real 480x270 render (${req.reason})",
-                                unreadableColors = sampled.filter { it.isUnreadable }.map { it.colors },
+                                unreadableRuns = sampled.unreadableRuns(),
                             )
                         }
                     } else {

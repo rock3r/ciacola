@@ -26,6 +26,7 @@ tasks.named<Test>("desktopTest") {
     inputs.files(root.file("docs/SEB-STYLE-GUIDE.md"))
         .withPropertyName("styleGuideDocument").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.files(
-        listOf("Inter-Regular.ttf", "JetBrainsMono-Regular.ttf").map { root.file("deck/src/desktopMain/resources/fonts/$it") },
+        listOf("Inter-Regular.ttf", "JetBrainsMono-Regular.ttf", "Fredoka-VariableFont_wdth_wght.ttf", "NanumPenScript-Regular.ttf")
+            .map { root.file("deck/src/desktopMain/resources/fonts/$it") },
     ).withPropertyName("bundledFonts").withPathSensitivity(PathSensitivity.RELATIVE)
 }

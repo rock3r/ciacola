@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.inspector.lint
 
+import dev.sebastiano.ciacola.core.fonts.BundledFontCatalog
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.Fill
@@ -12,6 +13,8 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TextRun
 import dev.sebastiano.ciacola.document.TextStyleOverride
+import java.nio.file.Files
+import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.coroutines.runBlocking
@@ -32,6 +35,11 @@ class ContrastTextSizeTest {
         Fill.Gradient(GradientSpec(stops = listOf(GradientStop(0.0, "#101010"), GradientStop(1.0, "#121212")))),
     )
 
+    /** The fonts that come with the app are files here, so the deck loads them as its own. */
+    private val fontsDir = generateSequence(Path.of("").toAbsolutePath()) { it.parent }
+        .map { it.resolve("deck/src/desktopMain/resources") }
+        .first { Files.isDirectory(it) }
+
     private fun lowContrastThemes(
         text: TextPayload,
         background: Fill,
@@ -41,6 +49,7 @@ class ContrastTextSizeTest {
             id = "contrast-text-size",
             defaultTheme = themes.keys.first(),
             themes = themes,
+            fonts = listOf(BundledFontCatalog.Fredoka, BundledFontCatalog.NanumPenScript),
             slides = listOf(
                 SlideSpec(
                     id = "s1",
@@ -49,7 +58,7 @@ class ContrastTextSizeTest {
                 ),
             ),
         )
-        DocumentDeckLintEngine().use { engine -> engine.lintFullDeck(document).issues.filter { it.code == "LOW_CONTRAST" }.map { it.themeName } }
+        DocumentDeckLintEngine().use { engine -> engine.lintFullDeck(document, deckDir = fontsDir).issues.filter { it.code == "LOW_CONTRAST" }.map { it.themeName } }
     }
 
     private fun assertReadable(readable: Boolean, text: TextPayload, message: String) {
@@ -75,16 +84,28 @@ class ContrastTextSizeTest {
     @Test
     fun `text is bold at the weight that it is drawn at`() {
         fun text(weight: Int, axis: Double, value: RichTextValue = RichTextValue.Plain("Label")) =
-            TextPayload(value = value, size = 40.0, color = grey, weight = weight, axes = mapOf("wght" to axis))
+            TextPayload(value = value, font = "Fredoka", size = 40.0, color = grey, weight = weight, axes = mapOf("wght" to axis))
         assertReadable(true, text(weight = 400, axis = 700.0), "drawn bold")
         assertReadable(false, text(weight = 700, axis = 400.0), "drawn regular")
         assertReadable(true, text(weight = 400, axis = 400.0, value = runs(TextRun("Label", axes = mapOf("wght" to 700.0)))), "a word drawn bold")
     }
 
     @Test
+    fun `a weight axis that the font does not have does not count`() {
+        fun text(font: String, weight: Int, axis: Double) =
+            TextPayload(value = RichTextValue.Plain("Label"), font = font, size = 40.0, color = grey, weight = weight, axes = mapOf("wght" to axis))
+        for (font in listOf("Nanum Pen Script", "Not In This Deck")) {
+            assertReadable(false, text(font, weight = 400, axis = 700.0), "regular $font")
+            assertReadable(true, text(font, weight = 700, axis = 400.0), "bold $font")
+        }
+        val word = TextRun("Label", font = "Nanum Pen Script", axes = mapOf("wght" to 700.0))
+        assertReadable(false, TextPayload(value = runs(word), font = "Fredoka", size = 40.0, color = grey, weight = 400), "a word in another font")
+    }
+
+    @Test
     fun `each theme is checked at the weight that its style draws`() {
         fun theme(axis: Double) =
-            DeckThemeSpec(preset = "stageDark", typography = mapOf("body" to TextStyleOverride(size = 40.0, weight = 400, axes = mapOf("wght" to axis))))
+            DeckThemeSpec(preset = "stageDark", typography = mapOf("body" to TextStyleOverride(font = "Fredoka", size = 40.0, weight = 400, axes = mapOf("wght" to axis))))
         val text = TextPayload(value = RichTextValue.Plain("Label"), style = "body", color = grey)
         for (background in backgrounds) {
             assertEquals(listOf<String?>("regular"), lowContrastThemes(text, background, mapOf("bold" to theme(700.0), "regular" to theme(400.0))))

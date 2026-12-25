@@ -73,10 +73,13 @@ private fun TextLayoutResult.lineArea(line: Int, start: Int, end: Int, toStage: 
     )
 }
 
-/** How well the letters in [colors] can be read, and the contrast that they need. */
-internal data class TextColorContrast(val colors: TextColorPair, val ratio: Float, val requiredRatio: Float) {
-    val isUnreadable: Boolean get() = ratio < requiredRatio
+/** How well the letters in [colors] can be read. */
+internal data class TextColorContrast(val colors: DrawnTextColor, val ratio: Float) {
+    val isUnreadable: Boolean get() = ratio < colors.requiredRatio
 }
+
+/** The indices of the runs that are too hard to read. */
+internal fun List<TextColorContrast>.unreadableRuns(): Set<Int> = filter { it.isUnreadable }.flatMapTo(HashSet()) { it.colors.runs }
 
 /** The lowest contrast that is not enough, or the lowest one when all are. */
 internal fun List<TextColorContrast>.worst(): TextColorContrast = filter { it.isUnreadable }.ifEmpty { this }.minBy { it.ratio }
@@ -98,7 +101,7 @@ internal fun DocumentDeckLintBackdropRenderer.textContrast(
     stageHeight: Float,
     opacity: Float,
 ): List<TextColorContrast> = colors.mapNotNull { drawn ->
-    contrastOf(buffer, drawn, runAreas, textRect, stageWidth, stageHeight, opacity)?.let { TextColorContrast(drawn.pair, it, drawn.requiredRatio) }
+    contrastOf(buffer, drawn, runAreas, textRect, stageWidth, stageHeight, opacity)?.let { TextColorContrast(drawn, it) }
 }
 
 private fun DocumentDeckLintBackdropRenderer.contrastOf(

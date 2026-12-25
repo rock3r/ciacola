@@ -5,6 +5,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import dev.sebastiano.ciacola.core.fonts.FontAxes
+import dev.sebastiano.ciacola.core.fonts.FontAxisCatalog
 import dev.sebastiano.ciacola.document.CodePayload
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.ContainerPayload
@@ -15,13 +16,11 @@ import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.PaddingSpec
-import dev.sebastiano.ciacola.document.RichTextFormatEdits
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlidePaletteSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SurfaceSpec
 import dev.sebastiano.ciacola.document.TextPayload
-import dev.sebastiano.ciacola.document.TextRoleBase
 import dev.sebastiano.ciacola.document.TextRun
 import dev.sebastiano.ciacola.document.explicitPosition
 import dev.sebastiano.ciacola.document.isWidthlessTextBox
@@ -59,13 +58,7 @@ internal data class LaidOutNode(
  * and need a contrast of [requiredRatio].
  */
 @Immutable
-internal data class DrawnTextColor(val foreground: Color, val highlight: Color?, val runs: List<Int>, val requiredRatio: Float) {
-    val pair: TextColorPair get() = TextColorPair(foreground, highlight)
-}
-
-/** A color of letters and the highlight behind them, if they have one. */
-@Immutable
-data class TextColorPair(val foreground: Color, val highlight: Color?)
+internal data class DrawnTextColor(val foreground: Color, val highlight: Color?, val runs: List<Int>, val requiredRatio: Float)
 
 @Immutable
 internal sealed interface StaticContrastDecision {
@@ -76,8 +69,8 @@ internal sealed interface StaticContrastDecision {
         val ratio: Float,
         val requiredRatio: Float,
         val fontSizeUnits: Double,
-        /** The colors of the text that do not reach the contrast that their size and weight need. */
-        val unreadableColors: List<TextColorPair> = emptyList(),
+        /** The indices of the runs that do not reach the contrast that their size and weight need. */
+        val unreadableRuns: Set<Int> = emptySet(),
     ) : StaticContrastDecision
 
     @Immutable
@@ -282,6 +275,7 @@ internal object DocumentDeckLintLayout {
         slide: SlideSpec,
         document: DeckDocument,
         themeSpec: DeckThemeSpec,
+        fonts: FontAxisCatalog = FontAxisCatalog.Empty,
     ): StaticContrastDecision {
         val textPayload = entry.node.text
             ?: return StaticContrastDecision.Unknown("Not a text node.")
@@ -396,16 +390,16 @@ internal object DocumentDeckLintLayout {
             }
         }
 
-        val drawn = drawnTextColors(textPayload, foreground, slide, document, themeSpec)
-            .map { TextColorContrast(it.pair, contrastRatio(it.foreground, it.highlight ?: bg), it.requiredRatio) }
+        val drawn = drawnTextColors(textPayload, foreground, slide, document, themeSpec, fonts)
+            .map { TextColorContrast(it, contrastRatio(it.foreground, it.highlight ?: bg)) }
         val worst = drawn.worst()
         return StaticContrastDecision.Eligible(
             foreground = worst.colors.foreground,
             background = worst.colors.highlight ?: bg,
             ratio = worst.ratio,
-            requiredRatio = worst.requiredRatio,
+            requiredRatio = worst.colors.requiredRatio,
             fontSizeUnits = fontSizeUnits,
-            unreadableColors = drawn.filter { it.isUnreadable }.map { it.colors },
+            unreadableRuns = drawn.unreadableRuns(),
         )
     }
 
@@ -906,7 +900,8 @@ internal object DocumentDeckLintLayout {
     /**
      * The colors that [text] is drawn in, one for each different pair of text color and highlight, and
      * for each contrast that its runs need.
-     * [fallback] is used when no run is visible.
+     * [fallback] is used when no run is visible. Without [fonts] the needed contrast can be wrong where a
+     * run has a `wght` axis.
      */
     fun drawnTextColors(
         text: TextPayload,
@@ -914,9 +909,10 @@ internal object DocumentDeckLintLayout {
         slide: SlideSpec,
         document: DeckDocument,
         themeSpec: DeckThemeSpec,
+        fonts: FontAxisCatalog = FontAxisCatalog.Empty,
     ): List<DrawnTextColor> {
         val style = DocumentThemeResolver.resolveTypographyRole(text.style, themeSpec)
-        fun requiredRatioOf(run: TextRun) = requiredContrast(text, run, style, themeSpec)
+        fun requiredRatioOf(run: TextRun) = requiredContrast(text, run, style, themeSpec, fonts)
         val ofBlock = TextRun(text = "")
         val runs = (text.value as? RichTextValue.Runs)?.runs ?: return listOf(DrawnTextColor(fallback, null, listOf(0), requiredRatioOf(ofBlock)))
         val palette = slide.palette?.let { document.palettes[it] }
@@ -930,12 +926,28 @@ internal object DocumentDeckLintLayout {
             .ifEmpty { listOf(DrawnTextColor(fallback, null, emptyList(), requiredRatioOf(ofBlock))) }
     }
 
-    /** The contrast that [run] of [text] needs at the size and weight that it is drawn at. */
-    private fun requiredContrast(text: TextPayload, run: TextRun, style: ResolvedTypographyStyle, themeSpec: DeckThemeSpec): Float {
+    /**
+     * The contrast that [run] of [text] needs at the size and weight that it is drawn at. As when it is drawn,
+     * a `wght` axis sets the weight only in a font that has that axis.
+     */
+    private fun requiredContrast(
+        text: TextPayload,
+        run: TextRun,
+        style: ResolvedTypographyStyle,
+        themeSpec: DeckThemeSpec,
+        fonts: FontAxisCatalog,
+    ): Float {
         // Document units are 2x Compose dp/sp, so convert to sp for WCAG large-text threshold.
         val sizeSp = ((run.size ?: text.size ?: style.size) / 2.0).toFloat()
-        val axisWeight = text.style?.let { themeSpec.typography[it]?.axes?.get(FontAxes.WEIGHT) }
-        val isBold = RichTextFormatEdits.runWeight(text, run, TextRoleBase(weight = style.weight, axisWeight = axisWeight)) >= 700
+        val styleAxes = text.style?.let { themeSpec.typography[it]?.axes }.orEmpty()
+        val axes = FontAxes.merge(FontAxes.merge(styleAxes, text.axes, text.weight), run.axes, run.weight)
+        val available = if (FontAxes.WEIGHT in axes) {
+            fonts.axesFor(run.font ?: text.font ?: style.font, run.italic ?: text.italic ?: style.italic)
+        } else {
+            emptyList()
+        }
+        val weight = FontAxes.resolve(axes, available).applied[FontAxes.WEIGHT] ?: (run.weight ?: text.weight ?: style.weight).toFloat()
+        val isBold = weight >= 700
         return if (sizeSp >= WCAG_LARGE_TEXT_SP || (isBold && sizeSp >= WCAG_LARGE_BOLD_TEXT_SP)) WCAG_LARGE_TEXT_RATIO else WCAG_NORMAL_TEXT_RATIO
     }
 

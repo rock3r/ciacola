@@ -201,7 +201,7 @@ internal object DocumentDeckLintAssets {
         ratio: Float,
         requiredRatio: Float,
         note: String,
-        unreadableColors: List<TextColorPair>,
+        unreadableRuns: Set<Int>,
     ): DocumentLintIssue = DocumentLintIssue(
         id = "contrast:${slide.id}:$beat:${entry.node.id}:$themeName",
         code = "LOW_CONTRAST",
@@ -215,7 +215,7 @@ internal object DocumentDeckLintAssets {
         title = "Low text contrast (${"%.2f".format(Locale.US, ratio)}:1)",
         detail = "[$themeName] '${entry.node.id}' contrast ${"%.2f".format(Locale.US, ratio)}:1 < WCAG ${"%.1f".format(Locale.US, requiredRatio)}:1 ($note).",
         stageBounds = entry.bounds,
-        unreadableColors = unreadableColors,
+        unreadableRuns = unreadableRuns,
     )
 
     fun contrastUnknownIssue(

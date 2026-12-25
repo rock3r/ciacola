@@ -8,6 +8,7 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.element.DocumentElementArrangeOps
+import dev.sebastiano.ciacola.inspector.element.documentFontAxisCatalog
 import dev.sebastiano.ciacola.inspector.element.textFrameOverflow
 import java.nio.file.Path
 
@@ -79,7 +80,7 @@ internal class LintFixBasis(
         if (sameSetup && checkedSlide === slide) return LintFindingNow.Present(issue)
         return when (issue.code) {
             "STAGE_OUT_OF_BOUNDS", "SAFE_AREA_BLEED" -> boundsNow(issue, document, slide)
-            "LOW_CONTRAST" -> contrastNow(issue, document, slide) {
+            "LOW_CONTRAST" -> contrastNow(issue, document, slide, fontsDir) {
                 sameSetup && checkedSlide.background == slide.background && checkedSlide.palette == slide.palette &&
                     drawnAround(checked, checkedSlide, issue) == drawnAround(document, slide, issue)
             }
@@ -115,16 +116,18 @@ internal class LintFixBasis(
         issue: DocumentLintIssue,
         document: DeckDocument,
         slide: SlideSpec,
+        fontsDir: Path?,
         looksTheSame: () -> Boolean,
     ): LintFindingNow {
         val laidOut = layout(document, slide, issue.beatIndex, issue.themeName)
         // Text that does not show on this step any more is not hard to read.
         val entry = laidOut.firstOrNull { it.node.id == issue.nodeId } ?: return LintFindingNow.Solved
         val theme = DocumentThemeResolver.resolveThemeSpec(document, issue.themeName)
-        return when (val decision = DocumentDeckLintLayout.evaluateStaticContrast(entry, laidOut, slide, document, theme)) {
+        val fonts = documentFontAxisCatalog({ document }, { fontsDir })
+        return when (val decision = DocumentDeckLintLayout.evaluateStaticContrast(entry, laidOut, slide, document, theme, fonts)) {
             is StaticContrastDecision.Eligible ->
                 if (decision.ratio < decision.requiredRatio) {
-                    LintFindingNow.Present(issue.copy(unreadableColors = decision.unreadableColors))
+                    LintFindingNow.Present(issue.copy(unreadableRuns = decision.unreadableRuns))
                 } else {
                     LintFindingNow.Solved
                 }
