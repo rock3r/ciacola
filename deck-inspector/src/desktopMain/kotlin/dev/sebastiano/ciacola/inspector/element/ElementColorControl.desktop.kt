@@ -81,6 +81,7 @@ import dev.sebastiano.ciacola.ui.RegisterPendingTextEdit
 import dev.sebastiano.ciacola.ui.inspectorSecondaryTextColor
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 import org.jetbrains.jewel.foundation.theme.JewelTheme
+import org.jetbrains.jewel.ui.Outline
 import org.jetbrains.jewel.ui.component.Icon
 import org.jetbrains.jewel.ui.component.OutlinedButton
 import org.jetbrains.jewel.ui.component.PopupContainer
@@ -256,7 +257,9 @@ internal fun ColorPopoverContent(
     var hexFocused by remember { mutableStateOf(false) }
     // The text when the field took focus: Undo from the App Bar or a menu puts it back.
     var hexAtFocus by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(hexText) { if (!hexFocused) hexState.setTextAndPlaceCursorAtEnd(hexText) }
+    // Outside the field, the text is always the real colour: also after a text that is not a colour.
+    LaunchedEffect(hexText, hexFocused) { if (!hexFocused) hexState.setTextAndPlaceCursorAtEnd(hexText) }
+    val hexInvalid = hexFocused && hexState.text.isNotBlank() && normalizeHexColorOrNull(hexState.text.toString()) == null
 
     fun commitHex() {
         // The stage reads only `#` spellings: a pasted `0xFFRRGGBB` is written as `#FFRRGGBB`.
@@ -348,6 +351,7 @@ internal fun ColorPopoverContent(
                 enabled = LocalInspectorEnabled.current,
                 state = hexState,
                 readOnly = leaving,
+                outline = if (hexInvalid) Outline.Error else Outline.None,
                 placeholder = { Text("#RRGGBB") },
                 modifier = Modifier
                     .weight(1f)

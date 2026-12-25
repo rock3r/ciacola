@@ -112,6 +112,23 @@ class ColorPopoverThemeTokenTest {
     }
 
     @Test
+    fun `a text that is not a colour goes back to the real colour when the field loses the focus`() = runComposeUiTest {
+        openColorPopover(stageTheme = null)
+        for (typed in listOf("#12", "")) {
+            hexField.performClick()
+            hexField.performTextReplacement(typed)
+            hexField.performKeyInput { pressKey(Key.Enter) }
+            waitForIdle()
+            assertEquals(typed, hexText(), "the text stays while the author is in the field")
+            hexField.performKeyInput { pressKey(Key.Tab) }
+            waitForIdle()
+            assertEquals("#112233", hexText())
+        }
+        assertEquals("accent", text().color)
+        assertFalse(store.canUndo)
+    }
+
+    @Test
     fun `the picker starts from the colour of the theme on stage`() = runComposeUiTest {
         openColorPopover(stageTheme = "light")
         assertEquals("#445566", hexText())
