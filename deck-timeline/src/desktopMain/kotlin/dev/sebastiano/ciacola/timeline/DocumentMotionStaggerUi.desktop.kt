@@ -178,7 +178,7 @@ fun DocumentMotionStaggerInspector(
                         plannedDelayForNode = { nodeId -> controller.plannedNodeDelayMs(selection.slideId, selection.beatIndex, nodeId) },
                         onSetManual = { nodeId, ms -> controller.setBeatNodeManualDelay(selection.slideId, selection.beatIndex, nodeId, ms) },
                         onResetManual = { nodeId -> controller.resetBeatNodeManualDelay(selection.slideId, selection.beatIndex, nodeId) },
-                        isChained = { nodeId ->
+                        hasFixedStart = { nodeId ->
                             DocumentTimelineMutationSupport.waitsForAnotherNode(controller.snapshot, selection.slideId, selection.beatIndex, nodeId)
                         },
                     )
@@ -392,6 +392,10 @@ fun DocumentMotionStaggerInspector(
                             },
                             onSetManual = { nodeId, ms -> controller.setTransitionNodeManualDelay(selection.fromSlideId, nodeId, ms) },
                             onResetManual = { nodeId -> controller.resetTransitionNodeManualDelay(selection.fromSlideId, nodeId) },
+                            hasFixedStart = { nodeId ->
+                                val bars = controller.snapshot.transitionBars(selection.fromSlideId, selection.toSlideId, nodeId)
+                                bars.isNotEmpty() && bars.none { it.takesOwnStart(doc, controller.activeThemeName) }
+                            },
                         )
                     }
                 }
@@ -475,7 +479,8 @@ internal enum class ParticipantDelayMode(val label: String) {
 /**
  * Compact `Element | Timing | Start` table. Every row has the same `Auto | Manual` segmented choice:
  * `Auto` follows the stagger rule, `Manual` keeps the typed start. Typing a start also makes the row manual.
- * A row of an element that waits for another one ([isChained]) is disabled and shows where the element starts.
+ * A row whose own start would not play ([hasFixedStart]) is disabled and shows where the element starts: the
+ * element waits for another one, its unmatched container carries it, or the transition cuts it.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -486,7 +491,7 @@ private fun ParticipatingNodeManualDelaysSection(
     plannedDelayForNode: (String) -> Int,
     onSetManual: (nodeId: String, delayMs: Int) -> Unit,
     onResetManual: (nodeId: String) -> Unit,
-    isChained: (nodeId: String) -> Boolean = { false },
+    hasFixedStart: (nodeId: String) -> Boolean,
 ) {
     val colors = JewelTheme.globalColors
     val segmentedStyle = rememberInspectorRowSegmentedStyle()
@@ -509,8 +514,8 @@ private fun ParticipatingNodeManualDelaysSection(
             )
         }
         for (nodeId in nodeIds) {
-            val chained = isChained(nodeId)
-            val manualMs = manualMap[nodeId].takeUnless { chained }
+            val fixed = hasFixedStart(nodeId)
+            val manualMs = manualMap[nodeId].takeUnless { fixed }
             val plannedMs = plannedDelayForNode(nodeId)
             val effectiveMs = manualMs ?: plannedMs
             val mode = if (manualMs != null) ParticipantDelayMode.Manual else ParticipantDelayMode.Auto
@@ -534,7 +539,7 @@ private fun ParticipatingNodeManualDelaysSection(
                             ParticipantDelayMode.Manual -> onSetManual(nodeId, plannedMs)
                         }
                     },
-                    enabled = LocalInspectorEnabled.current && !chained,
+                    enabled = LocalInspectorEnabled.current && !fixed,
                     controlTag = "ciacola-stagger-delay-mode-$nodeId",
                     tag = { "ciacola-stagger-delay-mode-$nodeId-${it.name.lowercase()}" },
                     textStyle = studioLabelStyle(),
@@ -546,7 +551,7 @@ private fun ParticipatingNodeManualDelaysSection(
                     accessibleName = "Start, ${displayName(nodeId)}",
                     value = effectiveMs,
                     tag = "node-$nodeId",
-                    enabled = !chained,
+                    enabled = !fixed,
                     onValueChange = { v, _ -> onSetManual(nodeId, v) },
                     suffix = "ms",
                     modifier = Modifier.width(DelayStartColumnWidth),

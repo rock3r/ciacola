@@ -114,6 +114,9 @@ import org.jetbrains.jewel.ui.component.Tooltip
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.typography
 
+/** The drag mode of a press on a bar that the timeline cannot move: it only selects the bar. */
+private const val BAR_SELECT_ONLY = 3
+
 @OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
 @Composable
 internal fun DocumentTrackRowItem(
@@ -298,11 +301,14 @@ internal fun DocumentTrackRowItem(
                             // Loop bars span their declaring slide(s); period is edited in Animate or Loop sub-comp.
                             if (rf is DocumentTimelineTrackRef.LoopTrackBar) return@awaitEachGesture
                             val right = left + width
-                            val effectiveHandleW = if (rf.hasEditableLength) resizeHandlePx.coerceAtMost(width * 0.35f) else 0f
+                            val document = controller.store.document
+                            val resizable = rf.takesOwnLength(document)
+                            val movable = rf.takesOwnStart(document, controller.activeThemeName)
+                            val effectiveHandleW = if (resizable) resizeHandlePx.coerceAtMost(width * 0.35f) else 0f
                             val resizeStart = right - effectiveHandleW
                             val dragMode = when {
-                                rf.hasEditableLength && down.position.x in resizeStart..(right + 4f) -> 2
-                                down.position.x in (left - 4f)..(if (rf.hasEditableLength) resizeStart else right + 4f) -> 1
+                                resizable && down.position.x in resizeStart..(right + 4f) -> 2
+                                down.position.x in (left - 4f)..(if (resizable) resizeStart else right + 4f) -> if (movable) 1 else BAR_SELECT_ONLY
                                 else -> 0
                             }
                             if (dragMode == 0) return@awaitEachGesture
@@ -337,16 +343,20 @@ internal fun DocumentTrackRowItem(
                                 }
                             }
 
-                            activeDragMode = dragMode
-                            latestOnDragCursorChange(dragCursor)
+                            // A bar whose start playback ignores is selected, and its drag does nothing more.
+                            val drags = dragMode != BAR_SELECT_ONLY
+                            if (drags) {
+                                activeDragMode = dragMode
+                                latestOnDragCursorChange(dragCursor)
+                            }
                             // A bar of a multi-row selection drags every selected bar by the same delta.
-                            val group = controller.groupBarEditFor(
+                            val group = if (!drags) null else controller.groupBarEditFor(
                                 b.trackId,
                                 if (dragMode == 1) TimelineBarEdge.Move else TimelineBarEdge.End,
                             ) { id -> liveRows.rows.rowIdShowing(id) }
                             if (group == null) controller.selectTrack(b.trackId, b.id)
                             controller.onPointerSelection?.invoke()
-                            gestureOpen = controller.beginGesture(
+                            gestureOpen = drags && controller.beginGesture(
                                 group?.label() ?: if (dragMode == 1) "Move ${r.label}" else "Resize ${r.label}",
                             )
 
@@ -456,7 +466,7 @@ internal fun DocumentTrackRowItem(
                                 color = if (barSelected) timelineSelectedBarOutline(JewelTheme.isDark) else globalColors.borders.normal,
                                 shape = RoundedCornerShape(3.dp),
                             )
-                            .then(if (!isLoopRow) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
+                            .then(if (b.isMovable) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
                             .testTag(barTag),
                     ) {
                         if (b.autoReverse) {

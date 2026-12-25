@@ -29,6 +29,7 @@ import dev.sebastiano.ciacola.document.UnmatchedMotion
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -210,7 +211,7 @@ class MagicMoveUnmatchedEditsTest {
     @Test
     fun aNodeInsideAnUnmatchedContainerGetsNoMotionOfItsOwn() {
         // Playback carries a nested object with its unmatched container, so its bar offers no own
-        // motion, and resizing it edits the shared enter phase as before.
+        // motion. A resize writes nothing: the shared enter phase would retime every other object.
         val column = NodeSpec(
             id = "column",
             frame = FrameSpec(800.0, 300.0, 200.0, 200.0),
@@ -221,8 +222,8 @@ class MagicMoveUnmatchedEditsTest {
         assertNotNull(c.enter("column").magicMoveUnmatchedElement(store.document))
         assertNull(c.enter("child").magicMoveUnmatchedElement(store.document))
 
-        assertTrue(c.resizeTrackBarDuration(c.enter("child"), 840, useActiveGesture = false))
+        assertFalse(c.resizeTrackBarDuration(c.enter("child"), 840, useActiveGesture = false))
         assertNull(store.document.slides[1].nodes.single { it.id == "column" }.stack!!.children.single().magicMove)
-        assertEquals(840, store.transition.phases?.enter?.durationMs, "The shared enter phase, as before")
+        assertNull(store.transition.phases, "The shared enter phase is untouched")
     }
 }

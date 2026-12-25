@@ -359,6 +359,11 @@ internal object DocumentTimelineMutationSupport {
         return (track.startMs - phaseDelay - (build?.delayMs ?: 0)).coerceAtLeast(0)
     }
 
+    /**
+     * What the transition's Elements table shows as the start of [nodeId]: its manual start, or the offset that
+     * the stagger gives it. For a node that takes no start of its own ([takesOwnStart]), it is where the node
+     * starts in the transition.
+     */
     fun plannedTransitionNodeDelayMs(
         doc: DeckDocument,
         themeName: String?,
@@ -368,6 +373,8 @@ internal object DocumentTimelineMutationSupport {
         nodeId: String,
     ): Int {
         val tr = effectiveTransitionSpec(doc, themeName, fromSlideId)
+        val bars = snapshot.transitionBars(fromSlideId, toSlideId, nodeId)
+        if (bars.isNotEmpty() && bars.none { it.takesOwnStart(doc, themeName) }) return bars.first().trackPlan.startMs
         val manual = tr.stagger?.manual?.get(nodeId)
         if (manual != null) return manual
         val plan = snapshot.transitionPlans[fromSlideId to toSlideId]
