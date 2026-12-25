@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.document.render
 
 import androidx.compose.ui.graphics.Color
+import dev.sebastiano.ciacola.document.ConnectorPayload
 import dev.sebastiano.ciacola.document.ContainerPayload
 import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.JsonMergePatch
@@ -70,7 +71,7 @@ private class OutgoingPaletteColors(
         code = node.code?.let { it.copy(surface = it.surface?.let(this::surface)) },
         shape = node.shape?.let(this::shape),
         image = node.image?.let { it.copy(tint = it.tint?.let(this::color)) },
-        connector = node.connector?.let { it.copy(stroke = it.stroke?.let(this::stroke)) },
+        connector = node.connector?.let(this::connector),
         stack = node.stack?.let(this::container),
         row = node.row?.let(this::container),
         column = node.column?.let(this::container),
@@ -93,6 +94,13 @@ private class OutgoingPaletteColors(
             fill = shape.fill?.let(this::fill),
             stroke = if (recolored == drawn) shape.stroke else recolored,
         )
+    }
+
+    private fun connector(connector: ConnectorPayload): ConnectorPayload {
+        // A connector without a stroke draws with the accent colour.
+        val drawn = connector.effectiveStroke
+        val recolored = stroke(drawn)
+        return if (recolored == drawn) connector else connector.copy(stroke = recolored)
     }
 
     private fun mark(mark: MarkPayload): MarkPayload {

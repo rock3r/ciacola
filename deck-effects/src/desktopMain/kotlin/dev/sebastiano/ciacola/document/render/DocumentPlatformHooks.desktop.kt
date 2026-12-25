@@ -675,7 +675,7 @@ actual fun DocumentConnectorPayloadView(
         val fromAnchor = connectorAnchorOf(activePayload.fromAnchor) ?: ConnectorAnchor.Auto
         val toAnchor = connectorAnchorOf(activePayload.toAnchor) ?: ConnectorAnchor.Auto
         val style = connectorStyleOf(activePayload.style) ?: ConnectorStyle.Arrow
-        val strokeSpec = activePayload.stroke ?: StrokeSpec(color = "@accent", width = 4.0)
+        val strokeSpec = activePayload.effectiveStroke
         val strokeColor = colorResolver.resolve(activePayload.stroke?.color, defaultColor)
         val gapPx = (activePayload.gap ?: 0.0).toFloat().coerceAtLeast(0f)
         val effectiveHeads = connectorHeadsOf(activePayload)

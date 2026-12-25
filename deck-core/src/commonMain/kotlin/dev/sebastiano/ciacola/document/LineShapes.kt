@@ -9,7 +9,7 @@ package dev.sebastiano.ciacola.document
  * another way. The renderer draws [heads][ShapePayload.heads] at the two ends of the line.
  */
 object LineShapeDefaults {
-    /** The stroke a line draws with when it has none: the accent colour, 4 px wide. */
+    /** The stroke a line or a connector draws with when it has none: the accent colour, 4 px wide. */
     val STROKE: StrokeSpec = StrokeSpec(color = "accent", width = 4.0)
 }
 
@@ -19,6 +19,10 @@ object LineShapeDefaults {
  */
 val ShapePayload.effectiveStroke: StrokeSpec?
     get() = if (geometry == ShapeGeometry.Line && stroke == null) LineShapeDefaults.STROKE else stroke
+
+/** The stroke this connector draws with: [LineShapeDefaults.STROKE] when it has none. */
+val ConnectorPayload.effectiveStroke: StrokeSpec
+    get() = stroke ?: LineShapeDefaults.STROKE
 
 /**
  * This shape with its geometry set to [target]. Every other property is kept, so switching back
