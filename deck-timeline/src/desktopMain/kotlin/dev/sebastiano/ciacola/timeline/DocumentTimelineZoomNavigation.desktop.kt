@@ -17,6 +17,7 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.document.ZoomNavigation
+import dev.sebastiano.ciacola.document.withType
 import dev.sebastiano.ciacola.ui.InspectorRow
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import org.jetbrains.jewel.foundation.theme.JewelTheme
@@ -73,6 +74,24 @@ internal object ZoomNavigationEdits {
     fun zoomNodes(doc: DeckDocument, slide: SlideSpec): List<NodeSpec> {
         val resolved = ZoomNavigation.resolveReprise(slide, doc.slides.associateBy { it.id })
         return resolved.nodes.filter { it.zoom != null }
+    }
+
+    /**
+     * [transition], which leaves [fromSlideId], as a [type]. A new zoom without a direction from the old
+     * type goes out when the slide leads back to a hub.
+     */
+    fun withType(doc: DeckDocument, fromSlideId: String, transition: TransitionSpec, type: TransitionType): TransitionSpec {
+        val changed = transition.withType(type)
+        val needsDirection = type == TransitionType.Zoom && transition.type != type && changed.direction == null
+        return if (needsDirection && leadsBackToHub(doc, fromSlideId, changed.via)) changed.copy(direction = "out") else changed
+    }
+
+    /** Whether the slide that plays after [fromSlideId] is a return, or has the zoom node [via], and is not a target of this slide. */
+    private fun leadsBackToHub(doc: DeckDocument, fromSlideId: String, via: String?): Boolean {
+        val index = doc.slides.indexOfFirst { it.id == fromSlideId }
+        val next = doc.slides.drop(index + 1).firstOrNull { !it.skipped } ?: return false
+        if (zoomNodes(doc, doc.slides[index]).any { it.zoom?.target == next.id }) return false
+        return next.reprise != null || zoomNodes(doc, next).any { it.id == via }
     }
 
     /**

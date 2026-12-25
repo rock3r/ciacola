@@ -7,7 +7,6 @@ import dev.sebastiano.ciacola.document.SlotPhase
 import dev.sebastiano.ciacola.document.Stagger
 import dev.sebastiano.ciacola.document.StaggerOrder
 import dev.sebastiano.ciacola.document.TransitionType
-import dev.sebastiano.ciacola.document.withType
 import dev.sebastiano.ciacola.timeline.DocumentTimelineMutationSupport.pruneIfDefault
 
 internal fun DocumentTimelineController.updateBeatStaggerImpl(
@@ -94,7 +93,7 @@ internal fun DocumentTimelineController.updateTransitionTypeImpl(
     type: TransitionType,
 ): Boolean = applyDocumentMutation("Change transition type", useActiveGesture = false) { doc ->
     DocumentTimelineMutationSupport.updateSlideTransition(doc, activeThemeName, fromSlideId) { tr ->
-        tr.withType(type)
+        ZoomNavigationEdits.withType(doc, fromSlideId, tr, type)
     }
 }
 

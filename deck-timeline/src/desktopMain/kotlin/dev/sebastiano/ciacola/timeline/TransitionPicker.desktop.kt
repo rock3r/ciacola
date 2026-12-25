@@ -21,7 +21,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import dev.bnorm.storyboard.easel.isEnterKey
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
-import dev.sebastiano.ciacola.document.withType
 import dev.sebastiano.ciacola.ui.InspectorPickerButton
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import org.jetbrains.jewel.foundation.theme.JewelTheme
@@ -84,7 +83,7 @@ internal fun TransitionTypePickerField(
                     }
                 },
                 stagePreview = { type ->
-                    val next = transition.withType(type)
+                    val next = ZoomNavigationEdits.withType(controller.store.document, fromSlideId, transition, type)
                     StageTransitionPreview(fromSlideId, toSlideId, next, stageSweepMs(next))
                 },
                 onPick = { type ->
