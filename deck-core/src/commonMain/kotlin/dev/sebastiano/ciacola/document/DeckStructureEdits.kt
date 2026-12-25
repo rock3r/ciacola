@@ -482,7 +482,8 @@ object DeckStructureEdits {
      * `(offsetX, offsetY)` (or centering the group at [targetStagePoint] when provided). [sourceSlideId]
      * is the slide they were copied from. On another slide, their builds start only after each other.
      * The new ids are none of [reservedIds] (see [insertNode]). With [keepReservedIds], for elements that
-     * were cut, a node can still get its own reserved id back. The group is centred as it is on build step
+     * were cut, a node whose id is still free gets it back, with its `match`, even when the id is reserved.
+     * The group is centred as it is on build step
      * [targetBeat]. [drawnFrames] has the measured size of the copied nodes, by their old id, and the
      * place of those that have no position of their own (see [duplicateNodes]). [settings] are what the
      * source slide kept for the nodes when they were copied (see [copiedNodeSettings]).

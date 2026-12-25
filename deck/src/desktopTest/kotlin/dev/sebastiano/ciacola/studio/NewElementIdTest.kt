@@ -176,10 +176,19 @@ class NewElementIdTest {
     }
 
     @Test
-    fun anElementCutWithACommentedOneDoesNotTakeItsId() = runComposeUiTest {
+    fun elementsCutTogetherAllGetTheirOwnIdsBack() = runComposeUiTest {
         val elements = elementsOf("title", "title-copy")
         commentOn("title-copy")
         assertTrue(DocumentElementArrangeOps.cutSelectedNodes(elements, setOf("title", "title-copy")))
-        assertEquals(listOf("title-copy-2", "title-copy"), elements.paste())
+        assertEquals(listOf("title", "title-copy"), elements.paste())
+    }
+
+    @Test
+    fun aCutElementWithCommentsGetsItsIdBackOnlyOnce() = runComposeUiTest {
+        val elements = elementsOf("title")
+        commentOn("title")
+        assertTrue(DocumentElementArrangeOps.cutSelectedNodes(elements, setOf("title")))
+        assertEquals(listOf("title"), elements.paste())
+        assertEquals(listOf("title-copy"), elements.paste())
     }
 }
