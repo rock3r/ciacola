@@ -5,6 +5,7 @@ import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
 import dev.sebastiano.ciacola.core.fonts.DeckFontResolver
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.ContainerPayload
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.Fill
@@ -266,6 +267,30 @@ class AxisFlightRenderTest {
             to = text("Variable", mapOf("wght" to 800.0, "wdth" to 80.0)),
         )
         assertIdentical("magic-move", compare("magic-move", doc) { seekSegment(crossFromStateIndex(0), it) })
+    }
+
+    @Test
+    fun `a magic move starts or ends an axis that one slide leaves out at the font's default`() {
+        val default = mapOf("wdth" to 100.0)
+        val narrow = mapOf("wdth" to 75.0)
+        fun render(from: Map<String, Double>, to: Map<String, Double>, wrap: (NodeSpec) -> NodeSpec): List<RenderedFrame> =
+            DocumentStageHarness(magicMoveDoc(wrap(text("Variable", from)), wrap(text("Variable", to))), initialConfig = config).use { h ->
+                fractions.map { h.seekSegment(h.crossFromStateIndex(0), it) }
+            }
+        val inStack = { node: NodeSpec ->
+            NodeSpec(id = "group", frame = FrameSpec(x = 0.0, y = 0.0, w = 600.0, h = 220.0), stack = ContainerPayload(children = listOf(node)))
+        }
+        for ((place, wrap) in listOf<Pair<String, (NodeSpec) -> NodeSpec>>("slide" to { it }, "stack" to inStack)) {
+            val set = render(default, narrow, wrap)
+            assertTrue(set[0].rgba.contentEquals(set[2].rgba).not(), "$place: the letters get narrower along the move")
+            val arriving = render(emptyMap(), narrow, wrap)
+            val leaving = render(narrow, emptyMap(), wrap)
+            val leavingSet = render(narrow, default, wrap)
+            fractions.forEachIndexed { i, f ->
+                assertFramesEqual(set[i], arriving[i], "$place: only the second slide sets the width, at $f")
+                assertFramesEqual(leavingSet[i], leaving[i], "$place: only the first slide sets the width, at $f")
+            }
+        }
     }
 
     @Test
