@@ -89,7 +89,7 @@ object DeckStructureEdits {
      * Deletes build [buildIndex] from node [nodeId] on slide [slideId]:
      * any dependent build on the same beat whose `after` pointed at the deleted build takes over
      * the deleted build's own `after`. The node's manual delay goes from each beat on which it no
-     * longer animates, unless [keepBeatDelay] (another build is about to replace it).
+     * longer animates.
      * Later builds keep the place where they end, so their motion paths follow ([MotionPathEnds]).
      */
     fun deleteBuild(
@@ -97,7 +97,6 @@ object DeckStructureEdits {
         slideId: String,
         nodeId: String,
         buildIndex: Int,
-        keepBeatDelay: Boolean = false,
     ): DeckDocument = updateSlide(document, slideId) { slide ->
         val targetNode = findNode(slide.nodes, nodeId)
             ?: error("Node '$nodeId' not found on slide '$slideId'.")
@@ -185,7 +184,7 @@ object DeckStructureEdits {
         }
         // A `perBeat` chart or table animates on later beats too, so every beat is checked. A
         // specimen's own tracks can still take part in a beat without a build.
-        val beats = if (keepBeatDelay || targetNode.specimen != null) {
+        val beats = if (targetNode.specimen != null) {
             slide.beats
         } else {
             val remaining = targetNode.copy(builds = targetNode.builds.filterIndexed { i, _ -> i != buildIndex })
