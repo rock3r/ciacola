@@ -29,7 +29,9 @@ import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.Test
@@ -63,6 +65,7 @@ class CodeSectionTest {
                                 frame = FrameSpec(x = 100.0, y = 500.0, w = 800.0, h = 200.0),
                                 code = CodePayload(value = "val other = true", language = "kotlin", highlightLines = listOf(0)),
                             ),
+                            NodeSpec(id = "caption", text = TextPayload(value = RichTextValue.Plain("Caption"))),
                         )
                     } else {
                         emptyList()
@@ -111,6 +114,37 @@ class CodeSectionTest {
         onNodeWithText("Python").performClick()
         waitForIdle()
         assertEquals("python", store.code().language)
+    }
+
+    @Test
+    fun blocksInDifferentLanguagesShowMixedAndAPickReachesEveryBlockOnly() = runComposeUiTest {
+        val (store, c) = setup(withSecond = true)
+        assertTrue(c.setCodeField("language", JsonPrimitive("java"), "Edit code language", nodeId = "other"))
+        c.selectNodes(setOf("snippet", "other", "caption"), primaryId = "snippet")
+        val caption = store.document.slides.single().nodes.last()
+        show(c)
+        assertPickerShows("ciacola-doc-code-language", "Mixed")
+        onNodeWithTag("ciacola-doc-code-language", useUnmergedTree = true).performMouseInput { click() }
+        waitForIdle()
+        onNodeWithText("Python").performClick()
+        waitForIdle()
+        assertEquals(listOf("python", "python"), listOf("snippet", "other").map { store.code(it).language })
+        assertEquals(caption, store.document.slides.single().nodes.last(), "the text is not code")
+        runOnIdle { store.undo() }
+        assertEquals(listOf("kotlin", "java"), listOf("snippet", "other").map { store.code(it).language }, "one undo step")
+    }
+
+    @Test
+    fun blocksWithDifferentFitsSelectNoneAndAPickReachesBoth() = runComposeUiTest {
+        val (store, c) = setup(withSecond = true)
+        assertTrue(c.setCodeField("fit", JsonPrimitive("compact"), "Edit code fit", nodeId = "other"))
+        c.selectNodes(setOf("snippet", "other"), primaryId = "snippet")
+        show(c)
+        assertNoneSelected("ciacola-doc-code-fit-default", "ciacola-doc-code-fit-fillwidth", "ciacola-doc-code-fit-compact")
+        press(segment("ciacola-doc-code-fit-default"))
+        assertEquals(listOf(null, null), listOf("snippet", "other").map { store.code(it).fit })
+        runOnIdle { store.undo() }
+        assertEquals(listOf(null, "compact"), listOf("snippet", "other").map { store.code(it).fit }, "one undo step")
     }
 
     @Test

@@ -6,6 +6,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
@@ -30,6 +31,7 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlinx.serialization.json.JsonPrimitive
 
 /** The Image section: source, fit, tint and an animated clip's playback (#154). */
 @OptIn(ExperimentalTestApi::class)
@@ -47,6 +49,7 @@ class ImageSectionTest {
                         NodeSpec(id = "photo", frame = FrameSpec(x = 0.0, y = 0.0, w = 400.0, h = 300.0), image = ImagePayload(src = "chris.png", fit = "contain")),
                         NodeSpec(id = "logo", frame = FrameSpec(x = 500.0, y = 0.0, w = 200.0, h = 200.0), image = ImagePayload(src = "logo.svg")),
                         NodeSpec(id = "clip", frame = FrameSpec(x = 0.0, y = 400.0, w = 400.0, h = 300.0), image = ImagePayload(src = "demo.webp")),
+                        NodeSpec(id = "spin", frame = FrameSpec(x = 500.0, y = 400.0, w = 200.0, h = 200.0), image = ImagePayload(src = "spin.gif", loop = true)),
                     ),
                 ),
             ),
@@ -72,15 +75,49 @@ class ImageSectionTest {
     @Test
     fun fitAppliesToEverySelectedImage() = runComposeUiTest {
         val (store, c) = setup()
+        c.setImageField("fit", JsonPrimitive("none"), "Edit image fit", nodeId = "logo")
         c.selectNodes(setOf("photo", "logo"), primaryId = "photo")
         show(c)
         onNodeWithTag("ciacola-doc-inspector-image-section").assertExists()
+        assertPickerShows("ciacola-doc-image-fit", "Mixed")
         onNodeWithTag("ciacola-doc-image-fit", useUnmergedTree = true).performMouseInput { click() }
         waitForIdle()
         onNodeWithText("Stretch").performClick()
         waitForIdle()
         assertEquals("fill", store.image("photo").fit)
         assertEquals("fill", store.image("logo").fit)
+    }
+
+    @Test
+    fun differentTintsShowMixedAndAPickReachesEveryImage() = runComposeUiTest {
+        val (store, c) = setup()
+        c.setImageField("tint", JsonPrimitive("accent"), "Edit image tint", nodeId = "logo")
+        c.selectNodes(setOf("photo", "logo"), primaryId = "photo")
+        show(c)
+        onNodeWithTag("ciacola-doc-image-tint-value-name", useUnmergedTree = true).assertTextEquals("Mixed")
+        press(onNodeWithTag("ciacola-doc-image-tint-token-dropdown", useUnmergedTree = true))
+        press(onNodeWithTag("ciacola-doc-image-tint-token-foreground", useUnmergedTree = true))
+        assertEquals(listOf("foreground", "foreground"), listOf("photo", "logo").map { store.image(it).tint })
+        runOnIdle { store.undo() }
+        assertEquals(listOf(null, "accent"), listOf("photo", "logo").map { store.image(it).tint }, "one undo step")
+    }
+
+    @Test
+    fun playbackOfClipsNextToAStillShowsMixedAndEditsOnlyTheClips() = runComposeUiTest {
+        val (store, c) = setup()
+        c.selectNodes(setOf("photo", "clip", "spin"), primaryId = "photo")
+        val still = store.image("photo")
+        show(c)
+        toggle("ciacola-doc-image-loop").assert(mixedState)
+        press(toggle("ciacola-doc-image-loop"))
+        assertEquals(listOf(true, true), listOf("clip", "spin").map { store.image(it).loop })
+        val rate = onNodeWithTag("ciacola-scrub-input-ciacola-doc-image-rate", useUnmergedTree = true)
+        rate.performClick()
+        rate.performTextReplacement("2")
+        rate.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals(listOf(2.0, 2.0), listOf("clip", "spin").map { store.image(it).playbackRate })
+        assertEquals(still, store.image("photo"), "a still image has no playback")
     }
 
     @Test

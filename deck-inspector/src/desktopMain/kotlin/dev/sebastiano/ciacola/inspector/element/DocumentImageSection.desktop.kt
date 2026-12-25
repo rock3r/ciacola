@@ -14,6 +14,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.ImagePayload
 import dev.sebastiano.ciacola.document.JsonMergePatch
@@ -31,7 +32,6 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.Outline
-import org.jetbrains.jewel.ui.component.Checkbox
 import org.jetbrains.jewel.ui.component.InlineInformationBanner
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.TextField
@@ -40,6 +40,7 @@ import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
 import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
 import org.jetbrains.jewel.foundation.shortcut.shortcut
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import org.jetbrains.jewel.ui.component.TriStateCheckbox
 
 /** The fit values the renderer reads (`parseDocumentContentScale`), with how they read. */
 private val ImageFits = listOf(
@@ -76,14 +77,15 @@ internal fun DocumentElementInspectorController.setImageField(
 /**
  * The **Image** section (#154): the file, the fit and the tint, and for a GIF or WebP the clip's
  * playback (loop, rate, trim and poster frame). The file belongs to one image, so it locks with
- * several selected; fit, tint and playback apply to every selected image. Crop and corner radius are
- * not part of an image, so a banner says so.
+ * several selected; fit and tint apply to every selected image, and playback to every selected clip.
+ * A value they do not share shows as mixed. Crop and corner radius are not part of an image, so a
+ * banner says so.
  */
 @Composable
-internal fun DocumentImageSection(controller: DocumentElementInspectorController, node: NodeSpec) {
+internal fun DocumentImageSection(controller: DocumentElementInspectorController, node: NodeSpec, targets: List<EditTarget>) {
     val image = node.image ?: return
     val single = controller.selectedNodeIds.size <= 1
-    val targets = controller.editTargets().filter { it.resolved.image != null }
+    val images = targets.mapNotNull { it.resolved.image }
     InspectorSection(title = "Image", testTag = "ciacola-doc-inspector-image-section") {
         if (!single) {
             InlineInformationBanner(
@@ -98,9 +100,9 @@ internal fun DocumentImageSection(controller: DocumentElementInspectorController
         }
         InspectorLabeledRow("Fit") {
             fun shownFit(image: ImagePayload) = image.fit ?: "contain"
-            val current = shownFit(image)
+            val current = images.map(::shownFit).distinct().singleOrNull()
             InspectorMenuComboBox(
-                labelContent = { Text(ImageFits.firstOrNull { it.first == current }?.second ?: current, style = inspectorBodyStyle()) },
+                labelContent = { Text(ImageFits.firstOrNull { it.first == current }?.second ?: current ?: MIXED_VALUE_PLACEHOLDER, style = inspectorBodyStyle()) },
                 enabled = LocalInspectorEnabled.current,
                 modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag("ciacola-doc-image-fit"),
                 content = {
@@ -115,9 +117,11 @@ internal fun DocumentImageSection(controller: DocumentElementInspectorController
                 },
             )
         }
+        val mixedTint = images.distinctBy { it.tint }.size > 1
         InspectorColorRow(
             label = "Tint",
-            currentValue = image.tint,
+            currentValue = image.tint.takeUnless { mixedTint },
+            mixed = mixedTint,
             controller = controller,
             tagPrefix = "doc-image-tint",
             modified = false,
@@ -130,7 +134,8 @@ internal fun DocumentImageSection(controller: DocumentElementInspectorController
             text = "Crop and corner radius aren't available for images yet.",
             modifier = Modifier.fillMaxWidth().testTag("ciacola-doc-image-unsupported-notice"),
         )
-        if (image.mayBeClip()) ClipPlayback(controller, image, targets)
+        val clips = targets.filter { it.resolved.image?.mayBeClip() == true }
+        if (clips.isNotEmpty()) ClipPlayback(controller, clips)
     }
 }
 
@@ -166,12 +171,16 @@ private fun ImageSourceField(
 
 /** Loop, rate, trim and poster frame for a GIF or WebP; a single-frame file ignores them. */
 @Composable
-private fun ClipPlayback(controller: DocumentElementInspectorController, image: ImagePayload, targets: List<EditTarget>) {
+private fun ClipPlayback(controller: DocumentElementInspectorController, clips: List<EditTarget>) {
     InspectorLabeledRow("Loop") {
-        Checkbox(
-            checked = image.loop,
+        val loops = sharedToggleState(clips.map { it.resolved.image?.loop == true })
+        TriStateCheckbox(
+            state = loops,
             enabled = LocalInspectorEnabled.current,
-            onCheckedChange = { controller.setImageField("loop", JsonPrimitive(it), "Edit clip loop") },
+            onClick = {
+                val at = controller.nodeEditTarget(clips.map { it.id })
+                controller.setImageField("loop", JsonPrimitive(loops != ToggleableState.On), "Edit clip loop", at = at)
+            },
             modifier = Modifier.semantics { contentDescription = "Loop" }.testTag("ciacola-doc-image-loop"),
         )
     }
@@ -183,7 +192,7 @@ private fun ClipPlayback(controller: DocumentElementInspectorController, image: 
             clipProperty("Poster", "poster", "posterMs", format = InspectorNumberFormat.Duration, step = 10.0, range = 0.0..1e7, empty = "Start") { it.posterMs?.toDouble() },
         )
     }
-    for (property in properties) GridPropertyField(controller, property, targets)
+    for (property in properties) GridPropertyField(controller, property, clips)
     Text(
         "These play when the file has more than one frame.",
         style = inspectorCaptionStyle(),

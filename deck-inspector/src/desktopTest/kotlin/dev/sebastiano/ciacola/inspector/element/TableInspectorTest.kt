@@ -13,7 +13,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -76,6 +79,61 @@ class TableInspectorTest {
         assertEquals(listOf(3, 2), store.document.slides.single().nodes.map { it.table?.headerRows })
         runOnIdle { store.undo() }
         assertEquals(listOf(1, 1), store.document.slides.single().nodes.map { it.table?.headerRows }, "one undo step")
+    }
+
+    /** A small and a large table that differ in every row of the section, both selected, the small one first. */
+    private fun ComposeUiTest.showDifferentTables(): DeckDocumentStore {
+        val small = TablePayload(rows = List(2) { listOf("a", "b") }, headerRows = 1, headerColumns = 0)
+        val large = TablePayload(rows = List(4) { listOf("a", "b", "c", "d") }, headerRows = 2, headerColumns = 1, banded = true)
+        val doc = DeckDocument(id = "tables", slides = listOf(SlideSpec(id = "s1", nodes = listOf(NodeSpec(id = "small", table = small), NodeSpec(id = "large", table = large)))))
+        val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentElementInspectorController(store)
+        controller.selectLocation("s1", 0)
+        controller.selectNodes(setOf("small", "large"), primaryId = "small")
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(388.dp, 4000.dp)) { DocumentElementInspectorUi(controller = controller) }
+            }
+        }
+        waitForIdle()
+        return store
+    }
+
+    private fun <T> DeckDocumentStore.tables(read: (TablePayload) -> T) = document.slides.single().nodes.map { read(it.table!!) }
+
+    private fun ComposeUiTest.assertMixedThenType(field: String, value: String) {
+        onNodeWithTag("ciacola-scrub-placeholder-ciacola-table-$field", useUnmergedTree = true).assertTextEquals("Mixed")
+        val input = onNodeWithTag("ciacola-scrub-input-ciacola-table-$field", useUnmergedTree = true)
+        input.performClick()
+        input.performTextReplacement(value)
+        input.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+    }
+
+    @Test
+    fun `different header rows show Mixed, and a count reaches each table within its size`() = runComposeUiTest {
+        val store = showDifferentTables()
+        assertMixedThenType("headerRows", "3")
+        assertEquals(listOf(2, 3), store.tables { it.headerRows })
+        runOnIdle { store.undo() }
+        assertEquals(listOf(1, 2), store.tables { it.headerRows }, "one undo step")
+    }
+
+    @Test
+    fun `different header columns show Mixed, and a count reaches each table within its size`() = runComposeUiTest {
+        val store = showDifferentTables()
+        assertMixedThenType("headerColumns", "3")
+        assertEquals(listOf(2, 3), store.tables { it.headerColumns })
+    }
+
+    @Test
+    fun `a banded table next to a plain one is in between, and a click bands both`() = runComposeUiTest {
+        val store = showDifferentTables()
+        toggle("ciacola-table-banded").assert(mixedState)
+        press(toggle("ciacola-table-banded"))
+        assertEquals(listOf(true, true), store.tables { it.banded })
+        runOnIdle { store.undo() }
+        assertEquals(listOf(false, true), store.tables { it.banded }, "one undo step")
     }
 
     @Test
