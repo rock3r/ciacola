@@ -111,6 +111,16 @@ class LoupeInspectorTest {
     }
 
     @Test
+    fun `the lift of a zoom gives that zoom back`() {
+        for (max in listOf(2.0, 4.0, 8.0)) for (zoom in listOf(1.0, 1.5, 2.0)) {
+            assertEquals(zoom, LoupeGlass.zoomForLift(LoupeGlass.liftForZoom(zoom, max), max), 1e-9, "$zoom of $max")
+        }
+        assertEquals(1.0, LoupeGlass.liftForZoom(10.0, 8.0), "above the ceiling")
+        assertEquals(0.0, LoupeGlass.liftForZoom(0.5, 8.0), "below the slide's own size")
+        assertEquals(0.0, LoupeGlass.liftForZoom(2.0, 1.0), "no room to zoom")
+    }
+
+    @Test
     fun `lift curves run from rest to the ceiling`() {
         val curves = loupeLiftCurves(maxZoom = 4.0, baseSize = 300.0, samples = 10)
         assertEquals(0f, curves.zoom.first().y)

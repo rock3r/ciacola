@@ -108,6 +108,13 @@ object LoupeGlass {
         return 1.0 / (1.0 - h)
     }
 
+    /** The lift that zooms to [zoom], from 0 to 1: the inverse of [zoomForLift]. */
+    fun liftForZoom(zoom: Double, maxZoom: Double): Double {
+        val ceiling = maxZoom.coerceAtLeast(1.0)
+        if (ceiling == 1.0 || zoom <= 1.0) return 0.0
+        return ((1.0 - 1.0 / zoom) / (1.0 - 1.0 / ceiling)).coerceAtMost(1.0)
+    }
+
     fun sizeForLift(lift: Double, baseSize: Double): Double = baseSize * (1.0 + LIFT_SIZE_GAIN * lift.coerceIn(0.0, 1.0))
 }
 

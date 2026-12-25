@@ -246,17 +246,20 @@ internal fun DocumentLoupeSection(controller: DocumentElementInspectorController
         format: InspectorNumberFormat = InspectorNumberFormat.forStep(step.toDouble()),
         key: String = field,
         onSet: (Double, Boolean, NodeEditTarget?) -> Unit = { v, inTx, at -> controller.setLoupeField(field, JsonPrimitive(v), inTx, at) },
+        isSet: (LoupePayload) -> Boolean = { true },
         read: (LoupePayload) -> Double,
     ) {
         if (loupes.isEmpty()) return
         val ids = loupes.map { it.target.id }
         val values = loupes.map { read(it.loupe) }
+        val anySet = loupes.any { isSet(it.loupe) }
         // The field writes to these loupes, on this build, not to whatever is selected when a typed edit is saved.
         val at = controller.nodeEditTarget(ids)
         DocumentNumberControl(
             label = label,
             value = values.first(),
-            mixed = values.distinct().size > 1,
+            mixed = !anySet || loupes.map { isSet(it.loupe) to read(it.loupe) }.distinct().size > 1,
+            placeholder = if (anySet) MIXED_VALUE_PLACEHOLDER else "Not set",
             range = range.start.toDouble()..range.endInclusive.toDouble(),
             format = format,
             step = step.toDouble(),
@@ -280,7 +283,8 @@ internal fun DocumentLoupeSection(controller: DocumentElementInspectorController
         number("cornerRadius", "Corners", rounded, 0f..200f, 1f, InspectorNumberFormat.Length) { it.cornerRadius ?: LoupeGlass.DEFAULT_CORNER_RADIUS }
         number("aspectRatio", "Aspect", rounded, 0.25f..4f, 0.05f) { it.aspectRatio ?: 1.6 }
 
-        number("lift", "Lift", glass, 0f..1f, 0.01f) { it.lift ?: 0.0 }
+        // Without a lift the lens has a zoom of its own, so no lift is shown. The first step starts from that zoom.
+        number("lift", "Lift", glass, 0f..1f, 0.01f, isSet = { it.lift != null }) { it.lift ?: LoupeGlass.liftForZoom(it.resolvedZoom, it.resolvedMaxZoom) }
         number("maxZoom", "Max zoom", glass, 1f..16f, 0.5f, InspectorNumberFormat.plain(2)) { it.resolvedMaxZoom }
         // One curve, so only when the loupes share all that it draws.
         glass.map { it.loupe }.distinctBy(::liftPreviewValues).singleOrNull()?.let { LoupeLiftPreview(it) }
@@ -323,8 +327,8 @@ internal fun DocumentLoupeSection(controller: DocumentElementInspectorController
 private data class SelectedLoupe(val target: EditTarget, val loupe: LoupePayload)
 
 /** What [LoupeLiftPreview] draws of a loupe. */
-private fun liftPreviewValues(loupe: LoupePayload): List<Any> = listOf(
-    loupe.lift ?: 0.0,
+private fun liftPreviewValues(loupe: LoupePayload): List<Any?> = listOf(
+    loupe.lift,
     loupe.resolvedMaxZoom,
     loupe.baseSize ?: LoupeGlass.DEFAULT_SIZE,
     loupe.overridesLift("zoom"),
@@ -428,9 +432,10 @@ private fun LoupeLiftPreview(loupe: LoupePayload) {
     val maxZoom = loupe.resolvedMaxZoom
     val baseSize = loupe.baseSize ?: LoupeGlass.DEFAULT_SIZE
     val curves = loupeLiftCurves(maxZoom, baseSize)
-    val lift = (loupe.lift ?: 0.0).coerceIn(0.0, 1.0).toFloat()
+    val lift = loupe.lift?.coerceIn(0.0, 1.0)?.toFloat()
     val description = "Lift curve: zoom 1x to ${"%.1f".format(maxZoom)}x, size ${baseSize.toInt()} to " +
         "${LoupeGlass.sizeForLift(1.0, baseSize).toInt()}" +
+        (if (lift == null) ", lift not set" else "") +
         (if (loupe.overridesLift("zoom")) ", zoom pinned" else "") +
         (if (loupe.overridesLift("size")) ", size pinned" else "")
     Canvas(
@@ -454,7 +459,7 @@ private fun LoupeLiftPreview(loupe: LoupePayload) {
         // A pinned property is drawn dashed: lift no longer moves it.
         curve(curves.size, secondary, dashed = loupe.overridesLift("size"))
         curve(curves.zoom, accent, dashed = loupe.overridesLift("zoom"))
-        val x = lift * size.width
+        val x = (lift ?: return@Canvas) * size.width
         drawLine(secondary.copy(alpha = 0.6f), Offset(x, 0f), Offset(x, size.height), strokeWidth = 1.dp.toPx())
     }
 }
