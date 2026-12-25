@@ -116,9 +116,8 @@ internal fun nodeOverflowPx(node: NodeSpec): Float {
     }
     node.connector?.let { connector ->
         // Connectors draw a default 4 px accent stroke and, for most styles, a filled end head.
-        val stroke = connector.stroke ?: StrokeSpec(color = "@accent", width = 4.0)
         val heads = connector.heads ?: LineHeads(HeadStyle.None, HeadStyle.Filled)
-        raw = max(raw, strokeOverflowPx(stroke, minStrokePx = 1f, geometry = null, heads = heads))
+        raw = max(raw, strokeOverflowPx(connector.effectiveStroke, minStrokePx = 1f, geometry = null, heads = heads))
     }
     for (child in node.children) {
         raw = max(raw, nodeOverflowPx(child))

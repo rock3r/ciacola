@@ -564,7 +564,7 @@ internal fun RenderTravellingChildEntry(
                             {
                                 // The first half of the move draws the outgoing connector, which names the outgoing ids.
                                 val live = ev().resolvedNode.connector
-                                val remap = if (live == entry.fromNode.connector) ctx.outgoingConnectorEndpointRemap else ctx.connectorEndpointRemap
+                                val remap = if (ev().moveProgress < 0.5f) ctx.outgoingConnectorEndpointRemap else ctx.connectorEndpointRemap
                                 live?.let { ctx.connectorPayload(it, remap) } ?: settledConn
                             }
                         } else {

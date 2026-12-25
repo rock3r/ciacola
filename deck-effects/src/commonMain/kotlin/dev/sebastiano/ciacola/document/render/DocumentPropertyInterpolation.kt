@@ -169,6 +169,18 @@ internal fun interpolateDocumentNodeProperties(
         if (clampedT >= 0.5f) toCode else fromCode
     }
 
+    val fromConnector = from.connector
+    val toConnector = to.connector
+    val connector = if (fromConnector != null && toConnector != null) {
+        // A connector without a stroke draws the default one, so it blends from and to that stroke.
+        val a = fromConnector.effectiveStroke
+        val b = toConnector.effectiveStroke
+        val base = if (clampedT >= 0.5f) toConnector else fromConnector
+        if (a == b) base else base.copy(stroke = interpolateStroke(a, b, clampedT, colorResolver))
+    } else {
+        if (clampedT >= 0.5f) toConnector else fromConnector
+    }
+
     val fromLoupe = from.loupe
     val toLoupe = to.loupe
     val loupe = if (fromLoupe != null && toLoupe != null) {
@@ -235,6 +247,7 @@ internal fun interpolateDocumentNodeProperties(
         row = row,
         column = column,
         code = code,
+        connector = connector,
         loupe = loupe,
         mark = mark,
         // A table has no in-between state: it shows the target cells as soon as the change starts.
