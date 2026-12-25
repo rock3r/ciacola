@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.inspector.element
 import androidx.compose.foundation.ContextMenuItem
 import androidx.compose.ui.geometry.Offset
 import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.CopiedMarks
 import dev.sebastiano.ciacola.document.CopiedNodeSettings
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckStructureEdits
@@ -37,6 +38,8 @@ internal object DocumentElementAuthoringOps {
         val documentId: String,
         val sourceSlideId: String,
         val nodes: List<NodeSpec>,
+        /** Those of [nodes] that the author did not select: the marks on the copied texts. */
+        val markIds: Set<String> = emptySet(),
         /** The measured boxes of [nodes], see [drawnFrameOf]. */
         val drawnFrames: Map<String, FrameSpec> = emptyMap(),
         /** What the slide kept for [nodes] when they were copied. A cut removes it from the slide. */
@@ -254,8 +257,10 @@ internal object DocumentElementAuthoringOps {
         if (targetIds.isEmpty()) return false
         val targetSet = saveTypedValues(controller, targetIds).toSet()
         val slide = controller.activeSlide() ?: return false
-        val inPaintOrder = ArrayList<NodeSpec>(targetSet.size)
-        collectNodesInPaintOrder(slide.nodes, targetSet, inPaintOrder)
+        val markIds = CopiedMarks.of(slide, targetSet).ids
+        val copiedIds = targetSet + markIds
+        val inPaintOrder = ArrayList<NodeSpec>(copiedIds.size)
+        collectNodesInPaintOrder(slide.nodes, copiedIds, inPaintOrder)
         val copied = inPaintOrder.map { normalizeNodeToStageCoordinates(controller, slide, it) }
         if (copied.isEmpty()) return false
         synchronized(nodeClipboards) {
@@ -263,8 +268,9 @@ internal object DocumentElementAuthoringOps {
                 documentId = controller.store.document.id,
                 sourceSlideId = slide.id,
                 nodes = copied,
+                markIds = markIds,
                 drawnFrames = drawnFramesOf(controller, slide, copied.map { it.id }),
-                settings = DeckStructureEdits.copiedNodeSettings(controller.store.document, slide.id, targetSet),
+                settings = DeckStructureEdits.copiedNodeSettings(controller.store.document, slide.id, copiedIds),
                 pasteCountsBySlideId = emptyMap(),
             )
         }
@@ -282,8 +288,10 @@ internal object DocumentElementAuthoringOps {
         if (!copySelectedNodes(controller, targetIds.toSet())) return false
         val slide = controller.activeSlide() ?: return false
         val label = if (targetIds.size == 1) "Cut ${controller.displayNameOf(targetIds.first())}" else "Cut ${targetIds.size} elements"
+        // Deleting a text deletes its marks, but not one that moves to another text, which is cut too.
+        val marks = CopiedMarks.of(slide, targetIds)
         val ok = controller.applyMutation(label, useActiveGesture = false) { doc ->
-            targetIds.fold(doc) { acc, id ->
+            (targetIds + marks.removedByCut).fold(doc) { acc, id ->
                 DeckStructureEdits.deleteNode(acc, slide.id, id, removeReferences = true)
             }
         }
@@ -315,7 +323,8 @@ internal object DocumentElementAuthoringOps {
         val stagePt = targetStagePoint?.let { it.x.toDouble() to it.y.toDouble() }
         var createdIds: List<String> = emptyList()
         val reservedIds = reservedIds(controller, slide.id)
-        val label = if (clipboard.nodes.size == 1) "Paste element" else "Paste ${clipboard.nodes.size} elements"
+        val count = clipboard.nodes.count { it.id !in clipboard.markIds }
+        val label = if (count == 1) "Paste element" else "Paste $count elements"
         val ok = controller.applyMutation(label, useActiveGesture = false) { doc ->
             val (updated, ids) = DeckStructureEdits.insertCopiedNodes(
                 document = doc,
@@ -330,6 +339,7 @@ internal object DocumentElementAuthoringOps {
                 targetBeat = controller.activeBeat,
                 drawnFrames = clipboard.drawnFrames,
                 settings = clipboard.settings,
+                markIds = clipboard.markIds,
             )
             createdIds = ids
             updated

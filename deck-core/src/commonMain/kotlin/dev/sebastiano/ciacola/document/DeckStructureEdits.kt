@@ -428,7 +428,8 @@ object DeckStructureEdits {
      * Duplicates every node in [nodeIds] on [slideId] in one edit, returning `(updatedDoc, newNodeIds)`.
      * The new ids are none of [reservedIds] (see [insertNode]). [drawnFrames] has the place, in its parent,
      * of each node that its parent places by `align`: its copy needs a position of its own to be offset.
-     * The copies get the manual starts and the loop settings of their originals.
+     * The copies get the manual starts and the loop settings of their originals. The marks on a copied text
+     * are copied too (see [CopiedMarks]), but their ids are not among the returned ones.
      */
     fun duplicateNodes(
         document: DeckDocument,
@@ -486,7 +487,8 @@ object DeckStructureEdits {
      * The group is centred as it is on build step
      * [targetBeat]. [drawnFrames] has the measured size of the copied nodes, by their old id, and the
      * place of those that have no position of their own (see [duplicateNodes]). [settings] are what the
-     * source slide kept for the nodes when they were copied (see [copiedNodeSettings]).
+     * source slide kept for the nodes when they were copied (see [copiedNodeSettings]). [markIds] are those
+     * of [nodes] that were copied only because their text was (see [CopiedMarks]). The returned ids leave them out.
      */
     fun insertCopiedNodes(
         document: DeckDocument,
@@ -501,9 +503,10 @@ object DeckStructureEdits {
         targetBeat: Int = 0,
         drawnFrames: Map<String, FrameSpec> = emptyMap(),
         settings: CopiedNodeSettings = CopiedNodeSettings.None,
+        markIds: Set<String> = emptySet(),
     ): Pair<DeckDocument, List<String>> = DeckStructureAuthoringEdits.insertCopiedNodes(
         document, slideId, nodes, offsetX, offsetY, targetStagePoint, sourceSlideId, reservedIds, keepReservedIds, targetBeat, drawnFrames,
-        settings,
+        settings, markIds,
     )
 
     /**
