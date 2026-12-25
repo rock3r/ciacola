@@ -351,7 +351,7 @@ class DocumentElementInspectorController(
     fun commitLiveTextEdit() = if (liveTextOwner == LiveTextOwner.Inspector) commitGesture() else Unit
 
     /** Any edit but the stage editor's own preview first saves the open stage session, as its own undo step. */
-    private fun yieldStageSession() = if (!writingStagePreview && inlineEditingNodeId != null) saveInlineTextEdit() else Unit
+    internal fun yieldStageSession() = if (!writingStagePreview && inlineEditingNodeId != null) saveInlineTextEdit() else Unit
 
     fun cancelLiveTextEdit(): Boolean = liveTextEdit != null && cancelGesture()
 

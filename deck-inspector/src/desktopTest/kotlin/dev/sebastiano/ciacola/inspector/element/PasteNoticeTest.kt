@@ -73,6 +73,7 @@ class PasteNoticeTest {
                         ),
                     ),
                     SlideSpec(id = "to", beats = listOf(BeatSpec()), nodes = listOf(box("there", 500.0))),
+                    SlideSpec(id = "back", beats = listOf(BeatSpec()), reprise = "from"),
                 ),
             ),
             initialLoad = DeckLoadState.Loaded,
@@ -92,19 +93,19 @@ class PasteNoticeTest {
         waitForIdle()
     }
 
-    private fun ComposeUiTest.copyAndPasteOnTheOtherSlide(vararg ids: String) {
+    private fun ComposeUiTest.copyAndPasteOnTheOtherSlide(vararg ids: String, slideId: String = "to") {
         runOnIdle {
             controller.selectLocation("from", 0)
             controller.selectNodes(ids.toSet())
             DocumentElementArrangeOps.copySelectedNodes(controller)
-            controller.selectLocation("to", 0)
+            controller.selectLocation(slideId, 0)
         }
         onNodeWithTag("test-stage-root").requestFocus()
         onNodeWithTag("test-stage-root").performKeyInput { withKeyDown(PrimaryModifierKey) { pressKey(Key.V) } }
         waitForIdle()
     }
 
-    private fun elementsOnTheOtherSlide() = controller.store.document.slides.last().nodes.size
+    private fun elementsOnTheOtherSlide() = controller.store.document.slides.first { it.id == "to" }.nodes.size
 
     @Test
     fun aConnectorOrMarkThatCannotBePastedIsNamedUntilTheNextSelectionOrEdit() = runComposeUiTest {
@@ -130,6 +131,14 @@ class PasteNoticeTest {
         copyAndPasteOnTheOtherSlide("a", "arrow", "glow")
         assertEquals(2, elementsOnTheOtherSlide(), "the box arrives")
         onNodeWithText("Connector and highlight not pasted: their elements are not on this slide.").assertIsDisplayed()
+        assertEquals("Paste element", controller.store.undoLabel, "Undo counts what arrived")
+    }
+
+    @Test
+    fun aPasteOnASlideThatShowsItsHubSaysWhyNothingArrives() = runComposeUiTest {
+        mountStage()
+        copyAndPasteOnTheOtherSlide("a", slideId = "back")
+        onNodeWithText("Nothing pasted: this slide shows the elements of its hub.").assertIsDisplayed()
     }
 
     @Test

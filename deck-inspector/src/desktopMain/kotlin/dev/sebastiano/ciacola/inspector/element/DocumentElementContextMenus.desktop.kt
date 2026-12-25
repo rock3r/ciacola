@@ -5,6 +5,7 @@ import androidx.compose.ui.geometry.Offset
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.CopiedMarks
 import dev.sebastiano.ciacola.document.CopiedNodeSettings
+import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckStructureEdits
 import dev.sebastiano.ciacola.document.FrameSpec
@@ -312,8 +313,13 @@ internal object DocumentElementAuthoringOps {
         if (controller.store.isReadOnly) return false
         val clipboard = clipboardFor(controller) ?: return false
         val slide = controller.activeSlide() ?: return false
-        if (!takesElements(slide)) return false
+        fun notice(text: String) = PasteNotice(text, slide.id, controller.selectedNodeIds, controller.store.revision)
+        if (!takesElements(slide)) {
+            controller.pasteNotice = notice(HUB_PASTE_NOTICE)
+            return false
+        }
         saveTypedValues(controller)
+        controller.yieldStageSession()
         val prevCount = clipboard.pasteCountsBySlideId[slide.id] ?: 0
         val nextCount = prevCount + 1
         val sameSlide = clipboard.sourceSlideId == slide.id
@@ -325,23 +331,27 @@ internal object DocumentElementAuthoringOps {
         var noticeText: String? = null
         val reservedIds = reservedIds(controller, slide.id)
         val copied = clipboard.nodes.filter { it.id !in clipboard.markIds }
-        val label = if (copied.size == 1) "Paste element" else "Paste ${copied.size} elements"
+        fun pastedInto(doc: DeckDocument) = DeckStructureEdits.insertCopiedNodes(
+            document = doc,
+            slideId = slide.id,
+            nodes = clipboard.nodes,
+            offsetX = stepOffset,
+            offsetY = stepOffset,
+            targetStagePoint = stagePt,
+            sourceSlideId = clipboard.sourceSlideId,
+            reservedIds = reservedIds,
+            keepReservedIds = clipboard.isCut && sameSlide && prevCount == 0,
+            targetBeat = controller.activeBeat,
+            drawnFrames = clipboard.drawnFrames,
+            settings = clipboard.settings,
+            markIds = clipboard.markIds,
+        )
+        // The undo label counts what arrives, so the paste is made before the edit opens.
+        val before = controller.store.document
+        val ready = pastedInto(before)
+        val label = if (ready.second.size == 1) "Paste element" else "Paste ${ready.second.size} elements"
         val ok = controller.applyMutation(label, useActiveGesture = false) { doc ->
-            val (updated, ids) = DeckStructureEdits.insertCopiedNodes(
-                document = doc,
-                slideId = slide.id,
-                nodes = clipboard.nodes,
-                offsetX = stepOffset,
-                offsetY = stepOffset,
-                targetStagePoint = stagePt,
-                sourceSlideId = clipboard.sourceSlideId,
-                reservedIds = reservedIds,
-                keepReservedIds = clipboard.isCut && sameSlide && prevCount == 0,
-                targetBeat = controller.activeBeat,
-                drawnFrames = clipboard.drawnFrames,
-                settings = clipboard.settings,
-                markIds = clipboard.markIds,
-            )
+            val (updated, ids) = if (doc === before) ready else pastedInto(doc)
             createdIds = ids
             noticeText = pasteNoticeText(copied, updated.slides.first { it.id == slide.id }.nodes.filter { it.id in ids })
             updated
@@ -356,7 +366,7 @@ internal object DocumentElementAuthoringOps {
         }
         // An edit that the store refused is explained elsewhere.
         controller.pasteNotice = noticeText?.takeIf { ok || createdIds.isEmpty() }
-            ?.let { PasteNotice(it, slide.id, controller.selectedNodeIds, controller.store.revision) }
+            ?.let(::notice)
         return ok && createdIds.isNotEmpty()
     }
 
