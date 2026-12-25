@@ -155,7 +155,7 @@ private fun ElementInspectorContent(
                             DocumentLoupeSection(controller = controller, node = node, targets = presentTargets)
                         }
                         if (node.particles != null) {
-                            DocumentParticlesSection(controller = controller, node = node)
+                            DocumentParticlesSection(controller = controller, node = node, targets = presentTargets)
                         }
                         if (node.zoom != null) {
                             DocumentZoomSection(controller = controller, node = node, targets = presentTargets)
