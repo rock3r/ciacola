@@ -139,27 +139,28 @@ object ZoomNavigation {
     fun zoomNode(slide: SlideSpec, id: String?): NodeSpec? =
         id?.let { slide.nodes.firstOrNull { n -> n.id == it && n.zoom != null } }
 
-    private fun titleOf(slide: SlideSpec?, fallbackId: String): String =
-        slide?.title?.trim()?.takeIf { it.isNotEmpty() } ?: fallbackId
-
-    /** Overview badge for a reprise slide: "Return to <hub title>", or `null` for other slides. */
-    fun repriseBadge(slide: SlideSpec, slidesById: Map<String, SlideSpec>): String? {
+    /**
+     * Overview badge for a reprise slide: "Return to <hub>", or `null` for other slides. [slides] are
+     * all slides of the deck, in order (see [slideLabel]).
+     */
+    fun repriseBadge(slide: SlideSpec, slides: List<SlideSpec>): String? {
         val hubId = slide.reprise ?: return null
-        return "Return to ${titleOf(slidesById[hubId], hubId)}"
+        return "Return to ${slideLabel(slides, hubId)}"
     }
 
     /**
-     * Presenter line for a slide that leaves by a zoom transition into [next]: "Zooms into <target
-     * title>" through the `via` node, or "Returns to <hub title>" for a zoom out. `null` otherwise.
+     * Presenter line for a slide that leaves by a zoom transition into [next]: "Zooms into
+     * <target>" through the `via` node, or "Returns to <hub>" for a zoom out. `null` otherwise. [slides]
+     * are all slides of the deck, in order (see [slideLabel]).
      */
-    fun departureLine(slide: SlideSpec, next: SlideSpec?, slidesById: Map<String, SlideSpec>): String? {
+    fun departureLine(slide: SlideSpec, next: SlideSpec?, slides: List<SlideSpec>): String? {
         val t = slide.transition?.takeIf { it.type == TransitionType.Zoom } ?: return null
         return if (isZoomOut(t)) {
             val hubId = next?.let { it.reprise ?: it.id } ?: return null
-            "Returns to ${titleOf(slidesById[hubId], hubId)}"
+            "Returns to ${slideLabel(slides, hubId)}"
         } else {
-            val targetId = zoomNode(resolveReprise(slide, slidesById), t.via)?.zoom?.target ?: next?.id ?: return null
-            "Zooms into ${titleOf(slidesById[targetId], targetId)}"
+            val targetId = zoomNode(resolveReprise(slide, slides.associateBy { it.id }), t.via)?.zoom?.target ?: next?.id ?: return null
+            "Zooms into ${slideLabel(slides, targetId)}"
         }
     }
 }

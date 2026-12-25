@@ -91,13 +91,11 @@ private fun SurfaceSpec?.isPainted(): Boolean {
 }
 
 /**
- * "Return to <hub title>" for each reprise in [nonSkippedSlides]; the hub's title comes from
+ * "Return to <hub>" for each reprise in [nonSkippedSlides]; the hub's name comes from
  * [allSlides], since a hub can be skipped while its reprises play.
  */
-internal fun buildOverviewSlideBadges(nonSkippedSlides: List<SlideSpec>, allSlides: List<SlideSpec> = nonSkippedSlides): List<String?> {
-    val byId = allSlides.associateBy { it.id }
-    return nonSkippedSlides.map { ZoomNavigation.repriseBadge(it, byId) }
-}
+internal fun buildOverviewSlideBadges(nonSkippedSlides: List<SlideSpec>, allSlides: List<SlideSpec> = nonSkippedSlides): List<String?> =
+    nonSkippedSlides.map { ZoomNavigation.repriseBadge(it, allSlides) }
 
 /**
  * Precomputes one representative frame index per slide in [nonSkippedSlides] so Grid Overview

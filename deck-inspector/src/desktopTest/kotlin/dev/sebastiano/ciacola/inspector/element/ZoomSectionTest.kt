@@ -63,6 +63,30 @@ class ZoomSectionTest {
         assertMixedThenPick("ciacola-zoom-target", "Four") { copy(target = "s4") }
 
     @Test
+    fun anUntitledTargetShowsItsPlaceAndNotItsId() = runComposeUiTest {
+        val zoom = NodeSpec(id = "zoom", zoom = ZoomPayload(target = "s3"))
+        val slides = listOf(
+            SlideSpec(id = "s1", title = "One", nodes = listOf(zoom)),
+            SlideSpec(id = "s2", skipped = true),
+            SlideSpec(id = "s3"),
+            SlideSpec(id = "s4"),
+        )
+        val store = DeckDocumentStore(DeckDocument(id = "zooms", slides = slides), initialLoad = DeckLoadState.Loaded)
+        val c = DocumentElementInspectorController(store)
+        c.selectLocation("s1", 0)
+        c.selectNodes(setOf("zoom"), primaryId = "zoom")
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(380.dp, 2400.dp)) { DocumentElementInspectorUi(controller = c) }
+            }
+        }
+        waitForIdle()
+        assertPickerShows("ciacola-zoom-target", "Slide 2")
+        pick("ciacola-zoom-target", "Slide 2 (skipped)")
+        assertEquals("s2", store.document.slides.first().nodes.single().zoom?.target)
+    }
+
+    @Test
     fun differentBuildStepsShowMixedAndAPickReachesBoth() =
         assertMixedThenPick("ciacola-zoom-beat", "Last build step") { copy(beat = ZoomBeat.Last) }
 

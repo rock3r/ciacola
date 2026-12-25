@@ -404,7 +404,7 @@ class PresenterController(
         val slide = nonSkipped.getOrNull(currentSceneIndex) ?: return null
         // Play order from the slides that play; titles and reprised hubs from every slide (a hub can
         // be skipped while its reprises play).
-        return ZoomNavigation.departureLine(slide, nonSkipped.getOrNull(currentSceneIndex + 1), all.associateBy { it.id })
+        return ZoomNavigation.departureLine(slide, nonSkipped.getOrNull(currentSceneIndex + 1), all)
     }
 
     fun currentSlideTitle(): String =

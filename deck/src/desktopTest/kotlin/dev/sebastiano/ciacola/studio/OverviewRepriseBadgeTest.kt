@@ -60,6 +60,12 @@ class OverviewRepriseBadgeTest {
         assertEquals(listOf(null, null, "Return to Agenda"), buildOverviewSlideBadges(nonSkipped))
     }
 
+    @Test
+    fun `the badge names an untitled hub by its place`() {
+        val untitled = doc.slides.map { if (it.id == "hub") it.copy(title = " ") else it }
+        assertEquals(listOf(null, null, "Return to Slide 1"), buildOverviewSlideBadges(untitled.filterNot { it.skipped }, untitled))
+    }
+
     private fun ComposeUiTest.showOverview(d: DeckDocument) {
         val nonSkipped = d.slides.filterNot { it.skipped }
         val storyboard = buildDocumentStoryboard(session = RenderSession.forStill(documentSnapshot = d), config = DocumentRenderConfig())
