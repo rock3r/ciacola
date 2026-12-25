@@ -60,6 +60,7 @@ import dev.sebastiano.ciacola.ui.NoTouchSelectionHandles
 import dev.sebastiano.ciacola.ui.RefocusClearedSearch
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorCaptionStyle
+import dev.sebastiano.ciacola.ui.onPointerMoved
 import dev.sebastiano.ciacola.ui.rememberGoogleFontsOffline
 import dev.sebastiano.ciacola.ui.shortcut.EscapeHoldLatch
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
@@ -215,7 +216,13 @@ internal fun BrowseGoogleFontsSheet(sheets: StudioFontSheets, request: FontSheet
                     )
                 }
             }
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+            // The row under the pointer becomes active only when the pointer itself moves. New results, or
+            // rows that scroll past a pointer at rest, leave the active row to the search and the arrow keys.
+            val pointerActivates = Modifier.onPointerMoved(listState) { position ->
+                val y = position.y.toInt()
+                listState.layoutInfo.visibleItemsInfo.firstOrNull { y >= it.offset && y < it.offset + it.size }?.let { active = it.index }
+            }
+            Box(Modifier.weight(1f).fillMaxWidth().then(pointerActivates)) {
                 when {
                     rows == null -> InfoLine("Loading the Google Fonts catalog…", FontSheetTags.BROWSE_EMPTY)
                     list.isEmpty() -> InfoLine(emptyText(filter), FontSheetTags.BROWSE_EMPTY)
@@ -235,7 +242,8 @@ internal fun BrowseGoogleFontsSheet(sheets: StudioFontSheets, request: FontSheet
                                     canAdd = canAdd(row),
                                     canPair = !busy,
                                     needsDownload = offline && !row.inDeck && row.family.slug !in downloaded,
-                                    onHover = { hovered = it; if (it != null) active = index },
+                                    onHover = { hovered = it },
+                                    onClick = { active = index },
                                     onAdd = { add(row) },
                                     onPair = { pair(row) },
                                 )
@@ -281,6 +289,7 @@ private fun BrowseRow(
     canPair: Boolean,
     needsDownload: Boolean,
     onHover: (String?) -> Unit,
+    onClick: () -> Unit,
     onAdd: () -> Unit,
     onPair: () -> Unit,
 ) {
@@ -297,7 +306,7 @@ private fun BrowseRow(
             .background(listStyle.colors.backgroundFor(state).value, shape)
             // The search field keeps the keyboard, so Esc, the arrows and Enter still work after a click.
             .focusProperties { canFocus = false }
-            .clickable(interactionSource = interaction, indication = null, onClick = { onHover(family.slug) })
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .onPointerEvent(PointerEventType.Enter) { onHover(family.slug) }
             .onPointerEvent(PointerEventType.Exit) { onHover(null) }
             .semantics {

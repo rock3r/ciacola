@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.studio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
@@ -11,8 +12,10 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
@@ -36,11 +39,12 @@ import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /**
  * The font sheets after something went wrong: Try again adds the family that failed, and a sheet
- * opened offline works again when the network comes back. The arrow keys also keep the row they
- * reach while the pointer rests on the list. A fake source stands in for Google Fonts, so no test
+ * opened offline works again when the network comes back. The search and the arrow keys also keep the
+ * row they reach while the pointer rests on the list. A fake source stands in for Google Fonts, so no test
  * reaches the network.
  */
 @OptIn(ExperimentalTestApi::class)
@@ -97,9 +101,9 @@ class FontSheetsRecoveryTest {
 
     private fun ComposeUiTest.waitForTag(tag: String) = waitUntil(timeoutMillis = 10_000) { isShown(tag) }
 
-    private fun rowsOf(sheets: StudioFontSheets): List<BrowseFontsRow> = BrowseFonts.search(
+    private fun rowsOf(sheets: StudioFontSheets, text: String = ""): List<BrowseFontsRow> = BrowseFonts.search(
         sheets.pairing.catalog,
-        BrowseFontsFilter(),
+        BrowseFontsFilter(text),
         DeckFontFamilyChoices.declaredFamilies(sheets.store.document.fonts),
     )
 
@@ -127,6 +131,45 @@ class FontSheetsRecoveryTest {
         waitUntil(timeoutMillis = 5_000) { source.prepared.size == 2 }
 
         assertEquals(listOf(failing.family.family, failing.family.family), source.prepared.toList())
+    }
+
+    /** Lets the frames pass in which Compose tells the new content about the pointer at rest over it. */
+    private fun ComposeUiTest.settle() = repeat(5) {
+        mainClock.advanceTimeByFrame()
+        waitForIdle()
+    }
+
+    @Test
+    fun `the first match stays active under a pointer at rest`() = runComposeUiTest {
+        val sheets = show(FailingGoogleFonts()) { browseGoogleFonts(FontSheetTarget(pairRole = null)) }
+        val rows = rowsOf(sheets)
+        waitForTag(rowTag(rows.first()))
+        val matches = rowsOf(sheets, "ro")
+        assertTrue(matches.size > 5, "The pointer needs a match under it")
+        val gone = rows.first { row -> isShown(rowTag(row)) && matches.none { it.family.slug == row.family.slug } }
+        pointAt(rows[3])
+        onNodeWithTag(rowTag(rows[3]), useUnmergedTree = true).assertIsSelected()
+
+        onNodeWithTag(FontSheetTags.BROWSE_SEARCH, useUnmergedTree = true).performTextInput("ro")
+        waitUntil(timeoutMillis = 10_000) { !isShown(rowTag(gone)) }
+        settle()
+
+        onNodeWithTag(rowTag(matches.first()), useUnmergedTree = true).assertIsSelected()
+    }
+
+    @Test
+    fun `the arrow keys keep their row when the list scrolls under a pointer at rest`() = runComposeUiTest {
+        val sheets = show(FailingGoogleFonts()) { browseGoogleFonts(FontSheetTarget(pairRole = null)) }
+        val rows = rowsOf(sheets)
+        waitForTag(rowTag(rows.first()))
+        pointAt(rows[3])
+
+        repeat(8) {
+            onNodeWithTag(FontSheetTags.BROWSE_SEARCH, useUnmergedTree = true).performKeyInput { pressKey(Key.DirectionDown) }
+            settle()
+        }
+
+        onNodeWithTag(rowTag(rows[11]), useUnmergedTree = true).assertIsSelected()
     }
 
     @Test
