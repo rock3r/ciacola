@@ -78,7 +78,6 @@ class TimelineSnapshotSyncTest {
         DocumentTimelinePlannerCache().buildSnapshot(
             document = document,
             themeName = controller.activeThemeName,
-            reducedMotion = controller.isReducedMotion,
             specimens = controller.specimens,
             effects = controller.effects,
         )

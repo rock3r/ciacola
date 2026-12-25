@@ -41,7 +41,6 @@ class DocumentTimelineController(
     val effects: BuildEffectRegistry = BuildEffectRegistry.Standard,
     val viewport: TimelineViewportState = TimelineViewportState(),
     private val themeNameProvider: () -> String? = { store.document.defaultTheme },
-    private val reducedMotionProvider: () -> Boolean = { false },
     var onPlayheadChanged: ((Int) -> Unit)? = null,
     var onStepBeat: ((Int) -> Unit)? = null,
     var onTogglePlayback: (() -> Unit)? = null,
@@ -202,7 +201,6 @@ class DocumentTimelineController(
     internal val editBaseSnapshot: DocumentTimelineSnapshot get() = gestureBaseSnapshot?.takeIf { hasActiveGesture } ?: snapshot
 
     internal val activeThemeName: String? get() = themeNameProvider()
-    internal val isReducedMotion: Boolean get() = reducedMotionProvider()
 
     init {
         refreshSnapshot(force = true)

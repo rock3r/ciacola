@@ -39,14 +39,12 @@ internal class TimelineSnapshotSync(private val controller: DocumentTimelineCont
         // the two reads makes it older than the document, never newer.
         val revision: Long,
         val themeName: String?,
-        val reducedMotion: Boolean,
         val specimens: DeckSpecimenRegistry,
     ) {
         // By reference: a deep comparison of two large documents is itself slow.
         fun sameAs(other: Inputs?): Boolean = other != null &&
             document === other.document &&
             themeName == other.themeName &&
-            reducedMotion == other.reducedMotion &&
             specimens === other.specimens
     }
 
@@ -81,7 +79,6 @@ internal class TimelineSnapshotSync(private val controller: DocumentTimelineCont
         revision = controller.store.revision,
         document = controller.store.document,
         themeName = controller.activeThemeName,
-        reducedMotion = controller.isReducedMotion,
         specimens = controller.specimens,
     )
 
@@ -91,7 +88,6 @@ internal class TimelineSnapshotSync(private val controller: DocumentTimelineCont
         planner.buildSnapshot(
             document = inputs.document,
             themeName = inputs.themeName,
-            reducedMotion = inputs.reducedMotion,
             specimens = inputs.specimens,
             effects = controller.effects,
         )
