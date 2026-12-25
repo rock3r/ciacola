@@ -6,6 +6,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.v2.runComposeUiTest
@@ -436,6 +439,104 @@ class StageKeepsSlideOnReloadTest {
 
         assertEquals(true, presenter.isEditingNotes)
         assertEquals("b", presenter.currentNoteTarget()?.slideId)
+    }
+
+    private fun numberedNotes() = slides.map { slide ->
+        if (slide.id == "b") slide.copy(beats = List(4) { BeatSpec(notes = "Note ${it + 1}") }) else slide
+    }
+
+    private fun DeckDocumentStore.notesOfB(): List<String?> = document.slides.first { it.id == "b" }.beats.map { it.notes }
+
+    /** Opens the note of the step on stage in the Presenter window, and types [text] over it. */
+    private fun ComposeUiTest.typeNote(text: String) {
+        runOnIdle { assertEquals(true, presenter.beginEditingNotes()) }
+        settle()
+        onNodeWithTag("ciacola-presenter-notes-input").performTextReplacement(text)
+        settle()
+    }
+
+    @Test
+    fun `a note typed in the Presenter window stays with its step when an earlier step is deleted`() = runComposeUiTest {
+        val store = showStudio(slides = numberedNotes(), withPresenter = true)
+        goTo(sceneIndex = 1, beatIndex = 2)
+        typeNote("Typed")
+
+        runOnIdle { assertEquals(true, workspace.timelineController.deleteBeat("b", 1)) }
+        settle()
+        runOnIdle { presenter.commitEditingNotesIfDirty() }
+
+        assertEquals(listOf("Typed", "Note 4"), store.notesOfB().takeLast(2))
+        runOnIdle { workspace.undo() }
+        assertEquals(listOf("Note 1", "Note 2", "Typed", "Note 4"), store.notesOfB(), "one undo brings the step back")
+    }
+
+    @Test
+    fun `undo in Studio takes back a note typed in the Presenter window before older edits`() = runComposeUiTest {
+        val store = showStudio(slides = numberedNotes(), withPresenter = true)
+        runOnIdle { assertEquals(true, workspace.timelineController.insertBeat("b", 1)) }
+        settle()
+        goTo(sceneIndex = 1, beatIndex = 3)
+        val before = store.notesOfB()
+        typeNote("Typed")
+
+        runOnIdle { workspace.undo() }
+        settle()
+        runOnIdle { presenter.commitEditingNotesIfDirty() }
+
+        assertEquals(before, store.notesOfB())
+        runOnIdle { workspace.redo() }
+        assertEquals(before.toMutableList().also { it[3] = "Typed" }, store.notesOfB())
+    }
+
+    @Test
+    fun `a note typed in the Presenter window is saved when presenting starts during a drag`() = runComposeUiTest {
+        val store = showStudio(slides = numberedNotes(), withPresenter = true)
+        goTo(sceneIndex = 1, beatIndex = 2)
+        typeNote("Typed")
+
+        runOnIdle {
+            assertEquals(true, workspace.timelineController.beginGesture("Drag"))
+            workspace.switchMode(StudioMode.Present)
+        }
+        settle()
+
+        assertEquals(false, store.hasOpenTransaction)
+        assertEquals(listOf("Note 1", "Note 2", "Typed", "Note 4"), store.notesOfB())
+    }
+
+    @Test
+    fun `a note typed in the Presenter window stays open when a drag refuses its save`() = runComposeUiTest {
+        val store = showStudio(slides = numberedNotes(), withPresenter = true)
+        goTo(sceneIndex = 1, beatIndex = 2)
+        typeNote("Typed")
+
+        runOnIdle {
+            assertEquals(true, workspace.timelineController.beginGesture("Drag"))
+            workspace.redo()
+        }
+        settle()
+
+        assertEquals(true, presenter.isEditingNotes)
+        onNodeWithTag("ciacola-presenter-notes-input").assertTextContains("Typed")
+        runOnIdle {
+            store.cancelActiveTransaction()
+            presenter.commitEditingNotesIfDirty()
+        }
+        assertEquals("Typed", store.notesOfB()[2])
+    }
+
+    @Test
+    fun `an unchanged note stays open in the Presenter window when an earlier step is deleted`() = runComposeUiTest {
+        val store = showStudio(slides = numberedNotes(), withPresenter = true)
+        goTo(sceneIndex = 1, beatIndex = 2)
+        runOnIdle { assertEquals(true, presenter.beginEditingNotes()) }
+        settle()
+
+        runOnIdle { assertEquals(true, workspace.timelineController.deleteBeat("b", 1)) }
+        settle()
+
+        assertEquals(true, presenter.isEditingNotes)
+        onNodeWithTag("ciacola-presenter-notes-input").assertTextContains(store.notesOfB()[presenter.editingNoteTarget!!.beatIndex]!!)
     }
 
     @Test

@@ -235,7 +235,7 @@ fun rememberPresenterWindow(
     nextPreviewStoryboardProvider: (() -> Storyboard)? = null,
     documentProvider: (() -> DeckDocument?)? = null,
     deckTitleProvider: (() -> String?)? = null,
-    onSaveSpeakerNote: ((slideId: String, beatIndex: Int, note: String?) -> Unit)? = null,
+    onSaveSpeakerNote: ((slideId: String, beatIndex: Int, note: String?) -> Boolean)? = null,
     notesEditingBlockedProvider: () -> Boolean = { false },
     initialNotesFontSizeSp: Float = PresenterController.DEFAULT_NOTES_FONT_SP,
     onNotesFontSizeChanged: ((Float) -> Unit)? = null,

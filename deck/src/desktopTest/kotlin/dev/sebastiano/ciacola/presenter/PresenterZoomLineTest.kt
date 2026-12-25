@@ -61,7 +61,7 @@ class PresenterZoomLineTest {
                     PresenterController(
                         initialAnimatic = animatic,
                         documentProvider = { doc },
-                        onSaveSpeakerNote = { _, _, _ -> },
+                        onSaveSpeakerNote = { _, _, _ -> true },
                         initialNotesFontSizeSp = 24f,
                         onNotesFontSizeChanged = { },
                         wallClockProvider = { "14:30" },

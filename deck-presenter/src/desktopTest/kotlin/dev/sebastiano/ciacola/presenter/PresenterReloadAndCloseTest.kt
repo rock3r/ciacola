@@ -108,7 +108,7 @@ class PresenterReloadAndCloseTest {
                 animatic = animatic,
                 speakerNotesProvider = { notesOf(current) },
                 documentProvider = { current },
-                onSaveSpeakerNote = { _, _, note -> savedNotes += note },
+                onSaveSpeakerNote = { _, _, note -> savedNotes.add(note) },
                 displayRouter = noScreens,
             )
             CompositionLocalProvider(LocalQuickSlideJumpDrawsInline provides true) {

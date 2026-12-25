@@ -217,7 +217,7 @@ class ClickerKeysTest {
                 isStudioOpenProvider = { false },
                 isInspectOpenProvider = { false },
                 documentProvider = workspace?.let { { it.store.document } },
-                onSaveSpeakerNote = { _, _, note -> savedNotes += note },
+                onSaveSpeakerNote = { _, _, note -> savedNotes.add(note) },
                 displayRouter = OneScreen,
                 commandBindings = workspace?.let { remember { Modifier.presenterWindowCommandBindings(it) } },
             )
