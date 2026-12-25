@@ -4,6 +4,7 @@ import dev.sebastiano.ciacola.ui.StudioCompositionProbe
 import dev.sebastiano.ciacola.ui.StudioPointerIcons
 import dev.sebastiano.ciacola.ui.studioInsetFill
 import dev.sebastiano.ciacola.ui.clipDisabledFilter
+import androidx.compose.foundation.ContextMenuState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -161,11 +162,17 @@ internal fun DocumentTrackRowItem(
         else -> Color.Transparent
     }
 
+    val rowMenu = remember(rowId) { ContextMenuState() }
+    val menuTarget = rememberOpenRowMenuTarget(controller, rowMenu) {
+        val refs = controller.snapshot.trackRefsByTrackId
+        val target = liveRows.row(rowId)?.menuTargetTrackId(menuBarTrackId, controller.selectedTrackIds) ?: rowId
+        refs[target] ?: refs[rowId]
+    }
     CiacolaContextMenuArea(
+        state = rowMenu,
         entries = {
-            val refs = controller.snapshot.trackRefsByTrackId
-            val target = liveRows.row(rowId)?.menuTargetTrackId(menuBarTrackId, controller.selectedTrackIds) ?: rowId
-            trackRowMenuEntries(controller, refs[target] ?: refs[rowId], askAgent, view.name, menuAnchors.anchor())
+            // An empty menu closes, so the menu of an animation that is gone does too.
+            menuTarget()?.let { trackRowMenuEntries(controller, it, askAgent, view.name, menuAnchors.anchor()) }.orEmpty()
         },
     ) {
     StudioCompositionProbe.composed(StudioCompositionProbe.TimelineTrackRowContent)
