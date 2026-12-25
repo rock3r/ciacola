@@ -901,8 +901,8 @@ class DocumentDeckLintEngine(
                     sampled: List<TextColorContrast>?,
                 ) {
                     if (sampled != null) {
-                        val sampledRatio = sampled.minOf { it.ratio }
-                        if (sampledRatio < req.requiredRatio) {
+                        val worst = sampled.worst()
+                        if (worst.isUnreadable) {
                             issues += lowContrastIssue(
                                 slide = slide,
                                 slideIndex = slideIndex,
@@ -910,10 +910,10 @@ class DocumentDeckLintEngine(
                                 entry = entry.copy(bounds = sampleRect),
                                 themeName = themeName,
                                 source = DocumentLintSource.PixelContrast480x270,
-                                ratio = sampledRatio,
-                                requiredRatio = req.requiredRatio,
+                                ratio = worst.ratio,
+                                requiredRatio = worst.requiredRatio,
                                 note = "real 480x270 render (${req.reason})",
-                                unreadableColors = sampled.filter { it.ratio < req.requiredRatio }.map { it.colors },
+                                unreadableColors = sampled.filter { it.isUnreadable }.map { it.colors },
                             )
                         }
                     } else {

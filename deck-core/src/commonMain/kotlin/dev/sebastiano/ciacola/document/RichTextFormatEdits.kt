@@ -375,7 +375,8 @@ object RichTextFormatEdits {
 
     private fun blockWeight(payload: TextPayload, role: TextRoleBase): Int = drawnWeight(payload.axes, payload.weight, roleWeight(role))
 
-    private fun runWeight(payload: TextPayload, run: TextRun, role: TextRoleBase): Int =
+    /** The weight that [run] of [payload] is drawn at. A run without attributes gives the weight of the block. */
+    fun runWeight(payload: TextPayload, run: TextRun, role: TextRoleBase): Int =
         drawnWeight(run.axes, run.weight, blockWeight(payload, role))
 
     private fun blockItalic(payload: TextPayload, role: TextRoleBase): Boolean = payload.italic ?: role.italic

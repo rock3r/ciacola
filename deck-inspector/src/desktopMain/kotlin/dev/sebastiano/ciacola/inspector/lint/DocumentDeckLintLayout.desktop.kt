@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import dev.sebastiano.ciacola.core.fonts.FontAxes
 import dev.sebastiano.ciacola.document.CodePayload
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.ContainerPayload
@@ -14,11 +15,14 @@ import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.PaddingSpec
+import dev.sebastiano.ciacola.document.RichTextFormatEdits
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlidePaletteSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SurfaceSpec
 import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.document.TextRoleBase
+import dev.sebastiano.ciacola.document.TextRun
 import dev.sebastiano.ciacola.document.explicitPosition
 import dev.sebastiano.ciacola.document.isWidthlessTextBox
 import dev.sebastiano.ciacola.document.layoutFrameHeight
@@ -50,9 +54,12 @@ internal data class LaidOutNode(
     val containers: List<TransformedContainer> = emptyList(),
 )
 
-/** A color of drawn text, the highlight behind it if it has one, and the indices of the runs that use both. */
+/**
+ * A color of drawn text, the highlight behind it if it has one, and the indices of the runs that use both
+ * and need a contrast of [requiredRatio].
+ */
 @Immutable
-internal data class DrawnTextColor(val foreground: Color, val highlight: Color?, val runs: List<Int>) {
+internal data class DrawnTextColor(val foreground: Color, val highlight: Color?, val runs: List<Int>, val requiredRatio: Float) {
     val pair: TextColorPair get() = TextColorPair(foreground, highlight)
 }
 
@@ -69,8 +76,7 @@ internal sealed interface StaticContrastDecision {
         val ratio: Float,
         val requiredRatio: Float,
         val fontSizeUnits: Double,
-        val isBold: Boolean,
-        /** The colors of a text with runs that do not reach [requiredRatio]. */
+        /** The colors of the text that do not reach the contrast that their size and weight need. */
         val unreadableColors: List<TextColorPair> = emptyList(),
     ) : StaticContrastDecision
 
@@ -78,9 +84,7 @@ internal sealed interface StaticContrastDecision {
     data class RequiresPixelRender(
         val reason: String,
         val foreground: Color?,
-        val requiredRatio: Float,
         val fontSizeUnits: Double,
-        val isBold: Boolean,
     ) : StaticContrastDecision
 
     @Immutable
@@ -288,17 +292,6 @@ internal object DocumentDeckLintLayout {
         val palette = slide.palette?.let { document.palettes[it] }
         val resolvedStyle = DocumentThemeResolver.resolveTypographyRole(textPayload.style, themeSpec)
         val fontSizeUnits = textPayload.size ?: resolvedStyle.size
-        val weight = textPayload.weight ?: resolvedStyle.weight
-        val isBold = weight >= 700
-        // Document units are 2x Compose dp/sp, so convert to sp for WCAG large-text threshold.
-        val fontSizeSp = (fontSizeUnits / 2.0).toFloat()
-        val requiredRatio = if (
-            fontSizeSp >= WCAG_LARGE_TEXT_SP || (isBold && fontSizeSp >= WCAG_LARGE_BOLD_TEXT_SP)
-        ) {
-            WCAG_LARGE_TEXT_RATIO
-        } else {
-            WCAG_NORMAL_TEXT_RATIO
-        }
 
         val foreground = resolveWorstTextForeground(textPayload, resolvedStyle.color, slide, document, palette, themeSpec)
         if (foreground == null) {
@@ -310,27 +303,21 @@ internal object DocumentDeckLintLayout {
             return StaticContrastDecision.RequiresPixelRender(
                 reason = "Partial opacity (${entry.effectiveOpacity})",
                 foreground = foreground,
-                requiredRatio = requiredRatio,
                 fontSizeUnits = fontSizeUnits,
-                isBold = isBold,
             )
         }
         if (foreground.alpha < OPAQUE_ALPHA_EPSILON) {
             return StaticContrastDecision.RequiresPixelRender(
                 reason = "Semi-transparent foreground color",
                 foreground = foreground,
-                requiredRatio = requiredRatio,
                 fontSizeUnits = fontSizeUnits,
-                isBold = isBold,
             )
         }
         if (entry.hasActiveEffectAtBeat) {
             return StaticContrastDecision.RequiresPixelRender(
                 reason = "Active visual effect on node or ancestor at this build step",
                 foreground = foreground,
-                requiredRatio = requiredRatio,
                 fontSizeUnits = fontSizeUnits,
-                isBold = isBold,
             )
         }
 
@@ -338,9 +325,7 @@ internal object DocumentDeckLintLayout {
             return StaticContrastDecision.RequiresPixelRender(
                 reason = "Flow container includes unframed code node with estimated bounds",
                 foreground = foreground,
-                requiredRatio = requiredRatio,
                 fontSizeUnits = fontSizeUnits,
-                isBold = isBold,
             )
         }
 
@@ -349,18 +334,14 @@ internal object DocumentDeckLintLayout {
             return StaticContrastDecision.RequiresPixelRender(
                 reason = "Non-solid or translucent background/surface (gradient, image, or alpha fill)",
                 foreground = foreground,
-                requiredRatio = requiredRatio,
                 fontSizeUnits = fontSizeUnits,
-                isBold = isBold,
             )
         }
         val bg = entry.ancestorOpaqueBackground
             ?: return StaticContrastDecision.RequiresPixelRender(
                 reason = "No opaque solid background beneath text",
                 foreground = foreground,
-                requiredRatio = requiredRatio,
                 fontSizeUnits = fontSizeUnits,
-                isBold = isBold,
             )
 
         // Check condition 3: no non-ancestor node paints underneath the text rectangle.
@@ -383,9 +364,7 @@ internal object DocumentDeckLintLayout {
                             "Overlapped underneath by sibling '${other.node.id}' (${other.node.kind?.payloadKey})"
                         },
                         foreground = foreground,
-                        requiredRatio = requiredRatio,
                         fontSizeUnits = fontSizeUnits,
-                        isBold = isBold,
                     )
                 }
             }
@@ -394,9 +373,6 @@ internal object DocumentDeckLintLayout {
         // If RichTextValue.Runs specifies a per-run background, check eligibility per run.
         val runs = (textPayload.value as? RichTextValue.Runs)?.runs
         if (runs != null) {
-            var worstRatio = Float.POSITIVE_INFINITY
-            var worstFg: Color = foreground
-            var worstBg: Color = bg
             for (run in runs) {
                 if (run.text.isBlank()) continue
                 val runFg = DocumentThemeResolver.resolveColor(run.color, palette, themeSpec) ?: foreground
@@ -404,56 +380,32 @@ internal object DocumentDeckLintLayout {
                     return StaticContrastDecision.RequiresPixelRender(
                         reason = "Semi-transparent text run",
                         foreground = runFg,
-                        requiredRatio = requiredRatio,
                         fontSizeUnits = fontSizeUnits,
-                        isBold = isBold,
                     )
                 }
-                val runBg = if (run.background != null) {
+                if (run.background != null) {
                     val parsed = DocumentThemeResolver.resolveColor(run.background, palette, themeSpec)
                     if (parsed == null || parsed.alpha < OPAQUE_ALPHA_EPSILON) {
                         return StaticContrastDecision.RequiresPixelRender(
                             reason = "Translucent text run background",
                             foreground = runFg,
-                            requiredRatio = requiredRatio,
                             fontSizeUnits = fontSizeUnits,
-                            isBold = isBold,
                         )
                     }
-                    parsed
-                } else {
-                    bg
                 }
-                val ratio = contrastRatio(runFg, runBg)
-                if (ratio < worstRatio) {
-                    worstRatio = ratio
-                    worstFg = runFg
-                    worstBg = runBg
-                }
-            }
-            if (worstRatio.isFinite()) {
-                return StaticContrastDecision.Eligible(
-                    foreground = worstFg,
-                    background = worstBg,
-                    ratio = worstRatio,
-                    requiredRatio = requiredRatio,
-                    fontSizeUnits = fontSizeUnits,
-                    isBold = isBold,
-                    unreadableColors = drawnTextColors(textPayload, foreground, slide, document, themeSpec)
-                        .filter { contrastRatio(it.foreground, it.highlight ?: bg) < requiredRatio }
-                        .map { it.pair },
-                )
             }
         }
 
-        val ratio = contrastRatio(foreground, bg)
+        val drawn = drawnTextColors(textPayload, foreground, slide, document, themeSpec)
+            .map { TextColorContrast(it.pair, contrastRatio(it.foreground, it.highlight ?: bg), it.requiredRatio) }
+        val worst = drawn.worst()
         return StaticContrastDecision.Eligible(
-            foreground = foreground,
-            background = bg,
-            ratio = ratio,
-            requiredRatio = requiredRatio,
+            foreground = worst.colors.foreground,
+            background = worst.colors.highlight ?: bg,
+            ratio = worst.ratio,
+            requiredRatio = worst.requiredRatio,
             fontSizeUnits = fontSizeUnits,
-            isBold = isBold,
+            unreadableColors = drawn.filter { it.isUnreadable }.map { it.colors },
         )
     }
 
@@ -529,6 +481,7 @@ internal object DocumentDeckLintLayout {
                         sb.append("font=").append(t.font ?: role.font)
                             .append(",sz=").append(t.size ?: role.size)
                             .append(",w=").append(t.weight ?: role.weight)
+                            .append(",wght=").append(t.style?.let { themeSpec.typography[it]?.axes?.get(FontAxes.WEIGHT) })
                             .append(",lh=").append(t.lineHeight ?: role.lineHeight)
                             .append(",fg=").append(fg?.let(::colorHex))
                             .append(",surf=").append(resolveSurfaceCanonical(t.surface, palette, themeSpec))
@@ -951,7 +904,8 @@ internal object DocumentDeckLintLayout {
     }
 
     /**
-     * The colors that [text] is drawn in, one for each different pair of text color and highlight.
+     * The colors that [text] is drawn in, one for each different pair of text color and highlight, and
+     * for each contrast that its runs need.
      * [fallback] is used when no run is visible.
      */
     fun drawnTextColors(
@@ -961,17 +915,28 @@ internal object DocumentDeckLintLayout {
         document: DeckDocument,
         themeSpec: DeckThemeSpec,
     ): List<DrawnTextColor> {
-        val runs = (text.value as? RichTextValue.Runs)?.runs ?: return listOf(DrawnTextColor(fallback, null, listOf(0)))
+        val style = DocumentThemeResolver.resolveTypographyRole(text.style, themeSpec)
+        fun requiredRatioOf(run: TextRun) = requiredContrast(text, run, style, themeSpec)
+        val ofBlock = TextRun(text = "")
+        val runs = (text.value as? RichTextValue.Runs)?.runs ?: return listOf(DrawnTextColor(fallback, null, listOf(0), requiredRatioOf(ofBlock)))
         val palette = slide.palette?.let { document.palettes[it] }
-        val roleColor = DocumentThemeResolver.resolveTypographyRole(text.style, themeSpec).color
-        val base = resolveTextColor(text.color ?: roleColor, slide, document, palette, themeSpec) ?: fallback
+        val base = resolveTextColor(text.color ?: style.color, slide, document, palette, themeSpec) ?: fallback
         return runs.indices.filter { runs[it].text.isNotBlank() }.groupBy { index ->
             val foreground = DocumentThemeResolver.resolveColor(runs[index].color, palette, themeSpec) ?: base
             val highlight = runs[index].background?.let { DocumentThemeResolver.resolveColor(it, palette, themeSpec) }
-            foreground to highlight
+            Triple(foreground, highlight, requiredRatioOf(runs[index]))
         }.filterKeys { (foreground, _) -> foreground.alpha > 0.05f }
-            .map { (colors, indices) -> DrawnTextColor(colors.first, colors.second, indices) }
-            .ifEmpty { listOf(DrawnTextColor(fallback, null, emptyList())) }
+            .map { (drawn, indices) -> DrawnTextColor(drawn.first, drawn.second, indices, drawn.third) }
+            .ifEmpty { listOf(DrawnTextColor(fallback, null, emptyList(), requiredRatioOf(ofBlock))) }
+    }
+
+    /** The contrast that [run] of [text] needs at the size and weight that it is drawn at. */
+    private fun requiredContrast(text: TextPayload, run: TextRun, style: ResolvedTypographyStyle, themeSpec: DeckThemeSpec): Float {
+        // Document units are 2x Compose dp/sp, so convert to sp for WCAG large-text threshold.
+        val sizeSp = ((run.size ?: text.size ?: style.size) / 2.0).toFloat()
+        val axisWeight = text.style?.let { themeSpec.typography[it]?.axes?.get(FontAxes.WEIGHT) }
+        val isBold = RichTextFormatEdits.runWeight(text, run, TextRoleBase(weight = style.weight, axisWeight = axisWeight)) >= 700
+        return if (sizeSp >= WCAG_LARGE_TEXT_SP || (isBold && sizeSp >= WCAG_LARGE_BOLD_TEXT_SP)) WCAG_LARGE_TEXT_RATIO else WCAG_NORMAL_TEXT_RATIO
     }
 
     /** Returns true when at least one non-blank run resolves to a visible foreground alpha. */
