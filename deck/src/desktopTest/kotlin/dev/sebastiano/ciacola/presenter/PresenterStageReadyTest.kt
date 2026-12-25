@@ -500,7 +500,7 @@ class PresenterStageReadyTest {
     @Test
     fun editButtonSaysAddBuildNotesWhenOnlySlideContextShows() {
         fun notes(beat: Int, beatNote: String?, slideNotes: String) = dev.sebastiano.ciacola.presenter.ResolvedSpeakerNotes(
-            sceneIndex = 0, sceneTitle = "", beatIndex = beat, baseBeatIndex = beat, isVirtualHoldBeat = false,
+            sceneIndex = 0, sceneTitle = "", beatIndex = beat, baseBeatIndex = beat,
             slideNotes = slideNotes, beatNote = beatNote,
         )
         assertEquals("Add build 2 notes", presenterNotesEditLabel(notes(1, null, "Context for the slide")))
