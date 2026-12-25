@@ -56,7 +56,6 @@ import dev.sebastiano.ciacola.document.FormatState
 import dev.sebastiano.ciacola.document.RichTextFormatEdits
 import dev.sebastiano.ciacola.document.TextFormat
 import dev.sebastiano.ciacola.document.TextFormatToggle
-import dev.sebastiano.ciacola.document.TextRun
 import dev.sebastiano.ciacola.inspector.design.humanizeTokenKey
 import dev.sebastiano.ciacola.inspector.document.DOCUMENT_TYPOGRAPHY_ROLES
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
@@ -231,18 +230,6 @@ internal fun StageTextFormatToolbar(
         val (start, end) = if (range != null) range.min to range.max else 0 to payload.value.plainText.length
         toolbarValuesFor(doc, payload, start, end, { editor?.pendingAt(it) }, themeName) { editor?.pendingValue(it) }
     }
-    // What the text sets itself, `null` where it takes its style's: the menus select from these.
-    val (ownSizes, ownFonts) = remember(payload, range, revision) {
-        fun <T> own(pending: TextFormat?, pendingOf: (TextFormat) -> T, pick: (TextRun) -> T): List<T> {
-            if (pending != null) return listOf(pendingOf(pending))
-            // A caret has the values of the character before it, or of the first one.
-            val start = if (range?.collapsed == true) (range.min - 1).coerceAtLeast(0) else range?.min ?: 0
-            val end = if (range?.collapsed == true) start + 1 else range?.max ?: payload.value.plainText.length
-            return RichTextFormatEdits.valuesOver(payload, start, end, pick)
-        }
-        own(editor?.pendingValue(TextFormat.Size::class.java), { (it as TextFormat.Size).value ?: payload.size }) { it.size ?: payload.size } to
-            own(editor?.pendingValue(TextFormat.Font::class.java), { (it as TextFormat.Font).value ?: payload.font }) { it.font ?: payload.font }
-    }
 
     val density = LocalDensity.current
     val motion = LocalStudioMotion.current
@@ -347,10 +334,10 @@ internal fun StageTextFormatToolbar(
             },
             TextToolbarPicker.Font to {
                 val declared = DeckFontFamilyChoices.declaredFamilies(doc.fonts)
-                val single = ownFonts.singleOrNull()
+                val single = values.ownFonts.singleOrNull()
                 val choices = DeckFontFamilyChoices.choices(declared, values.fonts.filterNotNull())
                 ToolbarMenu(state, TextToolbarPicker.Font, ::closePicker, "font") {
-                    selectableItem(selected = ownFonts == listOf(null), onClick = { pick(TextFormat.Font(null)) }) {
+                    selectableItem(selected = values.ownFonts == listOf(null), onClick = { pick(TextFormat.Font(null)) }) {
                         Text(THEME_FONT, style = inspectorBodyStyle(), modifier = Modifier.testTag("ciacola-text-toolbar-font-choice-default"))
                     }
                     if (choices.isNotEmpty()) separator()
@@ -365,13 +352,13 @@ internal fun StageTextFormatToolbar(
                 val single = values.sizes.singleOrNull()
                 val sizes = (TEXT_TOOLBAR_SIZES + listOfNotNull(single)).distinct().sorted()
                 ToolbarMenu(state, TextToolbarPicker.Size, ::closePicker, "size") {
-                    selectableItem(selected = ownSizes == listOf(null), onClick = { pick(TextFormat.Size(null)) }) {
+                    selectableItem(selected = values.ownSizes == listOf(null), onClick = { pick(TextFormat.Size(null)) }) {
                         Text(STYLE_SIZE, style = inspectorBodyStyle(), modifier = Modifier.testTag("ciacola-text-toolbar-size-choice-default"))
                     }
                     separator()
                     for (s in sizes) {
                         val label = textSizeLabel(s)
-                        selectableItem(selected = ownSizes == listOf(s), onClick = { pick(TextFormat.Size(s)) }) {
+                        selectableItem(selected = values.ownSizes == listOf(s), onClick = { pick(TextFormat.Size(s)) }) {
                             Text(label, style = inspectorBodyStyle(), modifier = Modifier.testTag("ciacola-text-toolbar-size-choice-$label"))
                         }
                     }
