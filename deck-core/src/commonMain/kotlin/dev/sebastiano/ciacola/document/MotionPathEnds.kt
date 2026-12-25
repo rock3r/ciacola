@@ -69,7 +69,7 @@ object MotionPathEnds {
 
     /**
      * Where the edit puts the end of [path], or null when it did not change the move. When only the stage
-     * knows where the move starts, the end goes as far as the element's: null if the start may have moved too.
+     * knows where the move starts or ends, the end of the path goes as far as the edit moved the other side.
      */
     private fun newEnd(path: MotionPath, before: NodeSpec, oldIndex: Int, node: NodeSpec, index: Int): MotionPath.Point? {
         val oldStart = JsonMergePatch.resolveNodeBeforeBuild(before, oldIndex)
@@ -79,10 +79,18 @@ object MotionPathEnds {
         val was = moveBetween(oldStart, oldEnd)
         val now = moveBetween(start, end)
         if (now != null || was != null) return now.takeIf { it != was }
-        if (start.align != oldStart.align || start.frame != oldStart.frame) return null
-        val from = oldEnd.frame.explicitPosition ?: return null
-        val to = end.frame.explicitPosition ?: return null
-        return if (to == from) null else MotionPath.Point(path.end.x + to.x - from.x, path.end.y + to.y - from.y)
+        val startShift = shiftOf(oldStart, start) ?: return null
+        val endShift = shiftOf(oldEnd, end) ?: return null
+        if (startShift == endShift) return null
+        return MotionPath.Point(path.end.x + endShift.x - startShift.x, path.end.y + endShift.y - startShift.y)
+    }
+
+    /** How far an edit moved a place, or null when it changed a place that only the stage knows. */
+    private fun shiftOf(old: NodeSpec, new: NodeSpec): MotionPath.Point? {
+        val from = old.frame.explicitPosition
+        val to = new.frame.explicitPosition
+        if (from != null && to != null) return MotionPath.Point(to.x - from.x, to.y - from.y)
+        return if (old.align == new.align && old.frame == new.frame) MotionPath.Point(0.0, 0.0) else null
     }
 
     /** [path] with its end on [now], or null when the end is there. */
@@ -100,10 +108,12 @@ object MotionPathEnds {
 
     /**
      * How far a build moves a node that is [start] before it and [end] after it. `null` when the node
-     * leaves a place that its alignment gives: only the stage knows where that is.
+     * leaves or reaches a place that its alignment gives: only the stage knows where that is.
      */
     internal fun moveBetween(start: NodeSpec, end: NodeSpec): MotionPath.Point? {
-        if (start.frame.explicitPosition == null && (end.frame.explicitPosition != null || start.align != end.align)) return null
+        val startAligned = start.frame.explicitPosition == null
+        val endAligned = end.frame.explicitPosition == null
+        if (startAligned != endAligned || (startAligned && start.align != end.align)) return null
         val startX = start.frame?.x ?: 0.0
         val startY = start.frame?.y ?: 0.0
         return MotionPath.Point((end.frame?.x ?: startX) - startX, (end.frame?.y ?: startY) - startY)

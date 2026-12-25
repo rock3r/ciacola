@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.document
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -97,6 +98,23 @@ class MotionPathEndsTest {
     @Test
     fun `a path that starts where the alignment places the element is not reported`() {
         assertEquals(emptyList(), pathIssues(alignedCar()))
+    }
+
+    /** [car] whose move drops its position, so it ends where its alignment places it. */
+    private fun returningCar() = car().let {
+        val dropped = buildJsonObject { put("frame", buildJsonObject { put("x", JsonNull); put("y", JsonNull) }) }
+        it.copy(align = "center", builds = listOf(it.change().copy(set = dropped)))
+    }
+
+    @Test
+    fun `a path that ends where the alignment places the element is not reported`() {
+        assertEquals(emptyList(), pathIssues(returningCar()))
+    }
+
+    @Test
+    fun `moving the start of an element that returns to its alignment keeps the end on the stage`() {
+        val moved = JsonMergePatch.applyEditAtBeat(returningCar(), 0, frame(150.0, 80.0))
+        assertEquals("M 0 0 C 100 0 150 120 150 220", moved.change().path)
     }
 
     @Test
