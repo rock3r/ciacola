@@ -48,9 +48,14 @@ internal fun TrackPlan.progressFor(tMs: Float, slotStartMs: Int, slotDurationMs:
 internal fun TrackPlan.textSchedule(reducedMotion: Boolean): PieceSchedule? =
     if (activeRepeat(reducedMotion)?.loops == true) loopPieces ?: pieces else pieces
 
-/** Span of [textSchedule], which bounds the text renderer's elapsed time. */
-internal fun TrackPlan.textSpanMs(reducedMotion: Boolean): Int =
-    if (activeRepeat(reducedMotion)?.loops == true) loopPieces?.spanMs ?: durationMs else durationMs
+/**
+ * Span of [textSchedule], which bounds the text renderer's elapsed time. A loop on whole text has no
+ * pieces, and it still needs the time of all the passes that [textCurve] folds.
+ */
+internal fun TrackPlan.textSpanMs(reducedMotion: Boolean): Int {
+    val loop = activeRepeat(reducedMotion)?.takeIf { it.loops } ?: return durationMs
+    return loopPieces?.spanMs ?: (loop.passMs * loop.renderPasses)
+}
 
 /** [curve] folded over this track's passes for the text renderer, which times each piece itself. */
 internal fun TrackPlan.textCurve(curve: CurveV2?, reducedMotion: Boolean): CurveV2? {

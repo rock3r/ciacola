@@ -175,6 +175,22 @@ class BuildRepeatRenderTest {
     }
 
     @Test
+    fun `a letter effect loops on whole text while the beat is held`() {
+        val bounce = Build.Emphasis(beat = 1, effect = "bounce", durationMs = 900, repeat = BuildRepeat.Loop)
+        val d = doc(bounce, text = true)
+        val plan = SegmentPlanner.planSegment(d, "s0", beat = 1)
+        fun passProgressAt(timeMs: Float): Float {
+            val held = evaluate(d, DeckClock(DocSegment.Rest("s0", 1), 0f, 0f), HeldLoop(plan, timeMs))
+            val build = assertIs<DocumentTextRenderState.Build>(held.textState)
+            assertEquals(timeMs, build.elapsedMs, "the loop must not stop")
+            return assertIs<CurveV2.Repeat>(build.curve).fold(build.elapsedMs / build.totalDurationMs)
+        }
+        assertEquals(0.5f, passProgressAt(450f), 0.01f)
+        assertEquals(0.5f, passProgressAt(1350f), 0.01f)
+        assertEquals(0.25f, passProgressAt(9225f), 0.01f)
+    }
+
+    @Test
     fun `the repeat curve eases each pass and mirrors reverse passes`() {
         val linear = CurveV2.Repeat(inner = null, passes = 4, autoReverse = true)
         assertEquals(0.5f, linear.sample(0.125f), eps)
