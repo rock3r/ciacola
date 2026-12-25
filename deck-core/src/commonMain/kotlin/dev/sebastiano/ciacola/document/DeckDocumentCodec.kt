@@ -32,6 +32,9 @@ data class DocumentIssue(
     val message: String,
     val line: Int? = null,
     val column: Int? = null,
+    /** The node and the beat to show for this issue, when the check names them. */
+    val nodeId: String? = null,
+    val beat: Int? = null,
 )
 
 /**
@@ -432,6 +435,7 @@ object DeckDocumentCodec {
             allNodesById = allNodesById,
             issues = issues,
         )
+        HiddenContainerBuildValidation.validate(slide, isFirstNonSkipped, effects, issues)
         return hasImageRefs
     }
 
