@@ -13,6 +13,7 @@ import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.GradientSpec
 import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.MarkPayload
 import dev.sebastiano.ciacola.document.MarkStyles
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
@@ -79,7 +80,7 @@ internal fun interpolateDocumentNodeProperties(
             else -> {
                 val geom = interpolateShapeGeometryAndReference(fg, tg, null, null, clampedT).geometry
                 val corner = if (fromShape.cornerRadius != null || toShape.cornerRadius != null) {
-                    lerpDouble(fromShape.cornerRadius ?: 0.0, toShape.cornerRadius ?: 0.0, td)
+                    interpolateCornerRadius(from, to, td)
                 } else {
                     null
                 }
@@ -134,7 +135,7 @@ internal fun interpolateDocumentNodeProperties(
     val row = if (fromRow != null && toRow != null) {
         val base = if (clampedT >= 0.5f) toRow else fromRow
         base.copy(
-            gap = lerpNullableDouble(fromRow.gap, toRow.gap, td),
+            gap = lerpWithDefault(fromRow.gap, toRow.gap, 0.0, td),
             padding = interpolateNullablePadding(fromRow.padding, toRow.padding, td),
             surface = interpolateSurface(fromRow.surface, toRow.surface, clampedT, colorResolver),
         )
@@ -147,7 +148,7 @@ internal fun interpolateDocumentNodeProperties(
     val column = if (fromColumn != null && toColumn != null) {
         val base = if (clampedT >= 0.5f) toColumn else fromColumn
         base.copy(
-            gap = lerpNullableDouble(fromColumn.gap, toColumn.gap, td),
+            gap = lerpWithDefault(fromColumn.gap, toColumn.gap, 0.0, td),
             padding = interpolateNullablePadding(fromColumn.padding, toColumn.padding, td),
             surface = interpolateSurface(fromColumn.surface, toColumn.surface, clampedT, colorResolver),
         )
@@ -213,11 +214,7 @@ internal fun interpolateDocumentNodeProperties(
     val fromMark = from.mark
     val toMark = to.mark
     val mark = if (fromMark != null && toMark != null) {
-        // A mark without a colour draws the one of its style, so it blends from and to that one.
-        val a = MarkStyles.drawnColor(fromMark)
-        val b = MarkStyles.drawnColor(toMark)
-        val base = if (clampedT >= 0.5f) toMark else fromMark
-        if (a == b) base else base.copy(color = interpolateColorString(a, b, clampedT, colorResolver))
+        interpolateMark(fromMark, toMark, clampedT, colorResolver)
     } else {
         if (clampedT >= 0.5f) toMark else fromMark
     }
@@ -445,6 +442,46 @@ private fun isNearSquareCircleWithExplicitFrame(node: NodeSpec): Boolean {
     val h = node.frame?.h ?: return false
     if (w <= 0.0 || h <= 0.0) return false
     return abs(w - h) <= max(1.0, min(2.0, max(w, h) * 0.02))
+}
+
+/**
+ * The corner radius of a shape between [from] and [to]. A radius draws at most half of the shape's
+ * short side, so a larger one (a pill) blends from or to that half. Two pills stay a pill.
+ */
+private fun interpolateCornerRadius(from: NodeSpec, to: NodeSpec, t: Double): Double {
+    val a = from.shape?.cornerRadius ?: 0.0
+    val b = to.shape?.cornerRadius ?: 0.0
+    val maxA = if (hasExplicitFrameExtent(from)) min(from.frame!!.w!!, from.frame!!.h!!) * 0.5 else Double.POSITIVE_INFINITY
+    val maxB = if (hasExplicitFrameExtent(to)) min(to.frame!!.w!!, to.frame!!.h!!) * 0.5 else Double.POSITIVE_INFINITY
+    if (a >= maxA && b >= maxB) {
+        // The short side can change on the way, for example from a wide pill to a tall one.
+        val width = lerpDouble(from.frame!!.w!!, to.frame!!.w!!, t)
+        val height = lerpDouble(from.frame!!.h!!, to.frame!!.h!!, t)
+        return min(width, height) * 0.5
+    }
+    return lerpDouble(min(a, maxA), min(b, maxB), t)
+}
+
+/**
+ * The mark between [from] and [to]. A value that a mark leaves out blends from or to the one it
+ * draws with. Between two styles only the colour blends: the other values mean different things.
+ */
+private fun interpolateMark(from: MarkPayload, to: MarkPayload, t: Float, colorResolver: DocumentColorResolver): MarkPayload {
+    if (from == to) return to
+    val a = MarkStyles.drawnColor(from)
+    val b = MarkStyles.drawnColor(to)
+    val base = if (t >= 0.5f) to else from
+    val colored = if (a == b) base else base.copy(color = interpolateColorString(a, b, t, colorResolver))
+    val style = MarkStyles.styleOf(from)
+    if (style == null || style != MarkStyles.styleOf(to)) return colored
+    val td = t.toDouble()
+    return colored.copy(
+        opacity = lerpDouble(MarkStyles.opacityOf(from, style), MarkStyles.opacityOf(to, style), td),
+        extent = lerpWithDefault(from.extent, to.extent, MarkStyles.DEFAULT_EXTENT, td),
+        padding = lerpWithDefault(from.padding, to.padding, MarkStyles.DEFAULT_PADDING, td),
+        thickness = lerpWithDefault(from.thickness, to.thickness, MarkStyles.DEFAULT_THICKNESS, td),
+        offset = lerpWithDefault(from.offset, to.offset, MarkStyles.DEFAULT_OFFSET, td),
+    )
 }
 
 private fun hasExplicitFrameExtent(node: NodeSpec): Boolean =

@@ -648,8 +648,10 @@ object DocumentMotionEvaluator {
         resolveFromNodeAfterBuild: (NodeSpec, Int) -> NodeSpec = JsonMergePatch::resolveNodeAfterBuild,
         resolveToNodeAfterBuild: (NodeSpec, Int) -> NodeSpec = JsonMergePatch::resolveNodeAfterBuild,
     ): EvaluatedTravellingDescendant {
+        // The child turns the short way, like an object that travels by itself.
+        val turn = DecomposedTransform.shortestTurn(fromNode.rotation, toNode.rotation)
         val interpNode = interpolateNodeProperties(
-            from = fromNode,
+            from = if (turn == toNode.rotation - fromNode.rotation) fromNode else fromNode.copy(rotation = toNode.rotation - turn),
             to = toNode,
             t = moveProgress,
             colorResolver = colorResolver,
