@@ -189,6 +189,24 @@ class BuildStartEditsTest {
         assertEquals(0, startMs(doc, 2, "b"))
     }
 
+    @Test
+    fun `with previous drops a manual delay that an after kept from counting, and keeps one that counted`() {
+        val doc = BuildStartEdits.setStart(deck().withManualDelays("b" to 400, "c" to 90), "s", "b", 0, BuildStart.WithPrevious)
+        assertNull(doc.build("b").after)
+        assertEquals(mapOf("c" to 90), doc.slide().beats[1].stagger?.manual)
+        assertEquals(listOf(0, 90), listOf("b", "c").map { startMs(doc, 1, it) })
+
+        // d opens step 2, so its delay counts there. It still does on the merged step.
+        val counted = deck().let { deck ->
+            deck.copy(
+                slides = deck.slides.map { s ->
+                    s.copy(beats = s.beats.mapIndexed { i, b -> if (i == 2) b.copy(stagger = Stagger(manual = mapOf("d" to 250))) else b })
+                },
+            )
+        }
+        assertEquals(250, startMs(BuildStartEdits.setStart(counted, "s", "d", 0, BuildStart.WithPrevious), 1, "d"))
+    }
+
     private fun DeckDocument.withManualDelays(vararg delays: Pair<String, Int>) = copy(
         slides = slides.map { s ->
             s.copy(beats = s.beats.mapIndexed { i, b -> if (i == 1) b.copy(stagger = Stagger(manual = mapOf(*delays))) else b })

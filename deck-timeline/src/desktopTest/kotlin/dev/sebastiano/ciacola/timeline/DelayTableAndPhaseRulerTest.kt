@@ -14,6 +14,8 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
@@ -31,6 +33,7 @@ import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.Phases
 import dev.sebastiano.ciacola.document.RichTextValue
+import dev.sebastiano.ciacola.document.SegmentPlanner
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.Stagger
 import dev.sebastiano.ciacola.document.TextPayload
@@ -50,15 +53,15 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalTestApi::class)
 class DelayTableAndPhaseRulerTest {
 
-    private fun card(id: String, y: Double) = NodeSpec(
+    private fun card(id: String, y: Double, after: String? = null) = NodeSpec(
         id = id,
         frame = FrameSpec(x = 120.0, y = y, w = 400.0, h = 120.0),
         text = TextPayload(value = RichTextValue.Plain(id), style = "body"),
-        builds = listOf(Build.Enter(beat = 1, id = "enter-$id", effect = "fadeMove", durationMs = 300)),
+        builds = listOf(Build.Enter(beat = 1, id = "enter-$id", effect = "fadeMove", durationMs = 300, after = after)),
     )
 
-    /** A build step with two cards, a 120 ms stagger and an Enter phase that ends at 28350 ms. */
-    private fun deck(manual: Map<String, Int> = emptyMap()) = DeckDocument(
+    /** A build step with two cards, a 120 ms stagger and an Enter phase that ends at 28350 ms. `card-b` waits for [secondAfter]. */
+    private fun deck(manual: Map<String, Int> = emptyMap(), secondAfter: String? = null) = DeckDocument(
         id = "delay-table",
         defaultTheme = "dark",
         themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark")),
@@ -77,7 +80,7 @@ class DelayTableAndPhaseRulerTest {
                         ),
                     ),
                 ),
-                nodes = listOf(card("card-a", 200.0), card("card-b", 400.0)),
+                nodes = listOf(card("card-a", 200.0), card("card-b", 400.0, secondAfter)),
             ),
         ),
     )
@@ -112,6 +115,39 @@ class DelayTableAndPhaseRulerTest {
         onNodeWithTag("ciacola-stagger-delay-mode-card-b-auto", useUnmergedTree = true).performClick()
         waitForIdle()
         assertNull(store.document.slides[0].beats[1].stagger?.manual?.get("card-b"))
+    }
+
+    @Test
+    fun `a card that waits for another one shows its real start and cannot be set by hand`() = runComposeUiTest {
+        val document = deck(manual = mapOf("card-a" to 200, "card-b" to 640), secondAfter = "card-a")
+        val store = DeckDocumentStore(document, initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentTimelineController(store)
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(360.dp, 1_100.dp)) {
+                    DocumentMotionStaggerInspector(controller = controller, selection = DocumentTimelineSelection.BeatHeader("s", 1))
+                }
+            }
+        }
+        waitForIdle()
+        fun field(id: String) = onNodeWithTag("ciacola-scrub-input-node-$id", useUnmergedTree = true)
+        fun shown(id: String) = field(id).fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+
+        // The first card starts 350 (phase) + 200 (by hand) into the step and takes 300 ms.
+        assertEquals(850, SegmentPlanner.planSegment(document, "s", 1).tracks.single { it.nodeId == "card-b" }.startMs)
+        assertEquals("850", shown("card-b"))
+        field("card-b").assertIsNotEnabled()
+        for (choice in listOf("auto", "manual")) {
+            onNodeWithTag("ciacola-stagger-delay-mode-card-b-$choice", useUnmergedTree = true).performClick()
+            waitForIdle()
+            assertEquals(document, store.document, "$choice does nothing")
+        }
+
+        assertEquals("200", shown("card-a"), "the first card waits for nothing")
+        field("card-a").assertIsEnabled()
+        onNodeWithTag("ciacola-stagger-delay-mode-card-a-auto", useUnmergedTree = true).performClick()
+        waitForIdle()
+        assertEquals(mapOf("card-b" to 640), store.document.slides[0].beats[1].stagger?.manual)
     }
 
     @Test

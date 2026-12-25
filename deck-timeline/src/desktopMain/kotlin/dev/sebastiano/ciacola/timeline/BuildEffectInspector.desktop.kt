@@ -691,7 +691,8 @@ internal object BuildEffectEdits {
         if (changed == node) return doc
         val starts = ManualStarts.of(doc, ref.slideId, node)
         val next = DocumentTimelineMutationSupport.updateNodeOnSlide(doc, ref.slideId, ref.nodeId) { changed }
-        return ManualStarts.replace(next, ref.slideId, ref.nodeId) { step, index -> starts[step]?.takeIf { it.buildIndex == index }?.delayMs }
+        val kept = ManualStarts.replace(next, ref.slideId, ref.nodeId) { step, index -> starts[step]?.takeIf { it.buildIndex == index }?.delayMs }
+        return ManualStarts.withoutRevived(doc, kept, ref.slideId)
     }
 
     /**

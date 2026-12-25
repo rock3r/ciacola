@@ -207,7 +207,9 @@ object BuildStartEdits {
                     val (withId, ref) = afterRef(doc, slideId, prev.nodeId, prevIndex!!)
                     setAfter(withId, slideId, nodeId, targetIndex, ref)
                 }
-                result to targetIndex
+                // A manual delay that `after` kept from counting must not start to count. A merged step has
+                // other step numbers, but the build that opened it waited for nothing.
+                (if (opensStep) result else ManualStarts.withoutRevived(document, result, slideId)) to targetIndex
             }
             BuildStart.WithSlide -> document to buildIndex
         }

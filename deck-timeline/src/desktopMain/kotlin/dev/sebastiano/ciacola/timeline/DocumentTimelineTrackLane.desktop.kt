@@ -760,6 +760,7 @@ private class TimelineSpanNode(var leftPx: () -> Float, var widthPx: () -> Float
     }
 }
 
+/** Whether a start that the author gave by hand moves [ref]. A build that waits for another one ignores it. */
 internal fun hasManualStaggerOverride(
     document: DeckDocument,
     ref: DocumentTimelineTrackRef?,
@@ -767,7 +768,7 @@ internal fun hasManualStaggerOverride(
     is DocumentTimelineTrackRef.SlideBuildTrack -> {
         val slide = document.slides.firstOrNull { it.id == ref.slideId }
         val beat = slide?.beats?.getOrNull(ref.beatIndex)
-        ref.nodeId in beat?.stagger?.manual.orEmpty()
+        ref.isUnsequenced && ref.nodeId in beat?.stagger?.manual.orEmpty()
     }
     is DocumentTimelineTrackRef.TransitionTrackBar -> {
         val slide = document.slides.firstOrNull { it.id == ref.fromSlideId }

@@ -143,7 +143,9 @@ internal object DeckStructureAuthoringEdits {
         }
         val nodes = filterTree(slide.nodes)
         val goneIds = collectAllNodeIds(slide.nodes) - collectAllNodeIds(nodes)
-        return DeckStructureEdits.updateSlide(document, slideId) { it.copy(nodes = nodes) }.withoutSettingsOf(slideId, goneIds)
+        val deleted = DeckStructureEdits.updateSlide(document, slideId) { it.copy(nodes = nodes) }.withoutSettingsOf(slideId, goneIds)
+        // An element that waited for a deleted one keeps its place in the step: an old manual start must not move it.
+        return ManualStarts.withoutRevived(document, deleted, slideId)
     }
 
     fun duplicateNodes(

@@ -179,4 +179,29 @@ class DeliverByHandSetStartsTest {
             ),
         )
     }
+
+    @Test
+    fun `an element that waited for the chart on a later step does not jump to an old start`() = runComposeUiTest {
+        // The start of `other` on step 2 does not count: it waits for the bar that the chart shows there.
+        val before = chartOverSteps().let { deck ->
+            deck.copy(
+                slides = deck.slides.map { slide ->
+                    slide.copy(
+                        nodes = slide.nodes.map { node ->
+                            if (node.id == "other") node.copy(builds = node.builds.map { (it as Build.Enter).copy(after = "chart") }) else node
+                        },
+                    )
+                },
+            )
+        }
+        fun DeckDocument.startOfOther() = SegmentPlanner.planSegment(this, "s", 2).tracks.single { it.nodeId == "other" }.startMs
+        assertEquals(650, before.startOfOther())
+
+        val controller = inspectFirstAnimation(before, "chart")
+        deliverBy("whole")
+        assertEquals(0, controller.store.document.startOfOther())
+
+        controller.store.undo()
+        assertEquals(before, controller.store.document)
+    }
 }
