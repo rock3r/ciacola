@@ -449,6 +449,9 @@ internal fun DrawScope.drawBitmapLikeImage(
  *
  * Decorations ([DecorationLayout] overlays) and the lens itself are never magnified.
  *
+ * Behind the content the lens shows [LocalGlassLensBackdrop], magnified too, or else the solid
+ * [effectiveBackgroundColor]. [lensBackgroundColor] covers both.
+ *
  * @param anchorInStage fixed zoom centre in stage (slide) pixels; `null` uses the target's centre.
  * @param anchorShare where the zoom centre is between the target's centre (0) and [anchorInStage]
  *   (1, the default). A lens that gets or loses its anchor moves through the values in between.
@@ -494,6 +497,8 @@ fun GlassLoupeStage(
     val specimenLayer = rememberGraphicsLayer()
     val lensLayer = rememberGraphicsLayer()
     val lensEffects = remember { GlassLensEffectCache() }
+    val backdrop = LocalGlassLensBackdrop.current
+    val backdropMatrix = remember { Matrix() }
     DisposableEffect(lensEffects) { onDispose { lensEffects.close() } }
     var stageCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var decorated by remember { mutableStateOf<DecoratedContainer?>(null) }
@@ -543,6 +548,8 @@ fun GlassLoupeStage(
             val fixedAnchor = anchorInStage()?.let { stageToLocal(it, stageCoords, rootHolder) }
             val share = if (fixedAnchor != null) anchorShare().coerceIn(0f, 1f) else 0f
             val anchor = if (fixedAnchor != null && share >= 1f) {
+                // The backdrop stays in place while a container moves the lens over it.
+                if (backdrop != null) targetMotion()
                 fixedAnchor
             } else {
                 targetMotion()
@@ -574,8 +581,10 @@ fun GlassLoupeStage(
             val thickness = resting.thickness * frame.thicknessScale
             val activeLensBg = lensBackgroundColorProvider?.invoke() ?: lensBackgroundColor
             // The same holds at rest for flat 1x glass (lift and thickness 0) whose fill matches
-            // the slide background: drawing it could only add rounding noise along its rim.
-            if (isGlassLensInvisible(geometry.zoom, thickness, activeLensBg, effectiveBg)) return@Canvas
+            // the slide background: drawing it could only add rounding noise along its rim. A backdrop
+            // is not one colour, so no fill matches it.
+            val solidBg = if (backdrop == null) effectiveBg else Color.Unspecified
+            if (isGlassLensInvisible(geometry.zoom, thickness, activeLensBg, solidBg)) return@Canvas
             val lensPath = geometry.lensPath()
             // The lens is recorded into its own layer (lens plus room for the contact shadow) so
             // the glass shader runs on the already-magnified pixels of that region only.
@@ -602,6 +611,11 @@ fun GlassLoupeStage(
                     val layerTopLeft = origin
                     val layerArea = layerSize.toSize()
                     drawRect(color = effectiveBg, topLeft = layerTopLeft, size = layerArea)
+                    if (backdrop != null) {
+                        withTransform({ scale(geometry.zoom, geometry.zoom, pivot = geometry.anchor) }) {
+                            drawGlassLensBackdrop(backdrop, stageCoords, backdropMatrix)
+                        }
+                    }
                     // The fill fades with the zoom, so an emerge starts (and a melt ends) on
                     // exactly the plain slide.
                     if (activeLensBg != Color.Unspecified && frame.zoomMix > 0f) {

@@ -43,6 +43,7 @@ import dev.sebastiano.ciacola.document.ZoomBackground
 import dev.sebastiano.ciacola.document.ZoomBeat
 import dev.sebastiano.ciacola.document.ZoomNavigation
 import dev.sebastiano.ciacola.document.ZoomPayload
+import dev.sebastiano.ciacola.effects.LocalGlassLensBackdrop
 import dev.sebastiano.ciacola.effects.LocalGlassLoupeGeometryObserver
 import dev.sebastiano.ciacola.effects.LocalLoupeBitmapRegistry
 import dev.sebastiano.ciacola.effects.LocalLoupeGeometryObserver
@@ -51,6 +52,7 @@ import dev.sebastiano.ciacola.effects.LocalShaderUniformObserver
 import dev.sebastiano.ciacola.effects.LocalStageAnchorRegistry
 import dev.sebastiano.ciacola.effects.LocalWarpSegmentObserver
 import dev.sebastiano.ciacola.effects.StageAnchorRegistry
+import dev.sebastiano.ciacola.effects.recordGlassLensBackdrop
 import dev.sebastiano.ciacola.inspector.LocalEffectiveBackgroundColor
 import dev.sebastiano.ciacola.inspector.LocalStageDragPreview
 import dev.sebastiano.ciacola.inspector.LocalStageInspectionRegistry
@@ -187,6 +189,7 @@ internal fun DocumentZoomPayloadView(
     val solidBg = remember(target.background, resolver, payload.background, hubBg) {
         if (payload.background == ZoomBackground.Target) resolveEffectiveSolidBackground(target, resolver) else hubBg
     }
+    val lensBackdrop = if (payload.background == ZoomBackground.Target) rememberSlideLensBackdrop(target) else null
     val anchors = remember(target.id) { StageAnchorRegistry() }
     val stageRoot = remember(target.id) { StageRootCoordinatesHolder() }
     // Nothing inside a thumbnail is interactive: no keyboard capture, node clicks, clip scrubbing
@@ -274,6 +277,7 @@ internal fun DocumentZoomPayloadView(
                 LocalLoupeGeometryObserver provides null,
                 LocalGlassLoupeGeometryObserver provides null,
                 LocalLoupeBitmapRegistry provides null,
+                LocalGlassLensBackdrop provides lensBackdrop,
                 LocalReviewStageBridge provides null,
                 LocalWarpSegmentObserver provides null,
                 LocalWarpTimingObserver provides null,
@@ -296,7 +300,7 @@ internal fun DocumentZoomPayloadView(
                             colorResolver = resolver,
                             deckId = doc.id,
                             assetsRootDir = ctx.config.assetsRootDir,
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier.fillMaxSize().recordGlassLensBackdrop(lensBackdrop),
                         )
                     }
                     DocumentSlideRootNodes(nodes = target.nodes, ctx = targetCtx, modifier = Modifier.fillMaxSize())
