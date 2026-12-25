@@ -23,8 +23,8 @@ import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.TextPayload
-import dev.sebastiano.ciacola.document.TextVerticalAligns
 import dev.sebastiano.ciacola.document.render.DocumentTextHeightMeasurer
+import dev.sebastiano.ciacola.document.render.textAreaTop
 import dev.sebastiano.ciacola.theme.LocalDeckTheme
 import dev.sebastiano.ciacola.ui.inspectorAccent
 import kotlin.math.roundToInt
@@ -33,10 +33,11 @@ import kotlin.math.roundToInt
 internal const val TEXT_FRAME_OVERFLOW_TOLERANCE: Double = 1.0
 
 /**
- * How far [text] runs past the bottom of [frame], in document units, when it lays out at the frame's
- * width. It is 0 when the text fits, and for frames whose height does not hold the text back: a
- * text box (its height follows its text), a text area that shrinks its text to fit, and a frame
- * without an explicit width and height (a flow child, sized by its layout).
+ * How much taller than [frame] the [text] is, in document units, surface padding included, when it
+ * lays out at the frame's width ([textFrameSpill] says how far it then runs out of the frame). It is 0
+ * when the text fits, and for frames whose height does not hold the text back: a text box (its height
+ * follows its text), a text area that shrinks its text to fit, and a frame without an explicit width
+ * and height (a flow child, sized by its layout).
  */
 internal fun textFrameOverflow(text: TextPayload, frame: FrameSpec?, measurer: DocumentTextHeightMeasurer): Double {
     if (text.isTextBox || text.shrinksToFit) return 0.0
@@ -45,6 +46,22 @@ internal fun textFrameOverflow(text: TextPayload, frame: FrameSpec?, measurer: D
     if (text.value.plainText.isBlank()) return 0.0
     val overflow = measurer.heightAt(text, width) - height
     return if (overflow > TEXT_FRAME_OVERFLOW_TOLERANCE) overflow else 0.0
+}
+
+/**
+ * How far the stage draws [text] past the bottom edge of a frame [frameHeight] tall, when the text is
+ * [overflow] taller than that frame (see [textFrameOverflow]). The text starts where [textAreaTop] puts
+ * it below the top padding, so text that does not fit spills down at every vertical alignment. It can
+ * run over the bottom padding first, so this can be less than [overflow].
+ */
+internal fun textFrameSpill(text: TextPayload, frameHeight: Double, overflow: Double): Double {
+    if (overflow <= 0.0) return 0.0
+    val padding = text.surface?.padding
+    val top = padding?.top ?: 0.0
+    val room = frameHeight - top - (padding?.bottom ?: 0.0)
+    val textHeight = room + overflow
+    val start = top + text.textAreaTop(textHeight.roundToInt(), room.roundToInt())
+    return (start + textHeight - frameHeight).coerceAtLeast(0.0)
 }
 
 /** Test tag of the overflow marker under a selected text frame whose text does not fit. */
@@ -107,18 +124,13 @@ internal fun StageTextOverflowMarkers(
 ) {
     measurer ?: return
     // Each overflowing node with how far its text runs past the frame's bottom edge, as a fraction of the
-    // frame's height. Text centred in its frame spills half its overflow below; bottom-aligned text spills above.
+    // frame's height, so the marker also follows a scaled frame.
     val overflowing = remember(selectedNodes, measurer) {
         selectedNodes.mapNotNull { node ->
             val text = node.text ?: return@mapNotNull null
             val height = node.frame?.h ?: return@mapNotNull null
             val overflow = textFrameOverflow(text, node.frame, measurer).takeIf { it > 0.0 } ?: return@mapNotNull null
-            val below = when (text.verticalAlign) {
-                TextVerticalAligns.MIDDLE -> 0.5
-                TextVerticalAligns.BOTTOM -> 0.0
-                else -> 1.0
-            }
-            node to (overflow * below / height).toFloat()
+            node to (textFrameSpill(text, height, overflow) / height).toFloat()
         }
     }
     if (overflowing.isEmpty()) return

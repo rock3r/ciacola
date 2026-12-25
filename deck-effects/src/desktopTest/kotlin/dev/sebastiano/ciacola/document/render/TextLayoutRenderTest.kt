@@ -4,6 +4,7 @@ import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.PaddingSpec
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SurfaceSpec
@@ -72,6 +73,18 @@ class TextLayoutRenderTest {
         assertTrue(top.last > FRAME_H.toInt() - 40, "control: the text fills the frame, was $top")
         assertEquals(top, render(white(TextVerticalAligns.MIDDLE).copy(value = lines)).inkRows(0)!!)
         assertEquals(top, render(white(TextVerticalAligns.BOTTOM).copy(value = lines)).inkRows(0)!!)
+    }
+
+    @Test
+    fun `text taller than its padded frame starts below the top padding whatever its alignment`() {
+        val lines = RichTextValue.Plain(List(6) { "Ow" }.joinToString("\n"))
+        val padded = white().copy(value = lines, surface = SurfaceSpec(padding = PaddingSpec(top = 30.0, bottom = 50.0)))
+        val plainTop = render(white().copy(value = lines)).inkRows(0)!!
+        val top = render(padded).inkRows(0)!!
+        assertEquals(plainTop.first + 30, top.first, "the text starts below the top padding")
+        assertTrue(top.last > FRAME_H.toInt() - 50, "the text runs over the bottom padding, was $top")
+        assertEquals(top, render(padded.copy(verticalAlign = TextVerticalAligns.MIDDLE)).inkRows(0)!!)
+        assertEquals(top, render(padded.copy(verticalAlign = TextVerticalAligns.BOTTOM)).inkRows(0)!!)
     }
 
     @Test
