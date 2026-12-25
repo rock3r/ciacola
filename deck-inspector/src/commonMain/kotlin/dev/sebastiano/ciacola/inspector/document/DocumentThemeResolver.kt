@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.inspector.document
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import dev.sebastiano.ciacola.core.fonts.DefaultDeckFonts
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.NodeSpec
@@ -233,7 +234,7 @@ object DocumentThemeResolver {
         val defaultLineHeight = composeStyle.lineHeight.value.toDouble().takeIf { it > 0.0 } ?: (defaultSize * 1.3)
         val defaultWeight = composeStyle.fontWeight?.weight ?: 400
         val defaultTracking = if (composeStyle.letterSpacing.isSp) composeStyle.letterSpacing.value.toDouble() else 0.0
-        val defaultFont = if (key.startsWith("code")) "JetBrains Mono" else "Inter"
+        val defaultFont = if (key.startsWith("code")) DefaultDeckFonts.MONO_NAME else DefaultDeckFonts.SANS_NAME
 
         return ResolvedTypographyStyle(
             font = override?.font ?: defaultFont,

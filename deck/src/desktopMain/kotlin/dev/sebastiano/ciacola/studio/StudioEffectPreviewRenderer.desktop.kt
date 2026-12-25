@@ -108,7 +108,7 @@ internal object EffectPreviewDocuments {
     private const val MARK_TARGET_ID: String = "effect-preview-marked"
 
     /**
-     * The render settings of a preview: the sample theme (whose fonts are the platform default, so
+     * The render settings of a preview: the sample theme (whose fonts come with the app, so
      * they are always there) and motion always on, as the preview exists to show the motion.
      */
     fun config(fontsDir: String?): DocumentRenderConfig =
@@ -117,8 +117,8 @@ internal object EffectPreviewDocuments {
     /** One slide with two Build Steps; [request]'s build plays on the second. */
     fun build(request: EffectPreviewRequest, dark: Boolean): DeckDocument {
         val stage = StageSize()
-        // An axis effect moves a font axis, so its sample needs a variable font on every platform:
-        // the platform default font is variable on some systems and static on others.
+        // An axis effect moves a font axis, so its sample needs a variable font:
+        // the files of the default font are static.
         val axis = request.build.effectId() in AXIS_EFFECTS
         val nodes = when (val subject = request.subject) {
             // A highlighter draws under its word, so it comes first.

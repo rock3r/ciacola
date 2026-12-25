@@ -99,8 +99,8 @@ private data class DeckEntries(
  *   the resolver matches them (see [familyKey]).
  *
  * Text that names no family cannot reach a declaration by name, even one whose family is named like
- * a theme family. Such text keeps the theme's Compose `FontFamily` (a bundled preset family or
- * `FontFamily.Default`). The only resolver calls on that path, `clampStyleWeights` and `applyAxes`,
+ * a theme family. Such text keeps the theme's Compose `FontFamily` (see
+ * `DefaultDeckFonts`). The only resolver calls on that path, `clampStyleWeights` and `applyAxes`,
  * go through `DeckFontResolver.findResolvedFamily`, which matches by `FontFamily` object identity
  * against families the resolver built itself. Every lookup by name (`resolveFamily`) gets its name
  * from a string in the slide or theme JSON, which these strings already cover.

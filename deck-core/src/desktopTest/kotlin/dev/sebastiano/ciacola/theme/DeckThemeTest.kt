@@ -78,12 +78,12 @@ class DeckThemeTest {
     }
 
     @Test
-    fun bundledDeckThemePreservesFontFamilyAndTextStyleIdentityAcrossRecompositions() = runComposeUiTest {
+    fun deckThemePreservesFontFamilyAndTextStyleIdentityAcrossRecompositions() = runComposeUiTest {
         var tick by mutableIntStateOf(0)
         val observedThemes = mutableListOf<DeckTheme>()
 
         setContent {
-            val theme = DeckThemes.rememberBundledDeckTheme(DeckThemePreset.KeynoteLight)
+            val theme = DeckThemes.forPreset(DeckThemePreset.KeynoteLight)
             DeckThemeProvider(theme) {
                 observedThemes += LocalDeckTheme.current
                 Text("Recompose tick=$tick")
