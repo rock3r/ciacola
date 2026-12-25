@@ -18,16 +18,19 @@ fun DocumentTimelineController.pruneMissingSelection(): Boolean {
     val knownRows = snapshot.trackRefsByTrackId.keys + snapshot.snapshot.tracks.map { it.trackId }
     val morph = selectedMorphPhase
     if (morph != null && morph.first !in knownRows) selectedMorphPhase = null
-    val slides = store.document.slides
-    return when (val sel = selection) {
+    return when (selection) {
         DocumentTimelineSelection.None -> false
-        is DocumentTimelineSelection.BeatHeader -> {
-            val slide = slides.firstOrNull { it.id == sel.slideId }
-            if (slide != null && sel.beatIndex in 0..slide.beats.lastIndex.coerceAtLeast(0)) false else dropSelectionQuietly()
-        }
+        is DocumentTimelineSelection.BeatHeader -> dropMissingStep()
         is DocumentTimelineSelection.TransitionHeader -> dropMissingTransition()
         is DocumentTimelineSelection.Track, is DocumentTimelineSelection.Loop -> pruneRows(knownRows)
     }
+}
+
+/** Clears the selection of a Build Step that no longer exists: Animate would have nothing to show for it. */
+private fun DocumentTimelineController.dropMissingStep(): Boolean {
+    val sel = selection as? DocumentTimelineSelection.BeatHeader ?: return false
+    val slide = store.document.slides.firstOrNull { it.id == sel.slideId }
+    return if (slide != null && sel.beatIndex in 0..slide.beats.lastIndex.coerceAtLeast(0)) false else dropSelectionQuietly()
 }
 
 /**
@@ -83,7 +86,7 @@ private fun DocumentTimelineController.dropSelectionQuietly(): Boolean {
  * example when Undo puts back an animation before the selected one, or a reload adds one there. A
  * row id contains the animation's position in that list, so without this the selection would point
  * at another animation. A selected animation that is gone leaves the selection when another one
- * took its position. So does a transition that no longer plays.
+ * took its position. So does a transition that no longer plays, and a Build Step that is gone.
  *
  * [before] is the snapshot planned from [oldDocument]; [DocumentTimelineController.snapshot] is
  * already planned from [newDocument]. Like [pruneMissingSelection], it never changes the stage selection.
@@ -94,7 +97,7 @@ internal fun DocumentTimelineController.keepSelectionOnSameBuilds(
     newDocument: DeckDocument,
 ) {
     if (oldDocument === newDocument) return
-    if (dropMissingTransition()) return
+    if (dropMissingTransition() || dropMissingStep()) return
     val rows = selectedTrackIds
     val expanded = expandedTextTrackId
     val morph = selectedMorphPhase

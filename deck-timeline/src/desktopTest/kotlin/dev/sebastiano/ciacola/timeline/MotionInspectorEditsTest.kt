@@ -7,6 +7,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
@@ -214,6 +215,33 @@ class MotionInspectorEditsTest {
         enter("multi-duration", "800")
         assertEquals(listOf(800, 800), listOf("t", "one").map { c.build(it).trackPlan.durationMs })
         assertEquals("800", shown("multi-duration"), "one shared value, not Mixed")
+    }
+
+    private fun springAnd(second: Curve?): DocumentTimelineController {
+        fun enter(curve: Curve?) = Build.Enter(beat = 1, effect = "dissolve", durationMs = 300, curve = curve)
+        val c = controller(deck(stepSlide(box("one", 0.0, enter(Curve.Spring(0.8, 420.0))), box("two", 200.0, enter(second)))))
+        c.updatePresentedLocation("a", sceneIndex = 0, beatIndex = 1)
+        c.stageSelectionIds = listOf("one", "two")
+        return c
+    }
+
+    private fun DocumentTimelineController.storedDurations() =
+        store.document.slides[0].nodes.map { (it.builds.single() as Build.Enter).durationMs }
+
+    @Test
+    fun `a shared duration leaves animations with a spring alone`() = runComposeUiTest {
+        val c = springAnd(second = null)
+        show(c)
+        enter("multi-duration", "800")
+        assertEquals(listOf<Int?>(300, 800), c.storedDurations())
+    }
+
+    @Test
+    fun `the shared duration is off when a spring times every animation`() = runComposeUiTest {
+        val c = springAnd(second = Curve.Spring(0.5, 200.0))
+        show(c)
+        onNodeWithTag("ciacola-scrub-input-multi-duration", useUnmergedTree = true).performScrollTo().assertIsNotEnabled()
+        assertEquals(listOf<Int?>(300, 300), c.storedDurations())
     }
 
     // ── Magic Move ───────────────────────────────────────────────────────────────────────────────
