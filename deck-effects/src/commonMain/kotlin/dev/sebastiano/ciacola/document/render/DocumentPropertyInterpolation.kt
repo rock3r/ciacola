@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.document.render
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp as lerpColor
+import dev.sebastiano.ciacola.document.ConnectorEndsBlend
 import dev.sebastiano.ciacola.document.LoupeCallout
 import dev.sebastiano.ciacola.document.LoupeGlass
 import dev.sebastiano.ciacola.document.Build
@@ -27,6 +28,7 @@ import dev.sebastiano.ciacola.document.TrackPlan
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.Vec2
 import dev.sebastiano.ciacola.document.effectiveStroke
+import dev.sebastiano.ciacola.document.hasSameEndsAs
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -176,7 +178,12 @@ internal fun interpolateDocumentNodeProperties(
         val a = fromConnector.effectiveStroke
         val b = toConnector.effectiveStroke
         val base = if (clampedT >= 0.5f) toConnector else fromConnector
-        if (a == b) base else base.copy(stroke = interpolateStroke(a, b, clampedT, colorResolver))
+        val sameEnds = fromConnector.hasSameEndsAs(toConnector)
+        if (a == b && sameEnds) base else base.copy(
+            stroke = if (a == b) base.stroke else interpolateStroke(a, b, clampedT, colorResolver),
+            // Only the stage knows where the elements are, so the renderer blends the ends itself.
+            endsBlend = if (sameEnds) null else ConnectorEndsBlend(fromConnector, toConnector, clampedT),
+        )
     } else {
         if (clampedT >= 0.5f) toConnector else fromConnector
     }
