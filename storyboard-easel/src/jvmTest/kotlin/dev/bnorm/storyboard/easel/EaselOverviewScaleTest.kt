@@ -116,6 +116,40 @@ class EaselOverviewScaleTest {
     }
 
     @Test
+    fun theOverviewOpensAgainInTheLayoutThatTheUserPicked() = runComposeUiTest {
+        val visibility = OverviewVisibility(initiallyVisible = true)
+        val deck = buildDeck(30)
+        setContent {
+            val animatic = rememberAnimatic(storyboard = { deck })
+            Box(Modifier.size(1_100.dp, 720.dp)) {
+                EaselOverview(animatic = animatic, visibility = visibility) { Easel(animatic) }
+            }
+        }
+        fun settle() {
+            mainClock.advanceTimeBy(600)
+            waitForIdle()
+        }
+        fun reopen() {
+            runOnIdle { visibility.close() }
+            settle()
+            onNodeWithTag("easel-overview-strip-toggle", useUnmergedTree = true).assertDoesNotExist()
+            runOnIdle { visibility.open() }
+            settle()
+            onNodeWithTag("easel-overview-strip-toggle", useUnmergedTree = true).assertExists()
+        }
+        settle()
+        onNodeWithTag("easel-overview-grid", useUnmergedTree = true).assertExists()
+
+        onNodeWithTag("easel-overview-strip-toggle", useUnmergedTree = true).performClick()
+        reopen()
+        onNodeWithTag("easel-overview-grid", useUnmergedTree = true).assertDoesNotExist()
+
+        onNodeWithTag("easel-overview-grid-toggle", useUnmergedTree = true).performClick()
+        reopen()
+        onNodeWithTag("easel-overview-grid", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
     fun largeDeckDefaultsToGridSupportsStripToggleAndNonMutatingCmdKQuickJump() = runComposeUiTest {
         val deck = buildDeck(30)
         val titles: (Int) -> String = { idx ->
