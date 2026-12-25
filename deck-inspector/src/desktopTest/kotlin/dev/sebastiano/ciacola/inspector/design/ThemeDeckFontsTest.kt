@@ -18,6 +18,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.core.fonts.BundledFontCatalog
 import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
@@ -29,10 +31,13 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextStyleOverride
 import dev.sebastiano.ciacola.inspector.element.setKeymapContent
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -179,5 +184,32 @@ class ThemeDeckFontsTest {
             onNodeWithTag("$tag-info", useUnmergedTree = true).performClick()
             waitForIdle()
         }
+    }
+
+    @Test
+    fun aDeckFontThatGetsOtherFilesIsDrawnInItsNewFace() = runComposeUiTest {
+        // The fonts that come with the app are files here, so the deck loads them as its own.
+        val fontsDir = generateSequence(Path.of("").toAbsolutePath()) { it.parent }
+            .map { it.resolve("deck/src/desktopMain/resources") }
+            .first { Files.isDirectory(it) }
+        fun brand(file: String) = DeckFontDeclaration(family = "Brand", src = "fonts/$file")
+        val store = store(listOf(brand("Inter-Regular.ttf")))
+        val faces = documentDeckFontFaces({ store.document }, { fontsDir })
+        showTypeTab(DocumentThemeInspectorController(store).apply { deckFontFaces = faces })
+        fun drawnFace(): FontFamily? {
+            val layouts = mutableListOf<TextLayoutResult>()
+            onNodeWithTag("ciacola-doc-theme-deck-font-Brand-name", useUnmergedTree = true)
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            return layouts.single().layoutInput.style.fontFamily
+        }
+        val before = assertNotNull(faces.fontFamily("Brand"))
+        assertEquals(before, drawnFace())
+
+        // The deck file changes while the list is open.
+        store.applyExternalChange(store.document.copy(fonts = listOf(brand("JetBrainsMono-Regular.ttf"))))
+        waitForIdle()
+        val after = assertNotNull(faces.fontFamily("Brand"))
+        assertNotEquals(before, after)
+        assertEquals(after, drawnFace(), "the row draws the face of the new file")
     }
 }
