@@ -14,7 +14,8 @@ import kotlin.test.assertTrue
  */
 class EffectDefaultsParityTest {
 
-    private val context = EffectEvalContext(density = 1f)
+    // Slides draw at density 2. An argument is in slide pixels, so its default must not follow the density.
+    private val context = EffectEvalContext(density = 2f)
 
     private fun declaredDefaults(effectId: String, kind: EffectBuildKind): EffectArgs {
         val declaration = assertNotNull(BuildEffectRegistry.Standard.find(effectId), effectId)
@@ -51,6 +52,12 @@ class EffectDefaultsParityTest {
     fun `blur renders its declared radius by default`() {
         assertSameWithDeclaredDefaults(BuildEffects.BLUR, EffectBuildKind.Enter, listOf("radius"))
         assertSameWithDeclaredDefaults(BuildEffects.BLUR, EffectBuildKind.Exit, listOf("radius"))
+    }
+
+    @Test
+    fun `fade and move travels its declared distance by default`() {
+        assertSameWithDeclaredDefaults(BuildEffects.FADE_MOVE, EffectBuildKind.Enter, listOf("distance"))
+        assertSameWithDeclaredDefaults(BuildEffects.FADE_MOVE, EffectBuildKind.Exit, listOf("distance"))
     }
 
     @Test

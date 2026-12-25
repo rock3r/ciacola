@@ -430,7 +430,7 @@ class BuildEffectRegistry(
                     supportsPieceDelivery = true,
                     supportedDirections = DIRECTIONS_8WAY,
                     args = listOf(
-                        ParamSpec.FloatParam("distance", label = "Distance", defaultValue = 48f, range = 0f..1920f, unit = "px"),
+                        ParamSpec.FloatParam("distance", label = "Distance", defaultValue = 96f, range = 0f..1920f, unit = "px"),
                     ),
                     defaultDurationMs = 600,
                 ),
@@ -493,7 +493,7 @@ class BuildEffectRegistry(
                     tier = EffectTier.Layer,
                     supportsPieceDelivery = true,
                     args = listOf(
-                        ParamSpec.FloatParam("radius", label = "Blur radius", defaultValue = 32f, range = 0f..200f, unit = "px"),
+                        ParamSpec.FloatParam("radius", label = "Blur radius", defaultValue = 64f, range = 0f..200f, unit = "px"),
                     ),
                     defaultDurationMs = 500,
                 ),

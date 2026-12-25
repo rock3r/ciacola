@@ -638,13 +638,13 @@ way, at `…/set/repeat`, and such a `change` counts as a `repeat` for
 |---|---|---|---|---|---|---|
 | `appear` | Layer | All | Yes | — | `0 ms` | — |
 | `dissolve` | Layer | All | Yes | — | `500 ms` | — |
-| `fadeMove` | Layer | All | Yes | 8-way (`left`,`right`,`up`,`down`,`upLeft`,`upRight`,`downLeft`,`downRight`) | `600 ms` | `distance` (`Float`, default `48`) |
+| `fadeMove` | Layer | All | Yes | 8-way (`left`,`right`,`up`,`down`,`upLeft`,`upRight`,`downLeft`,`downRight`) | `600 ms` | `distance` (`Float`, default `96`) |
 | `moveIn` | Layer | All | Yes | 8-way | `650 ms` | `bounce` (`Boolean`, default `false`). Travels just far enough to clear the stage edge, with no fade: an `enter` arrives from off stage, an `exit` (shown as **Move out** in the Studio) leaves it |
 | `wipe` | Layer | All | Yes | 8-way | `600 ms` | — |
 | `iris` | Layer | All | Yes | `in`, `out` | `600 ms` | `centerX` (`0..1`, `0.5`), `centerY` (`0..1`, `0.5`) |
 | `zoom` | Layer | All | Yes | — | `500 ms` | `fromScale` (`enter` `0.01`, `exit` `1`), `toScale` (`enter` `1`, `exit` `0.01`), `scaleDelay` (`0`). Keep the `toScale` of an `enter` and the `fromScale` of an `exit` at `1`: the element is at its own size there, so another value makes it jump |
 | `pop` | Layer | All | Yes | — | `450 ms` | — |
-| `blur` | Layer | All | Yes | — | `500 ms` | `radius` (`Float`, default `24`) |
+| `blur` | Layer | All | Yes | — | `500 ms` | `radius` (`Float`, default `64`) |
 | `fromDarkness` | Layer | All | Yes | — | `700 ms` | — |
 | `keyboard` | Text | `text` | Yes | — | `50 ms`/char | `seed` (`1`), `caret` (`true`), `charsPerSec` (`22`) |
 | `lineDraw` | Path | `shape`, `connector` | No | `startToEnd`, `endToStart`, `fromCenter`, `clockwise`, `counterClockwise` | `800 ms` | `includeEndpoints` (`true`) |
