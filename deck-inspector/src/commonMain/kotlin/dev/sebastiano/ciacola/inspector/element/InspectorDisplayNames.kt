@@ -45,14 +45,34 @@ object InspectorDisplayNames {
      * container around it. [chain] goes from the outermost container to the node itself. When there
      * is no such beat, this is the node's own [firstPresentBeat].
      */
-    fun firstBeatOnStage(chain: List<NodeSpec>): Int {
+    fun firstBeatOnStage(chain: List<NodeSpec>): Int = firstBeatOnStageOrNull(chain) ?: firstPresentBeat(chain.last())
+
+    private fun firstBeatOnStageOrNull(chain: List<NodeSpec>): Int? {
         val node = chain.last()
         val needed = chain.dropLast(1).filter(::hidesChildrenWhenAbsent) + node
         val beats = needed.flatMap { it.builds }.filterIsInstance<Build.Enter>().map { it.beat } + 0
-        return beats.distinct().sorted()
-            .firstOrNull { beat -> needed.all { JsonMergePatch.isNodePresentAtBeat(it, beat) } }
-            ?: firstPresentBeat(node)
+        return beats.distinct().sorted().firstOrNull { isOnStage(chain, it) }
     }
+
+    /**
+     * Whether the last node of [chain] is on the stage on [beat]: it is present then, and so is every
+     * container around it that [hidesChildrenWhenAbsent].
+     */
+    private fun isOnStage(chain: List<NodeSpec>, beat: Int): Boolean {
+        val last = chain.lastIndex
+        return chain.indices.all { i ->
+            JsonMergePatch.isNodePresentAtBeat(chain[i], beat) || (i < last && !hidesChildrenWhenAbsent(chain[i]))
+        }
+    }
+
+    /**
+     * Whether the last node of [chain] counts as present on [beat] for edits: it is on the stage then,
+     * with the containers around it. When no beat shows it, because its containers are never there at
+     * the same time, only its own builds count. Otherwise the inspector could not edit it on any beat.
+     */
+    fun isEditableOnBeat(chain: List<NodeSpec>, beat: Int): Boolean =
+        JsonMergePatch.isNodePresentAtBeat(chain.last(), beat) &&
+            (isOnStage(chain, beat) || firstBeatOnStageOrNull(chain) == null)
 
     /** Collapses whitespace and truncates to a short excerpt (shared with [DeckDisplayNames.excerpt]). */
     fun excerpt(raw: String?, max: Int = TEXT_EXCERPT_MAX): String = DeckDisplayNames.excerpt(raw, max)

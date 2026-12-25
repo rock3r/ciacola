@@ -63,14 +63,32 @@ object DocumentElementArrangeOps {
 
     /**
      * Edit targets present on the active build: a multi-selection survives build changes, but
-     * nudge / align / distribute / drag never touch a node that isn't on the current build.
+     * nudge / align / distribute / drag never touch a node that isn't on the current build, also
+     * when only a container around it isn't. One walk of the slide for all of them.
      */
     fun presentTargetIds(controller: DocumentElementInspectorController): List<String> {
         val slide = controller.activeSlide() ?: return emptyList()
-        return controller.editTargetIds().filter { id ->
-            DocumentThemeResolver.findNode(slide.nodes, id)?.let { JsonMergePatch.isNodePresentAtBeat(it, controller.activeBeat) } == true
+        val ids = controller.editTargetIds()
+        val beat = controller.activeBeat
+        val wanted = ids.toHashSet()
+        val present = HashSet<String>()
+        val chain = ArrayList<NodeSpec>()
+        fun visit(nodes: List<NodeSpec>) {
+            for (node in nodes) {
+                if (wanted.isEmpty()) return
+                chain += node
+                if (wanted.remove(node.id) && InspectorDisplayNames.isEditableOnBeat(chain, beat)) present += node.id
+                visit(node.children)
+                chain.removeAt(chain.lastIndex)
+            }
         }
+        visit(slide.nodes)
+        return ids.filter { it in present }
     }
+
+    /** Whether the one element [nodeId] of [slide] is present on [beat], by the same rule as [presentTargetIds]. */
+    internal fun isPresentOnBeat(slide: SlideSpec, nodeId: String, beat: Int): Boolean =
+        findAncestorChain(slide.nodes, nodeId)?.let { InspectorDisplayNames.isEditableOnBeat(it, beat) } == true
 
     internal fun findAncestorChain(nodes: List<NodeSpec>, targetId: String): List<NodeSpec>? {
         for (node in nodes) {

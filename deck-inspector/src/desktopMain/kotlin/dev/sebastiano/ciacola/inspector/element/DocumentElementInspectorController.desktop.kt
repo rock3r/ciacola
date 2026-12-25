@@ -227,11 +227,6 @@ class DocumentElementInspectorController(
 
     fun selectedResolvedNode(): NodeSpec? = selectedBaseNode()?.let { JsonMergePatch.resolveNodeAtBeat(it, activeBeat) }
 
-    fun isSelectedNodePresentOnBeat(): Boolean {
-        val base = selectedBaseNode() ?: return false
-        return JsonMergePatch.isNodePresentAtBeat(base, activeBeat)
-    }
-
     fun selectedSpecimenDeclaration(): SpecimenDeclaration? {
         val ref = selectedResolvedNode()?.specimen?.ref ?: return null
         return specimens.find(ref)

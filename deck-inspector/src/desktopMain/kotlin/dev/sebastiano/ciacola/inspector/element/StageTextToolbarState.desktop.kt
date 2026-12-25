@@ -254,7 +254,7 @@ internal object StageTextFormatOps {
         val id = controller.selectedNodeIds.singleOrNull() ?: return null
         val slide = controller.chromeSlide() ?: return null
         val base = DocumentThemeResolver.findNode(slide.nodes, id) ?: return null
-        if (!JsonMergePatch.isNodePresentAtBeat(base, controller.activeBeat)) return null
+        if (!DocumentElementArrangeOps.isPresentOnBeat(slide, id, controller.activeBeat)) return null
         return id.takeIf { JsonMergePatch.resolveNodeAtBeat(base, controller.activeBeat).text != null }
     }
 
