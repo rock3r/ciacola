@@ -81,15 +81,18 @@ class TableInspectorTest {
         assertEquals(listOf(1, 1), store.document.slides.single().nodes.map { it.table?.headerRows }, "one undo step")
     }
 
+    private val small = TablePayload(rows = List(2) { listOf("a", "b") }, headerRows = 1, headerColumns = 0)
+
     /** A small and a large table that differ in every row of the section, both selected, the small one first. */
-    private fun ComposeUiTest.showDifferentTables(): DeckDocumentStore {
-        val small = TablePayload(rows = List(2) { listOf("a", "b") }, headerRows = 1, headerColumns = 0)
-        val large = TablePayload(rows = List(4) { listOf("a", "b", "c", "d") }, headerRows = 2, headerColumns = 1, banded = true)
-        val doc = DeckDocument(id = "tables", slides = listOf(SlideSpec(id = "s1", nodes = listOf(NodeSpec(id = "small", table = small), NodeSpec(id = "large", table = large)))))
+    private fun ComposeUiTest.showDifferentTables(): DeckDocumentStore =
+        showTables(small, TablePayload(rows = List(4) { listOf("a", "b", "c", "d") }, headerRows = 2, headerColumns = 1, banded = true))
+
+    private fun ComposeUiTest.showTables(first: TablePayload, second: TablePayload): DeckDocumentStore {
+        val doc = DeckDocument(id = "tables", slides = listOf(SlideSpec(id = "s1", nodes = listOf(NodeSpec(id = "first", table = first), NodeSpec(id = "second", table = second)))))
         val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
         val controller = DocumentElementInspectorController(store)
         controller.selectLocation("s1", 0)
-        controller.selectNodes(setOf("small", "large"), primaryId = "small")
+        controller.selectNodes(setOf("first", "second"), primaryId = "first")
         setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(388.dp, 4000.dp)) { DocumentElementInspectorUi(controller = controller) }
@@ -108,6 +111,18 @@ class TableInspectorTest {
         input.performTextReplacement(value)
         input.performKeyInput { pressKey(Key.Enter) }
         waitForIdle()
+    }
+
+    @Test
+    fun `the summary of tables of different sizes gives no size`() = runComposeUiTest {
+        showDifferentTables()
+        onNodeWithTag("ciacola-table-summary").assertTextEquals("Mixed sizes")
+    }
+
+    @Test
+    fun `the summary of tables of the same size gives their size`() = runComposeUiTest {
+        showTables(small, small.copy(banded = true))
+        onNodeWithTag("ciacola-table-summary").assertTextEquals("2 rows × 2 columns")
     }
 
     @Test

@@ -199,11 +199,19 @@ class ConnectorSectionTest {
     }
 
     @Test
-    fun theWidthShowsWhenOnlyALaterConnectorHasAStroke() = runComposeUiTest {
-        val (_, c) = setup()
+    fun theWidthShowsWhenOnlyALaterConnectorHasAStrokeAndGivesTheOtherNone() = runComposeUiTest {
+        val (store, c) = setup()
+        val withoutStroke = store.connector("link2")
         c.selectNodes(setOf("link", "link2"), primaryId = "link2")
         show(c)
-        onNodeWithTag("ciacola-scrub-input-ciacola-doc-connector-width", useUnmergedTree = true).assertTextEquals("4")
+        val width = onNodeWithTag("ciacola-scrub-input-ciacola-doc-connector-width", useUnmergedTree = true)
+        width.assertTextEquals("4")
+        width.performClick()
+        width.performTextReplacement("8")
+        width.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals(8.0, store.connector("link").stroke?.width)
+        assertEquals(withoutStroke, store.connector("link2"), "a width gives no stroke to a connector without one")
     }
 
     @Test
