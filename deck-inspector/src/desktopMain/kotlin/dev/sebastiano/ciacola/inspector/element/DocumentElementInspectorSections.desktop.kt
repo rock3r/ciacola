@@ -750,7 +750,8 @@ internal fun DocumentSpecimenParamsSection(
  * scrub), the value in a number field, and the unit from [format], with the modified dot before the
  * label (click it to reset). A scrub is one gesture and one undo step; a typed entry or an arrow step
  * is one edit. Values outside [range] are flagged, not clamped into the document. Like every number
- * in the Design tab it is a field, not a slider (#504).
+ * in the Design tab it is a field, not a slider (#504). With [mixed], the selected elements differ and
+ * the field shows `Mixed` in place of [value].
  */
 @Composable
 internal fun DocumentNumberControl(
@@ -765,9 +766,11 @@ internal fun DocumentNumberControl(
     onReset: (() -> Unit)?,
     modified: Boolean = false,
     editTarget: Any? = null,
+    mixed: Boolean = false,
 ) {
     InspectorNumberField(
         value = value,
+        mixed = mixed,
         onValueChange = onChanged,
         tag = "ciacola-$tagPrefix",
         modifier = Modifier.fillMaxWidth(),
