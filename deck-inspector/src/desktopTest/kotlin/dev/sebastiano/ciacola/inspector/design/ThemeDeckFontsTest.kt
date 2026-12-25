@@ -157,4 +157,27 @@ class ThemeDeckFontsTest {
         assertEquals(BundledFontCatalog.Inter + BundledFontCatalog.Fredoka, store.document.fonts)
         assertTrue(has("ciacola-doc-theme-deck-font-Fredoka"))
     }
+
+    @Test
+    fun deckFontsThatDoNotLoadSaySo() = runComposeUiTest {
+        val system = DeckFontDeclaration(family = "Ciacola No Such Font", system = true, fallback = "Inter")
+        val file = DeckFontDeclaration(family = "Lost", src = "fonts/lost/Lost.ttf")
+        val store = store(BundledFontCatalog.Inter + system + file)
+        val controller = DocumentThemeInspectorController(store).apply { deckFontFaces = documentDeckFontFaces({ store.document }, { null }) }
+        showTypeTab(controller)
+        val expected = mapOf(
+            "Ciacola No Such Font" to "Not found on this computer. Text uses Inter.",
+            "Lost" to "Font file not found. Text uses the default font.",
+            "Inter" to "Built into Ciacola",
+        )
+        for ((family, source) in expected) {
+            val tag = "ciacola-doc-theme-deck-font-$family"
+            onNodeWithTag("$tag-info", useUnmergedTree = true).performClick()
+            waitForIdle()
+            onNodeWithTag("$tag-source", useUnmergedTree = true).assertTextContains(source)
+            assertEquals(family == "Inter", has("$tag-axes"), "axes of $family")
+            onNodeWithTag("$tag-info", useUnmergedTree = true).performClick()
+            waitForIdle()
+        }
+    }
 }
