@@ -133,7 +133,10 @@ internal fun DocumentMagicMoveOverlayLayer(
     val pairsById = remember(coloredPairs) { coloredPairs.associateBy { it.nodeId } }
     val matchedPairIds = pairsById.keys
     val toIdByFromId = remember(matchedPairs) { matchedPairs.associate { it.fromNodeId to it.nodeId } }
-    val renamedPairIds = remember(toIdByFromId) { toIdByFromId.filter { (from, to) -> from != to } }
+    val childFromIds = remember(matchedPairs) { buildMap { for (pair in matchedPairs) putAll(pair.childFromIds) } }
+    val renamedPairIds = remember(toIdByFromId, childFromIds) {
+        (toIdByFromId + childFromIds.entries.associate { (to, from) -> from to to }).filter { (from, to) -> from != to }
+    }
 
     fun buildOverlayCtx(
         targetSlide: SlideSpec,
@@ -175,12 +178,14 @@ internal fun DocumentMagicMoveOverlayLayer(
         lookaheadStore = lookaheadStore,
         // Outgoing connectors find a source node paired under another id by its travelling id.
         connectorEndpointRemap = if (targetSlide.id == fromSlide.id) renamedPairIds else emptyMap(),
+        outgoingConnectorEndpointRemap = renamedPairIds,
+        travellingChildFromIds = childFromIds,
     )
 
     val overlayCtxA = remember(
         doc, fromSlide, overlaySceneIdxA, fromLastBeat, slidePaletteA, solidBgA, colorResolverA,
         structuralClock, clockProvider, plan, session, config, theme, fontResolverHandle, reducedMotion,
-        stageSize, toIdByFromId, renderCache, lookaheadStore, renamedPairIds,
+        stageSize, toIdByFromId, renderCache, lookaheadStore, renamedPairIds, childFromIds,
     ) {
         buildOverlayCtx(
             targetSlide = fromSlide,
@@ -195,7 +200,7 @@ internal fun DocumentMagicMoveOverlayLayer(
     val overlayCtxB = remember(
         doc, toSlide, overlaySceneIdxB, slidePaletteB, solidBgB, colorResolverB,
         structuralClock, clockProvider, plan, session, config, theme, fontResolverHandle, reducedMotion,
-        stageSize, matchedPairIds, toIdByFromId, renderCache, lookaheadStore, transitionSpec,
+        stageSize, matchedPairIds, toIdByFromId, renderCache, lookaheadStore, transitionSpec, renamedPairIds, childFromIds,
     ) {
         buildOverlayCtx(
             targetSlide = toSlide,

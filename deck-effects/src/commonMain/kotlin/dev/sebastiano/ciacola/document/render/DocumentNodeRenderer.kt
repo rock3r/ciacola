@@ -134,6 +134,10 @@ internal data class DocumentNodeRenderContext(
      * source node paired under a different id (a `match` key) travels as its destination id.
      */
     val connectorEndpointRemap: Map<String, String> = emptyMap(),
+    /** In a Magic Move overlay: [connectorEndpointRemap] of the slide it leaves. */
+    val outgoingConnectorEndpointRemap: Map<String, String> = emptyMap(),
+    /** In a Magic Move overlay: [dev.sebastiano.ciacola.document.MatchedPair.childFromIds] of all travelling containers. */
+    val travellingChildFromIds: Map<String, String> = emptyMap(),
     /** Re-records the slide's nodes in the Studio inspection registry; `null` outside the Studio. */
     val stageRecordRefresher: StageNodeRecordRefresher? = null,
     /** Ids of the texts a mark on the live slide anchors to; `null` reads them from [slide]. */
@@ -163,10 +167,13 @@ internal data class DocumentNodeRenderContext(
  */
 
 /** [payload] with endpoints renamed through [DocumentNodeRenderContext.connectorEndpointRemap]. */
-internal fun DocumentNodeRenderContext.connectorPayload(payload: ConnectorPayload): ConnectorPayload {
-    if (connectorEndpointRemap.isEmpty()) return payload
-    val from = connectorEndpointRemap[payload.from] ?: payload.from
-    val to = connectorEndpointRemap[payload.to] ?: payload.to
+internal fun DocumentNodeRenderContext.connectorPayload(
+    payload: ConnectorPayload,
+    remap: Map<String, String> = connectorEndpointRemap,
+): ConnectorPayload {
+    if (remap.isEmpty()) return payload
+    val from = remap[payload.from] ?: payload.from
+    val to = remap[payload.to] ?: payload.to
     return if (from == payload.from && to == payload.to) payload else payload.copy(from = from, to = to)
 }
 

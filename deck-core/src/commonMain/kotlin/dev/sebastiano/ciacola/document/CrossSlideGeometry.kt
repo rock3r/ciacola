@@ -167,6 +167,11 @@ data class MatchedPair(
     val rawToNode: NodeSpec = toNode,
     /** The paired node's id on the source slide: [nodeId] unless a `match` key paired different ids. */
     val fromNodeId: String = nodeId,
+    /**
+     * The children, at any depth, that move inside this container: the source id of each by its
+     * destination id. All other children leave or arrive (see [TravellingChildPairing]).
+     */
+    val childFromIds: Map<String, String> = emptyMap(),
 )
 
 @Immutable
@@ -307,7 +312,7 @@ object CrossSlideGeometry {
      * Whether [from] and [to] can travel as one Magic Move pair: they have the same payload kind,
      * and specimens also have the same specimen ref.
      */
-    private fun canPair(from: NodeSpec, to: NodeSpec): Boolean {
+    internal fun canPair(from: NodeSpec, to: NodeSpec): Boolean {
         val kind = from.kind ?: return false
         return kind == to.kind && (kind != NodeKind.Specimen || from.specimen?.ref == to.specimen?.ref)
     }
@@ -317,7 +322,7 @@ object CrossSlideGeometry {
      * [toSlide] (at beat 0, before any beat-0 `enter` builds).
      *
      * Enforces the outermost-owner rule: matched descendants of a matched container are NOT emitted
-     * as separate travelling pairs.
+     * as separate travelling pairs. [MatchedPair.childFromIds] of the container lists them.
      */
     fun matchCrossSlidePairs(
         fromSlide: SlideSpec,
@@ -425,6 +430,7 @@ object CrossSlideGeometry {
                                     )
                                     lintNodes += CrossSlideIssueNodes(fromId!!, id, causedByFrom = dFrom == null)
                                 } else {
+                                    usedFromIds += fromId!!
                                     pairs += MatchedPair(
                                         nodeId = id,
                                         kind = fromKind!!, // canPair checked that the kind is not null.
@@ -440,10 +446,18 @@ object CrossSlideGeometry {
                                         isDocumentDetermined = fromDetermined && toDetermined,
                                         rawFromNode = fromEntry.raw,
                                         rawToNode = toEntry.raw,
-                                        fromNodeId = fromId!!,
+                                        fromNodeId = fromId,
+                                        childFromIds = TravellingChildPairing.pair(
+                                            from = fromNode,
+                                            to = toNode,
+                                            fromLastBeat = fromBeat,
+                                            fromKeyOf = { pairingKey(fromPresent[it.id]?.raw ?: it) },
+                                            toKeyOf = { pairingKey(toPresent[it.id]?.raw ?: it) },
+                                            firstFromIdByKey = fromIdByKey,
+                                            usedFromIds = usedFromIds,
+                                        ),
                                     )
                                     matchedIds += id
-                                    usedFromIds += fromId
                                     isMatchedHere = true
                                 }
                             }

@@ -53,15 +53,15 @@ object MagicMoveUnmatchedTiming {
      */
     internal fun oneSidedChildrenEndMs(pairs: List<MatchedPair>, fromLastBeat: Int, exit: Phase, enter: Phase): Int {
         var end = 0
-        fun visit(from: NodeSpec, to: NodeSpec) {
-            val before = from.children.filter { it.kind == NodeKind.Loupe || JsonMergePatch.isNodePresentAtBeat(it, fromLastBeat) }
-            val after = to.children.filter { it.kind == NodeKind.Loupe || JsonMergePatch.isNodePresentAtStart(it) }
-            fun same(a: NodeSpec, b: NodeSpec) = a.id == b.id && a.kind == b.kind && a.specimen?.ref == b.specimen?.ref && a.code == b.code
-            if (exit.timing != null && before.any { a -> after.none { same(a, it) } }) end = maxOf(end, exit.baseDelayMs + exit.durationMs)
-            if (enter.timing != null && after.any { b -> before.none { same(it, b) } }) end = maxOf(end, enter.baseDelayMs + enter.durationMs)
-            for (a in before) after.firstOrNull { same(a, it) }?.let { visit(a, it) }
+        fun visit(from: NodeSpec, to: NodeSpec, childFromIds: Map<String, String>) {
+            val before = TravellingChildPairing.leaving(from.children, fromLastBeat)
+            val after = TravellingChildPairing.arriving(to.children)
+            val moving = after.mapNotNull { b -> before.firstOrNull { it.id == childFromIds[b.id] }?.let { a -> a to b } }
+            if (exit.timing != null && moving.size < before.size) end = maxOf(end, exit.baseDelayMs + exit.durationMs)
+            if (enter.timing != null && moving.size < after.size) end = maxOf(end, enter.baseDelayMs + enter.durationMs)
+            for ((a, b) in moving) visit(a, b, childFromIds)
         }
-        for (pair in pairs) visit(pair.fromNode, pair.toNode)
+        for (pair in pairs) visit(pair.fromNode, pair.toNode, pair.childFromIds)
         return end
     }
 
