@@ -59,6 +59,9 @@ interface DeckFontFaces {
     /** The files on disk that [family]'s faces load from; empty for built-in and system fonts. */
     fun files(family: String): List<Path>
 
+    /** Why text in [family] draws in another font, or `null` when the font loads. */
+    fun problem(family: String): String? = null
+
     /** [family]'s license, or `null` when Ciacola cannot tell. It may read files: call it off the UI thread. */
     fun license(family: String): DeckFontLicense? = null
 
@@ -91,14 +94,30 @@ fun documentDeckFontFaces(document: () -> DeckDocument, deckDir: () -> Path?): D
             .distinct()
     }
 
+    override fun problem(family: String): String? {
+        val doc = document()
+        val resolved = createDocumentFontResolver(doc, deckDir()?.toString())?.resolveFamily(family) ?: return null
+        val drawnIn = when (resolved.origin) {
+            FontOrigin.Bundled, FontOrigin.System -> return null
+            FontOrigin.FallbackToBundled -> resolved.resolvedFamilyName
+            FontOrigin.DefaultFallback -> "the default font"
+        }
+        val cause = when {
+            doc.fonts.any { it.family == family && it.system } -> "Not found on this computer"
+            files(family).isEmpty() -> "Font file not found"
+            else -> "The font file cannot be read"
+        }
+        return "$cause. Text uses $drawnIn."
+    }
+
     override fun license(family: String): DeckFontLicense? =
         DeckFontLicense.find(family, files(family)) { GoogleFontsCatalogResource.catalog }
 }
 
 /**
  * The Type tab's Deck fonts list: one row per family the deck declares, drawn in its own face. Each
- * row's info button opens a popover with the face's variable axes, where its file is, its license
- * with a link to the license text, and the actions to show the file and to remove the family from
+ * row's info button opens a popover with the face's variable axes, where its file is or why it does
+ * not load, its license with a link to the license text, and the actions to show the file and to remove the family from
  * the deck. While the deck still uses the family, the popover says where, and Remove stays off. The list is hidden while the deck
  * declares no fonts: the Font picker above adds the first one.
  */
@@ -174,13 +193,15 @@ private fun MenuScope.deckFontDetails(
     } else {
         axes.joinToString(", ") { "${FontAxes.displayName(it)} ${formatInspectorNumber(it.minValue.toDouble(), 0)}–${formatInspectorNumber(it.maxValue.toDouble(), 0)}" }
     }
-    val sourceLine = when {
+    val problem = controller.deckFontFaces.problem(family)
+    val sourceLine = problem ?: when {
         isSystem -> "Installed on this computer"
         files.isNotEmpty() -> files.joinToString(", ") { it.fileName.toString() }
         else -> "Built into Ciacola"
     }
-    detailLine(axesLine, "$tag-axes")
-    detailLine(sourceLine, "$tag-source")
+    // The axes of a font that does not load are not known.
+    if (problem == null) detailLine(axesLine, "$tag-axes")
+    detailLine(sourceLine, "$tag-source", warning = problem != null)
     if (license != null) {
         selectableItem(selected = false, onClick = {
             close()
