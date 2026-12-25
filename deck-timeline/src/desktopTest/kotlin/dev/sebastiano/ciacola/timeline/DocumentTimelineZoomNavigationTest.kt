@@ -184,6 +184,266 @@ class DocumentTimelineZoomNavigationTest {
         assertEquals(deck(), ZoomNavigationEdits.setReturnToHub(deck(), "a1", on = true))
     }
 
+    /** `hub` zooms into `a1`, a hub itself, which zooms into `x`. Then come `b`, the hub's other section, and `end`. */
+    private fun nestedDeck() = deck().let { d ->
+        val inner = SlideSpec(
+            id = "a1",
+            nodes = listOf(zoomNode("toX", "x", 100.0)),
+            transition = TransitionSpec(type = TransitionType.Zoom, via = "toX"),
+        )
+        d.copy(slides = listOf(d.slides[0], inner, SlideSpec(id = "x"), SlideSpec(id = "b"), SlideSpec(id = "end")))
+    }
+
+    private fun zoomOut(via: String) = TransitionSpec(type = TransitionType.Zoom, direction = "out", via = via)
+
+    @Test
+    fun `a hub inside a section returns before the outer section ends, in either order`() {
+        val innerOnly = ZoomNavigationEdits.setReturnToHub(nestedDeck(), "a1", on = true)
+        assertEquals(listOf("hub", "a1", "x", "a1-return", "b", "end"), innerOnly.slides.map { it.id })
+        val outerOnly = ZoomNavigationEdits.setReturnToHub(nestedDeck(), "hub", on = true)
+        assertEquals(listOf("hub", "a1", "x", "hub-return", "b", "end"), outerOnly.slides.map { it.id })
+
+        val both = ZoomNavigationEdits.setReturnToHub(innerOnly, "hub", on = true)
+        assertEquals(listOf("hub", "a1", "x", "a1-return", "hub-return", "b", "end"), both.slides.map { it.id })
+        assertEquals(zoomOut("toX"), both.slides[2].transition)
+        assertEquals(zoomOut("toA"), both.slides[3].transition)
+        assertEquals(both, ZoomNavigationEdits.setReturnToHub(outerOnly, "a1", on = true), "the outer return first")
+    }
+
+    @Test
+    fun `turning off one of two nested returns keeps the other`() {
+        val innerOnly = ZoomNavigationEdits.setReturnToHub(nestedDeck(), "a1", on = true)
+        val outerOnly = ZoomNavigationEdits.setReturnToHub(nestedDeck(), "hub", on = true)
+        val both = ZoomNavigationEdits.setReturnToHub(innerOnly, "hub", on = true)
+        assertEquals(innerOnly, ZoomNavigationEdits.setReturnToHub(both, "hub", on = false))
+        assertEquals(outerOnly, ZoomNavigationEdits.setReturnToHub(both, "a1", on = false))
+    }
+
+    @Test
+    fun `turning a skipped inner return back on keeps the outer zoom-out`() {
+        fun DeckDocument.skippingInnerReturn() =
+            copy(slides = slides.map { if (it.id == "a1-return") it.copy(skipped = true) else it })
+        val innerOnly = ZoomNavigationEdits.setReturnToHub(nestedDeck(), "a1", on = true)
+        val both = ZoomNavigationEdits.setReturnToHub(innerOnly, "hub", on = true)
+        assertEquals(both, ZoomNavigationEdits.setReturnToHub(both.skippingInnerReturn(), "a1", on = true))
+
+        val outerLater = ZoomNavigationEdits.setReturnToHub(innerOnly.skippingInnerReturn(), "hub", on = true)
+        assertEquals(both, ZoomNavigationEdits.setReturnToHub(outerLater, "a1", on = true), "the outer return came while it was skipped")
+    }
+
+    private fun DeckDocument.withSkipped(id: String, skipped: Boolean) =
+        copy(slides = slides.map { if (it.id == id) it.copy(skipped = skipped) else it })
+
+    @Test
+    fun `adding or removing the inner return keeps the zoom-out of a skipped outer return`() {
+        val outerOnly = ZoomNavigationEdits.setReturnToHub(nestedDeck(), "hub", on = true)
+        val both = ZoomNavigationEdits.setReturnToHub(outerOnly, "a1", on = true)
+
+        val added = ZoomNavigationEdits.setReturnToHub(outerOnly.withSkipped("hub-return", true), "a1", on = true)
+        assertEquals(both, added.withSkipped("hub-return", false))
+        val removed = ZoomNavigationEdits.setReturnToHub(both.withSkipped("hub-return", true), "a1", on = false)
+        assertEquals(outerOnly, removed.withSkipped("hub-return", false))
+    }
+
+    @Test
+    fun `removing the outer return keeps the zoom-out of a skipped inner return`() {
+        val innerOnly = ZoomNavigationEdits.setReturnToHub(nestedDeck(), "a1", on = true)
+        val both = ZoomNavigationEdits.setReturnToHub(innerOnly, "hub", on = true)
+        val removed = ZoomNavigationEdits.setReturnToHub(both.withSkipped("a1-return", true), "hub", on = false)
+        assertEquals(innerOnly, removed.withSkipped("a1-return", false))
+
+        // Here the outer return came while the inner one was skipped, so the zoom-out is the outer one and goes too.
+        val outerLater = ZoomNavigationEdits.setReturnToHub(innerOnly.withSkipped("a1-return", true), "hub", on = true)
+        assertEquals(null, ZoomNavigationEdits.setReturnToHub(outerLater, "hub", on = false).slides[2].transition)
+    }
+
+    @Test
+    fun `removing a skipped inner return keeps an outer zoom-out that came later`() {
+        val outerOnly = ZoomNavigationEdits.setReturnToHub(nestedDeck(), "hub", on = true)
+        val innerOnly = ZoomNavigationEdits.setReturnToHub(nestedDeck(), "a1", on = true)
+        val outerLater = ZoomNavigationEdits.setReturnToHub(innerOnly.withSkipped("a1-return", true), "hub", on = true)
+        assertEquals(outerOnly, ZoomNavigationEdits.setReturnToHub(outerLater, "a1", on = false))
+    }
+
+    /** [nestedDeck] with one more level: `x` is a hub as well, and zooms into `y`. */
+    private fun deepDeck() = nestedDeck().let { d ->
+        val innermost = SlideSpec(
+            id = "x",
+            nodes = listOf(zoomNode("toY", "y", 100.0)),
+            transition = TransitionSpec(type = TransitionType.Zoom, via = "toY"),
+        )
+        d.copy(slides = d.slides.flatMap { if (it.id == "x") listOf(innermost, SlideSpec(id = "y")) else listOf(it) })
+    }
+
+    @Test
+    fun `removing the outer return behind two skipped ones removes its zoom-out`() {
+        val inner = ZoomNavigationEdits.setReturnToHub(ZoomNavigationEdits.setReturnToHub(deepDeck(), "x", on = true), "a1", on = true)
+        val skipped = inner.withSkipped("x-return", true).withSkipped("a1-return", true)
+        val outer = ZoomNavigationEdits.setReturnToHub(skipped, "hub", on = true)
+        assertEquals(zoomOut("toA"), outer.slides.single { it.id == "y" }.transition)
+
+        val removed = ZoomNavigationEdits.setReturnToHub(outer, "hub", on = false)
+        assertNull(removed.slides.single { it.id == "y" }.transition)
+        assertEquals(zoomOut("toX"), removed.slides.single { it.id == "x-return" }.transition, "the inner returns keep theirs")
+    }
+
+    @Test
+    fun `a return added while the one inside it is skipped keeps the outer zoom-out`() {
+        val hubs = listOf("hub", "a1", "x")
+        val all = hubs.fold(deepDeck()) { d, hub -> ZoomNavigationEdits.setReturnToHub(d, hub, on = true) }
+        val withoutMiddle = listOf("hub", "x").fold(deepDeck()) { d, hub -> ZoomNavigationEdits.setReturnToHub(d, hub, on = true) }
+        val middle = ZoomNavigationEdits.setReturnToHub(withoutMiddle.withSkipped("x-return", true), "a1", on = true)
+        assertEquals(zoomOut("toA"), middle.slides.single { it.id == "a1-return" }.transition)
+        assertEquals(all, ZoomNavigationEdits.setReturnToHub(middle, "x", on = true))
+        assertEquals(withoutMiddle, ZoomNavigationEdits.setReturnToHub(ZoomNavigationEdits.setReturnToHub(middle, "a1", on = false), "x", on = true))
+    }
+
+    /** [nestedDeck] with one more slide, `z`, after `x` in the section. */
+    private fun nestedDeckWithLastSlide() = nestedDeck().let { d ->
+        d.copy(slides = d.slides.flatMap { if (it.id == "x") listOf(it, SlideSpec(id = "z")) else listOf(it) })
+    }
+
+    @Test
+    fun `changing the inner return while the last slide is skipped keeps the outer zoom-out of that slide`() {
+        val outerOnly = ZoomNavigationEdits.setReturnToHub(nestedDeckWithLastSlide(), "hub", on = true)
+        val both = ZoomNavigationEdits.setReturnToHub(outerOnly, "a1", on = true)
+
+        val added = ZoomNavigationEdits.setReturnToHub(outerOnly.withSkipped("z", true), "a1", on = true)
+        assertEquals(zoomOut("toX"), added.slides.single { it.id == "x" }.transition)
+        assertEquals(zoomOut("toX"), added.slides.single { it.id == "z" }.transition)
+        assertEquals(zoomOut("toA"), added.slides.single { it.id == "a1-return" }.transition)
+
+        val removed = ZoomNavigationEdits.setReturnToHub(both.withSkipped("z", true), "a1", on = false)
+        assertEquals(zoomOut("toA"), removed.slides.single { it.id == "x" }.transition)
+        assertEquals(zoomOut("toA"), removed.slides.single { it.id == "z" }.transition)
+    }
+
+    @Test
+    fun `in any order of edits, changing one of two nested returns never takes the zoom-out of the other`() =
+        assertReturnsStayIndependent(nestedDeck(), listOf("hub" to "toA", "a1" to "toX"))
+
+    @Test
+    fun `in any order of edits, that is also true when the last slide of the section is skipped at times`() =
+        assertReturnsStayIndependent(nestedDeckWithLastSlide(), listOf("hub" to "toA", "a1" to "toX"), skippedAtTimes = "z")
+
+    @Test
+    fun `in any order of edits, changing one of three nested returns never takes the zoom-out of another`() =
+        assertReturnsStayIndependent(deepDeck(), listOf("hub" to "toA", "a1" to "toX", "x" to "toY"))
+
+    /**
+     * Turns the returns of [hubs], outermost first, on and off and skips them in every order, starting from
+     * [start]. The slide [skippedAtTimes] is skipped and played as well.
+     */
+    private fun assertReturnsStayIndependent(start: DeckDocument, hubs: List<Pair<String, String>>, skippedAtTimes: String? = null) {
+        /** True when the last playing slide before the return to [hub] zooms out through [via]. */
+        fun DeckDocument.zoomsOutTo(hub: String, via: String): Boolean {
+            val at = slides.indexOfFirst { it.reprise == hub }
+            return at >= 0 && slides.take(at).last { !it.skipped }.transition == zoomOut(via)
+        }
+
+        /** This deck with every slide playing again. */
+        fun DeckDocument.playingAll() = copy(slides = slides.map { it.copy(skipped = false) })
+
+        val seen = mutableSetOf(start)
+        var edge = seen.toList()
+        while (edge.isNotEmpty()) {
+            edge = edge.flatMap { doc ->
+                val toggled = hubs.flatMapIndexed { level, (hub, via) ->
+                    listOf(true, false).map { on ->
+                        val next = ZoomNavigationEdits.setReturnToHub(doc, hub, on)
+                        val what = "$hub ${if (on) "on" else "off"} in ${doc.slides.map { Triple(it.id, it.skipped, it.transition?.via) }}"
+                        assertEquals(on, next.slides.any { it.reprise == hub && !it.skipped }, what)
+                        if (on) assertTrue(next.zoomsOutTo(hub, via), what)
+                        if (!on) assertTrue(next.slides.none { it.transition == zoomOut(via) }, "nothing leads to the removed return: $what")
+                        hubs.forEachIndexed { otherLevel, (other, otherVia) ->
+                            if (otherLevel == level) return@forEachIndexed
+                            val otherIsSkipped = doc.slides.any { it.reprise == other && it.skipped }
+                            if (!otherIsSkipped && doc.playingAll().zoomsOutTo(other, otherVia)) {
+                                assertTrue(next.playingAll().zoomsOutTo(other, otherVia), "$other when all slides play again: $what")
+                            }
+                            if (!doc.zoomsOutTo(other, otherVia)) return@forEachIndexed
+                            // A slide has room for one zoom-out, and while an inner return is skipped, the slide before it leads outward.
+                            val takesTheOnlyPlace = otherLevel > level && otherIsSkipped
+                            if (!takesTheOnlyPlace) assertTrue(next.zoomsOutTo(other, otherVia), "$other: $what")
+                        }
+                        next
+                    }
+                }
+                val skipped = doc.slides.filter { it.reprise != null || it.id == skippedAtTimes }.map { doc.withSkipped(it.id, !it.skipped) }
+                (toggled + skipped).filter { seen.add(it) }
+            }
+            assertTrue(seen.size < 5000, "the edits lead to a few decks only")
+        }
+        assertTrue(seen.size > 8, "the edits reach decks with every return")
+    }
+
+    @Test
+    fun `nested hubs whose zoom elements have the same id keep both zoom-outs`() {
+        fun DeckDocument.skippingInnerReturn() =
+            copy(slides = slides.map { if (it.id == "a1-return") it.copy(skipped = true) else it })
+        val sameIds = nestedDeck().let { d ->
+            d.copy(
+                slides = d.slides.map { slide ->
+                    slide.copy(
+                        nodes = slide.nodes.map { if (it.id == "toA" || it.id == "toX") it.copy(id = "card") else it },
+                        transition = slide.transition?.copy(via = "card"),
+                    )
+                },
+            )
+        }
+        val innerOnly = ZoomNavigationEdits.setReturnToHub(sameIds, "a1", on = true)
+        val both = ZoomNavigationEdits.setReturnToHub(innerOnly, "hub", on = true)
+        assertEquals(listOf(zoomOut("card"), zoomOut("card")), both.slides.slice(2..3).map { it.transition })
+        assertEquals(both, ZoomNavigationEdits.setReturnToHub(both.skippingInnerReturn(), "a1", on = true))
+
+        val outerLater = ZoomNavigationEdits.setReturnToHub(innerOnly.skippingInnerReturn(), "hub", on = true)
+        assertEquals(both, ZoomNavigationEdits.setReturnToHub(outerLater, "a1", on = true), "the outer return came while it was skipped")
+        val outerOnly = ZoomNavigationEdits.setReturnToHub(sameIds, "hub", on = true)
+        assertEquals(outerOnly, ZoomNavigationEdits.setReturnToHub(outerLater, "a1", on = false))
+    }
+
+    @Test
+    fun `three nested hubs whose zoom elements have the same id keep the inner zoom-outs`() {
+        val sameIds = deepDeck().let { d ->
+            d.copy(
+                slides = d.slides.map { slide ->
+                    slide.copy(
+                        nodes = slide.nodes.map { if (it.id in setOf("toA", "toX", "toY")) it.copy(id = "card") else it },
+                        transition = slide.transition?.copy(via = "card"),
+                    )
+                },
+            )
+        }
+        val inner = ZoomNavigationEdits.setReturnToHub(ZoomNavigationEdits.setReturnToHub(sameIds, "x", on = true), "a1", on = true)
+        val skipped = inner.withSkipped("x-return", true).withSkipped("a1-return", true)
+        val outer = ZoomNavigationEdits.setReturnToHub(skipped, "hub", on = true)
+        assertEquals(zoomOut("card"), outer.slides.single { it.id == "y" }.transition)
+
+        val removed = ZoomNavigationEdits.setReturnToHub(outer, "hub", on = false)
+        assertNull(removed.slides.single { it.id == "y" }.transition, "nothing leads to the removed return")
+        assertEquals(zoomOut("card"), removed.slides.single { it.id == "x-return" }.transition, "the inner returns keep theirs")
+    }
+
+    @Test
+    fun `a hub whose section has ended does not cut the section of a later hub short`() {
+        val later = SlideSpec(
+            id = "hub2",
+            nodes = listOf(zoomNode("toC", "c", 100.0)),
+            transition = TransitionSpec(type = TransitionType.Zoom, via = "toC"),
+        )
+        // `b` is a target of `hub` too, but `hub2` comes after the return to `hub`.
+        val doc = ZoomNavigationEdits.setReturnToHub(deck(), "hub", on = true).let { d ->
+            d.copy(slides = d.slides.dropLast(1) + later + SlideSpec(id = "c") + d.slides.last())
+        }
+        assertEquals(listOf("hub", "a1", "a2", "hub-return", "hub2", "c", "b"), doc.slides.map { it.id })
+
+        val returning = ZoomNavigationEdits.setReturnToHub(doc, "hub2", on = true)
+        assertEquals(listOf("hub", "a1", "a2", "hub-return", "hub2", "c", "b", "hub2-return"), returning.slides.map { it.id })
+        assertTrue(ZoomNavigationEdits.returnsToHub(returning, "hub2"))
+        assertEquals(returning, ZoomNavigationEdits.setReturnToHub(returning, "hub2", on = true))
+        assertEquals(doc, ZoomNavigationEdits.setReturnToHub(returning, "hub2", on = false))
+    }
+
     @Test
     fun `reprise ids never collide and via edits go through the store`() {
         val taken = deck().let { d -> d.copy(slides = d.slides + SlideSpec(id = "hub-return")) }
