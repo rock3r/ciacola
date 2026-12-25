@@ -314,9 +314,17 @@ internal fun DocumentTimelineController.deleteBeatImpl(slideId: String, beatInde
     val slide = store.document.slides.firstOrNull { it.id == slideId } ?: return false
     if (beatIndex !in 1..slide.beats.lastIndex) return false
     onBeforeBuildStepEdit?.invoke()
-    return applyDocumentMutation("Delete beat", useActiveGesture = false) { doc ->
+    val selected = (selection as? DocumentTimelineSelection.BeatHeader)?.takeIf { it.slideId == slideId }?.beatIndex
+    val ok = applyDocumentMutation("Delete beat", useActiveGesture = false) { doc ->
         DeckStructureEdits.deleteBeat(doc, slideId, beatIndex)
     }
+    if (ok && selected != null) {
+        // The steps after the deleted one move down, and the last step has no next one to take its place.
+        val last = store.document.slides.firstOrNull { it.id == slideId }?.beats?.lastIndex ?: 0
+        val next = (if (selected > beatIndex) selected - 1 else selected).coerceIn(0, last.coerceAtLeast(0))
+        if (next != selected) selectBeatHeader(slideId, next)
+    }
+    return ok
 }
 
 internal fun DocumentTimelineController.deleteBuildImpl(slideId: String, nodeId: String, buildIndex: Int): Boolean {

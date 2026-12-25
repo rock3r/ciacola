@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.timeline
 
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckStructureEdits
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -87,6 +88,56 @@ class TimelineSelectionPruningTest {
         controller.selectBeatHeader("s001", 2)
 
         controller.performUndo()
+
+        assertEquals(DocumentTimelineSelection.None, controller.selection)
+    }
+
+    private fun DocumentTimelineController.stepCount() = store.document.slides.first { it.id == "s001" }.beats.size
+
+    /** Slide s001 with one more step at the end, and the index of that step. */
+    private fun controllerWithLastStep(): Pair<DocumentTimelineController, Int> {
+        val controller = controller()
+        assertTrue(controller.insertBeat("s001", controller.stepCount()))
+        return controller to controller.stepCount() - 1
+    }
+
+    @Test
+    fun `deleting the last Build Step selects the one before it`() {
+        val (controller, last) = controllerWithLastStep()
+        controller.selectBeatHeader("s001", last)
+
+        assertTrue(controller.deleteBeat("s001", last))
+
+        assertEquals(DocumentTimelineSelection.BeatHeader("s001", last - 1), controller.selection)
+    }
+
+    @Test
+    fun `deleting an earlier Build Step keeps the selection on the same step`() {
+        val (controller, last) = controllerWithLastStep()
+        controller.selectBeatHeader("s001", last)
+
+        assertTrue(controller.deleteBeat("s001", 1))
+
+        assertEquals(DocumentTimelineSelection.BeatHeader("s001", last - 1), controller.selection)
+    }
+
+    @Test
+    fun `deleting a Build Step in the middle selects the next one, which takes its place`() {
+        val (controller, _) = controllerWithLastStep()
+        controller.selectBeatHeader("s001", 1)
+
+        assertTrue(controller.deleteBeat("s001", 1))
+
+        assertEquals(DocumentTimelineSelection.BeatHeader("s001", 1), controller.selection)
+    }
+
+    @Test
+    fun `an edit from elsewhere that removes the selected Build Step clears the selection`() {
+        val (controller, last) = controllerWithLastStep()
+        controller.selectBeatHeader("s001", last)
+
+        assertTrue(controller.store.edit("Delete step") { DeckStructureEdits.deleteBeat(it, "s001", last) })
+        controller.refreshSnapshot()
 
         assertEquals(DocumentTimelineSelection.None, controller.selection)
     }

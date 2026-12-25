@@ -172,8 +172,11 @@ internal fun SharedStepFields(
             tag = "multi-duration",
             editTarget = editTarget,
             mixed = durations.size > 1,
+            enabled = LocalInspectorEnabled.current && tracks.any { it.hasEditableLength },
             onValueChange = { v, g ->
                 applyToAll(g, "Set duration of $label") { doc, t ->
+                    // A spring sets its own length, so a duration would be stored without any effect.
+                    if (!t.hasEditableLength) return@applyToAll doc
                     DocumentTimelineTrackEdits.resizeBuildDoc(doc, controller.activeThemeName, controller.editBaseSnapshot, t, v.coerceAtLeast(0))
                 }
             },
