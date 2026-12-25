@@ -43,16 +43,15 @@ internal object DocumentTimelineAxisEdits {
     /**
      * Coordinates in effect on [node] just before build [buildIndex]: the `wght` implied by the
      * weight (the role's default included), then the theme role's axes, then the node's own axes
-     * with every earlier patch applied.
+     * with every earlier patch applied. A node with its own weight does not inherit the role's `wght`.
      */
     fun axesBefore(doc: DeckDocument, themeName: String?, node: NodeSpec, buildIndex: Int): Map<String, Double> {
         val resolved = if (buildIndex in node.builds.indices) JsonMergePatch.resolveNodeBeforeBuild(node, buildIndex) else node
         val text = resolved.text ?: return emptyMap()
         val role = roleStyle(doc, themeName, text.style)
         return buildMap {
-            (text.weight ?: role?.weight ?: DeckThemes.defaultRoleWeight(text.style))?.let { put("wght", it.toDouble()) }
-            putAll(role?.axes.orEmpty())
-            putAll(text.axes)
+            (text.weight ?: role?.weight ?: DeckThemes.defaultRoleWeight(text.style))?.let { put(FontAxes.WEIGHT, it.toDouble()) }
+            putAll(FontAxes.merge(role?.axes.orEmpty(), text.axes, text.weight))
         }
     }
 

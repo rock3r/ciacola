@@ -145,4 +145,15 @@ class DocumentTimelineAxisEditsTest {
         assertEquals("From 100 to 900, default 400", axisSliderTooltip(null, "100", "900", "400"))
         assertEquals("How bold the letters are. From 100 to 900, default 400", axisSliderTooltip("How bold the letters are", "100", "900", "400"))
     }
+
+    @Test
+    fun `a node with its own weight starts from it and not from the role's weight axis`() {
+        val d = doc(listOf(Build.Change(beat = 1, set = buildJsonObject { put("opacity", 0.5) }))).let { base ->
+            val role = TextStyleOverride(font = "Roboto", axes = mapOf("wght" to 300.0))
+            base.copy(themes = mapOf("dark" to DeckThemeSpec(typography = mapOf("title" to role))))
+        }
+        assertEquals(mapOf("wght" to 300.0, "wdth" to 100.0), DocumentTimelineAxisEdits.axesBefore(d, "dark", node(d), buildIndex = 0))
+        val bold = node(d).let { it.copy(text = it.text!!.copy(weight = 700)) }
+        assertEquals(mapOf("wght" to 700.0, "wdth" to 100.0), DocumentTimelineAxisEdits.axesBefore(d, "dark", bold, buildIndex = 0))
+    }
 }

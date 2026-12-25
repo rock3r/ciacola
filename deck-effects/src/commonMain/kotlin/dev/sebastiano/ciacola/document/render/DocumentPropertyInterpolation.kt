@@ -18,7 +18,6 @@ import dev.sebastiano.ciacola.document.MarkStyles
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.PaddingSpec
-import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.ScaleValue
 import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.document.StrokeSpec
@@ -676,18 +675,14 @@ internal fun restPayloadAlongMove(
     val durMs = (moveTrack?.durationMs ?: clock.effMs.toInt()).coerceAtLeast(1)
     val elapsedMs = (clock.t - (moveTrack?.startMs ?: 0).toFloat()).coerceIn(0f, durMs.toFloat())
     val progress = CurveEvaluator.evaluateFraction(curve, elapsedMs / durMs).toDouble()
-    // A block `wght` would also replace the weight of a run that sets its own, so with such a run the
-    // tag is never filled in, and it switches at the midpoint.
-    val runsHaveWeights = (to.value as? RichTextValue.Runs)?.runs.orEmpty().any { it.weight != null && "wght" !in it.axes }
-    fun implicit(side: TextPayload, tag: String): Double? =
-        if (tag == "wght" && runsHaveWeights) null else colorResolver?.implicitAxisCoordinate(side, tag)
+    // A filled-in `wght` moves only the text that follows the block: a run with a weight keeps its own.
     return to.copy(
         axes = interpolateAxes(
             a = from.axes,
             b = to.axes,
             progress = progress,
-            implicitA = { tag -> implicit(from, tag) },
-            implicitB = { tag -> implicit(to, tag) },
+            implicitA = { tag -> colorResolver?.implicitAxisCoordinate(from, tag) },
+            implicitB = { tag -> colorResolver?.implicitAxisCoordinate(to, tag) },
         ),
     )
 }
