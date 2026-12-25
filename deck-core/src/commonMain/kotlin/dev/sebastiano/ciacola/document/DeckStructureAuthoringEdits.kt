@@ -137,7 +137,8 @@ internal object DeckStructureAuthoringEdits {
             } else {
                 n.builds
             }
-            val cleaned = n.copy(builds = cleanedBuilds.map { it.withoutChildDelays(removed) })
+            val unlinkedNode = n.copy(builds = cleanedBuilds.map { it.withoutChildDelays(removed) })
+            val cleaned = if (removeReferences) unlinkedNode.withoutParticleLinksTo { it in removed } else unlinkedNode
             cleaned.withChildren(filterTree(cleaned.children))
         }
         val nodes = filterTree(slide.nodes)
@@ -720,7 +721,7 @@ internal object DeckStructureAuthoringEdits {
             connector = cleanedConn,
             mark = cleanedMark,
             particles = node.particles?.remapNodeIds(idMap),
-        ).withChildren(cleanedChildren)
+        ).withoutParticleLinksTo { it !in validExternalIds }.withChildren(cleanedChildren)
     }
 
     private fun snapToHalf(value: Double): Double = kotlin.math.round(value * 2.0) / 2.0

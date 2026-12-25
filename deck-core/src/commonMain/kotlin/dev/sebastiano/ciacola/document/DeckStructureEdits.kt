@@ -415,7 +415,8 @@ object DeckStructureEdits {
      * Deletes node [nodeId] from slide [slideId]. When [removeReferences] is `true`,
      * removes connectors referencing [nodeId], unwraps/removes referencing loupes, and clears
      * `after` pointers to [nodeId] in the same edit. A connector or a mark that only a change build
-     * moves to [nodeId] stays, and keeps the end or the text it had before that build.
+     * moves to [nodeId] stays, and keeps the end or the text it had before that build. Particles stay
+     * too, without the fields and bodies made from [nodeId] and what depends on those.
      */
     fun deleteNode(
         document: DeckDocument,
