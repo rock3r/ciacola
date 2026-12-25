@@ -2,10 +2,16 @@ package dev.sebastiano.ciacola.document.render
 
 import androidx.compose.ui.geometry.Rect
 import dev.sebastiano.ciacola.document.Affine2D
+import dev.sebastiano.ciacola.document.ContainerPayload
 import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.MatchedPair
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.PaddingSpec
+import dev.sebastiano.ciacola.document.ShapeGeometry
+import dev.sebastiano.ciacola.document.effectiveStroke
+import dev.sebastiano.ciacola.document.explicitPosition
+import dev.sebastiano.ciacola.document.layoutFrameHeight
 import kotlin.math.abs
 
 /** The role of one entry in the Magic Move Root Transition Overlay. */
@@ -66,15 +72,7 @@ internal fun overlayRootStageBounds(node: NodeSpec): Rect? {
  */
 internal fun overlayAffineStageBounds(node: NodeSpec, affine: Affine2D, isDocumentDetermined: Boolean): Rect? {
     if (!isDocumentDetermined || !overlayPaintStaysInFrame(node)) return null
-    val w = node.frame?.w ?: return null
-    val h = node.frame?.h ?: return null
-    val corners = listOf(affine.mapPoint(0.0, 0.0), affine.mapPoint(w, 0.0), affine.mapPoint(0.0, h), affine.mapPoint(w, h))
-    return Rect(
-        corners.minOf { it.x }.toFloat(),
-        corners.minOf { it.y }.toFloat(),
-        corners.maxOf { it.x }.toFloat(),
-        corners.maxOf { it.y }.toFloat(),
-    )
+    return nominalStageBounds(node, affine)
 }
 
 /**
@@ -136,6 +134,191 @@ internal fun <E> lowerExitsBelowOverlappingEntrances(
         out.add(target, exit)
     }
     return out
+}
+
+/**
+ * Lowers each outgoing-only (exiting) container below the matched entries that were inside it
+ * ([holds]), so a fading container never covers its own child, which leaves it and travels on its own.
+ * The order between them comes from the destination, which can draw that child below other objects.
+ *
+ * The container stays where it is when it would have to pass a matched or exiting entry that it
+ * covered on the source slide ([covers]): that would change the first frame of the transition. For the
+ * same reason it stays above a child that its other content covered there ([drawsOver]).
+ */
+internal fun <E> lowerExitsBelowOwnMatches(
+    entries: List<E>,
+    roleOf: (E) -> OverlayLayerRole,
+    holds: (exit: E, match: E) -> Boolean,
+    drawsOver: (exit: E, match: E) -> Boolean,
+    covers: (exit: E, other: E) -> Boolean,
+): List<E> {
+    val out = entries.toMutableList()
+    for (exit in entries) {
+        if (roleOf(exit) != OverlayLayerRole.Exiting) continue
+        val idx = out.indexOf(exit)
+        val own = (0 until idx).filter { roleOf(out[it]) == OverlayLayerRole.Matched && holds(exit, out[it]) }
+        val target = own.takeLastWhile { !drawsOver(exit, out[it]) }.firstOrNull() ?: continue
+        val passed = out.subList(target, idx).filter { roleOf(it) != OverlayLayerRole.Entering && !holds(exit, it) }
+        if (passed.any { covers(exit, it) }) continue
+        out.removeAt(idx)
+        out.add(target, exit)
+    }
+    return out
+}
+
+/** The box around the frame of [node] under [affine], grown by [reach] on each side; `null` without a size. */
+private fun nominalStageBounds(node: NodeSpec, affine: Affine2D, reach: Double = 0.0): Rect? {
+    val right = (node.frame?.w ?: return null) + reach
+    val bottom = (node.frame?.h ?: return null) + reach
+    val corners = listOf(
+        affine.mapPoint(-reach, -reach), affine.mapPoint(right, -reach), affine.mapPoint(-reach, bottom), affine.mapPoint(right, bottom),
+    )
+    return Rect(
+        corners.minOf { it.x }.toFloat(),
+        corners.minOf { it.y }.toFloat(),
+        corners.maxOf { it.x }.toFloat(),
+        corners.maxOf { it.y }.toFloat(),
+    )
+}
+
+/**
+ * A box that holds what [node] paints under [affine], also outside its frame, or `null` when that is
+ * unknown. Text taller than its frame, or too long for the container it is in, is not counted.
+ */
+internal fun paintStageBounds(node: NodeSpec, affine: Affine2D): Rect? {
+    if (node.layoutFrameHeight == null) return null
+    return paintReach(node)?.let { nominalStageBounds(node, affine, it) }
+}
+
+/**
+ * What the group [root] still draws over the travelling node [nodeId] that was inside it: the content
+ * that comes after that node, without the nodes that travel too ([travels]) and the ones that
+ * [isPresent] leaves out. A container without a surface stands for its children. The children of a row
+ * or column lie next to each other, so they count only when one of the two is moved, turned or scaled.
+ */
+internal fun contentDrawnAfter(
+    root: NodeSpec,
+    nodeId: String,
+    travels: (NodeSpec) -> Boolean,
+    isPresent: (NodeSpec) -> Boolean,
+): List<NodeSpec> {
+    fun holdsNode(node: NodeSpec): Boolean = node.id == nodeId || node.children.any(::holdsNode)
+    fun isDisplaced(node: NodeSpec) = node.offset != null || node.rotation != 0.0 || node.scale != null
+    fun drawn(node: NodeSpec): List<NodeSpec> = when {
+        travels(node) || !isPresent(node) -> emptyList()
+        node.children.isEmpty() || node.repeat != null || (node.stack ?: node.row ?: node.column)?.surface != null -> listOf(node)
+        else -> node.children.flatMap(::drawn)
+    }
+    val index = root.children.indexOfFirst(::holdsNode)
+    if (index < 0) return emptyList()
+    val branch = root.children[index]
+    val later = root.children.drop(index + 1).filter { root.stack != null || isDisplaced(branch) || isDisplaced(it) }
+    return contentDrawnAfter(branch, nodeId, travels, isPresent) + later.flatMap(::drawn)
+}
+
+/**
+ * As [paintStageBounds], for two nodes in the same group. A text counts as the area that its lines can
+ * take: without a stored size that area has no end on the right or at the bottom.
+ */
+internal fun contentStageBounds(node: NodeSpec, affine: Affine2D): Rect? {
+    val text = node.text ?: return paintStageBounds(node, affine)
+    if (node.repeat != null) return null
+    val frame = (node.frame ?: return null).let { it.copy(w = it.w ?: UNKNOWN_TEXT_SIZE, h = node.layoutFrameHeight ?: UNKNOWN_TEXT_SIZE) }
+    return nominalStageBounds(node.copy(frame = frame), affine, text.surface?.stroke?.width ?: 0.0)
+}
+
+/**
+ * How far [node] can paint outside its own box, in slide units, or `null` when that is unknown. A
+ * container is unknown when one of its children is.
+ */
+private fun paintReach(node: NodeSpec): Double? {
+    if (node.repeat != null) return null
+    if (overlayPaintStaysInFrame(node)) return 0.0
+    val shape = node.shape
+    val text = node.text
+    val container = node.stack ?: node.row ?: node.column
+    return when {
+        // The renderer clips an image to its box.
+        node.image != null -> 0.0
+        // The stroke is centred on the edge. Its whole width leaves room for joins and caps.
+        shape != null -> (shape.effectiveStroke?.width ?: 0.0).takeIf { shape.geometry !is ShapeGeometry.Path && shape.heads == null }
+        // Letters can hang over their line. Without a size of its own, the text is not larger than its area.
+        text != null -> (text.size ?: node.layoutFrameHeight)?.let { it + (text.surface?.stroke?.width ?: 0.0) }
+        container != null -> {
+            if (container.surface?.fill is Fill.Image) return null
+            val pad = combinePadding(container.padding, container.surface?.padding)
+            var reach = container.surface?.stroke?.width ?: 0.0
+            for (child in node.children) reach = maxOf(reach, childReach(child, node, pad) ?: return null)
+            reach
+        }
+        else -> null
+    }
+}
+
+/**
+ * How far a [child] paints outside the box of its [container], which has [pad] inside its edges;
+ * `null` when that is unknown, or when the child turns or scales.
+ */
+private fun childReach(child: NodeSpec, container: NodeSpec, pad: PaddingSpec): Double? {
+    if (child.rotation != 0.0 || child.scale != null) return null
+    val reach = paintReach(child) ?: return null
+    val place = child.frame.explicitPosition.takeIf { container.stack != null }
+    val horizontal = reachAlong(
+        reach, place?.x, child.offset?.x ?: 0.0, child.frame?.w, container.frame?.w, pad.left, pad.right,
+        inLine = container.row?.let { row -> lineLength(row, container.frame?.w?.minus(pad.left + pad.right)) { it.frame?.w } },
+    ) ?: return null
+    val vertical = reachAlong(
+        reach, place?.y, child.offset?.y ?: 0.0, child.layoutFrameHeight, container.layoutFrameHeight, pad.top, pad.bottom,
+        inLine = container.column?.let { column -> lineLength(column, container.layoutFrameHeight?.minus(pad.top + pad.bottom)) { it.layoutFrameHeight } },
+    ) ?: return null
+    return maxOf(0.0, horizontal, vertical)
+}
+
+/**
+ * The most that the children of a row or column can take along it, or `null` when no child has a stored
+ * size: then they all fit in the [room] of the container. A child without a stored size can take all the
+ * room that is left, and a child with one gets its size also when there is no room for it any more.
+ */
+private fun lineLength(container: ContainerPayload, room: Double?, sizeOf: (NodeSpec) -> Double?): Double? {
+    if (container.children.all { sizeOf(it) == null }) return null
+    // Children with a weight share what the other ones leave.
+    val (weighted, first) = container.children.partition { (it.weight ?: 0.0) > 0.0 }
+    var length = 0.0
+    for ((index, child) in (first + weighted).withIndex()) {
+        if (index > 0) length += container.gap ?: 0.0
+        val size = sizeOf(child)
+        if (size == null || index >= first.size) length = maxOf(length, room ?: 0.0)
+        length += size ?: 0.0
+    }
+    return length
+}
+
+/**
+ * [childReach] along one axis, for a child that paints [reach] outside its own box. A child with a
+ * stored [size] always gets that size, so it can be larger than the [outer] size of its container.
+ * One without it is not larger than the room it gets. [inLine] is the [lineLength] of all children when
+ * the container puts them one after another along this axis.
+ */
+private fun reachAlong(
+    reach: Double,
+    place: Double?,
+    offset: Double,
+    size: Double?,
+    outer: Double?,
+    padBefore: Double,
+    padAfter: Double,
+    inLine: Double?,
+): Double? {
+    if (place != null) {
+        if (outer == null) return null
+        val start = padBefore + place + offset
+        val end = if (size != null) start + size else maxOf(start, outer - padAfter + offset)
+        return maxOf(reach - start, end + reach - outer)
+    }
+    val needed = inLine ?: size ?: return reach + abs(offset)
+    if (outer == null) return null
+    // The alignment decides on which side the rest sticks out, so it counts on both.
+    return reach + abs(offset) + maxOf(0.0, needed - (outer - padBefore - padAfter))
 }
 
 /**
@@ -278,3 +461,6 @@ internal fun MatchedPair.sweptStageBounds(): Rect? {
 }
 
 private const val SWEEP_EPSILON = 1e-6
+
+/** Larger than any stage, in slide units. */
+private const val UNKNOWN_TEXT_SIZE = 100_000.0

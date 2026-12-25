@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
@@ -21,6 +22,7 @@ import dev.sebastiano.ciacola.document.CurveEvaluator
 import dev.sebastiano.ciacola.document.DeckClock
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckThemeSpec
+import dev.sebastiano.ciacola.document.DocumentTransformResult
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.MatchedPair
 import dev.sebastiano.ciacola.document.NodeKind
@@ -42,6 +44,30 @@ private sealed interface RootOverlayEntry {
     data class Matched(val pair: MatchedPair) : RootOverlayEntry
     data class Exiting(val rawNode: NodeSpec, val node: NodeSpec) : RootOverlayEntry
     data class Entering(val rawNode: NodeSpec, val node: NodeSpec) : RootOverlayEntry
+}
+
+/** Where this entry paints at [beat] of the [source] slide, or `null` when the document does not tell. */
+private fun RootOverlayEntry.sourcePaintBox(source: SlideSpec, beat: Int): Rect? = when (this) {
+    is RootOverlayEntry.Matched -> paintStageBounds(pair.fromNode, pair.fromAffine).takeIf { pair.isDocumentDetermined }
+    is RootOverlayEntry.Exiting ->
+        (CrossSlideGeometry.computeDocumentTransform(source, node.id, beat) as? DocumentTransformResult.Determined)
+            ?.let { paintStageBounds(node, it.affine) }
+    is RootOverlayEntry.Entering -> null
+}
+
+/** Whether content of this leaving group, other than the nodes in [travellingIds], covers the travelling node of [pair] at [beat] of the [source] slide. */
+private fun RootOverlayEntry.Exiting.drawsOver(pair: MatchedPair, travellingIds: Set<String>, source: SlideSpec, beat: Int): Boolean {
+    val travelling = contentStageBounds(pair.fromNode, pair.fromAffine).takeIf { pair.isDocumentDetermined }
+    val drawnAfter = contentDrawnAfter(
+        root = node,
+        nodeId = pair.fromNodeId,
+        travels = { it.id in travellingIds },
+        isPresent = { JsonMergePatch.isNodePresentAtBeat(it, beat) },
+    )
+    return drawnAfter.any { other ->
+        val place = CrossSlideGeometry.computeDocumentTransform(source, other.id, beat) as? DocumentTransformResult.Determined
+        overlayBoundsOverlap(travelling, place?.let { contentStageBounds(JsonMergePatch.resolveNodeAtBeat(other, beat), it.affine) })
+    }
 }
 
 private class RootOverlaySkeleton(
@@ -330,7 +356,23 @@ internal fun DocumentMagicMoveOverlayLayer(
                         // Named unmatched effects (zoom, moveIn, ...) can carry a node outside its frame.
                         // Fading outgoing nodes draw below the incoming nodes they overlap.
                         val layered = lowerExitsBelowOverlappingEntrances(
-                            entries = entries,
+                            // A leaving container draws below its own children that travel.
+                            entries = lowerExitsBelowOwnMatches(
+                                entries = entries,
+                                roleOf = ::overlayRoleOf,
+                                holds = { exit, match ->
+                                    exit is RootOverlayEntry.Exiting && match is RootOverlayEntry.Matched &&
+                                        containsNodeId(exit.node, match.pair.fromNodeId)
+                                },
+                                drawsOver = { exit, match ->
+                                    exit is RootOverlayEntry.Exiting && match is RootOverlayEntry.Matched &&
+                                        exit.drawsOver(match.pair, toIdByFromId.keys, fromSlide, fromLastBeat)
+                                },
+                                covers = { exit, other ->
+                                    // An unknown box counts as covered.
+                                    overlayBoundsOverlap(exit.sourcePaintBox(fromSlide, fromLastBeat), other.sourcePaintBox(fromSlide, fromLastBeat))
+                                },
+                            ),
                             roleOf = ::overlayRoleOf,
                             boundsOf = {
                                 when (it) {
