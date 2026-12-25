@@ -7,9 +7,13 @@ import androidx.compose.runtime.Immutable
  * typography roles, text nodes, and inline text runs.
  *
  * Coordinates resolve per tag: theme typography role, then text node, then text run. A later
- * level replaces an earlier level's value for the same tag and keeps every other tag.
+ * level replaces an earlier level's value for the same tag and keeps every other tag. A level that
+ * sets a weight but no `wght` is drawn at that weight, so it does not inherit `wght` (see [merge]).
  */
 object FontAxes {
+
+    /** The tag of the weight axis, the one axis that a `weight` also sets. */
+    const val WEIGHT: String = "wght"
 
     /**
      * `true` iff [tag] is a well-formed OpenType axis tag: exactly four printable ASCII characters
@@ -30,11 +34,18 @@ object FontAxes {
         return true
     }
 
-    /** Merges [override] over [base] per tag. */
-    fun merge(base: Map<String, Double>, override: Map<String, Double>): Map<String, Double> = when {
-        override.isEmpty() -> base
-        base.isEmpty() -> override
-        else -> base + override
+    /**
+     * The coordinates in effect at a level (a text node or a text run): the level's [own] ones over the
+     * [inherited] ones, per tag. [ownWeight] is the `weight` that the level itself sets, or `null`. With
+     * one, the level does not inherit [WEIGHT], so its weight decides unless [own] sets [WEIGHT] too.
+     */
+    fun merge(inherited: Map<String, Double>, own: Map<String, Double>, ownWeight: Int?): Map<String, Double> {
+        val base = if (ownWeight != null && WEIGHT in inherited) inherited - WEIGHT else inherited
+        return when {
+            own.isEmpty() -> base
+            base.isEmpty() -> own
+            else -> base + own
+        }
     }
 
     /**

@@ -265,14 +265,15 @@ class DeckFontResolver(
     /**
      * Returns a family that renders [family]'s faces with static [axes] coordinates applied on
      * top of each face's `wght` instance. Tags a face does not declare are ignored and values are
-     * clamped to the face's `fvar` range. Returns [family] itself when no coordinate applies.
+     * clamped to the face's `fvar` range. [axes] replace the coordinates of a [family] that is already
+     * axis-derived, so without an applicable coordinate this returns the family it was derived from.
      *
      * Derived families are memoized (bounded LRU) so equal requests share one [FontFamily]
      * instance and Compose's font cache, and [findResolvedFamily] recognizes them.
      */
     fun withAxes(family: ResolvedFontFamily, axes: Map<String, Double>): ResolvedFontFamily {
-        if (axes.isEmpty()) return family
         val base = baseFamilyOf(family)
+        if (axes.isEmpty()) return base
         val requestKey = axes.entries.sortedBy { it.key }.joinToString(",") { "${it.key}=${it.value}" }
         val key = AxisFamilyKey(base.familyName, requestKey)
         synchronized(axisFamilyLock) {
@@ -291,10 +292,10 @@ class DeckFontResolver(
 
     /**
      * Rebinds [style] to the axis-derived variant of the resolver-managed family it already uses.
-     * Returns [style] unchanged when [axes] is empty or its family is not managed by this resolver.
+     * [axes] replace the coordinates that the family already has, so empty [axes] take them away.
+     * Returns [style] unchanged when its family is not managed by this resolver.
      */
     fun applyAxes(style: TextStyle, axes: Map<String, Double>): TextStyle {
-        if (axes.isEmpty()) return style
         val resolved = findResolvedFamily(style.fontFamily) ?: return style
         val derived = withAxes(resolved, axes)
         val weight = axisWeight(derived) ?: style.fontWeight
@@ -307,7 +308,6 @@ class DeckFontResolver(
 
     /** Span-level counterpart of [applyAxes]. */
     fun applyAxes(style: SpanStyle, axes: Map<String, Double>): SpanStyle {
-        if (axes.isEmpty()) return style
         val resolved = findResolvedFamily(style.fontFamily) ?: return style
         val derived = withAxes(resolved, axes)
         val weight = axisWeight(derived) ?: style.fontWeight

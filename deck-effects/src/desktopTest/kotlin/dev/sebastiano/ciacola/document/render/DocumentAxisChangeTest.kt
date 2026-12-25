@@ -17,8 +17,10 @@ import dev.sebastiano.ciacola.document.SegmentPlanner
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TextRun
+import dev.sebastiano.ciacola.document.TextStyleOverride
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
+import dev.sebastiano.ciacola.theme.DeckThemes
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -204,10 +206,20 @@ class DocumentAxisChangeTest {
     }
 
     @Test
-    fun `a magic move keeps the weight of a bold word until the block sets its axis`() {
+    fun `a magic move animates the block's axis also when a word has its own weight`() {
         val runs = RichTextValue.Runs(listOf(TextRun(text = "Very "), TextRun(text = "variable", weight = 700)))
-        assertEquals(emptyMap<String, Double>(), axesInMagicMove(runs, t = 100f))
-        assertEquals(mapOf("wght" to 800.0), axesInMagicMove(runs, t = 300f))
+        assertEquals(mapOf("wght" to 500.0), axesInMagicMove(runs, t = 100f))
+        assertEquals(mapOf("wght" to 700.0), axesInMagicMove(runs, t = 300f))
+    }
+
+    @Test
+    fun `text with its own weight starts from it and not from the role's weight axis`() {
+        val themeSpec = DeckThemeSpec(typography = mapOf("body" to TextStyleOverride(axes = mapOf("wght" to 300.0, "wdth" to 90.0))))
+        val resolver = DocumentColorResolver(themeSpec = themeSpec, baseTheme = DeckThemes.stageDark())
+        val text = TextPayload(value = RichTextValue.Plain("Variable"), style = "body")
+        assertEquals(300.0, resolver.implicitAxisCoordinate(text, "wght"))
+        assertEquals(700.0, resolver.implicitAxisCoordinate(text.copy(weight = 700), "wght"))
+        assertEquals(90.0, resolver.implicitAxisCoordinate(text.copy(weight = 700), "wdth"))
     }
 
     /** The axes [value] is drawn with at [t] of a 400 ms Magic Move from no axes (weight 400) to `wght` 800. */

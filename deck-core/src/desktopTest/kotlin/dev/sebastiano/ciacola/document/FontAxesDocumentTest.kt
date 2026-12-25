@@ -173,4 +173,19 @@ class FontAxesDocumentTest {
         assertTrue(DeckFontAxisLint.validate(noFonts, null).all { it.code == DeckFontAxisLint.CODE_AXES_IGNORED })
         assertTrue(DeckFontAxisLint.declaresAxes(noFonts))
     }
+
+    @Test
+    fun `lint does not check a wght that a level with its own weight leaves out`() {
+        fun outOfRange(runWeight: Int?): Int {
+            val doc = axesDocument(nodeAxes = mapOf("wght" to 900.0)).let { d ->
+                val node = d.slides.single().nodes.single()
+                val run = TextRun(text = "word", weight = runWeight, axes = mapOf("wdth" to 100.0))
+                val text = node.text!!.copy(value = RichTextValue.Runs(listOf(run)))
+                d.copy(themes = emptyMap(), slides = listOf(d.slides.single().copy(nodes = listOf(node.copy(text = text)))))
+            }
+            return DeckFontAxisLint.validate(doc, resolverFor(doc)).count { it.code == DeckFontAxisLint.CODE_AXIS_OUT_OF_RANGE }
+        }
+        assertEquals(2, outOfRange(runWeight = null), "the node and the run that inherits its wght")
+        assertEquals(1, outOfRange(runWeight = 700), "only the node")
+    }
 }

@@ -138,14 +138,14 @@ object DeckFontAxisLint {
                     val nodeItalic = text.italic ?: role?.italic ?: false
                     // Check the coordinates the renderer actually applies: inherited axes count
                     // whenever a level switches to a different font than the one they were set for.
-                    val nodeAxes = FontAxes.merge(role?.axes.orEmpty(), text.axes)
+                    val nodeAxes = FontAxes.merge(role?.axes.orEmpty(), text.axes, text.weight)
                     val nodeSwitchesFont = text.font != null && text.font != role?.font
                     if (text.axes.isNotEmpty() || (nodeSwitchesFont && nodeAxes.isNotEmpty())) {
                         checkAxes(resolver, nodeFamily, nodeAxes, nodeItalic, addr, "Text node '${node.id}'", ::add)
                     }
                     val runs = (text.value as? RichTextValue.Runs)?.runs.orEmpty()
                     for (run in runs) {
-                        val runAxes = FontAxes.merge(nodeAxes, run.axes)
+                        val runAxes = FontAxes.merge(nodeAxes, run.axes, run.weight)
                         val runSwitchesFont = run.font != null && run.font != nodeFamily
                         if (run.axes.isEmpty() && !(runSwitchesFont && runAxes.isNotEmpty())) continue
                         checkAxes(

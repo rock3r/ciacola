@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.document
 
+import dev.sebastiano.ciacola.core.fonts.FontAxes
 import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -69,8 +70,9 @@ data class TextRoleBase(
  * payload field and removes the same attribute from the runs. Underline and strike have no payload
  * field, so a whole-block underline or strike sets every run.
  *
- * A `wght` font axis coordinate wins over a weight when text is drawn, so bold reads and writes that
- * coordinate too wherever the block or its role sets one.
+ * The weight that text is drawn at comes from the closest level that sets one: the run, then the
+ * block, then the role. At one level a `wght` font axis coordinate wins over a weight. So bold reads
+ * both, and it writes a weight and removes the `wght` of the level that it edits.
  *
  * Format edits never change the plain text, so marks and manual fragment delays keep their offsets.
  */
@@ -81,8 +83,6 @@ object RichTextFormatEdits {
 
     /** A weight at or above this reads as bold, as in common font naming (SemiBold and heavier). */
     const val BOLD_THRESHOLD: Int = 600
-
-    private const val WEIGHT_AXIS = "wght"
 
     /**
      * Whether every character in `[start, end)` has [toggle]. An empty range asks about the
@@ -171,12 +171,12 @@ object RichTextFormatEdits {
         val length = payload.value.plainText.length
         val updated = when (format) {
             is TextFormat.Bold -> {
-                val inherited = role.axisWeight?.roundToInt() ?: role.weight
+                val inherited = roleWeight(role)
                 val target = boldTarget(format.on, inherited)
                 payload.copy(
                     weight = target.takeIf { it != inherited },
-                    axes = axesAtWeight(payload.axes, target, role.axisWeight),
-                    value = stripRuns(payload.value) { it.copy(weight = null, axes = it.axes - WEIGHT_AXIS) },
+                    axes = payload.axes - FontAxes.WEIGHT,
+                    value = stripRuns(payload.value) { it.copy(weight = null, axes = it.axes - FontAxes.WEIGHT) },
                 )
             }
             is TextFormat.Italic ->
@@ -346,10 +346,9 @@ object RichTextFormatEdits {
 
     private fun set(payload: TextPayload, run: TextRun, format: TextFormat, role: TextRoleBase): TextRun = when (format) {
         is TextFormat.Bold -> {
-            val blockAxis = blockAxisWeight(payload, role)
-            val inherited = blockAxis?.roundToInt() ?: blockWeight(payload, role)
+            val inherited = blockWeight(payload, role)
             val target = boldTarget(format.on, inherited)
-            run.copy(weight = target.takeIf { it != inherited }, axes = axesAtWeight(run.axes, target, blockAxis))
+            run.copy(weight = target.takeIf { it != inherited }, axes = run.axes - FontAxes.WEIGHT)
         }
         is TextFormat.Italic -> run.copy(italic = format.on)
         is TextFormat.Underline -> run.copy(underline = format.on)
@@ -368,36 +367,36 @@ object RichTextFormatEdits {
         else -> REGULAR_WEIGHT
     }
 
-    private fun blockWeight(payload: TextPayload, role: TextRoleBase): Int = payload.weight ?: role.weight
+    /** The weight a level is drawn at: its own `wght` axis, then its own weight, then the [inherited] weight. */
+    private fun drawnWeight(axes: Map<String, Double>, weight: Int?, inherited: Int): Int =
+        axes[FontAxes.WEIGHT]?.roundToInt() ?: weight ?: inherited
 
-    /** The `wght` axis coordinate the block's text is drawn at, or `null` when its weight decides. */
-    private fun blockAxisWeight(payload: TextPayload, role: TextRoleBase): Double? = payload.axes[WEIGHT_AXIS] ?: role.axisWeight
+    private fun roleWeight(role: TextRoleBase): Int = role.axisWeight?.roundToInt() ?: role.weight
 
-    /** [axes] drawn at [weight]: only an [inherited] coordinate of another weight needs one of its own to replace it. */
-    private fun axesAtWeight(axes: Map<String, Double>, weight: Int, inherited: Double?): Map<String, Double> =
-        if (inherited == null || inherited.roundToInt() == weight) axes - WEIGHT_AXIS else axes + (WEIGHT_AXIS to weight.toDouble())
+    private fun blockWeight(payload: TextPayload, role: TextRoleBase): Int = drawnWeight(payload.axes, payload.weight, roleWeight(role))
+
+    private fun runWeight(payload: TextPayload, run: TextRun, role: TextRoleBase): Int =
+        drawnWeight(run.axes, run.weight, blockWeight(payload, role))
 
     private fun blockItalic(payload: TextPayload, role: TextRoleBase): Boolean = payload.italic ?: role.italic
 
     private fun blockHas(payload: TextPayload, toggle: TextFormatToggle, role: TextRoleBase): Boolean = when (toggle) {
-        TextFormatToggle.Bold -> (blockAxisWeight(payload, role)?.roundToInt() ?: blockWeight(payload, role)) >= BOLD_THRESHOLD
+        TextFormatToggle.Bold -> blockWeight(payload, role) >= BOLD_THRESHOLD
         TextFormatToggle.Italic -> blockItalic(payload, role)
         TextFormatToggle.Underline, TextFormatToggle.Strike -> false
     }
 
     private fun runHas(payload: TextPayload, run: TextRun, toggle: TextFormatToggle, role: TextRoleBase): Boolean = when (toggle) {
-        TextFormatToggle.Bold -> {
-            val axis = run.axes[WEIGHT_AXIS] ?: blockAxisWeight(payload, role)
-            (axis?.roundToInt() ?: run.weight ?: blockWeight(payload, role)) >= BOLD_THRESHOLD
-        }
+        TextFormatToggle.Bold -> runWeight(payload, run, role) >= BOLD_THRESHOLD
         TextFormatToggle.Italic -> run.italic ?: blockItalic(payload, role)
         TextFormatToggle.Underline -> run.underline == true
         TextFormatToggle.Strike -> run.strike == true
     }
 
     /**
-     * Drops run values that equal the block's own (they inherit), drops empty runs, merges equal
-     * neighbours, and turns a single run with no attributes back into plain text.
+     * Drops run values that equal the block's (they inherit; the weight is the one that the block is
+     * drawn at), drops empty runs, merges equal neighbours, and turns a single run with no attributes
+     * back into plain text.
      */
     private fun normalize(payload: TextPayload, runs: List<TextRun>, role: TextRoleBase): RichTextValue {
         val weight = blockWeight(payload, role)

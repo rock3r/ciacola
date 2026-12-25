@@ -34,6 +34,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
+import dev.sebastiano.ciacola.core.fonts.FontAxes
 import dev.sebastiano.ciacola.document.ColorLiterals
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.EmphasisPresetDeclarations
@@ -188,14 +189,15 @@ data class DocumentColorResolver(
 ) {
     /**
      * The coordinate [text] renders axis [tag] at when its own `axes` leave the tag out, as the
-     * text renderer resolves it: the theme role's axes, then `wght` from the weight in effect, then
-     * the font's default. `null` when none of these is known.
+     * text renderer resolves it: `wght` from the text's own weight, then the theme role's axes, then
+     * `wght` from the role's weight, then the font's default. `null` when none of these is known.
      */
     fun implicitAxisCoordinate(text: TextPayload, tag: String): Double? {
         val role = text.style?.let { themeSpec?.typography?.get(it) }
+        if (tag == FontAxes.WEIGHT) text.weight?.let { return it.toDouble() }
         role?.axes?.get(tag)?.let { return it }
-        if (tag == "wght") {
-            val weight = text.weight ?: role?.weight ?: baseTheme.typography.roleStyle(text.style).fontWeight?.weight
+        if (tag == FontAxes.WEIGHT) {
+            val weight = role?.weight ?: baseTheme.typography.roleStyle(text.style).fontWeight?.weight
             if (weight != null) return weight.toDouble()
         }
         val family = text.font ?: role?.font

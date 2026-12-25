@@ -750,7 +750,7 @@ internal fun resolveDocumentCodeTextStyle(
         fallback
     }
     val fontFamilyName = override?.font ?: roles["code"]?.font
-    val axes = FontAxes.merge(roles["code"]?.axes.orEmpty(), override?.axes.orEmpty())
+    val axes = FontAxes.merge(roles["code"]?.axes.orEmpty(), override?.axes.orEmpty(), override?.weight)
     return resolveDocumentFontStyle(fontResolverHandle, fontFamilyName, base, axes)
 }
 

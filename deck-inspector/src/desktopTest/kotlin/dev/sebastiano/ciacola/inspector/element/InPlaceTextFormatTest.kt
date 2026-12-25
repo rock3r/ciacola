@@ -252,7 +252,7 @@ class InPlaceTextFormatTest {
         keys { selectBack(3) }
         keys { primary(Key.B) }
         assertEquals(
-            RichTextValue.Runs(listOf(TextRun(text = "Init"), TextRun(text = "ial", weight = 700, axes = mapOf("wght" to 700.0)))),
+            RichTextValue.Runs(listOf(TextRun(text = "Init"), TextRun(text = "ial", weight = 700))),
             controller.headline().value,
         )
 

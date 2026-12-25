@@ -108,7 +108,7 @@ class FontAxesTest {
         assertEquals(ClampedAxis(tag = "wdth", requested = 200.0, applied = 125.0, min = 75.0, max = 125.0), clamped)
 
         assertEquals(AxisResolution.Empty, FontAxes.resolve(emptyMap(), available))
-        assertEquals(mapOf("wdth" to 80.0, "GRAD" to 1.0), FontAxes.merge(mapOf("wdth" to 100.0, "GRAD" to 1.0), mapOf("wdth" to 80.0)))
+        assertEquals(mapOf("wdth" to 80.0, "GRAD" to 1.0), FontAxes.merge(mapOf("wdth" to 100.0, "GRAD" to 1.0), mapOf("wdth" to 80.0), ownWeight = null))
         assertEquals("GRAD=1.0,wdth=80.0", FontAxes.cacheKey(mapOf("wdth" to 80f, "GRAD" to 1f)))
     }
 
@@ -251,5 +251,25 @@ class FontAxesTest {
         val static = assertNotNull(resolver.resolveAxes("Nanum Pen Script", mapOf("wdth" to 80.0)))
         assertEquals(setOf("wdth"), static.unsupported)
         assertTrue(static.applied.isEmpty())
+    }
+
+    @Test
+    fun `a level with its own weight inherits every axis but wght`() {
+        val inherited = mapOf("wght" to 300.0, "wdth" to 90.0)
+        assertEquals(inherited, FontAxes.merge(inherited, emptyMap(), ownWeight = null))
+        assertEquals(mapOf("wdth" to 90.0), FontAxes.merge(inherited, emptyMap(), ownWeight = 700))
+        assertEquals(mapOf("wdth" to 80.0), FontAxes.merge(inherited, mapOf("wdth" to 80.0), ownWeight = 700))
+        assertEquals(mapOf("wght" to 500.0, "wdth" to 90.0), FontAxes.merge(inherited, mapOf("wght" to 500.0), ownWeight = 700))
+        assertEquals(emptyMap<String, Double>(), FontAxes.merge(mapOf("wght" to 300.0), emptyMap(), ownWeight = 700))
+    }
+
+    @Test
+    fun `empty axes take the coordinates of an axis-derived family away`() {
+        val resolver = resolver(listOf(BundledFontCatalog.Fredoka))
+        val fredoka = assertNotNull(resolver.resolveFamily("Fredoka"))
+        val light = resolver.withAxes(fredoka, mapOf("wght" to 350.0))
+        assertSame(fredoka, resolver.withAxes(light, emptyMap()))
+        val rebound = resolver.applyAxes(SpanStyle(fontFamily = light.fontFamily, fontWeight = FontWeight(700)), emptyMap())
+        assertEquals(SpanStyle(fontFamily = fredoka.fontFamily, fontWeight = FontWeight(700)), rebound)
     }
 }

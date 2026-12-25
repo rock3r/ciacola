@@ -209,4 +209,16 @@ class FontAxisControlsTest {
         themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark", typography = mapOf("title" to title))),
         slides = listOf(SlideSpec(id = "s1")),
     )
+
+    @Test
+    fun `the Weight slider of bold text shows its weight and not the role's axis`() {
+        val role = TextStyleOverride(font = "Google Sans", axes = mapOf("wght" to 450.0, "GRAD" to 50.0))
+        val text = TextPayload(value = RichTextValue.Plain("Title"), style = "title")
+        assertEquals(mapOf("wght" to 450.0, "GRAD" to 50.0), textAxisValues(text, role))
+        assertEquals(mapOf("wght" to 700.0, "GRAD" to 50.0), textAxisValues(text.copy(weight = 700), role))
+        assertEquals(
+            mapOf("wght" to 500.0, "GRAD" to 50.0),
+            textAxisValues(text.copy(weight = 700, axes = mapOf("wght" to 500.0)), role),
+        )
+    }
 }

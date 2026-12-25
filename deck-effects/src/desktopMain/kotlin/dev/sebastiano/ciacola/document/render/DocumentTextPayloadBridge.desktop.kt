@@ -629,7 +629,7 @@ private class DeferredTextPayloadHolder {
         if (!state.axesInFlight || !AxisFlightText.enabled || fontResolver == null) return null
         if (payload.axes.isEmpty() || payload.value !is RichTextValue.Plain || payload.shrinksToFit) return null
         val themeAxes = payload.style?.let { themeTypography[it] }?.axes.orEmpty()
-        return AxisFlightV2(FontAxes.merge(themeAxes, payload.axes)) { getOrBuildStyledB(payload, liveMaxW) }
+        return AxisFlightV2(FontAxes.merge(themeAxes, payload.axes, payload.weight)) { getOrBuildStyledB(payload, liveMaxW) }
     }
 
     fun resolveGenericContent(): TextContent {
@@ -755,7 +755,7 @@ internal fun buildStyledTextV2(
         textAlign = payload.align?.let { parseTextAlign(it) } ?: textStyle.textAlign,
     )
 
-    val paragraphAxes = FontAxes.merge(themeOverride?.axes.orEmpty(), payload.axes)
+    val paragraphAxes = FontAxes.merge(themeOverride?.axes.orEmpty(), payload.axes, payload.weight)
     if (fontResolver != null) {
         textStyle = if (!resolvedFontName.isNullOrBlank()) {
             fontResolver.resolveTextStyle(
@@ -846,7 +846,7 @@ private fun buildAnnotatedText(
                 background = run.background?.let { colorResolver.resolve(it, Color.Unspecified) } ?: Color.Unspecified,
             )
             val runFontName = run.font ?: primaryFontName
-            val runAxes = FontAxes.merge(paragraphAxes, run.axes)
+            val runAxes = FontAxes.merge(paragraphAxes, run.axes, run.weight)
             if (fontResolver != null && !runFontName.isNullOrBlank()) {
                 span = fontResolver.resolveSpanStyle(
                     familyName = runFontName,
@@ -855,11 +855,12 @@ private fun buildAnnotatedText(
                     disableOptionalLigatures = disableLigatures,
                     axes = runAxes,
                 )
-            } else if (fontResolver != null && run.axes.isNotEmpty()) {
+            } else if (fontResolver != null && runAxes != paragraphAxes) {
                 // No explicit family: rebind the paragraph's resolver-managed family with the
                 // run's merged coordinates.
                 val withFamily = span.copy(fontFamily = baseStyle.fontFamily)
-                val rebound = fontResolver.applyAxes(withFamily, runAxes)
+                val clamped = fontResolver.clampStyleWeights(withFamily, baseStyle.fontStyle ?: FontStyle.Normal)
+                val rebound = fontResolver.applyAxes(clamped, runAxes)
                 if (rebound !== withFamily) span = rebound
             }
             val startIdx = length

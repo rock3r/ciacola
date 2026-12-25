@@ -5,7 +5,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** Bold on text whose weight a `wght` font axis decides, which wins over `weight` when text is drawn. */
+/** Bold on text whose role, block or run sets a `wght` font axis: the closest level that sets a weight decides. */
 class RichTextAxisBoldTest {
 
     private val light = TextPayload(value = RichTextValue.Plain("Hello world"), axes = mapOf("wght" to 300.0, "wdth" to 90.0))
@@ -14,7 +14,7 @@ class RichTextAxisBoldTest {
     fun `bold on a word replaces the block's weight axis on that word only`() {
         val bold = RichTextFormatEdits.applyToRange(light, 6, 11, TextFormat.Bold(true))
         assertEquals(
-            RichTextValue.Runs(listOf(TextRun(text = "Hello "), TextRun(text = "world", weight = 700, axes = mapOf("wght" to 700.0)))),
+            RichTextValue.Runs(listOf(TextRun(text = "Hello "), TextRun(text = "world", weight = 700))),
             bold.value,
         )
         assertEquals(light.axes, bold.axes)
@@ -42,7 +42,7 @@ class RichTextAxisBoldTest {
         val text = TextPayload(value = RichTextValue.Plain("Hello"), style = "title")
         assertFalse(RichTextFormatEdits.isApplied(text, 0, 5, TextFormatToggle.Bold, role))
         val bold = RichTextFormatEdits.applyToBlock(text, TextFormat.Bold(true), role)
-        assertEquals(text.copy(weight = 700, axes = mapOf("wght" to 700.0)), bold)
+        assertEquals(text.copy(weight = 700), bold)
         assertTrue(RichTextFormatEdits.isApplied(bold, 0, 5, TextFormatToggle.Bold, role))
         assertEquals(text, RichTextFormatEdits.applyToBlock(bold, TextFormat.Bold(false), role))
     }
@@ -56,5 +56,45 @@ class RichTextAxisBoldTest {
         val node = RichTextFormatEdits.formatBlockAt(doc, "s1", "t", beat = 1, format = TextFormat.Bold(true)).slides.single().nodes.single()
         assertEquals(light, JsonMergePatch.resolveNodeAtBeat(node, 0).text)
         assertEquals(light.copy(weight = 700, axes = mapOf("wdth" to 90.0)), JsonMergePatch.resolveNodeAtBeat(node, 1).text)
+    }
+
+    @Test
+    fun `a bold word stays bold when the block or the role sets a light weight axis`() {
+        val word = TextPayload(value = RichTextValue.Runs(listOf(TextRun(text = "Hello "), TextRun(text = "world", weight = 700))))
+        val cases = listOf(word.copy(axes = mapOf("wght" to 300.0)) to TextRoleBase(), word to TextRoleBase(axisWeight = 300.0))
+        for ((text, role) in cases) {
+            assertTrue(RichTextFormatEdits.isApplied(text, 6, 11, TextFormatToggle.Bold, role))
+            assertFalse(RichTextFormatEdits.isApplied(text, 0, 6, TextFormatToggle.Bold, role), "text without a weight follows the axis")
+            assertEquals(FormatState.Mixed, RichTextFormatEdits.stateOf(text, 0, 11, TextFormatToggle.Bold, role))
+        }
+    }
+
+    @Test
+    fun `a bold block stays bold when the role sets a light weight axis`() {
+        val role = TextRoleBase(axisWeight = 300.0)
+        val text = TextPayload(value = RichTextValue.Plain("Hello world"), weight = 700)
+        assertTrue(RichTextFormatEdits.isApplied(text, 0, 11, TextFormatToggle.Bold, role))
+        assertEquals(text.copy(weight = null), RichTextFormatEdits.applyToBlock(text, TextFormat.Bold(false), role))
+        assertEquals(
+            RichTextValue.Runs(listOf(TextRun(text = "Hello "), TextRun(text = "world", weight = 400))),
+            RichTextFormatEdits.applyToRange(text, 6, 11, TextFormat.Bold(false), role).value,
+        )
+    }
+
+    @Test
+    fun `a weight axis decides over a weight at the same level`() {
+        val block = TextPayload(value = RichTextValue.Plain("Hello"), weight = 700, axes = mapOf("wght" to 300.0))
+        assertFalse(RichTextFormatEdits.isApplied(block, 0, 5, TextFormatToggle.Bold))
+        val run = TextPayload(value = RichTextValue.Runs(listOf(TextRun(text = "Hello", weight = 700, axes = mapOf("wght" to 300.0)))))
+        assertFalse(RichTextFormatEdits.isApplied(run, 0, 5, TextFormatToggle.Bold))
+    }
+
+    @Test
+    fun `bold off on a word in text with a heavy weight axis gives the word a regular weight`() {
+        val heavy = TextPayload(value = RichTextValue.Plain("Hello world"), axes = mapOf("wght" to 800.0))
+        val edited = RichTextFormatEdits.applyToRange(heavy, 6, 11, TextFormat.Bold(false))
+        assertEquals(RichTextValue.Runs(listOf(TextRun(text = "Hello "), TextRun(text = "world", weight = 400))), edited.value)
+        assertFalse(RichTextFormatEdits.isApplied(edited, 6, 11, TextFormatToggle.Bold))
+        assertTrue(RichTextFormatEdits.isApplied(edited, 0, 6, TextFormatToggle.Bold))
     }
 }

@@ -90,11 +90,10 @@ internal fun fontAxisSliderModels(
     )
 }
 
-/** The axis coordinates [text] renders with: its role's, then its own. */
+/** The axis coordinates [text] renders with: `wght` from its weight, then its role's and its own axes ([FontAxes.merge]). */
 internal fun textAxisValues(text: TextPayload, role: TextStyleOverride?): Map<String, Double> = buildMap {
-    (text.weight ?: role?.weight ?: DeckThemes.defaultRoleWeight(text.style))?.let { put("wght", it.toDouble()) }
-    putAll(role?.axes.orEmpty())
-    putAll(text.axes)
+    (text.weight ?: role?.weight ?: DeckThemes.defaultRoleWeight(text.style))?.let { put(FontAxes.WEIGHT, it.toDouble()) }
+    putAll(FontAxes.merge(role?.axes.orEmpty(), text.axes, text.weight))
 }
 
 /** The axis sliders of [text]'s own face, with the values it renders with. */
