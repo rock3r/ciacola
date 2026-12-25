@@ -112,6 +112,22 @@ internal object DeckStructureAuthoringEdits {
         return result
     }
 
+    /**
+     * [mark], a copy that was made because its text was copied, without its moves to texts that are not among
+     * [copyIds]. It would mark such a text a second time, over the mark that it was copied from.
+     */
+    private fun onCopiedTexts(mark: NodeSpec, copyIds: Collection<String>): NodeSpec =
+        mark.copy(builds = withoutMarkAnchors(mark.builds) { it !in copyIds })
+
+    /** The text of mark [markId] in [nodes] on the first step, or `null` when that mark is not there. */
+    private fun markAnchorOf(nodes: List<NodeSpec>, markId: String): String? {
+        for (node in nodes) {
+            if (node.id == markId) return node.mark?.anchor
+            markAnchorOf(node.children, markId)?.let { return it }
+        }
+        return null
+    }
+
     private fun Build.Change.withoutConnectorEnds(isGone: (String) -> Boolean): Build.Change {
         val connector = set["connector"] as? JsonObject ?: return this
         val kept = connector.filterNot { (key, value) ->
@@ -164,13 +180,15 @@ internal object DeckStructureAuthoringEdits {
         drawnFrames: Map<String, FrameSpec> = emptyMap(),
     ): Pair<DeckDocument, List<String>> {
         if (nodeIds.isEmpty()) return document to emptyList()
-        val targetSet = nodeIds.toSet()
+        val marks = document.slides.firstOrNull { it.id == slideId }?.let { CopiedMarks.of(it, nodeIds) } ?: CopiedMarks.None
+        val targetSet = nodeIds.toSet() + marks.ids
         val createdIds = ArrayList<String>(nodeIds.size)
         var copyIds: Map<String, String> = emptyMap()
         val updated = DeckStructureEdits.updateSlide(document, slideId) { slide ->
             val usedIds = collectAllNodeIds(slide.nodes).toMutableSet()
             val combinedIdMap = HashMap<String, String>()
             val copiedRootIds = HashSet<String>()
+            val markCopyIds = HashSet<String>()
 
             // In a container whose layout a later step changes, an aligned element moves with it: its copy stays aligned too.
             fun insertRawDuplicates(nodes: List<NodeSpec>, containerChanges: Boolean? = null): List<NodeSpec> {
@@ -187,6 +205,7 @@ internal object DeckStructureAuthoringEdits {
                         val (cloned, idMap) = cloneNodeSubtree(shifted, usedIds, reservedIds)
                         combinedIdMap.putAll(idMap)
                         copiedRootIds += cloned.id
+                        if (n.id in marks.ids) markCopyIds += cloned.id
                         out += cloned
                     } else {
                         out += n.withChildren(insertRawDuplicates(n.children, containerChanges ?: changesSize(n)))
@@ -201,8 +220,12 @@ internal object DeckStructureAuthoringEdits {
                     if (n.id in copiedRootIds) {
                         val sanitized = sanitizeClonedBuilds(n, combinedIdMap, validExternalIds = usedIds, startsAfterOthers = true)
                         if (sanitized != null) {
-                            createdIds += sanitized.id
-                            out += sanitized
+                            if (n.id in markCopyIds) {
+                                out += onCopiedTexts(sanitized, combinedIdMap.values)
+                            } else {
+                                createdIds += sanitized.id
+                                out += sanitized
+                            }
                         }
                     } else {
                         out += n.withChildren(sanitizeCopies(n.children))
@@ -306,6 +329,7 @@ internal object DeckStructureAuthoringEdits {
         targetBeat: Int,
         drawnFrames: Map<String, FrameSpec>,
         settings: CopiedNodeSettings,
+        markIds: Set<String>,
     ): Pair<DeckDocument, List<String>> {
         if (nodes.isEmpty()) return document to emptyList()
         val createdIds = ArrayList<String>(nodes.size)
@@ -344,7 +368,14 @@ internal object DeckStructureAuthoringEdits {
                 combinedIdMap.putAll(map)
                 cloned
             }
-            val pasted = clonedRaw.mapNotNull { cloned ->
+            // A mark that a cut left on the slide draws on its text again when the text gets its own id back.
+            val marksStillThere = nodes.filter { node ->
+                val anchor = node.mark?.anchor ?: return@filter false
+                node.id in markIds && combinedIdMap[anchor] == anchor && markAnchorOf(slide.nodes, node.id) == anchor
+            }.mapTo(HashSet()) { it.id }
+            combinedIdMap.keys.removeAll(marksStillThere)
+            val pasted = clonedRaw.mapIndexedNotNull { index, cloned ->
+                if (nodes[index].id in marksStillThere) return@mapIndexedNotNull null
                 val clampedBuilds = clampBuildsToBeatRange(cloned, maxBeat)
                 val sanitized = sanitizeClonedBuilds(
                     clampedBuilds,
@@ -352,8 +383,12 @@ internal object DeckStructureAuthoringEdits {
                     validExternalIds = usedIds,
                     startsAfterOthers = sourceSlideId == slideId,
                 )
-                if (sanitized != null) createdIds += sanitized.id
-                sanitized
+                if (sanitized != null && nodes[index].id in markIds) {
+                    onCopiedTexts(sanitized, combinedIdMap.values)
+                } else {
+                    if (sanitized != null) createdIds += sanitized.id
+                    sanitized
+                }
             }
             val pastedIds = collectAllNodeIds(pasted)
             copyIds = combinedIdMap.filterValues { it in pastedIds }
