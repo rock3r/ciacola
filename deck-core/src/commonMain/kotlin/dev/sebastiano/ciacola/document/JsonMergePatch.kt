@@ -406,11 +406,11 @@ object JsonMergePatch {
 
     /**
      * Resolves [node] immediately before [buildIndex] (applying all earlier `change` builds with
-     * `build.beat < targetBeat` OR same beat with index `< buildIndex`).
+     * `build.beat < targetBeat` OR same beat with index `< buildIndex`). See also [isRestingChange].
      */
     fun resolveNodeBeforeBuild(node: NodeSpec, buildIndex: Int): NodeSpec {
         val targetBuild = node.builds[buildIndex]
-        if (!hasChangeBefore(node, targetBuild.beat, buildIndex, inclusive = false)) return node
+        if (!hasChangeBefore(node, targetBuild, buildIndex, inclusive = false)) return node
         val idKey = IdentityIntKey(node, buildIndex)
         nodeBeforeBuildCache.get(idKey)?.let {
             recordHit()
@@ -419,7 +419,7 @@ object JsonMergePatch {
         recordMiss(roundTrip = true)
         var current = strictJson.encodeToJsonElement(NodeSpec.serializer(), node).jsonObject
         for ((idx, b) in chronologicalChangeBuilds(node.builds)) {
-            if (b.beat < targetBuild.beat || (b.beat == targetBuild.beat && idx < buildIndex)) {
+            if (b.beat < targetBuild.beat || (b.beat == targetBuild.beat && idx < buildIndex) || isRestingChange(b, targetBuild)) {
                 current = apply(current, b.set).jsonObject
             }
         }
@@ -430,10 +430,11 @@ object JsonMergePatch {
 
     /**
      * Resolves [node] immediately after [buildIndex] (inclusive of [buildIndex] if it is a `change`).
+     * See also [isRestingChange].
      */
     fun resolveNodeAfterBuild(node: NodeSpec, buildIndex: Int): NodeSpec {
         val targetBuild = node.builds[buildIndex]
-        if (!hasChangeBefore(node, targetBuild.beat, buildIndex, inclusive = true)) return node
+        if (!hasChangeBefore(node, targetBuild, buildIndex, inclusive = true)) return node
         val idKey = IdentityIntKey(node, buildIndex)
         nodeAfterBuildCache.get(idKey)?.let {
             recordHit()
@@ -442,7 +443,7 @@ object JsonMergePatch {
         recordMiss(roundTrip = true)
         var current = strictJson.encodeToJsonElement(NodeSpec.serializer(), node).jsonObject
         for ((idx, b) in chronologicalChangeBuilds(node.builds)) {
-            if (b.beat < targetBuild.beat || (b.beat == targetBuild.beat && idx <= buildIndex)) {
+            if (b.beat < targetBuild.beat || (b.beat == targetBuild.beat && idx <= buildIndex) || isRestingChange(b, targetBuild)) {
                 current = apply(current, b.set).jsonObject
             }
         }
@@ -729,11 +730,18 @@ object JsonMergePatch {
         return false
     }
 
-    private fun hasChangeBefore(node: NodeSpec, targetBeat: Int, buildIndex: Int, inclusive: Boolean): Boolean {
+    /**
+     * A `change` on the first step never plays: it is how the node rests there. So an effect on that step
+     * ([target]) plays on the changed node, also when the `change` comes later in the list.
+     */
+    private fun isRestingChange(change: Build.Change, target: Build): Boolean =
+        change.beat == 0 && target.beat == 0 && target !is Build.Change
+
+    private fun hasChangeBefore(node: NodeSpec, target: Build, buildIndex: Int, inclusive: Boolean): Boolean {
         for ((idx, b) in node.builds.withIndex()) {
             if (b is Build.Change) {
-                if (b.beat < targetBeat) return true
-                if (b.beat == targetBeat && (if (inclusive) idx <= buildIndex else idx < buildIndex)) return true
+                if (b.beat < target.beat || isRestingChange(b, target)) return true
+                if (b.beat == target.beat && (if (inclusive) idx <= buildIndex else idx < buildIndex)) return true
             }
         }
         return false
