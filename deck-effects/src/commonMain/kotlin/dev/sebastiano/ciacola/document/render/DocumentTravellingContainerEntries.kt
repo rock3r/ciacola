@@ -15,7 +15,6 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.offset
 import dev.sebastiano.ciacola.document.autofitFrameHeight
 import dev.sebastiano.ciacola.document.DeckClock
-import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.MarkStyles
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
@@ -26,6 +25,7 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TrackPlan
 import dev.sebastiano.ciacola.document.TransitionSpec
+import dev.sebastiano.ciacola.document.TravellingChildPairing
 import dev.sebastiano.ciacola.document.isWidthlessTextBox
 import dev.sebastiano.ciacola.document.layoutFrameHeight
 import kotlin.math.roundToInt
@@ -133,47 +133,45 @@ internal class TravellingChildEvalCache(
     }
 }
 
-/** Code that differs between the slides does not pair, so it cross-fades like code directly on the slide. */
-internal fun childrenMatch(fromChild: NodeSpec, toChild: NodeSpec): Boolean =
-    fromChild.id == toChild.id &&
-        fromChild.kind != null &&
-        fromChild.kind == toChild.kind &&
-        (fromChild.kind != NodeKind.Specimen || fromChild.specimen?.ref == toChild.specimen?.ref) &&
-        (fromChild.kind != NodeKind.Code || fromChild.code == toChild.code)
-
+/**
+ * The children of a travelling container in drawing order. [childFromIds] gives the source id of each
+ * child that moves, by its destination id: a `match` key can pair different ids.
+ */
 internal fun buildTravellingChildEntries(
     fromChildren: List<NodeSpec>,
     toChildren: List<NodeSpec>,
     rawFromById: Map<String, NodeSpec>,
     rawToById: Map<String, NodeSpec>,
     fromLastBeat: Int,
+    childFromIds: Map<String, String>,
 ): List<TravellingChildEntry> {
-    val presentFrom = fromChildren.filter { it.kind == NodeKind.Loupe || JsonMergePatch.isNodePresentAtBeat(it, fromLastBeat) }
-    val presentTo = toChildren.filter { it.kind == NodeKind.Loupe || JsonMergePatch.isNodePresentAtStart(it) }
+    val presentFrom = TravellingChildPairing.leaving(fromChildren, fromLastBeat)
+    val presentTo = TravellingChildPairing.arriving(toChildren)
     val fromById = presentFrom.associateBy { it.id }
 
-    val matchedIds = HashSet<String>()
+    val matchedFromByToId = HashMap<String, NodeSpec>()
+    val toIdByFromId = HashMap<String, String>()
     for (tc in presentTo) {
-        val fc = fromById[tc.id]
-        if (fc != null && childrenMatch(fc, tc)) {
-            matchedIds += tc.id
-        }
+        val fc = childFromIds[tc.id]?.let { fromById[it] } ?: continue
+        matchedFromByToId[tc.id] = fc
+        toIdByFromId[fc.id] = tc.id
     }
 
     val entries = ArrayList<TravellingChildEntry>(presentFrom.size + presentTo.size)
     interleaveByAnchor(
         presentFrom = presentFrom,
         presentTo = presentTo,
-        matchedIds = matchedIds,
+        matchedIds = matchedFromByToId.keys,
+        toIdOfFrom = { toIdByFromId[it] },
         idOfFrom = { it.id },
         idOfTo = { it.id },
         emitMatched = { tc ->
-            val fc = fromById[tc.id]!!
+            val fc = matchedFromByToId.getValue(tc.id)
             entries += TravellingChildEntry.Matched(
                 key = "matched:${tc.id}",
                 fromNode = fc,
                 toNode = tc,
-                rawFromNode = rawFromById[tc.id] ?: fc,
+                rawFromNode = rawFromById[fc.id] ?: fc,
                 rawToNode = rawToById[tc.id] ?: tc,
             )
         },
@@ -543,7 +541,7 @@ internal fun RenderTravellingChildEntry(
                         playback = overlayImagePlayback(
                             ctx,
                             slideId = fromSlide.id,
-                            nodeId = settledNode.id,
+                            nodeId = entry.fromNode.id,
                             image = img,
                         ),
                         payloadProvider = if (entry.fromNode.image != entry.toNode.image) {
@@ -563,7 +561,12 @@ internal fun RenderTravellingChildEntry(
                         pathTrim = null,
                         modifier = childMod,
                         payloadProvider = if (entry.fromNode.connector != entry.toNode.connector) {
-                            { ev().resolvedNode.connector?.let { ctx.connectorPayload(it) } ?: settledConn }
+                            {
+                                // The first half of the move draws the outgoing connector, which names the outgoing ids.
+                                val live = ev().resolvedNode.connector
+                                val remap = if (live == entry.fromNode.connector) ctx.outgoingConnectorEndpointRemap else ctx.connectorEndpointRemap
+                                live?.let { ctx.connectorPayload(it, remap) } ?: settledConn
+                            }
                         } else {
                             null
                         },

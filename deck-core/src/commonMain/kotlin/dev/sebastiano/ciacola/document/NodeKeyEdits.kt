@@ -301,7 +301,8 @@ object NodeKeyEdits {
 
     /**
      * The pairs Magic Move makes between each two adjacent slides of [document] that are not
-     * skipped, as `(from node id, to node id)`, with reprises resolved as they play. Computed lazily.
+     * skipped, as `(from node id, to node id)`, with reprises resolved as they play. This includes the
+     * children that move inside a travelling container. Computed lazily.
      */
     private class TransitionPairs(document: DeckDocument) {
         private val resolved = ZoomNavigation.resolveReprises(document)
@@ -316,7 +317,9 @@ object NodeKeyEdits {
         fun pairs(from: String, to: String): Set<Pair<String, String>> = cache.getOrPut(from to to) {
             val a = byId[from] ?: return@getOrPut emptySet()
             val b = byId[to] ?: return@getOrPut emptySet()
-            CrossSlideGeometry.matchCrossSlidePairs(a, b, stage).pairs.mapTo(HashSet()) { it.fromNodeId to it.nodeId }
+            CrossSlideGeometry.matchCrossSlidePairs(a, b, stage).pairs.flatMapTo(HashSet()) { pair ->
+                pair.childFromIds.map { (toId, fromId) -> fromId to toId } + (pair.fromNodeId to pair.nodeId)
+            }
         }
 
         /** Whether either slide of the transition shows differently here than in [other]. */

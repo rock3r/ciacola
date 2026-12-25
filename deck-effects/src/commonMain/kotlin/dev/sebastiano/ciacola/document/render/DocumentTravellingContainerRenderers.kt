@@ -181,13 +181,14 @@ private fun TravellingStackChildrenLayout(
     val fromLastBeat = fromSlide.beats.lastIndex.coerceAtLeast(0)
     val rawFromById = remember(rawFromChildren) { rawFromChildren.associateBy { it.id } }
     val rawToById = remember(rawToChildren) { rawToChildren.associateBy { it.id } }
-    val entries = remember(fromChildren, toChildren, rawFromById, rawToById, fromLastBeat) {
+    val entries = remember(fromChildren, toChildren, rawFromById, rawToById, fromLastBeat, ctx.travellingChildFromIds) {
         buildTravellingChildEntries(
             fromChildren = fromChildren,
             toChildren = toChildren,
             rawFromById = rawFromById,
             rawToById = rawToById,
             fromLastBeat = fromLastBeat,
+            childFromIds = ctx.travellingChildFromIds,
         )
     }
     val evalCachesByKey = remember { HashMap<String, TravellingChildEvalCache>() }
@@ -397,13 +398,14 @@ internal fun TravellingFlowContainer(
     val fromLastBeat = fromSlide.beats.lastIndex.coerceAtLeast(0)
     val rawFromById = remember(rawFromNode) { rawFromNode.children.associateBy { it.id } }
     val rawToById = remember(rawToNode) { rawToNode.children.associateBy { it.id } }
-    val entries = remember(fromNode.children, toNode.children, rawFromById, rawToById, fromLastBeat) {
+    val entries = remember(fromNode.children, toNode.children, rawFromById, rawToById, fromLastBeat, ctx.travellingChildFromIds) {
         buildTravellingChildEntries(
             fromChildren = fromNode.children,
             toChildren = toNode.children,
             rawFromById = rawFromById,
             rawToById = rawToById,
             fromLastBeat = fromLastBeat,
+            childFromIds = ctx.travellingChildFromIds,
         )
     }
     val evalCachesByKey = remember { HashMap<String, TravellingChildEvalCache>() }

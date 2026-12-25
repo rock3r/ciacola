@@ -988,11 +988,12 @@ private fun computeMovableSpecimenSlotMap(
     if (nonSkipped.size < 2) return emptyMap()
     val edgesBySpecimen = HashMap<Pair<String, String>, HashSet<Int>>()
 
-    fun recordMatchedSpecimens(fromNode: NodeSpec, toNode: NodeSpec, fromLastBeat: Int, edgeIdx: Int) {
+    fun recordMatchedSpecimens(fromNode: NodeSpec, toNode: NodeSpec, childFromIds: Map<String, String>, fromLastBeat: Int, edgeIdx: Int) {
         if (fromNode.kind == NodeKind.Specimen && toNode.kind == NodeKind.Specimen) {
             val fromRef = fromNode.specimen?.ref
             val toRef = toNode.specimen?.ref
-            if (fromRef != null && fromRef == toRef) {
+            // A slot is kept under one id, so a specimen that changes its id starts again.
+            if (fromRef != null && fromRef == toRef && fromNode.id == toNode.id) {
                 edgesBySpecimen.getOrPut(fromNode.id to fromRef) { HashSet() }.add(edgeIdx)
             }
             return
@@ -1003,10 +1004,8 @@ private fun computeMovableSpecimenSlotMap(
             .associateBy { it.id }
         for (toChild in toNode.children) {
             if (!JsonMergePatch.isNodePresentAtStart(toChild)) continue
-            val fromChild = presentFrom[toChild.id] ?: continue
-            if (fromChild.kind != null && fromChild.kind == toChild.kind) {
-                recordMatchedSpecimens(fromChild, toChild, fromLastBeat, edgeIdx)
-            }
+            val fromChild = childFromIds[toChild.id]?.let { presentFrom[it] } ?: continue
+            recordMatchedSpecimens(fromChild, toChild, childFromIds, fromLastBeat, edgeIdx)
         }
     }
 
@@ -1021,7 +1020,7 @@ private fun computeMovableSpecimenSlotMap(
         val fromLastBeat = slideA.beats.lastIndex.coerceAtLeast(0)
         val pairs = matchPairs(slideA.id, slideB.id)
         for (pair in pairs) {
-            recordMatchedSpecimens(pair.fromNode, pair.toNode, fromLastBeat, i)
+            recordMatchedSpecimens(pair.fromNode, pair.toNode, pair.childFromIds, fromLastBeat, i)
         }
     }
 
