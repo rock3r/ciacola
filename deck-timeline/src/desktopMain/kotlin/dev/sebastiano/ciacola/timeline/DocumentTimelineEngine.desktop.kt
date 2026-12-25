@@ -68,6 +68,7 @@ class DocumentTimelinePlannerCache {
             val isTextMorph: Boolean,
             val isTextDelivery: Boolean,
             val isUnsequenced: Boolean,
+            val typesWholeText: Boolean,
             val staggerCount: Int?,
             val leadAnchorMs: Int?,
             val startTrigger: TimelineStartTrigger,
@@ -496,6 +497,7 @@ class DocumentTimelinePlannerCache {
                                 isTextMorph = tpl.isTextMorph,
                                 isTextDelivery = tpl.isTextDelivery,
                                 isUnsequenced = tpl.isUnsequenced,
+                                typesWholeText = tpl.typesWholeText,
                             )
                             val block = TimelineBlockBar(
                                 id = tpl.blockId,
@@ -781,6 +783,7 @@ class DocumentTimelinePlannerCache {
                     isTextMorph = isTextMorph,
                     isTextDelivery = isTextDelivery,
                     isUnsequenced = isUnsequenced,
+                    typesWholeText = TimelineGroupBarEdit.typesWholeText(node, buildIndex, trackPlan),
                     staggerCount = trackPlan.pieces?.slots?.count { it.address != dev.sebastiano.ciacola.document.Slot.SIZE_ADDRESS },
                     leadAnchorMs = timelineLeadAnchorMs(trackPlan),
                     startTrigger = timelineStartTrigger(trackPlan, beatIdx),

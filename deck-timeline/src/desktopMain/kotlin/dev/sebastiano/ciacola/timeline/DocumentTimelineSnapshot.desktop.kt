@@ -47,6 +47,8 @@ sealed interface DocumentTimelineTrackRef {
         val isTextMorph: Boolean,
         val isTextDelivery: Boolean,
         val isUnsequenced: Boolean,
+        /** `keyboard` typing a whole text: the keystrokes fit into the duration, whatever the curve. */
+        val typesWholeText: Boolean = false,
     ) : DocumentTimelineTrackRef
 
     @Immutable

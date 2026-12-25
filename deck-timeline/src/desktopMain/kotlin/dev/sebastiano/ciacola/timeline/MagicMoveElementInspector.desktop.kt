@@ -67,7 +67,7 @@ internal fun MagicMoveElementSection(controller: DocumentTimelineController, ref
             value = ref.trackPlan.durationMs,
             tag = "mm-element-duration",
             editTarget = editTarget,
-            enabled = editable,
+            enabled = editable && ref.hasEditableLength,
             suffix = "ms",
             onValueChange = { v, g -> controller.resizeTrackBarDuration(ref, v, useActiveGesture = g) },
             onBeginGesture = { controller.beginGesture("Adjust move duration of $elementName") },

@@ -154,6 +154,8 @@ internal object DocumentTimelineTrackEdits {
             if (inGesture) c.restoreGestureStart()
             return false
         }
+        // The duration of a spring-timed bar would be stored without any effect.
+        if (!ref.hasEditableLength) return refuse()
         return when (ref) {
             is DocumentTimelineTrackRef.SlideBuildTrack -> {
                 if (ref.isTextMorph) {

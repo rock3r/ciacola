@@ -9,6 +9,7 @@ import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.KeyboardTyping
 import dev.sebastiano.ciacola.document.MagicMoveUnmatchedTiming
+import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlotPhase
 import dev.sebastiano.ciacola.document.Stagger
 import dev.sebastiano.ciacola.document.TrackKind
@@ -379,7 +380,7 @@ internal class TimelineGroupBarEdit private constructor(
         ): Boolean =
             when (ref) {
                 is DocumentTimelineTrackRef.SlideBuildTrack -> !ref.isTextMorph &&
-                    !(plannedTrack(snapshot, ref) ?: ref.trackPlan).isSpringTimed &&
+                    (typesWholeText(doc, snapshot, ref) || !(plannedTrack(snapshot, ref) ?: ref.trackPlan).isSpringTimed) &&
                     !chartPiecesSpacedByDuration(doc, ref)
                 is DocumentTimelineTrackRef.TransitionTrackBar -> !ref.isTextMorph && !ref.trackPlan.isSpringTimed
                 is DocumentTimelineTrackRef.SpecimenTrackBar -> !ref.trackPlan.isSpringTimed
@@ -390,10 +391,17 @@ internal class TimelineGroupBarEdit private constructor(
          * Whether [ref] is `keyboard` typing a whole text node with keystrokes, which the planner fits
          * into the duration. Empty text plans no keystrokes, so it is not counted.
          */
-        internal fun typesWholeText(doc: DeckDocument, snapshot: DocumentTimelineSnapshot, ref: DocumentTimelineTrackRef.SlideBuildTrack): Boolean {
-            if ((plannedTrack(snapshot, ref) ?: ref.trackPlan).pieces?.slots.isNullOrEmpty()) return false
-            val node = DocumentTimelineMutationSupport.findNodeOnSlide(doc, ref.slideId, ref.nodeId) ?: return false
-            val (effect, by) = when (val build = node.builds.getOrNull(ref.buildIndex)) {
+        internal fun typesWholeText(doc: DeckDocument, snapshot: DocumentTimelineSnapshot, ref: DocumentTimelineTrackRef.SlideBuildTrack): Boolean =
+            typesWholeText(
+                node = DocumentTimelineMutationSupport.findNodeOnSlide(doc, ref.slideId, ref.nodeId),
+                buildIndex = ref.buildIndex,
+                plan = plannedTrack(snapshot, ref) ?: ref.trackPlan,
+            )
+
+        /** The same for the build of [node] at [buildIndex], played as [plan]. */
+        internal fun typesWholeText(node: NodeSpec?, buildIndex: Int, plan: TrackPlan): Boolean {
+            if (node == null || plan.pieces?.slots.isNullOrEmpty()) return false
+            val (effect, by) = when (val build = node.builds.getOrNull(buildIndex)) {
                 is Build.Enter -> build.effect to build.by
                 is Build.Exit -> build.effect to build.by
                 is Build.Emphasis -> build.effect to build.by
@@ -420,9 +428,6 @@ internal class TimelineGroupBarEdit private constructor(
             if (atBuild.chart == null && atBuild.table == null) return false
             return stagger == null || (stagger.ms <= 0 && stagger.totalMs == null)
         }
-
-        private val TrackPlan.isSpringTimed: Boolean
-            get() = curve is Curve.Spring || pieces?.slots?.any { it.curve is Curve.Spring } == true
 
         internal fun plannedTrack(snapshot: DocumentTimelineSnapshot, ref: DocumentTimelineTrackRef.SlideBuildTrack): TrackPlan? =
             snapshot.slideBeatPlans[ref.slideId]?.getOrNull(ref.beatIndex)?.tracks
@@ -460,3 +465,20 @@ internal fun DocumentTimelineController.groupBarEditFor(
     // A grabbed bar the group leaves out (one that cannot take a group resize) gets a lone edit instead.
     return TimelineGroupBarEdit.capture(this, ids, edge)?.takeIf { group -> group.members.any { it.trackId == trackId } }
 }
+
+/** Whether a spring sets how long the track plays: the time it needs to settle, whatever the duration says. */
+internal val TrackPlan.isSpringTimed: Boolean
+    get() = curve is Curve.Spring || pieces?.slots?.any { it.curve is Curve.Spring } == true
+
+/**
+ * Whether the length of the bar can be edited. Not when a spring sets it. A text morph keeps its
+ * handle: a resize there changes the phases that have no spring. So does typing, which follows its
+ * duration with a spring too.
+ */
+internal val DocumentTimelineTrackRef.hasEditableLength: Boolean
+    get() = when (this) {
+        is DocumentTimelineTrackRef.SlideBuildTrack -> isTextMorph || typesWholeText || !trackPlan.isSpringTimed
+        is DocumentTimelineTrackRef.TransitionTrackBar -> isTextMorph || !trackPlan.isSpringTimed
+        is DocumentTimelineTrackRef.SpecimenTrackBar -> !trackPlan.isSpringTimed
+        is DocumentTimelineTrackRef.LoopTrackBar -> false
+    }

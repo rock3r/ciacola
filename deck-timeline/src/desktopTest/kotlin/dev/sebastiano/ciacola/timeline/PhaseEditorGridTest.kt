@@ -41,7 +41,7 @@ class PhaseEditorGridTest {
     )
 
     @Test
-    fun `typing a delay or a duration updates that phase, and the fields line up`() = runComposeUiTest {
+    fun `typing a delay or a duration sends only that value, and the fields line up`() = runComposeUiTest {
         val updates = mutableListOf<Triple<SlotPhase, Int?, Int?>>()
         setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
@@ -62,13 +62,13 @@ class PhaseEditorGridTest {
         enterDelay.performTextReplacement("150")
         enterDelay.performKeyInput { pressKey(Key.Enter) }
         waitForIdle()
-        assertEquals(Triple(SlotPhase.Enter, 150, 300), updates.last())
+        assertEquals(Triple(SlotPhase.Enter, 150, null), updates.last())
 
         val exitDuration = onNodeWithTag("ciacola-scrub-input-test-phase-exit-duration", useUnmergedTree = true)
         exitDuration.performTextReplacement("250")
         exitDuration.performKeyInput { pressKey(Key.Enter) }
         waitForIdle()
-        assertEquals(Triple(SlotPhase.Exit, 0, 250), updates.last())
+        assertEquals(Triple(SlotPhase.Exit, null, 250), updates.last())
 
         // One grid: every phase's delay field starts at the same x, and so does every duration field.
         for (column in listOf("delay", "duration")) {

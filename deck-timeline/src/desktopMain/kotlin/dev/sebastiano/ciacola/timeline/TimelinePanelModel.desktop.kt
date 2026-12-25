@@ -177,6 +177,8 @@ internal data class TimelineBarView(
     val isChained: Boolean,
     /** The bar is a text morph that shows its Exit, Move and Enter bars under it. */
     val isPhaseHost: Boolean,
+    /** The bar shows a handle at its end that changes its length. */
+    val isResizable: Boolean,
 )
 
 internal fun timelineRowView(
@@ -196,6 +198,7 @@ internal fun timelineRowView(
             hasLeadLine = b.leadAnchorMs != null,
             isChained = b.isChained,
             isPhaseHost = isTextMorphPhaseHost(refs[b.trackId]),
+            isResizable = refs[b.trackId]?.hasEditableLength == true,
         )
     }
     return TimelineRowView(
