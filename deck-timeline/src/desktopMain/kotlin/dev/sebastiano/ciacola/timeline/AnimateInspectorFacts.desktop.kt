@@ -144,7 +144,6 @@ internal data class TransitionLinkFacts(val text: String, val fromSlideId: Strin
 internal data class ElementAnimationsFacts(
     val hasNode: Boolean,
     val nodeKind: NodeKind?,
-    val nodeOpacity: Double,
     val beatCount: Int,
     val hasText: Boolean,
     val rows: List<AnimationRowFacts>,
@@ -176,7 +175,6 @@ internal fun elementAnimationsFacts(controller: DocumentTimelineController, slid
     return ElementAnimationsFacts(
         hasNode = node != null,
         nodeKind = node?.kind,
-        nodeOpacity = node?.opacity ?: 1.0,
         beatCount = slide?.beats?.size ?: 1,
         hasText = node?.text != null,
         rows = rows,

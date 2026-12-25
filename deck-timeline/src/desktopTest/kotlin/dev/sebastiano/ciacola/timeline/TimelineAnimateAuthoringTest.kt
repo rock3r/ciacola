@@ -31,6 +31,7 @@ import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.ShapeGeometry
@@ -44,6 +45,8 @@ import dev.sebastiano.ciacola.document.deckSpecimens
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import dev.sebastiano.ciacola.ui.shortcut.rememberStudioShortcutHost
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -430,6 +433,75 @@ class TimelineAnimateAuthoringTest {
                 )
             }
         }
+    }
+
+    private fun opacity(beat: Int, value: Double) = Build.Change(beat = beat, set = buildJsonObject { put("opacity", value) })
+
+    /** Adds a Change from the menu, on [presentedBeat], to an element with [builds] on a slide with [beats] build steps. */
+    private fun addChange(beats: Int, presentedBeat: Int, builds: List<Build>, check: (before: NodeSpec, after: NodeSpec, steps: Int) -> Unit) =
+        runComposeUiTest {
+            val node = NodeSpec(
+                id = "box",
+                frame = FrameSpec(100.0, 100.0, 200.0, 120.0),
+                shape = ShapePayload(geometry = ShapeGeometry.Rect),
+                opacity = 0.9,
+                builds = builds,
+            )
+            val slide = SlideSpec(id = "s1", beats = List(beats) { BeatSpec() }, nodes = listOf(node))
+            val store = DeckDocumentStore(DeckDocument(id = "add-change", slides = listOf(slide)), initialLoad = DeckLoadState.Loaded)
+            val controller = DocumentTimelineController(store)
+            controller.updatePresentedLocation("s1", sceneIndex = 0, beatIndex = presentedBeat)
+            controller.selectTracksForNode("s1", "box")
+            controller.requestOpenAddAnimationMenu()
+            setContent {
+                CiacolaJewelTheme(isDark = true) {
+                    Box(Modifier.size(420.dp, 1000.dp)) { DocumentTimelineMotionInspector(controller = controller) }
+                }
+            }
+            waitForIdle()
+            onNodeWithTag("ciacola-add-anim-change", useUnmergedTree = true).performClick()
+            waitForIdle()
+            val edited = store.document.slides.single()
+            assertEquals(builds.size + 1, edited.nodes.single().builds.size)
+            check(node, edited.nodes.single(), edited.beats.size)
+        }
+
+    private fun assertSameOpacityOnEachStep(before: NodeSpec, after: NodeSpec, steps: Int) {
+        fun shown(node: NodeSpec) = (0 until steps).map { JsonMergePatch.resolveNodeAtBeat(node, it).opacity }
+        assertEquals(shown(before), shown(after))
+    }
+
+    @Test
+    fun aNewChangeStartsWithTheOpacityOfItsBuildStep() {
+        addChange(beats = 3, presentedBeat = 2, builds = listOf(opacity(1, 0.3)), check = ::assertSameOpacityOnEachStep)
+    }
+
+    @Test
+    fun aNewChangeGoesAfterTheOtherChangesOfItsBuildStep() {
+        addChange(beats = 3, presentedBeat = 1, builds = listOf(opacity(1, 0.3), opacity(1, 0.6), opacity(2, 0.2))) { before, after, steps ->
+            assertSameOpacityOnEachStep(before, after, steps)
+            assertEquals(before.builds, after.builds.filterIndexed { index, _ -> index != 2 }, "the new one is the last on its step")
+            assertEquals(1, after.builds[2].beat)
+        }
+    }
+
+    @Test
+    fun aNewChangeOnABuildStepThatDoesNotExistYetStartsWithTheOpacityBeforeIt() {
+        addChange(beats = 1, presentedBeat = 0, builds = listOf(opacity(0, 0.3))) { before, after, steps ->
+            assertEquals(2, steps, "the menu adds the build step")
+            assertSameOpacityOnEachStep(before, after, steps)
+        }
+    }
+
+    @Test
+    fun aNewChangeOnAHiddenElementKeepsItsOpacity() {
+        val builds = listOf(opacity(1, 0.3), Build.Exit(beat = 1, effect = "dissolve", durationMs = 200))
+        addChange(beats = 3, presentedBeat = 2, builds = builds, check = ::assertSameOpacityOnEachStep)
+    }
+
+    @Test
+    fun aNewChangeOnAnElementWithoutChangesKeepsItsOwnOpacity() {
+        addChange(beats = 2, presentedBeat = 1, builds = emptyList(), check = ::assertSameOpacityOnEachStep)
     }
 
     @Test

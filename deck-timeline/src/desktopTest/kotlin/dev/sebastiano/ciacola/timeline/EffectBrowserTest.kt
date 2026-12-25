@@ -32,6 +32,7 @@ import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -91,6 +92,32 @@ class EffectBrowserTest {
 
         runOnIdle { controller.store.undo() }
         assertEquals(before, controller.buildsOf("s1:prose"))
+    }
+
+    @Test
+    fun `an effect added before a later animation is the one that plays`() = runComposeUiTest {
+        val controller = TimelineFixtures.controller()
+        assertTrue(controller.addBuild("s001", "s1:prose", Build.Exit(beat = 2, effect = "dissolve", durationMs = 200), insertBeatIfNeeded = true))
+        controller.updatePresentedLocation("s001", sceneIndex = 0, beatIndex = 1)
+        controller.selectTracksForNode("s001", "s1:prose")
+        controller.requestOpenAddAnimationMenu()
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(420.dp, 1000.dp)) { DocumentTimelineMotionInspector(controller = controller) }
+            }
+        }
+        waitForIdle()
+        onNodeWithTag("ciacola-add-anim-group-emphasis", useUnmergedTree = true).performClick()
+        onNodeWithTag("ciacola-add-anim-search", useUnmergedTree = true).performTextInput("pulse")
+        waitForIdle()
+        onNodeWithTag("ciacola-add-anim-emphasis-pulse", useUnmergedTree = true).performClick()
+        waitForIdle()
+
+        val builds = controller.buildsOf("s1:prose")
+        assertIs<Build.Exit>(builds.last(), "the new animation is not the last one")
+        val played = assertIs<StageEffectPreview>(controller.stagePreview)
+        assertEquals("pulse", assertIs<Build.Emphasis>(played.build).effect)
+        assertEquals(played.build, builds[assertNotNull(played.buildIndex)])
     }
 
     @Test

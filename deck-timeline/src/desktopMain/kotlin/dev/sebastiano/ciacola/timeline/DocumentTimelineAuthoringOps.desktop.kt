@@ -336,12 +336,16 @@ internal fun DocumentTimelineController.deleteBuildImpl(slideId: String, nodeId:
     return ok
 }
 
+/**
+ * Adds [build] to the element [nodeId] and selects it. Returns its index in the element's builds, which
+ * is not the last one when the element animates on a later build step. `null` when nothing was added.
+ */
 internal fun DocumentTimelineController.addBuildImpl(
     slideId: String,
     nodeId: String,
     build: Build,
     insertBeatIfNeeded: Boolean,
-): Boolean {
+): Int? {
     var insertedIndex = -1
     val ok = applyDocumentMutation("Add animation", useActiveGesture = false) { doc ->
         var prepared = doc
@@ -358,10 +362,9 @@ internal fun DocumentTimelineController.addBuildImpl(
         insertedIndex = idx
         updated
     }
-    if (ok && insertedIndex >= 0) {
-        selectSlideBuildTrackImpl(slideId, nodeId, insertedIndex, seekToBeatIfNeeded = build.beat)
-    }
-    return ok
+    if (!ok || insertedIndex < 0) return null
+    selectSlideBuildTrackImpl(slideId, nodeId, insertedIndex, seekToBeatIfNeeded = build.beat)
+    return insertedIndex
 }
 
 internal fun DocumentTimelineController.moveBuildImpl(
