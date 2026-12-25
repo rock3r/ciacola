@@ -110,11 +110,15 @@ data class DecomposedTransform(
     fun toAffine(): Affine2D = Affine2D.fromDecomposed(this)
 
     companion object {
+        /** The degrees, from -180 to 180, that turn the angle [fromDeg] into the angle [toDeg]. */
+        fun shortestTurn(fromDeg: Double, toDeg: Double): Double {
+            val delta = (toDeg - fromDeg) % 360.0
+            return if (delta > 180.0) delta - 360.0 else if (delta < -180.0) delta + 360.0 else delta
+        }
+
         /** Linearly interpolates between [from] and [to] along shortest angular distance. */
         fun lerp(from: DecomposedTransform, to: DecomposedTransform, p: Double): DecomposedTransform {
-            var deltaRot = (to.rotationDeg - from.rotationDeg) % 360.0
-            if (deltaRot > 180.0) deltaRot -= 360.0
-            if (deltaRot < -180.0) deltaRot += 360.0
+            val deltaRot = shortestTurn(from.rotationDeg, to.rotationDeg)
             return DecomposedTransform(
                 tx = from.tx + (to.tx - from.tx) * p,
                 ty = from.ty + (to.ty - from.ty) * p,

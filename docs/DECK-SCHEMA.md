@@ -249,7 +249,7 @@ Common layout/transform properties on `NodeSpec`:
    - `tracks`: `Map<String, SpecimenTrackOverride>` (`beat`, `delayMs`, `durationMs`, `curve`)
 7. **Containers — `stack`, `row`, `column` (`ContainerPayload`)**:
    - `children`: `List<NodeSpec>`
-   - `gap`: `Double?` (spacing between children in `row`/`column`)
+   - `gap`: `Double?` (spacing between children in `row`/`column`, default `0`; a `change` build blends it)
    - `padding`: `PaddingSpec?`
    - `alignItems`: cross-axis alignment (`"start"|"center"|"end"|"stretch"`)
    - `justify`: main-axis distribution (`"start"|"center"|"end"|"spaceBetween"|"spaceAround"|"spaceEvenly"`)
@@ -331,7 +331,7 @@ Common layout/transform properties on `NodeSpec`:
       | `thickness` | `0.07` | Underline, strike and box. Stroke width, as a fraction of the line height |
       | `offset` | `0.1` | Underline only. Distance below the baseline, as a fraction of the line height |
 
-    - Animating: the `draw` enter effect and the `erase` exit effect move a pen along the reading direction (§5). Any layer effect also works on a mark: `dissolve` fades it out, and `moveIn` or `zoom` move or scale its ink, which comes to rest on the text. The mark's own `offset`, `rotation` and `scale` do not move it off its text.
+    - Animating: `change` builds and magic moves blend the colour of a mark, and also its `opacity`, `extent`, `padding`, `thickness` and `offset` when the `style` stays the same. The `draw` enter effect and the `erase` exit effect move a pen along the reading direction (§5). Any layer effect also works on a mark: `dissolve` fades it out, and `moveIn` or `zoom` move or scale its ink, which comes to rest on the text. The mark's own `offset`, `rotation` and `scale` do not move it off its text.
     - Editing text: when the Studio edits an anchored text, it moves each mark's range with the edit. Text typed at either end of a range stays outside it; text that replaces part of a range stays inside it. The range is an index into the text shown on each step. When the text is different on a later step, an edit on that step moves the mark only from that step on, with a `change` build on the mark. Steps whose text the edit does not change keep their range.
     - Lint warnings. A broken mark draws nothing and never stops the deck. `MARK_UNKNOWN_ANCHOR`: no node with the `anchor` id is on the slide. `MARK_ANCHOR_NOT_TEXT`: the anchor is not a `text` node. `MARK_RANGE_INVALID`: the range is empty, inverted or starts past the text; a range whose `end` only runs past the text is clamped and still draws. `MARK_UNKNOWN_STYLE` and `MARK_UNKNOWN_SHAPE`: a value this version does not know. `MARK_IN_FLOW_CONTAINER`: the mark sits in a `row` or `column`, where it would take a slot; keep marks at the top level of the slide.
     - Studio: select a text and use **Add Highlight** or **Add Underline** (Stage menu, context menu or keyboard). While you edit the text inline, the same commands mark the selected characters. Otherwise they mark the whole text, and the inspector's From and To fields set the range.

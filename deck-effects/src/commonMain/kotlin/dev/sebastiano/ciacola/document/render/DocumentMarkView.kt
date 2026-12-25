@@ -462,7 +462,7 @@ private fun DrawScope.drawMarkerBand(
 
 /**
  * A mark as drawn where a node renders at rest, without its own builds (Magic Move travel).
- * [colorProvider] gives the colour of the current frame while it blends to another slide's.
+ * [markProvider] gives the look of the current frame while it blends to another slide's.
  */
 @Composable
 internal fun StaticMarkView(
@@ -470,17 +470,35 @@ internal fun StaticMarkView(
     colorResolver: DocumentColorResolver,
     clockProvider: () -> Any,
     modifier: Modifier,
-    colorProvider: (() -> String?)? = null,
+    markProvider: (() -> MarkPayload?)? = null,
 ) {
-    val look = remember(payload, colorResolver) { MarkLook(payload, colorResolver) }
+    val current = { payload.withLookOf(markProvider?.invoke()) }
+    val lookCache = remember(colorResolver) { arrayOfNulls<Pair<MarkPayload, MarkLook>>(1) }
     val place = remember { MarkBoxPlace() }
     DocumentMarkPayloadView(
         payload = payload,
         colorResolver = colorResolver,
-        modifier = Modifier.markBox({ payload }, place, look = { look }).then(modifier),
+        modifier = Modifier.markBox(current, place) {
+            val p = current()
+            lookCache[0]?.takeIf { it.first == p }?.second ?: MarkLook(p, colorResolver).also { lookCache[0] = p to it }
+        }.then(modifier),
         pathTrimProvider = null,
-        payloadProvider = colorProvider?.let { color -> { payload.copy(color = color() ?: payload.color) } },
+        payloadProvider = if (markProvider != null) current else null,
         frameTick = { clockProvider() },
         place = place,
+    )
+}
+
+/** This mark, on its own text range, with the look of [mark]. A mark of another style only gives its colour. */
+private fun MarkPayload.withLookOf(mark: MarkPayload?): MarkPayload = when {
+    mark == null || mark == this -> this
+    MarkStyles.styleOf(mark) != MarkStyles.styleOf(this) -> copy(color = MarkStyles.drawnColor(mark))
+    else -> copy(
+        color = MarkStyles.drawnColor(mark),
+        opacity = mark.opacity,
+        extent = mark.extent,
+        padding = mark.padding,
+        thickness = mark.thickness,
+        offset = mark.offset,
     )
 }
