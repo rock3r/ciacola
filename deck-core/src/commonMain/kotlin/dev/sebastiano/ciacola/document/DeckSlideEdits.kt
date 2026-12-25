@@ -106,6 +106,13 @@ object DeckSlideEdits {
     ): SlideSpec {
         val resolved = ZoomNavigation.resolveReprise(slide, slidesById)
         val settled = resolved.settledFromBeat ?: return slide
+        // Particles can name an element that has left the hub by its last beat, and is not on this slide.
+        val shownIds = HashSet<String>()
+        fun collectIds(node: NodeSpec) {
+            shownIds += node.id
+            node.children.forEach(::collectIds)
+        }
+        resolved.nodes.forEach(::collectIds)
         fun rebaseTracks(payload: SpecimenPayload): SpecimenPayload {
             val declared = specimens.find(payload.ref)?.tracks.orEmpty()
             val names = (declared.map { it.name } + payload.tracks.keys).distinct()
@@ -126,7 +133,7 @@ object DeckSlideEdits {
                 builds = node.builds.sortedBy { it.beat }.map { it.withBeat(0) },
                 specimen = node.specimen?.let(::rebaseTracks),
             )
-            return rebased.withChildren(rebased.children.map(::rebase))
+            return rebased.withChildren(rebased.children.map(::rebase)).withoutParticleLinksTo { it !in shownIds }
         }
         return resolved.copy(
             reprise = null,
