@@ -91,6 +91,33 @@ class MotionPathEndsTest {
         assertEquals(emptyList(), pathIssues(moved))
     }
 
+    /** [car] without a position of its own: its alignment places it, so only the stage knows where it starts. */
+    private fun alignedCar() = car().copy(frame = FrameSpec(w = 80.0, h = 40.0), align = "center")
+
+    @Test
+    fun `a path that starts where the alignment places the element is not reported`() {
+        assertEquals(emptyList(), pathIssues(alignedCar()))
+    }
+
+    @Test
+    fun `a path that leads away from an alignment the element keeps is still reported`() {
+        val stays = alignedCar().let { it.copy(builds = listOf(it.change().copy(set = buildJsonObject { put("opacity", 0.5) }))) }
+        assertEquals(listOf("MOTION_PATH_ENDPOINT_MISMATCH"), pathIssues(stays))
+    }
+
+    @Test
+    fun `moving the end of an element that starts aligned moves the end of the path as far`() {
+        val moved = JsonMergePatch.applyEditAtBeat(alignedCar(), 1, frame(350.0, 260.0))
+        assertEquals("M 0 0 C 100 0 250 60 250 160", moved.change().path)
+    }
+
+    @Test
+    fun `placing an aligned element before its path keeps the end on the stage`() {
+        val placed = JsonMergePatch.applyEditAtBeat(alignedCar(), 0, frame(150.0, 80.0))
+        assertEquals("M 0 0 C 100 0 150 120 150 220", placed.change().path)
+        assertEquals(emptyList(), pathIssues(placed))
+    }
+
     @Test
     fun `an edit that does not move the element keeps the text of the path`() {
         val handWritten = "M0,0 C100,0 200,100 200,200"
