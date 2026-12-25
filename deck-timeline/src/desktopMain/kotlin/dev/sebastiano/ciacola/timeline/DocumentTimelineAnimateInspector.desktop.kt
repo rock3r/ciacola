@@ -46,6 +46,7 @@ import androidx.compose.ui.window.PopupProperties
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.BuildEffectDeclaration
 import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.KeyboardTyping
 import dev.sebastiano.ciacola.document.MorphBy
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.Stagger
@@ -513,9 +514,9 @@ private fun AddAnimationPopupMenu(
     }
 
     fun effectBuild(kind: BuildEffectEdits.Kind, decl: BuildEffectDeclaration): Build = when (kind) {
-        BuildEffectEdits.Kind.Enter -> Build.Enter(beat = enterBeat, effect = decl.id, durationMs = decl.defaultDurationMs, curve = decl.defaultCurve)
-        BuildEffectEdits.Kind.Emphasis -> Build.Emphasis(beat = nonEnterBeat, effect = decl.id, durationMs = decl.defaultDurationMs, curve = decl.defaultCurve)
-        BuildEffectEdits.Kind.Exit -> Build.Exit(beat = nonEnterBeat, effect = decl.id, durationMs = decl.defaultDurationMs, curve = decl.defaultCurve)
+        BuildEffectEdits.Kind.Enter -> Build.Enter(beat = enterBeat, effect = decl.id, durationMs = KeyboardTyping.newBuildDurationMs(decl), curve = decl.defaultCurve)
+        BuildEffectEdits.Kind.Emphasis -> Build.Emphasis(beat = nonEnterBeat, effect = decl.id, durationMs = KeyboardTyping.newBuildDurationMs(decl), curve = decl.defaultCurve)
+        BuildEffectEdits.Kind.Exit -> Build.Exit(beat = nonEnterBeat, effect = decl.id, durationMs = KeyboardTyping.newBuildDurationMs(decl), curve = decl.defaultCurve)
     }
 
     fun addEffectBuild(kind: BuildEffectEdits.Kind, decl: BuildEffectDeclaration) {
