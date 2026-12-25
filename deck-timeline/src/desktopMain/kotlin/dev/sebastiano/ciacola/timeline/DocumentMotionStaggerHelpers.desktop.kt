@@ -723,8 +723,9 @@ internal fun pieceStaggerOf(build: Build): Stagger? = when (build) {
 /**
  * `5 words · together` or `5 words · 40ms cascade` for a build delivered [by] pieces. Chart and
  * table pieces with no stagger each wait for the one before: `5 rows · one after another`.
+ * With [startTogether] the order gives all pieces one start, whatever the stagger is.
  */
-internal fun deliverySummaryLabel(count: Int, by: DeliveryBy, stagger: Stagger?): String {
+internal fun deliverySummaryLabel(count: Int, by: DeliveryBy, stagger: Stagger?, startTogether: Boolean = false): String {
     val one = count == 1
     val unit = when (by) {
         DeliveryBy.Paragraph -> if (one) "paragraph" else "paragraphs"
@@ -738,7 +739,7 @@ internal fun deliverySummaryLabel(count: Int, by: DeliveryBy, stagger: Stagger?)
         DeliveryBy.Cell -> if (one) "cell" else "cells"
         DeliveryBy.Whole, DeliveryBy.ElementInSeries, DeliveryBy.ElementInSet -> if (one) "piece" else "pieces"
     }
-    val ms = stagger?.ms ?: 0
+    val ms = if (startTogether) 0 else stagger?.ms ?: 0
     return when {
         ms > 0 -> "$count $unit · ${ms}ms cascade"
         count > 1 && stagger?.totalMs == null && DataDelivery.isDataUnit(by) -> "$count $unit · one after another"
