@@ -219,6 +219,40 @@ class TimelineSelectionPruningTest {
         assertEquals(DocumentTimelineSelection.None, controller.selection)
     }
 
+    /** The deck of the fixture with its slides in the order of [ids]. */
+    private fun deckInOrder(vararg ids: String): DeckDocument =
+        TimelineFixtures.deck().let { deck -> deck.copy(slides = ids.map { id -> deck.slides.single { it.id == id } }) }
+
+    @Test
+    fun `a reload that parts two slides clears the selection of their transition`() {
+        val controller = controller()
+        controller.selectTransitionHeader("s001", "s002")
+        controller.store.applyExternalChange(deckInOrder("s002", "s001", "s003"))
+        controller.refreshSnapshot()
+        assertEquals(DocumentTimelineSelection.None, controller.selection)
+    }
+
+    @Test
+    fun `an undo that parts two slides clears the selection of their transition`() {
+        val controller = controller()
+        assertTrue(controller.store.edit("Move slide") { deckInOrder("s002", "s001", "s003") })
+        controller.refreshSnapshot()
+        controller.selectTransitionHeader("s001", "s003")
+        controller.performUndo()
+        assertEquals(DocumentTimelineSelection.None, controller.selection)
+    }
+
+    @Test
+    fun `a change elsewhere keeps the selected transition`() {
+        val controller = controller()
+        controller.selectTransitionHeader("s001", "s002")
+        val selected = controller.selection
+        val renamed = TimelineFixtures.deck().let { deck -> deck.copy(slides = deck.slides.map { it.copy(title = "New ${it.id}") }) }
+        controller.store.applyExternalChange(renamed)
+        controller.refreshSnapshot()
+        assertEquals(selected, controller.selection)
+    }
+
     @Test
     fun `an edit that makes two animations equal keeps each one in its place`() {
         val slow = pulse.copy(durationMs = 900)
