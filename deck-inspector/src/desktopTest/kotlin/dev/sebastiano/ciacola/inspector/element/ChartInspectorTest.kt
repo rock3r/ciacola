@@ -1,5 +1,14 @@
 package dev.sebastiano.ciacola.inspector.element
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.ChartPayload
@@ -10,13 +19,17 @@ import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** The chart inspector writes the chart type on the base at beat 0 and as a change on later beats. */
+@OptIn(ExperimentalTestApi::class)
 class ChartInspectorTest {
 
     @Test
@@ -72,5 +85,51 @@ class ChartInspectorTest {
         assertEquals(emptyList(), first.builds)
         assertEquals(ChartType.Line, JsonMergePatch.resolveNodeAtBeat(second, 1).chart?.type)
         assertEquals(ChartType.Bar, second.chart?.type)
+    }
+
+    /** A bar chart and a line chart with [secondCategories] categories, both selected with a text, the bar chart first. */
+    private fun ComposeUiTest.showCharts(secondCategories: Int): DeckDocumentStore {
+        fun chart(id: String, type: ChartType, categories: Int) = NodeSpec(
+            id = id,
+            chart = ChartPayload(type = type, categories = List(categories) { "C$it" }, series = listOf(ChartSeries("s", List(categories) { 1.0 }))),
+        )
+        val text = NodeSpec(id = "text", text = TextPayload(value = RichTextValue.Plain("Label")))
+        val nodes = listOf(chart("c", ChartType.Bar, categories = 2), chart("d", ChartType.Line, secondCategories), text)
+        val store = DeckDocumentStore(DeckDocument(id = "charts", slides = listOf(SlideSpec(id = "s1", nodes = nodes))), initialLoad = DeckLoadState.Loaded)
+        val c = DocumentElementInspectorController(store)
+        c.selectLocation("s1", 0)
+        c.selectNodes(setOf("c", "d", "text"), primaryId = "c")
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(380.dp, 2400.dp)) { DocumentElementInspectorUi(controller = c) }
+            }
+        }
+        waitForIdle()
+        return store
+    }
+
+    @Test
+    fun `different types show Mixed and a pick reaches every chart`() = runComposeUiTest {
+        val store = showCharts(secondCategories = 2)
+        val before = store.document
+        assertPickerShows("ciacola-chart-type", "Mixed")
+        pick("ciacola-chart-type", "Area")
+        val nodes = store.document.slides.single().nodes
+        assertEquals(listOf(ChartType.Area, ChartType.Area, null), nodes.map { it.chart?.type })
+        assertEquals(before.slides.single().nodes.last(), nodes.last(), "the text is no chart")
+        runOnIdle { store.undo() }
+        assertEquals(before, store.document, "one undo step")
+    }
+
+    @Test
+    fun `the summary of charts of different sizes gives no size`() = runComposeUiTest {
+        showCharts(secondCategories = 3)
+        onNodeWithTag("ciacola-chart-summary").assertTextEquals("Mixed sizes")
+    }
+
+    @Test
+    fun `the summary of charts of the same size gives their size`() = runComposeUiTest {
+        showCharts(secondCategories = 2)
+        onNodeWithTag("ciacola-chart-summary").assertTextEquals("1 series × 2 categories")
     }
 }

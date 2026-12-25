@@ -6,12 +6,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.v2.runComposeUiTest
@@ -81,14 +78,6 @@ class ShownValuePickTest {
                 Box(Modifier.size(380.dp, 3000.dp)) { DocumentElementInspectorUi(controller = c, onCopyText = { true }) }
             }
         }
-        waitForIdle()
-    }
-
-    private fun ComposeUiTest.pick(tag: String, item: String) {
-        onNodeWithTag(tag, useUnmergedTree = true).performMouseInput { click() }
-        waitForIdle()
-        // The menu is the last match: its button shows the same text.
-        onAllNodesWithText(item).let { it[it.fetchSemanticsNodes().lastIndex] }.performClick()
         waitForIdle()
     }
 
