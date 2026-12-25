@@ -158,6 +158,9 @@ object DeckSlideEdits {
      * changed: a Magic Move from the previous slide, and a zoom out from the previous slide (its
      * `via` names a node on the slide that follows it).
      *
+     * The last slide of a section takes its zoom out to the hub along: it goes to the slide that ends
+     * the section now, in place of the transition into the deleted slide (see [SectionZoomOuts]).
+     *
      * [themeName] is the active theme, `null` for the deck's default one: the report counts its
      * default transition for a slide without its own.
      */
@@ -234,18 +237,21 @@ object DeckSlideEdits {
             ?.takeIf { !deleted.skipped && it.transition?.let(ZoomNavigation::isZoomOut) == true }
             ?.let { it.id to document.slides.drop(index + 1).firstOrNull { s -> !s.skipped }?.id }
 
-        val updated = document.copy(
+        val withoutSlide = document.copy(
             slides = remaining,
             loopPeriodsMs = document.loopPeriodsMs - removedKeys,
             loopConfigs = document.loopConfigs - removedKeys,
         )
+        val updated = SectionZoomOuts.follow(before = document, after = withoutSlide, edited = slideId)
+        // The slide before can have the zoom out of the section now, in place of its Magic Move.
+        val stillMorphs = relinked?.first?.let { id -> updated.slides.first { it.id == id }.transition == byId.getValue(id).transition } == true
         return updated to SlideDeleteReport(
             slideId = slideId,
             materializedReprises = materialized,
             retargetedZooms = retargeted,
             orphanedZooms = orphaned,
             removedLoopKeys = removedKeys,
-            relinkedMagicMove = relinked,
+            relinkedMagicMove = relinked.takeIf { stillMorphs },
             relinkedZoomOut = relinkedZoomOut,
         )
     }
@@ -265,6 +271,9 @@ object DeckSlideEdits {
      * the next slide, not on this one. A reprise copy's `overrides` patch the hub's nodes by the
      * hub's ids. Magic Move `match` keys are kept, so keyed nodes still morph with the neighbouring
      * slides; nodes that paired by `id` alone no longer do.
+     *
+     * The source slide stays as it is, except that the last slide of a section gives its zoom out to
+     * the copy, which ends the section now (see [SectionZoomOuts]).
      *
      * The new slide id is none of [reservedIds] (see [DeckStructureEdits.insertSlide]).
      */
@@ -340,7 +349,8 @@ object DeckSlideEdits {
         val loopConfigs = document.loopConfigs + document.loopConfigs.copiedLoops(slideId, newSlideId, ::copyId)
 
         val slides = document.slides.toMutableList().apply { add(index + 1, copy) }
-        return document.copy(slides = slides, loopPeriodsMs = loopPeriods, loopConfigs = loopConfigs) to newSlideId
+        val duplicated = document.copy(slides = slides, loopPeriodsMs = loopPeriods, loopConfigs = loopConfigs)
+        return SectionZoomOuts.follow(before = document, after = duplicated) to newSlideId
     }
 
     /**
@@ -429,7 +439,10 @@ object DeckSlideEdits {
         }
     }
 
-    /** Moves [slideId] to just before (or, with [after], just after) [anchorSlideId]. */
+    /**
+     * Moves [slideId] to just before (or, with [after], just after) [anchorSlideId]. The zoom out of a
+     * section stays on the slide that ends it (see [SectionZoomOuts]).
+     */
     fun moveSlideNextTo(document: DeckDocument, slideId: String, anchorSlideId: String, after: Boolean): DeckDocument {
         if (slideId == anchorSlideId) return document
         val slide = document.slides.firstOrNull { it.id == slideId } ?: error("Slide '$slideId' not found.")
@@ -437,17 +450,21 @@ object DeckSlideEdits {
         val anchorIndex = without.indexOfFirst { it.id == anchorSlideId }
         require(anchorIndex >= 0) { "Slide '$anchorSlideId' not found." }
         without.add(if (after) anchorIndex + 1 else anchorIndex, slide)
-        return document.copy(slides = without)
+        return SectionZoomOuts.follow(before = document, after = document.copy(slides = without), edited = slideId)
     }
 
     /** Whether [slideId] can be skipped: at least one other slide must still play. */
     fun canSkipSlide(document: DeckDocument, slideId: String): Boolean =
         document.slides.any { it.id != slideId && !it.skipped } && document.slides.any { it.id == slideId }
 
-    /** Sets `skipped` on [slideId]. Skipping the last slide that plays is refused. */
+    /**
+     * Sets `skipped` on [slideId]. Skipping the last slide that plays is refused. The zoom out of a
+     * section goes to the slide that ends it now, and back (see [SectionZoomOuts]).
+     */
     fun setSkipped(document: DeckDocument, slideId: String, skipped: Boolean): DeckDocument {
         if (skipped) require(canSkipSlide(document, slideId)) { "Cannot skip the last slide that plays." }
-        return DeckStructureEdits.updateSlide(document, slideId) { it.copy(skipped = skipped) }
+        val updated = DeckStructureEdits.updateSlide(document, slideId) { it.copy(skipped = skipped) }
+        return SectionZoomOuts.follow(before = document, after = updated, edited = slideId)
     }
 
     /** Sets the slide's title; a blank [title] removes it, so Studio falls back to "Slide N". */

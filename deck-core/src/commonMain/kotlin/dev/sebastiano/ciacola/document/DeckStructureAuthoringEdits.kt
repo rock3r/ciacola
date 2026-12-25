@@ -388,7 +388,7 @@ internal object DeckStructureAuthoringEdits {
             document.slides.size
         }
         val nextSlides = document.slides.toMutableList().apply { add(insertIdx, newSlide) }
-        return document.copy(slides = nextSlides) to newSlideId
+        return SectionZoomOuts.follow(before = document, after = document.copy(slides = nextSlides)) to newSlideId
     }
 
     fun stepNodes(
