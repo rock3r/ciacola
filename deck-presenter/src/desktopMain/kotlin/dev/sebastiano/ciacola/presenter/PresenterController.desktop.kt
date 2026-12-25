@@ -196,7 +196,7 @@ class PresenterController(
      * Persists an inline speaker-notes edit into `beats[beatIndex].notes` of slide `slideId`
      * (`null` clears the note). When `null`, notes are read-only in Presenter View.
      */
-    onSaveSpeakerNote: ((slideId: String, beatIndex: Int, note: String?) -> Unit)? = null,
+    onSaveSpeakerNote: ((slideId: String, beatIndex: Int, note: String?) -> Boolean)? = null,
     /** `true` while notes editing is temporarily unavailable (e.g. a deck switch/quit is in flight). */
     notesEditingBlockedProvider: () -> Boolean = { false },
     initialNotesFontSizeSp: Float = DEFAULT_NOTES_FONT_SP,
@@ -226,7 +226,7 @@ class PresenterController(
     /** The deck title the top bar shows: the App Bar's title, else the storyboard's, else `Untitled Deck`. */
     fun deckTitle(): String =
         deckTitleProvider?.invoke()?.takeIf { it.isNotBlank() } ?: animatic.storyboard.title.ifBlank { "Untitled Deck" }
-    internal var onSaveSpeakerNote: ((slideId: String, beatIndex: Int, note: String?) -> Unit)? by mutableStateOf(onSaveSpeakerNote, referentialEqualityPolicy())
+    internal var onSaveSpeakerNote: ((slideId: String, beatIndex: Int, note: String?) -> Boolean)? by mutableStateOf(onSaveSpeakerNote, referentialEqualityPolicy())
     internal var notesEditingBlockedProvider: () -> Boolean by mutableStateOf(notesEditingBlockedProvider, referentialEqualityPolicy())
     internal var onNotesFontSizeChanged: ((Float) -> Unit)? by mutableStateOf(onNotesFontSizeChanged, referentialEqualityPolicy())
 
@@ -532,14 +532,34 @@ class PresenterController(
         val initial = editingNoteInitial
         val save = onSaveSpeakerNote
         clearEditingState()
-        if (target == null || save == null) return true
-        val doc = documentProvider?.invoke() ?: return true
-        if (target.deckId.isNotEmpty() && doc.id != target.deckId) return true
-        val beatExists = doc.slides.firstOrNull { it.id == target.slideId }?.beats?.getOrNull(target.beatIndex) != null
-        if (!beatExists) return true
+        if (target == null || save == null || !hasNoteOf(target)) return true
         val normalized = draft.normalizedNote()
         if (normalized != initial) save(target.slideId, target.beatIndex, normalized)
         return true
+    }
+
+    /**
+     * Saves a changed draft and closes its editor, as [commitEditingNotesIfDirty] does. An editor whose
+     * text is unchanged stays open: it follows the note (see [followStoredNote]). Call it before an edit
+     * that can renumber the Build Steps, because the draft knows its note by the step's number.
+     * The editor also stays open when the deck refuses the save, for example during a drag.
+     * Returns `true` when an editor was closed.
+     */
+    fun commitChangedEditingNotes(): Boolean {
+        val note = currentEditingDraft().normalizedNote()
+        if (!isEditingNotes || note == editingNoteInitial) return false
+        val target = editingNoteTarget
+        val save = onSaveSpeakerNote
+        if (target != null && save != null && hasNoteOf(target) && !save(target.slideId, target.beatIndex, note)) return false
+        clearEditingState()
+        return true
+    }
+
+    /** Whether the shown deck still has the Build Step of [target]. */
+    private fun hasNoteOf(target: SpeakerNoteTarget): Boolean {
+        val document = documentProvider?.invoke() ?: return false
+        if (target.deckId.isNotEmpty() && document.id != target.deckId) return false
+        return document.slides.firstOrNull { it.id == target.slideId }?.beats?.getOrNull(target.beatIndex) != null
     }
 
     /**

@@ -293,6 +293,9 @@ internal fun StudioWorkspaceController.undoImpl(): Boolean {
     elementController.commitLiveTextEdit()
     // Undo during a drag or a scrub cancels it: the stage shows the change going away.
     if (cancelAnyActiveGesture()) return true
+    // A note typed in the Presenter window is saved first, so this Undo takes back that typing and Redo
+    // brings it. Undoing an older edit under it could renumber the Build Steps, and move the text to another.
+    pendingTextEdits.flushAll()
     if (!store.canUndo) return false
     timelineController.stopPlayOncePreview() // It shows the change that goes away.
     val undone = store.document

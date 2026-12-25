@@ -63,7 +63,7 @@ class StageAutoAdvanceHoldTest {
                 animatic = animatic,
                 displayRouter = noScreens,
                 documentProvider = { doc },
-                onSaveSpeakerNote = { _, _, _ -> },
+                onSaveSpeakerNote = { _, _, _ -> true },
             )
             val session = remember { RenderSession.forPresent(documentProvider = { doc }) }
             StageAutoAdvanceEffect(

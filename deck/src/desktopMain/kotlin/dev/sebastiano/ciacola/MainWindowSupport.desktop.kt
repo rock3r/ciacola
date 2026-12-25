@@ -441,7 +441,7 @@ internal fun rememberMainPresenterWindow(
     // The window gets this document together with the animatic that plays it. Reading the store itself
     // would pair a reloaded deck with the old position for a moment, and show another slide's notes.
     val document = store.document
-    return rememberPresenterWindow(
+    val window = rememberPresenterWindow(
         animatic = animatic,
         speakerNotesProvider = { speakerNotesMemo.notesFor(document) },
         documentProvider = { document },
@@ -474,6 +474,13 @@ internal fun rememberMainPresenterWindow(
         commandBindings = remember(studioWorkspace) { Modifier.presenterWindowCommandBindings(studioWorkspace) },
         presentScreenMemory = presentScreenMemory,
     )
+    // An edit in Studio can renumber the Build Steps, so a draft typed in this window is saved before it.
+    DisposableEffect(window.controller, studioWorkspace.pendingTextEdits) {
+        val controller = window.controller
+        val unregister = studioWorkspace.pendingTextEdits.register(flush = { controller.commitChangedEditingNotes() })
+        onDispose { unregister() }
+    }
+    return window
 }
 
 @Composable

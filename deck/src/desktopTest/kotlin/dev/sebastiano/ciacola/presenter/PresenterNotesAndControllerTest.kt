@@ -498,7 +498,7 @@ class PresenterNotesAndControllerTest {
                 PresenterController(
                     initialAnimatic = animatic,
                     documentProvider = { doc },
-                    onSaveSpeakerNote = { _, _, note -> savedNotes += note },
+                    onSaveSpeakerNote = { _, _, note -> savedNotes.add(note) },
                     initialNotesFontSizeSp = 24f,
                     onNotesFontSizeChanged = { },
                     wallClockProvider = { "14:30" },

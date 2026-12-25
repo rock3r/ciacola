@@ -737,8 +737,8 @@ class StudioWorkspaceController(
                 insightsController?.pauseForPresenting()
                 onCaptureReviewTargetNodeId?.invoke(null)
                 elementController.saveOpenTextEdits() // Before anything cancels: typed text is kept.
+                cancelAnyActiveGesture() // An open drag would refuse the saves below.
                 pendingTextEdits.flushAll() // Notes drafts and field values too, before the panels close.
-                cancelAnyActiveGesture()
                 elementController.selectNode(null)
                 setReviewInspectMode(false)
                 onEnterCleanShowMode?.invoke()
