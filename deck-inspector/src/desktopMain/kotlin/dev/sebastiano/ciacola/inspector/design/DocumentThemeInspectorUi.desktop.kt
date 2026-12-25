@@ -286,6 +286,7 @@ fun DocumentThemeInspectorUi(
                         label = ::themePresetLabel,
                         onSelect = { controller.setThemePreset(it) },
                         modifier = Modifier.width(140.dp),
+                        enabled = writable,
                         tag = { "ciacola-doc-theme-preset-$it" },
                         textStyle = inspectorBodyStyle(),
                         segmentedButtonStyle = rememberInspectorRowSegmentedStyle(),

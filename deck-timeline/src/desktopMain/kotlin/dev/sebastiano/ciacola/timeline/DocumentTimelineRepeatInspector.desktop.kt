@@ -95,14 +95,16 @@ internal fun BuildRepeatInspectorSection(
         CheckboxRow(
             text = "Loop while the build step is held",
             checked = loops,
-            onCheckedChange = { on -> if (!readOnly) controller.setBuildRepeat(ref, if (on) BuildRepeat.Loop else null) },
+            onCheckedChange = { on -> controller.setBuildRepeat(ref, if (on) BuildRepeat.Loop else null) },
+            enabled = !readOnly,
             textStyle = studioLabelStyle(),
             modifier = Modifier.testTag("ciacola-track-repeat-loop"),
         )
         CheckboxRow(
             text = "Auto-reverse",
             checked = build.autoReverse,
-            onCheckedChange = { on -> if (!readOnly) controller.setBuildAutoReverse(ref, on) },
+            onCheckedChange = { on -> controller.setBuildAutoReverse(ref, on) },
+            enabled = !readOnly,
             textStyle = studioLabelStyle(),
             modifier = Modifier.testTag("ciacola-track-repeat-auto-reverse"),
         )
