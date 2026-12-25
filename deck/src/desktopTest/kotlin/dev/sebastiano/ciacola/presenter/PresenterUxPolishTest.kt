@@ -4,14 +4,18 @@ import dev.sebastiano.ciacola.studio.shortcutTestHost
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.bnorm.storyboard.Storyboard
+import dev.bnorm.storyboard.easel.Animatic
 import dev.bnorm.storyboard.easel.rememberAnimatic
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.DeckDocument
@@ -21,12 +25,15 @@ import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
+import dev.sebastiano.ciacola.document.render.buildDocumentSpeakerNotes
 import dev.sebastiano.ciacola.document.render.buildDocumentStoryboard
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalTestApi::class)
 class PresenterUxPolishTest {
@@ -118,5 +125,54 @@ class PresenterUxPolishTest {
         // 4. Empty speaker notes read in plain language, never as a file-format instruction.
         onNodeWithText("No notes for this slide", useUnmergedTree = true).assertIsDisplayed()
         assertTrue(onAllNodesWithText("beats[i].notes", substring = true, useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun anEmptyBuildStepSaysTheSlideHasNoNotesOnlyWhenNoneOfItsStepsHasThem() = runComposeUiTest {
+        val doc = DeckDocument(
+            id = "presenter-empty-steps",
+            slides = listOf(
+                SlideSpec(id = "hub", beats = listOf(BeatSpec(), BeatSpec(notes = "Reveal"))),
+                SlideSpec(id = "blank", beats = listOf(BeatSpec(), BeatSpec(notes = "  "))),
+                // A return slide plays only its first step.
+                SlideSpec(id = "hub-return", reprise = "hub", beats = listOf(BeatSpec(), BeatSpec(notes = "Never played"))),
+            ),
+        )
+        val storyboard = buildDocumentStoryboard(session = RenderSession.forStill(doc), config = DocumentRenderConfig())
+        lateinit var animatic: Animatic
+        lateinit var scope: CoroutineScope
+        setContent {
+            scope = rememberCoroutineScope()
+            animatic = rememberAnimatic(storyboard = { storyboard })
+            val controller = remember(animatic) {
+                PresenterController(
+                    initialAnimatic = animatic,
+                    // From the authored document, as the app does: a return slide still has all its steps there.
+                    speakerNotesProvider = { buildDocumentSpeakerNotes(doc) },
+                    documentProvider = { doc },
+                    onSaveSpeakerNote = { _, _, _ -> true },
+                    previewStoryboardProvider = { storyboard },
+                    nextPreviewStoryboardProvider = { storyboard },
+                )
+            }
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(1_100.dp, 720.dp)) {
+                    PresenterDashboard(controller = controller, modifier = Modifier.shortcutTestHost())
+                }
+            }
+        }
+        waitForIdle()
+
+        fun assertEmptyNotesSpeakOf(what: String) {
+            onNodeWithText("No notes for this $what", useUnmergedTree = true).assertIsDisplayed()
+            onNodeWithTag("ciacola-presenter-notes-add").assertContentDescriptionEquals("Write speaker notes for this $what")
+        }
+        assertEmptyNotesSpeakOf("Build Step")
+        for (sceneIndex in 1..2) {
+            runOnIdle { scope.launch { animatic.jumpTo(Storyboard.Index(sceneIndex, 0)) } }
+            waitForIdle()
+            assertEquals(Storyboard.Index(sceneIndex, 0), animatic.currentIndex)
+            assertEmptyNotesSpeakOf("slide")
+        }
     }
 }
