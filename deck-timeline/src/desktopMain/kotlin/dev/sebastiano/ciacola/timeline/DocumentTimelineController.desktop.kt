@@ -1071,7 +1071,7 @@ class DocumentTimelineController(
         nodeId: String,
         build: Build,
         insertBeatIfNeeded: Boolean = false,
-    ): Boolean = addBuildImpl(slideId, nodeId, build, insertBeatIfNeeded)
+    ): Boolean = addBuildImpl(slideId, nodeId, build, insertBeatIfNeeded) != null
 
     fun moveBuild(
         slideId: String,

@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.BuildEffectDeclaration
+import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.MorphBy
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.Stagger
@@ -242,7 +243,6 @@ private fun ElementAnimationsSection(
                         slideId = slideId,
                         nodeId = nodeId,
                         nodeKind = facts.nodeKind,
-                        nodeOpacity = facts.nodeOpacity,
                         beatCount = facts.beatCount,
                         horizontalAlignment = Alignment.End,
                         onDismiss = { headerAddMenuOpen = false },
@@ -274,7 +274,6 @@ private fun ElementAnimationsSection(
                                 slideId = slideId,
                                 nodeId = nodeId,
                                 nodeKind = facts.nodeKind,
-                                nodeOpacity = facts.nodeOpacity,
                                 beatCount = facts.beatCount,
                                 horizontalAlignment = Alignment.Start,
                                 onDismiss = { emptyAddMenuOpen = false },
@@ -497,7 +496,6 @@ private fun AddAnimationPopupMenu(
     slideId: String,
     nodeId: String,
     nodeKind: NodeKind?,
-    nodeOpacity: Double,
     beatCount: Int,
     horizontalAlignment: Alignment.Horizontal = Alignment.End,
     onDismiss: () -> Unit,
@@ -521,15 +519,14 @@ private fun AddAnimationPopupMenu(
     }
 
     fun addEffectBuild(kind: BuildEffectEdits.Kind, decl: BuildEffectDeclaration) {
-        val added = controller.addBuild(
+        val addedIndex = controller.addBuildImpl(
             slideId = slideId,
             nodeId = nodeId,
             build = effectBuild(kind, decl),
             insertBeatIfNeeded = kind != BuildEffectEdits.Kind.Enter,
         )
         // Play the new animation once on stage, as it now is in the document.
-        val count = DocumentTimelineMutationSupport.findNodeOnSlide(controller.store.document, slideId, nodeId)?.builds?.size ?: 0
-        if (added && count > 0) controller.playChosenBuild(slideId, nodeId, count - 1)
+        if (addedIndex != null) controller.playChosenBuild(slideId, nodeId, addedIndex)
     }
 
     // Axis effects need every face of the element's text to have the axis (see EffectAvailability),
@@ -570,12 +567,15 @@ private fun AddAnimationPopupMenu(
                 text = "Add a Change animation instead",
                 onClick = {
                     onDismiss()
+                    // It starts with the opacity the element has on that build step, so it changes nothing yet.
+                    val node = DocumentTimelineMutationSupport.findNodeOnSlide(controller.store.document, slideId, nodeId)
+                    val opacity = node?.let { JsonMergePatch.resolveNodeAtBeat(it, nonEnterBeat).opacity } ?: 1.0
                     controller.addBuild(
                         slideId = slideId,
                         nodeId = nodeId,
                         build = Build.Change(
                             beat = nonEnterBeat,
-                            set = buildJsonObject { put("opacity", nodeOpacity) },
+                            set = buildJsonObject { put("opacity", opacity) },
                             durationMs = 500,
                         ),
                         insertBeatIfNeeded = true,
