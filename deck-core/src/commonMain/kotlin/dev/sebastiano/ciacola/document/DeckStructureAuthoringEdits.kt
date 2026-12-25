@@ -562,28 +562,52 @@ internal object DeckStructureAuthoringEdits {
 
     /**
      * [node], which is copied, moved by ([dx], [dy]) on every step. [byOffset] moves it with its `offset`, which
-     * works whatever places it. Otherwise its position moves.
+     * works whatever places it. Otherwise its position moves. The lenses in it move as far, because the anchor
+     * of a lens is a point on the slide.
      */
     private fun shiftCopy(node: NodeSpec, dx: Double, dy: Double, byOffset: Boolean): NodeSpec {
-        if (!byOffset) return offsetNodeFrame(node, dx, dy)
         if (dx == 0.0 && dy == 0.0) return node
-        fun shifted(offset: JsonObject): JsonObject = JsonObject(
-            offset.mapValues { (key, value) ->
-                val by = when (key) {
-                    "x" -> dx
-                    "y" -> dy
-                    else -> null
-                }
-                val number = (value as? JsonPrimitive)?.doubleOrNull
-                if (by != null && number != null) JsonPrimitive(snapToHalf(number + by)) else value
-            },
-        )
-        return node.copy(
+        if (byOffset) return shiftLoupeAnchors(shiftOffset(node, dx, dy), dx, dy)
+        // Without a position a row or a column places the copy, so it does not move by this distance.
+        val byX = if (node.frame?.x != null) dx else 0.0
+        val byY = if (node.frame?.y != null) dy else 0.0
+        return shiftLoupeAnchors(offsetNodeFrame(node, dx, dy), byX, byY)
+    }
+
+    /** [point], the `x` and `y` that a build sets, moved by ([dx], [dy]). */
+    private fun shifted(point: JsonObject, dx: Double, dy: Double): JsonObject = JsonObject(
+        point.mapValues { (key, value) ->
+            val by = when (key) {
+                "x" -> dx
+                "y" -> dy
+                else -> null
+            }
+            val number = (value as? JsonPrimitive)?.doubleOrNull
+            if (by != null && number != null) JsonPrimitive(snapToHalf(number + by)) else value
+        },
+    )
+
+    /** Moves the anchor of each glass loupe in [node], on every step that sets one. */
+    private fun shiftLoupeAnchors(node: NodeSpec, dx: Double, dy: Double): NodeSpec {
+        if (dx == 0.0 && dy == 0.0) return node
+        val loupe = node.loupe ?: return node.withChildren(node.children.map { shiftLoupeAnchors(it, dx, dy) })
+        val builds = node.builds.map { build ->
+            val patch = (build as? Build.Change)?.set?.get("loupe") as? JsonObject
+            val anchor = patch?.get("anchor") as? JsonObject ?: return@map build
+            build.copy(set = JsonObject(build.set + ("loupe" to JsonObject(patch + ("anchor" to shifted(anchor, dx, dy))))))
+        }
+        val anchor = loupe.anchor?.let { Vec2(snapToHalf(it.x + dx), snapToHalf(it.y + dy)) }
+        return node.copy(loupe = loupe.copy(anchor = anchor), builds = builds)
+            .withChildren(node.children.map { shiftLoupeAnchors(it, dx, dy) })
+    }
+
+    private fun shiftOffset(node: NodeSpec, dx: Double, dy: Double): NodeSpec =
+        node.copy(
             offset = Vec2(snapToHalf((node.offset?.x ?: 0.0) + dx), snapToHalf((node.offset?.y ?: 0.0) + dy)),
             builds = node.builds.map { build ->
                 val offset = (build as? Build.Change)?.set?.get("offset") ?: return@map build
                 val moved = when (offset) {
-                    is JsonObject -> shifted(offset)
+                    is JsonObject -> shifted(offset, dx, dy)
                     // A step that takes the offset away would put the copy where the original is.
                     is JsonNull -> JsonObject(mapOf("x" to JsonPrimitive(snapToHalf(dx)), "y" to JsonPrimitive(snapToHalf(dy))))
                     else -> return@map build
@@ -591,7 +615,6 @@ internal object DeckStructureAuthoringEdits {
                 build.copy(set = JsonObject(build.set + ("offset" to moved)))
             },
         )
-    }
 
     /** Whether a later step can give [node] another size, by its frame or, [withContent], by what is in it. */
     private fun changesSize(node: NodeSpec, withContent: Boolean = true): Boolean =
