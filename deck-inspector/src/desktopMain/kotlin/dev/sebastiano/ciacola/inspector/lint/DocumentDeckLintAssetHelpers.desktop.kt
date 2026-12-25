@@ -284,6 +284,8 @@ internal object DocumentDeckLintAssets {
             source = source,
             slideIndex = matchedSlideIndex,
             slideId = slideId,
+            beatIndex = issue.beat ?: 0,
+            nodeId = issue.nodeId,
             title = issue.code,
             detail = "${issue.address}: ${issue.message}",
         )

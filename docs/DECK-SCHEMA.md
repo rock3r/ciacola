@@ -383,6 +383,8 @@ Discriminated by `"kind"`:
   - `"release"`: let go of the held bodies of body `target` (every held body without one), or break the constraint whose `id` is `target`. With `staggerMs`, pieces are released one at a time in order, `staggerMs` apart, so a title can fall letter by letter.
   - Sim builds take no `effect`, `after`, `durationMs` or `curve`, and add no time to the beat's segment (a `strength` tween keeps running into the rest). Lint: `SIM_ON_NON_DYNAMIC_NODE` (on a node that is not `particles`), `SIM_MISSING_TARGET`, `SIM_UNKNOWN_TARGET`, `SIM_BAD_RANGE` (a burst without a positive `count`, a `strength` build without `value`, or a negative `delayMs`, `tweenMs` or `staggerMs`), and warnings `SIM_TARGET_IGNORED` / `SIM_COUNT_IGNORED` / `SIM_TWEEN_IGNORED` / `SIM_STAGGER_IGNORED` / `SIM_NOTHING_HELD` / `SIM_RELEASE_CONFLICT` (an earlier `release` already lets go of the same bodies) / `SIM_OUTLASTS_STILL` (a tween or staggered release still running at the beat's `stillMs`, so stills, PDF and jumps catch it half done; raise the system's `stillMs` or shorten the build).
 
+Lint warning `BUILD_CONTAINER_NOT_ON_SLIDE`: an `enter`, `exit` or `emphasis` build plays on a beat for which a `stack`, `row` or `column` around the node is not on the slide, because the container enters later or has already left. Nothing of the build shows. A container with its own `enter` or `exit` on that beat is visible for part of it, so there is no warning. A `loupe` never hides its children. `change` builds are not checked.
+
 ### Animated images
 
 An `image` whose `src` is an animated WebP or GIF plays in the live deck. All frames are decoded up front in the background, within the `maxPixels` budget; until then, and for clips over the budget, the first frame shows.
