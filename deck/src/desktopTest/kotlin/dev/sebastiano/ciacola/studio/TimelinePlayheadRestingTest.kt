@@ -120,9 +120,15 @@ class TimelinePlayheadRestingTest {
         val store = createLoadedTestDeckStore(doc.copy(slides = listOf(doc.slides.first().copy(nodes = listOf(node)))))
         val c = DocumentTimelineController(store = store, specimens = specimens)
         var studioOpen = true
+        var clock = 700L
+        // Wired as in the main window.
         val session = RenderSession.forPresent(
             store = store,
-            freeClockMillis = { 700L },
+            freeClockMillis = { clock },
+            masterPlayheadMillis = {
+                if (!studioOpen || isLiveLoopPreviewActive(studioOpen, c)) null else c.playheadMs.toLong()
+            },
+            playheadResting = { isTimelinePlayheadResting(studioOpen, c) },
             subCompositionScrubMillis = { loopTimelineScrubMillis(studioOpen, c, it) },
             loopActivationOriginMillis = { _, _ -> 0L },
         )
@@ -131,11 +137,22 @@ class TimelinePlayheadRestingTest {
         assertEquals("demo.loops/open", c.activeSubCompLoopId, "precondition: the loop timeline is open")
         assertEquals(300L, session.loopMillis("demo.loops/open", 2_000L))
         assertEquals(700L, session.loopMillis("demo.loops/other", 2_000L), "another loop plays as usual")
+        assertEquals(0L, session.heldRestMillis(DocSegment.Rest("a", 0)))
+        clock = 900L
+        assertEquals(200L, session.heldRestMillis(DocSegment.Rest("a", 0)), "repeating animations play")
+        assertFalse(session.isPlayheadSeeking, "simulations run live")
+
+        // Play in the loop timeline moves only the open loop.
+        c.isPlaying = true
+        assertEquals(300L, session.loopMillis("demo.loops/open", 2_000L))
+        assertEquals(900L, session.loopMillis("demo.loops/other", 2_000L), "another loop plays while the open one plays")
+        assertFalse(session.isPlayheadSeeking, "simulations run live while the open loop plays")
+        c.isPlaying = false
 
         // Present and Review: the loop timeline is still open, but nobody sees it.
         studioOpen = false
-        assertEquals(700L, session.loopMillis("demo.loops/open", 2_000L))
-        assertEquals(0L, session.heldRestMillis(DocSegment.Rest("a", 0)), "repeating animations play too")
+        assertEquals(900L, session.loopMillis("demo.loops/open", 2_000L))
+        assertEquals(200L, session.heldRestMillis(DocSegment.Rest("a", 0)), "repeating animations play too")
     }
 
     @Test

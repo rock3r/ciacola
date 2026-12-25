@@ -724,8 +724,8 @@ private suspend fun runAllSlidesPlayback(
  * Whether Studio's ambient loops run on the free clock instead of following the Timeline playhead.
  * They do with "Preview loops live" on, and also whenever the playhead rests, like simulations, so a
  * loop keeps playing after the slide's builds and transition instead of freezing on the last frame
- * the playhead reached. Scrubbing, sweeping, gestures and loop sub-timelines still show the
- * playhead's deterministic loop frame.
+ * the playhead reached. Scrubbing, sweeping and gestures still show the playhead's deterministic
+ * loop frame. An open loop timeline holds only its own loop, see [loopTimelineScrubMillis].
  */
 internal fun isLiveLoopPreviewActive(
     isStudioOpen: Boolean,
@@ -735,25 +735,24 @@ internal fun isLiveLoopPreviewActive(
         (timelineController.previewLoopsLive || isTimelinePlayheadResting(isStudioOpen, timelineController)) &&
         !timelineController.isScrubbingRuler &&
         !timelineController.isSweepingTimeline &&
-        !timelineController.hasActiveGesture &&
-        timelineController.activeSubCompLoopId == null
+        !timelineController.hasActiveGesture
 
 /**
  * Whether the Studio Timeline playhead drives the stage but nothing moves it: no ruler scrub, sweep,
- * explicit seek (Home, End, a header click) queued or being applied, gesture, playback or loop
- * sub-timeline. Simulations then run live, as in show mode.
+ * explicit seek (Home, End, a header click) queued or being applied, gesture or playback.
+ * Simulations then run live, as in show mode. Play in an open loop timeline plays only that loop, so
+ * the playhead rests meanwhile.
  */
 internal fun isTimelinePlayheadResting(
     isStudioOpen: Boolean,
     timelineController: DocumentTimelineController,
 ): Boolean =
     isStudioOpen &&
-        !timelineController.isPlaying &&
+        (!timelineController.isPlaying || timelineController.activeSubCompLoopId != null) &&
         !timelineController.isScrubbingRuler &&
         !timelineController.isSweepingTimeline &&
         !timelineController.isTimelineSeekInFlight &&
-        !timelineController.hasActiveGesture &&
-        timelineController.activeSubCompLoopId == null
+        !timelineController.hasActiveGesture
 
 /**
  * Returns the master-timeline activation origin for [loopId] at [rawMs] when driven by the Studio
