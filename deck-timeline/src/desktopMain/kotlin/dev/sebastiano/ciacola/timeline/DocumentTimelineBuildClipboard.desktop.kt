@@ -22,6 +22,7 @@ import dev.sebastiano.ciacola.document.ManualStart
 import dev.sebastiano.ciacola.document.ManualStarts
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.PieceDelivery
+import dev.sebastiano.ciacola.document.ReplacedBuildWaits
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import java.util.IdentityHashMap
@@ -67,6 +68,11 @@ data class BuildPasteResult(val pasted: Int, val skipped: List<String>)
  * A start that the author gave a copied build by hand comes along, also to the beat a build is clamped
  * to, while that build plays first there. The target's own hand-set starts stay only on the builds that
  * stay and that they moved before.
+ *
+ * On a step where a pasted build plays, the other elements that waited for the target's old builds wait
+ * for the pasted ones, and the first pasted build waits for what the target's old first build there
+ * waited for ([ReplacedBuildWaits]). A pasted build with a hand-set start keeps that start instead of the
+ * wait: a build that waits ignores its hand-set start.
  */
 internal object DocumentTimelineBuildClipboard {
 
@@ -127,6 +133,15 @@ internal object DocumentTimelineBuildClipboard {
             // Every effect build is a pasted one now. Each plays on the element as the changes before it left it.
             merged.copy(builds = merged.builds.mapIndexed { i, build -> withPlayableUnit(build, EffectAvailability.nodeForPicker(merged, i), effects) })
         }
+        next = ReplacedBuildWaits.keep(
+            before = doc,
+            after = next,
+            slideId = slideId,
+            nodeId = nodeId,
+            isReplaced = { isEffect(original[it]) },
+            isNew = { sequence[it] in copiedIndexOf },
+            hasOwnStart = { index -> copied.starts.keys.any { it.build == copiedIndexOf[sequence[index]] } },
+        )
         // The target's kept builds, in the order they have in both lists.
         val keptIndices = original.indices.filterNot { isEffect(original[it]) }
         next = ManualStarts.replace(next, slideId, nodeId) { beat, index ->
