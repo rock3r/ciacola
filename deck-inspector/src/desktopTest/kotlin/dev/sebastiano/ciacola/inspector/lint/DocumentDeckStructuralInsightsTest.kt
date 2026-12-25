@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.inspector.lint
 
+import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.ContainerPayload
 import dev.sebastiano.ciacola.document.DeckDocument
@@ -1067,6 +1068,23 @@ class DocumentDeckStructuralInsightsTest {
         DocumentDeckLintEngine().use { engine ->
             assertEquals(0, engine.lintFullDeck(staggeredDoc).issues.count { it.code == StructuralInsightRules.ANIMATION_SPAM })
             assertEquals(0, engine.lintFullDeck(manualStaggerDoc).issues.count { it.code == StructuralInsightRules.ANIMATION_SPAM })
+        }
+    }
+
+    @Test
+    fun `a full check counts each step once, however many themes the deck has`() = runBlocking {
+        val doc = DeckDocument(
+            id = "steps-of-two-themes",
+            themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark"), "light" to DeckThemeSpec(preset = "keynoteLight")),
+            defaultTheme = "dark",
+            slides = listOf(SlideSpec(id = "s1", beats = listOf(BeatSpec(), BeatSpec())), SlideSpec(id = "s2")),
+        )
+        DocumentDeckLintEngine().use { engine ->
+            val themes = listOf("dark", "light")
+            val stats = engine.lintFullDeck(doc, themeNames = themes).stats
+            assertEquals(0, stats.themeDeduplicatedSlides, "the two themes look different")
+            assertEquals(3, stats.beatsAudited)
+            assertEquals(stats.beatsAudited, doc.slides.indices.sumOf { engine.lintSingleSlide(doc, it, themeNames = themes).stats.beatsAudited })
         }
     }
 

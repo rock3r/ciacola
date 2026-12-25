@@ -555,6 +555,14 @@ class DeckReviewCliTest {
     }
 
     @Test
+    fun aFormattedCommentCountsStepsFromZeroLikeTheOtherCommands() {
+        for (step in listOf(0, 2)) {
+            val line = DeckReviewCli.formatComment(comment("rc-13").copy(frameIndex = step))
+            assertTrue(" beatIndex=$step " in line, line)
+        }
+    }
+
+    @Test
     fun aCommentAboutSeveralElementsNamesEveryNode() {
         val line = DeckReviewCli.formatComment(
             comment("rc-11").copy(
@@ -579,7 +587,7 @@ class DeckReviewCliTest {
         )
         val line = DeckReviewCli.formatComment(comment("rc-10").copy(animation = animation))
         assertTrue(
-            """animation=slides[id="title"].nodes[id="title:role"].builds[0] startsOnBeat=2 (enter dissolve""" in line,
+            """animation=slides[id="title"].nodes[id="title:role"].builds[0] startsOnBeatIndex=1 (enter dissolve""" in line,
             line,
         )
     }
