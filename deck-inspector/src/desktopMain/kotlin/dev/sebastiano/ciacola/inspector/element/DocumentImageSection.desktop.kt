@@ -19,6 +19,8 @@ import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.ImagePayload
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.imageStates
+import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.InspectorTokens
@@ -27,6 +29,7 @@ import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorCaptionStyle
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -73,6 +76,32 @@ internal fun DocumentElementInspectorController.setImageField(
     useActiveGesture = useActiveGesture,
     at = at,
 )
+
+/** The `image` fields that only a clip reads. */
+private val ClipFields = listOf("loop", "playbackRate", "startMs", "endMs", "posterMs", "maxPixels")
+
+/**
+ * Writes the file [src] of the image at [target], in one undo step. When no build of it can be a clip
+ * any more, its clip settings go too: nothing reads them, and their rows only show for a clip.
+ */
+private fun DocumentElementInspectorController.setImageSource(src: String, target: NodeEditTarget): Boolean {
+    val patch = JsonMergePatch.nestedPatch(listOf("image", "src"), JsonPrimitive(src))
+    val write = patchNodesTransform(target.nodeIds.associateWith { patch }, target) ?: return false
+    return applyMutation("Edit image file", useActiveGesture = false) { doc ->
+        target.nodeIds.fold(write(doc)) { acc, id ->
+            val anchorBeats = acc.slides.firstOrNull { it.id == target.slideId }?.let { JsonMergePatch.referencedNodeAnchorBeats(it, id) }.orEmpty()
+            DocumentThemeResolver.updateNodeInSlide(acc, target.slideId, id) { node ->
+                val images = node.imageStates().mapNotNull { it.image }
+                if (images.any { it.mayBeClip() } || images.all { it.copy(fit = null, tint = null) == ImagePayload(it.src) }) {
+                    node
+                } else {
+                    val noClipFields = JsonObject(mapOf("image" to JsonObject(ClipFields.associateWith { JsonNull })))
+                    JsonMergePatch.applyToAllBeats(node, noClipFields, anchorBeats)
+                }
+            }
+        }
+    }
+}
 
 /**
  * The **Image** section (#154): the file, the fit and the tint, and for a GIF or WebP the clip's
@@ -150,7 +179,7 @@ private fun ImageSourceField(
 ) {
     val edit = rememberElementTextEdit(image.src) { text ->
         val src = text.trim()
-        src.isNotEmpty() && (src == image.src || controller.setImageField("src", JsonPrimitive(src), "Edit image file", at = target))
+        src.isNotEmpty() && (src == image.src || controller.setImageSource(src, target))
     }
     TextField(
         state = edit.state,
