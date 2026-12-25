@@ -27,6 +27,7 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.ConnectorPayload
 import dev.sebastiano.ciacola.document.HeadStyle
@@ -137,11 +138,15 @@ fun resolveConnectorEndpoints(
     )
 }
 
-/** Builds the vector [Path] connecting [endpoints] according to [style]. */
+/**
+ * Builds the vector [Path] connecting [endpoints] according to [style]. [bendMarginPx] is how far an
+ * orthogonal line goes past both ends when they are on the same side, see [connectorBend].
+ */
 fun buildConnectorPath(
     endpoints: ConnectorEndpoints,
     style: ConnectorStyle,
     destination: Path = Path(),
+    bendMarginPx: Float = DEFAULT_CONNECTOR_BEND_MARGIN_PX,
 ): Path {
     destination.reset()
     val (start, end, sNorm, eNorm) = endpoints
@@ -163,11 +168,11 @@ fun buildConnectorPath(
         }
         ConnectorStyle.Orthogonal -> when {
             abs(sNorm.x) > 0.5f && abs(eNorm.x) > 0.5f -> {
-                val midX = (start.x + end.x) * 0.5f
+                val midX = connectorBend(start.x, end.x, sNorm.x, eNorm.x, bendMarginPx)
                 destination.lineTo(midX, start.y); destination.lineTo(midX, end.y); destination.lineTo(end.x, end.y)
             }
             abs(sNorm.y) > 0.5f && abs(eNorm.y) > 0.5f -> {
-                val midY = (start.y + end.y) * 0.5f
+                val midY = connectorBend(start.y, end.y, sNorm.y, eNorm.y, bendMarginPx)
                 destination.lineTo(start.x, midY); destination.lineTo(end.x, midY); destination.lineTo(end.x, end.y)
             }
             abs(sNorm.x) > 0.5f -> { destination.lineTo(end.x, start.y); destination.lineTo(end.x, end.y) }
@@ -390,7 +395,8 @@ fun ElementConnector(
             gapPx = gap.toPx(),
             layoutDirection = layoutDirection,
         )
-        buildConnectorPath(endpoints, style, sourcePath)
+        // Without a head, the line still keeps the distance it has with the default one.
+        buildConnectorPath(endpoints, style, sourcePath, connectorBendMarginPx(headLength.coerceAtLeast(12.dp).toPx()))
         val tip = trimPath(sourcePath, p, trimmedPath) ?: return@Canvas
 
         val strokePx = strokeWidth.toPx()

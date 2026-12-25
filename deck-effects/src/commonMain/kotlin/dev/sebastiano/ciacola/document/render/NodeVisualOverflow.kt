@@ -15,6 +15,8 @@ import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.StrokeSpec
 import dev.sebastiano.ciacola.document.SurfaceSpec
 import dev.sebastiano.ciacola.document.effectiveStroke
+import dev.sebastiano.ciacola.effects.connectorBendOverflowPx
+import dev.sebastiano.ciacola.effects.deckHeadLengthPx
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlinx.serialization.json.JsonObject
@@ -117,7 +119,10 @@ internal fun nodeOverflowPx(node: NodeSpec): Float {
     node.connector?.let { connector ->
         // Connectors draw a default 4 px accent stroke and, for most styles, a filled end head.
         val heads = connector.heads ?: LineHeads(HeadStyle.None, HeadStyle.Filled)
-        raw = max(raw, strokeOverflowPx(connector.effectiveStroke, minStrokePx = 1f, geometry = null, heads = heads))
+        val stroke = connector.effectiveStroke
+        // A bend outside two elements at the edge of a container is outside the container too.
+        val bend = connectorBendOverflowPx(connector, stroke.width.toFloat().coerceAtLeast(1f))
+        raw = max(raw, bend + strokeOverflowPx(stroke, minStrokePx = 1f, geometry = null, heads = heads))
     }
     for (child in node.children) {
         raw = max(raw, nodeOverflowPx(child))
@@ -175,7 +180,7 @@ private fun strokeOverflowPx(stroke: StrokeSpec?, minStrokePx: Float, geometry: 
     if (hasHeads) {
         // Heads are drawn 26.565 degrees off the line, so each wing is half the head length wide,
         // plus its own stroke. The tip sits on the path's end point, which can be on the frame edge.
-        val headLength = (width * 4.2f).coerceIn(10f, 36f)
+        val headLength = deckHeadLengthPx(width)
         reach = max(reach, headLength / 2f + width * 2f)
     }
     return reach
