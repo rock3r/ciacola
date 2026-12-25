@@ -122,13 +122,24 @@ class ZoomNavigationTest {
         val d = hubDeck().let { d -> d.copy(slides = d.slides.map { if (it.id == "hub") it.copy(title = "Agenda") else it }) }
         val byId = d.slides.associateBy { it.id }
         fun next(id: String) = d.slides.getOrNull(d.slides.indexOfFirst { it.id == id } + 1)
-        assertEquals("Return to Agenda", ZoomNavigation.repriseBadge(byId.getValue("hub-2"), byId))
-        assertEquals(null, ZoomNavigation.repriseBadge(byId.getValue("hub"), byId))
-        assertEquals("Zooms into basics", ZoomNavigation.departureLine(byId.getValue("hub"), next("hub"), byId))
-        assertEquals("Returns to Agenda", ZoomNavigation.departureLine(byId.getValue("basics"), next("basics"), byId))
+        assertEquals("Return to Agenda", ZoomNavigation.repriseBadge(byId.getValue("hub-2"), d.slides))
+        assertEquals(null, ZoomNavigation.repriseBadge(byId.getValue("hub"), d.slides))
+        assertEquals("Zooms into Slide 2", ZoomNavigation.departureLine(byId.getValue("hub"), next("hub"), d.slides))
+        assertEquals("Returns to Agenda", ZoomNavigation.departureLine(byId.getValue("basics"), next("basics"), d.slides))
         // A reprise zooms through the hub's nodes it shows.
-        assertEquals("Zooms into advanced", ZoomNavigation.departureLine(byId.getValue("hub-2"), next("hub-2"), byId))
-        assertEquals(null, ZoomNavigation.departureLine(byId.getValue("advanced"), null, byId))
+        assertEquals("Zooms into Slide 4", ZoomNavigation.departureLine(byId.getValue("hub-2"), next("hub-2"), d.slides))
+        assertEquals(null, ZoomNavigation.departureLine(byId.getValue("advanced"), null, d.slides))
+    }
+
+    @Test
+    fun `an untitled hub is named by its place and never by its id`() {
+        val d = hubDeck()
+        fun badge(doc: DeckDocument) = ZoomNavigation.repriseBadge(doc.slides.single { it.id == "hub-2" }, doc.slides)
+        val later = d.copy(slides = listOf(SlideSpec(id = "off", skipped = true), SlideSpec(id = "cover")) + d.slides)
+        assertEquals("Return to Slide 1", badge(d))
+        assertEquals("Return to Slide 2", badge(later), "a skipped slide does not count")
+        val skippedHub = later.copy(slides = later.slides.map { if (it.id == "hub") it.copy(skipped = true) else it })
+        assertEquals("Return to Slide 3 (skipped)", badge(skippedHub))
     }
 
     @Test
@@ -151,7 +162,7 @@ class ZoomNavigationTest {
         assertEquals(null, ZoomNavigation.zoomNode(slide, "inner"))
         // The Presenter line then names the next slide rather than the nested node's target.
         val next = SlideSpec(id = "advanced", title = "Advanced")
-        assertEquals("Zooms into Advanced", ZoomNavigation.departureLine(slide, next, mapOf("hub" to slide, "advanced" to next)))
+        assertEquals("Zooms into Advanced", ZoomNavigation.departureLine(slide, next, listOf(slide, next)))
         assertEquals("toBasics", ZoomNavigation.zoomNode(hubDeck().slides.first(), "toBasics")?.id)
     }
 

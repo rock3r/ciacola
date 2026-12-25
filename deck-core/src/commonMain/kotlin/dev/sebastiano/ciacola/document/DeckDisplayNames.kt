@@ -23,6 +23,9 @@ object DeckDisplayNames {
     fun slideName(slide: SlideSpec, specimens: DeckSpecimenRegistry = DeckSpecimenRegistry.Empty): String? =
         dev.sebastiano.ciacola.document.slideName(slide, specimens)
 
+    fun slideLabel(slides: List<SlideSpec>, slideId: String): String =
+        dev.sebastiano.ciacola.document.slideLabel(slides, slideId)
+
     fun nodeTypeLabel(node: NodeSpec): String =
         dev.sebastiano.ciacola.document.nodeTypeLabel(node)
 
@@ -71,6 +74,23 @@ fun slideName(slide: SlideSpec, specimens: DeckSpecimenRegistry = DeckSpecimenRe
             val label = specimens.find(ref)?.label?.takeIf { it.isNotBlank() && it != ref }
             readableName(nodeDisplayName(node, label))
         }
+
+/**
+ * How to name the slide [slideId] of a deck's [slides] in a sentence or a list, never by its raw id
+ * (#180): its title, else its [slideName], else `Slide N` by its place among the slides that play. A
+ * skipped slide has no such place, so it shows its place in the deck: `Slide N (skipped)`. An id that
+ * no slide has is returned as it is.
+ */
+fun slideLabel(slides: List<SlideSpec>, slideId: String): String {
+    val slide = slides.firstOrNull { it.id == slideId } ?: return slideId
+    slide.title?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+    slideName(slide)?.let { return it }
+    return if (slide.skipped) {
+        "Slide ${slides.indexOf(slide) + 1} (skipped)"
+    } else {
+        "Slide ${slides.filterNot { it.skipped }.indexOf(slide) + 1}"
+    }
+}
 
 /** [raw] trimmed when it reads as a name: not blank, not only emoji or punctuation, not code, not a dotted id. */
 private fun readableName(raw: String): String? {

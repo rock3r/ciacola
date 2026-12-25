@@ -11,6 +11,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.document.DeckDisplayNames
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.ui.InspectorSection
@@ -39,12 +40,12 @@ internal fun DocumentElementInspectorController.setZoomField(field: String, valu
 internal fun DocumentZoomSection(controller: DocumentElementInspectorController, node: NodeSpec, targets: List<EditTarget>) {
     if (node.zoom == null) return
     val zooms = targets.mapNotNull { it.resolved.zoom }
-    val slides = controller.store.document.slides.filter { it.reprise == null }
+    val slides = controller.store.document.slides
     InspectorSection(title = "Zoom", testTag = "ciacola-doc-zoom-section") {
         ZoomChoiceRow(
             label = "Target",
             tag = "target",
-            choices = slides.map { it.id to (it.title?.takeIf { t -> t.isNotBlank() } ?: it.id) },
+            choices = slides.filter { it.reprise == null }.map { it.id to DeckDisplayNames.slideLabel(slides, it.id) },
             current = zooms.map { it.target }.distinct().singleOrNull(),
         ) { controller.setZoomField("target", JsonPrimitive(it)) }
         ZoomChoiceRow(
