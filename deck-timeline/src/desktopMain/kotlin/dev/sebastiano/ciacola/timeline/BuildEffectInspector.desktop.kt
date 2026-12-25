@@ -83,7 +83,7 @@ internal fun BuildEffectInspectorSection(controller: DocumentTimelineController,
 
     fun edit(label: String, transform: (Build) -> Build) {
         controller.applyDocumentMutation(label, useActiveGesture = false) { doc ->
-            DocumentTimelineAxisEdits.updateBuild(doc, ref.slideId, ref.nodeId, ref.buildIndex, transform)
+            BuildEffectEdits.updateBuildAndStarts(doc, ref, transform)
         }
     }
 
@@ -98,9 +98,7 @@ internal fun BuildEffectInspectorSection(controller: DocumentTimelineController,
                 val toChange: (() -> Unit)? = if (build.beat > 0) {
                     {
                         controller.applyDocumentMutation("Turn animation into a Change", useActiveGesture = false) { doc ->
-                            DocumentTimelineMutationSupport.updateNodeOnSlide(doc, ref.slideId, ref.nodeId) {
-                                BuildChangeEdits.withBuildAsChange(it, ref.buildIndex)
-                            }
+                            BuildEffectEdits.updateNodeAndStarts(doc, ref) { BuildChangeEdits.withBuildAsChange(it, ref.buildIndex) }
                         }
                     }
                 } else {
@@ -146,11 +144,7 @@ internal fun BuildEffectInspectorSection(controller: DocumentTimelineController,
                         description = BuildEffectEdits::deliveryLabel,
                         tag = { "ciacola-track-by-${it.name.lowercase()}" },
                         controlTag = "ciacola-track-by",
-                    ) { by ->
-                        controller.applyDocumentMutation("Deliver by ${BuildEffectEdits.deliveryLabel(by).lowercase()}", useActiveGesture = false) { doc ->
-                            BuildEffectEdits.deliverBy(doc, ref, by)
-                        }
-                    }
+                    ) { by -> edit("Deliver by ${BuildEffectEdits.deliveryLabel(by).lowercase()}") { BuildEffectEdits.withBy(it, by) } }
                 }
             }
             BuildStartRow(controller, ref)
@@ -670,15 +664,22 @@ internal object BuildEffectEdits {
     }
 
     /**
-     * [doc] with the build of [ref] delivered by [by] ([withBy]). A chart or table that builds in over
-     * several steps can then play on fewer or other steps. The element keeps its hand-set start on a
-     * step only where that start still moves the same build.
+     * [doc] with [transform] applied to the build of [ref]. Another effect or delivery unit can make a chart
+     * or table that builds in over several steps play on fewer or other steps. The element keeps its
+     * hand-set start on a step only where that start still moves the same build.
      */
-    fun deliverBy(doc: DeckDocument, ref: DocumentTimelineTrackRef.SlideBuildTrack, by: DeliveryBy): DeckDocument {
+    fun updateBuildAndStarts(doc: DeckDocument, ref: DocumentTimelineTrackRef.SlideBuildTrack, transform: (Build) -> Build): DeckDocument =
+        updateNodeAndStarts(doc, ref) { node ->
+            node.copy(builds = node.builds.mapIndexed { index, build -> if (index == ref.buildIndex) transform(build) else build })
+        }
+
+    /** [updateBuildAndStarts] for an edit that needs the whole element. It must keep the order of the builds. */
+    fun updateNodeAndStarts(doc: DeckDocument, ref: DocumentTimelineTrackRef.SlideBuildTrack, transform: (NodeSpec) -> NodeSpec): DeckDocument {
         val node = DocumentTimelineMutationSupport.findNodeOnSlide(doc, ref.slideId, ref.nodeId) ?: return doc
-        if (node.builds.getOrNull(ref.buildIndex)?.let(::byOf) == by) return doc
+        val changed = transform(node)
+        if (changed == node) return doc
         val starts = ManualStarts.of(doc, ref.slideId, node)
-        val next = DocumentTimelineAxisEdits.updateBuild(doc, ref.slideId, ref.nodeId, ref.buildIndex) { withBy(it, by) }
+        val next = DocumentTimelineMutationSupport.updateNodeOnSlide(doc, ref.slideId, ref.nodeId) { changed }
         return ManualStarts.replace(next, ref.slideId, ref.nodeId) { step, index -> starts[step]?.takeIf { it.buildIndex == index }?.delayMs }
     }
 
@@ -687,6 +688,7 @@ internal object BuildEffectEdits {
      * that are gone, or by chance other ones. `perBeat` goes too when the new unit has no pieces for it.
      */
     fun withBy(build: Build, by: DeliveryBy): Build {
+        if (by == byOf(build)) return build
         fun Stagger.withoutPieces() = copy(manual = emptyMap()).pruneIfDefault()
         return when (build) {
             is Build.Enter -> build.copy(by = by, stagger = build.stagger?.withoutPieces(), perBeat = build.perBeat && DataDelivery.isDataUnit(by))
