@@ -380,8 +380,7 @@ private fun DocumentBezierCurveCanvas(
                 contentDescription = "Bezier control points, $label"
                 stateDescription = "P${activeHandle + 1} active; ${plainShortcutText(Key.Spacebar)} switches"
             }
-            .testTag("ciacola-bezier-handles")
-            .padding(8.dp),
+            .testTag("ciacola-bezier-handles"),
     ) {
         Canvas(
             modifier = Modifier
@@ -400,10 +399,12 @@ private fun DocumentBezierCurveCanvas(
                         val down = awaitFirstDown(requireUnconsumed = false)
                         down.consume()
                         val start = latestBezier
-                        val w = size.width.toFloat().coerceAtLeast(1f)
-                        val h = size.height.toFloat().coerceAtLeast(1f)
-                        val p1Px = Offset(start.x1.toFloat() * w, (1f - start.y1.toFloat().coerceIn(0f, 1f)) * h)
-                        val p2Px = Offset(start.x2.toFloat() * w, (1f - start.y2.toFloat().coerceIn(0f, 1f)) * h)
+                        // The padding belongs to the handles at the edges: they can be grabbed there too.
+                        val inset = BEZIER_CANVAS_PADDING.toPx()
+                        val w = (size.width - 2 * inset).coerceAtLeast(1f)
+                        val h = (size.height - 2 * inset).coerceAtLeast(1f)
+                        val p1Px = Offset(inset + bezierXFraction(start.x1) * w, inset + bezierYFraction(start.y1) * h)
+                        val p2Px = Offset(inset + bezierXFraction(start.x2) * w, inset + bezierYFraction(start.y2) * h)
                         val dragP1 = hypot(down.position.x - p1Px.x, down.position.y - p1Px.y) <=
                             hypot(down.position.x - p2Px.x, down.position.y - p2Px.y)
 
@@ -422,8 +423,8 @@ private fun DocumentBezierCurveCanvas(
                                 ch.consume()
                                 // Esc rolled the gesture back: the rest of this drag changes nothing.
                                 if (drag.cancelled) continue
-                                val nx = ((ch.position.x / w).coerceIn(0f, 1f) * 100f).roundToInt() / 100.0
-                                val ny = ((1f - ch.position.y / h).coerceIn(-0.4f, 1.4f) * 100f).roundToInt() / 100.0
+                                val nx = (((ch.position.x - inset) / w).coerceIn(0f, 1f) * 100f).roundToInt() / 100.0
+                                val ny = (bezierYAt((ch.position.y - inset) / h).coerceIn(-0.4f, 1.4f) * 100f).roundToInt() / 100.0
                                 current = if (dragP1) {
                                     current.copy(x1 = nx, y1 = ny)
                                 } else {
@@ -440,15 +441,16 @@ private fun DocumentBezierCurveCanvas(
                             }
                         }
                     }
-                },
+                }
+                .padding(BEZIER_CANVAS_PADDING),
         ) {
             val active = latestBezier
             val w = size.width
             val h = size.height
-            val origin = Offset(0f, h)
-            val dest = Offset(w, 0f)
-            val p1 = Offset(active.x1.toFloat().coerceIn(0f, 1f) * w, (1f - active.y1.toFloat().coerceIn(-0.2f, 1.2f)) * h)
-            val p2 = Offset(active.x2.toFloat().coerceIn(0f, 1f) * w, (1f - active.y2.toFloat().coerceIn(-0.2f, 1.2f)) * h)
+            val origin = Offset(0f, bezierYFraction(0.0) * h)
+            val dest = Offset(w, bezierYFraction(1.0) * h)
+            val p1 = Offset(bezierXFraction(active.x1) * w, bezierYFraction(active.y1) * h)
+            val p2 = Offset(bezierXFraction(active.x2) * w, bezierYFraction(active.y2) * h)
 
             drawLine(globalColors.borders.normal.copy(alpha = 0.45f), origin, dest, strokeWidth = 1f)
             drawLine(p1Color.copy(alpha = 0.65f), origin, p1, strokeWidth = 1.5f)
@@ -503,6 +505,7 @@ private fun BezierHandleTarget(
 ) {
     Box(
         modifier = Modifier
+            .padding(BEZIER_CANVAS_PADDING)
             .bezierHandleOffset(x, y)
             .size(20.dp)
             .accessibleFocusRing(ringed, accentColor, cornerRadius = 10.dp)
@@ -521,8 +524,8 @@ private fun BezierHandleTarget(
  */
 private fun Modifier.bezierHandleOffset(x: Double, y: Double): Modifier = layout { measurable, constraints ->
     val half = 10.dp
-    val cx = constraints.maxWidth.toDp() * x.toFloat().coerceIn(0f, 1f)
-    val cy = constraints.maxHeight.toDp() * (1f - y.toFloat().coerceIn(-0.2f, 1.2f))
+    val cx = constraints.maxWidth.toDp() * bezierXFraction(x)
+    val cy = constraints.maxHeight.toDp() * bezierYFraction(y)
     val placeable = measurable.measure(constraints)
     layout(placeable.width, placeable.height) {
         placeable.placeRelative((cx - half).roundToPx(), (cy - half).roundToPx())
@@ -575,6 +578,21 @@ private fun DocumentBezierNumericInputsRow(
         )
     }
 }
+
+private val BEZIER_CANVAS_PADDING = 8.dp
+
+/** The Y values the canvas shows, from its bottom edge to its top edge. A handle beyond them stays at the edge. */
+private val BEZIER_SHOWN_Y = -0.2f..1.2f
+
+/** Where a control point's X and Y are on the canvas, as fractions from its top left. */
+private fun bezierXFraction(x: Double): Float = x.toFloat().coerceIn(0f, 1f)
+
+private fun bezierYFraction(y: Double): Float =
+    (BEZIER_SHOWN_Y.endInclusive - y.toFloat().coerceIn(BEZIER_SHOWN_Y)) / (BEZIER_SHOWN_Y.endInclusive - BEZIER_SHOWN_Y.start)
+
+/** The Y value at [fraction] of the canvas height: the inverse of [bezierYFraction]. */
+private fun bezierYAt(fraction: Float): Float =
+    BEZIER_SHOWN_Y.endInclusive - fraction * (BEZIER_SHOWN_Y.endInclusive - BEZIER_SHOWN_Y.start)
 
 private val BEZIER_X_RANGE = 0.0..1.0
 private val BEZIER_Y_RANGE = -0.6..1.6
