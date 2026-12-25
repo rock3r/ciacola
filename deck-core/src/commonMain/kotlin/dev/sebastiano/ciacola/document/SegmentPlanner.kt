@@ -230,14 +230,15 @@ object SegmentPlanner {
         val fromLastBeat = fromSlide.beats.lastIndex.coerceAtLeast(0)
 
         // The outermost matched node owns the move; descendants inside a matched travelling
-        // container MUST NOT receive separate unmatched Exit / Enter tracks.
+        // container MUST NOT receive separate unmatched Exit / Enter tracks. Neither do objects in a
+        // container that has left already or enters later: the transition does not draw them.
         val exitNodes = SegmentStaggerOrdering.flattenSlideNodes(fromSlide.nodes).filter { entry ->
-            JsonMergePatch.isNodePresentAtBeat(entry.node, fromLastBeat) &&
+            isPresentWithContainers(entry) { JsonMergePatch.isNodePresentAtBeat(it, fromLastBeat) } &&
                 entry.node.id !in matchedFromIds &&
                 entry.ancestors.none { it.id in matchedFromIds }
         }
         val enterNodes = SegmentStaggerOrdering.flattenSlideNodes(toSlide.nodes).filter { entry ->
-            JsonMergePatch.isNodePresentAtStart(entry.node) &&
+            isPresentWithContainers(entry) { JsonMergePatch.isNodePresentAtStart(it) } &&
                 entry.node.id !in matchedIds &&
                 entry.ancestors.none { it.id in matchedIds }
         }

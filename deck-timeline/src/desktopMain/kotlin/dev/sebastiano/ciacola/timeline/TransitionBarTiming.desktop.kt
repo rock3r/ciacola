@@ -25,8 +25,7 @@ internal fun DocumentTimelineTrackRef.takesOwnLength(doc: DeckDocument): Boolean
 /**
  * Whether this is the exit or enter bar of a nested object. Playback draws the object with its
  * unmatched top-level container and never reads the object's own track
- * ([MagicMoveUnmatchedTiming.playsOwnMotion]). The planner copies the container's track for it. An
- * object in a container that is not on the slide yet gets a track of its own, but is not drawn.
+ * ([MagicMoveUnmatchedTiming.playsOwnMotion]). The planner copies the container's track for it.
  *
  * An object that only one slide has, in a container that travels, has no bar: the planner leaves it
  * out, and the container fades it with its own move, or with the transition's exit or enter phase
