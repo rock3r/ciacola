@@ -300,6 +300,7 @@ internal fun StudioWorkspaceController.undoImpl(): Boolean {
     historyReveal(target, before = undone, after = store.document)?.let(::showHistoryReveal)
     pruneSelectionAfterHistoryChange(undoneDocument = undone)
     dismissEditNotice()
+    themeController.clearStatus()
     return true
 }
 
@@ -319,6 +320,7 @@ internal fun StudioWorkspaceController.redoImpl(): Boolean {
     historyReveal(target, before = redone, after = store.document)?.let(::showHistoryReveal)
     pruneSelectionAfterHistoryChange(undoneDocument = null)
     dismissEditNotice()
+    themeController.clearStatus()
     return true
 }
 

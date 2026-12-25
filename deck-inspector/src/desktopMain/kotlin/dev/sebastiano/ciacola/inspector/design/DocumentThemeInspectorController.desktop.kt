@@ -174,7 +174,7 @@ class DocumentThemeInspectorController(
         } else {
             if (!cancelGesture()) store.undo()
         }
-        codeSchemeStatus = null
+        clearStatus()
     }
 
     fun performRedo() {
@@ -184,7 +184,13 @@ class DocumentThemeInspectorController(
         } else {
             store.redo()
         }
+        clearStatus()
+    }
+
+    /** Hides what the last code scheme import and theme copy reported: after Undo or Redo it may no longer be true. */
+    fun clearStatus() {
         codeSchemeStatus = null
+        lastCopyStatus = null
     }
 
     fun currentThemeSpec(): DeckThemeSpec =
