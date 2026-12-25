@@ -460,9 +460,11 @@ private fun BuildStartRow(controller: DocumentTimelineController, ref: DocumentT
                 placeholder = "",
             ) { start ->
                 controller.onBeforeBuildStepEdit?.invoke()
-                val (_, index) = BuildStartEdits.setStartLocating(controller.store.document, ref.slideId, ref.nodeId, ref.buildIndex, start)
+                val specimens = controller.specimens
+                val (_, index) =
+                    BuildStartEdits.setStartLocating(controller.store.document, ref.slideId, ref.nodeId, ref.buildIndex, start, specimens)
                 val applied = controller.applyDocumentMutation("Start ${start.label.lowercase()}", useActiveGesture = false) { doc ->
-                    BuildStartEdits.setStart(doc, ref.slideId, ref.nodeId, ref.buildIndex, start)
+                    BuildStartEdits.setStart(doc, ref.slideId, ref.nodeId, ref.buildIndex, start, specimens)
                 }
                 if (applied) {
                     liveBuildTrackRef(controller, ref.slideId, ref.nodeId, index)?.let { controller.selectTrack(it.trackId) }

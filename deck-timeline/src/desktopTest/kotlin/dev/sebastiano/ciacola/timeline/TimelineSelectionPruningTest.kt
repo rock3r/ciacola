@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.timeline
 
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.DeckStructureEdits
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -136,7 +137,7 @@ class TimelineSelectionPruningTest {
         val (controller, last) = controllerWithLastStep()
         controller.selectBeatHeader("s001", last)
 
-        assertTrue(controller.store.edit("Delete step") { DeckStructureEdits.deleteBeat(it, "s001", last) })
+        assertTrue(controller.store.edit("Delete step") { DeckStructureEdits.deleteBeat(it, "s001", last, DeckSpecimenRegistry.Empty) })
         controller.refreshSnapshot()
 
         assertEquals(DocumentTimelineSelection.None, controller.selection)

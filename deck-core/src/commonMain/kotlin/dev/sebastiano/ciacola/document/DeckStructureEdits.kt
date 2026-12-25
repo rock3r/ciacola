@@ -28,12 +28,14 @@ object DeckStructureEdits {
     /**
      * Inserts an empty beat at [atBeat] in slide [slideId]:
      * every build, specimen track and loop start with `beat >= atBeat` shifts by `+1`.
+     * A track that plays on the step that its specimen declares gets that step written in the deck when it
+     * shifts. [specimens] has no default, because without it such a track would stay behind.
      */
-    fun insertBeat(document: DeckDocument, slideId: String, atBeat: Int): DeckDocument =
+    fun insertBeat(document: DeckDocument, slideId: String, atBeat: Int, specimens: DeckSpecimenRegistry): DeckDocument =
         updateSlide(shiftLoopStarts(document, slideId, fromBeat = atBeat, by = 1), slideId) { slide ->
             val clamped = atBeat.coerceIn(0, slide.beats.size)
             val newBeats = slide.beats.toMutableList().apply { add(clamped, BeatSpec()) }
-            val newNodes = slide.nodes.map { shiftNodeBeatsOnInsert(it, clamped) }
+            val newNodes = nodesWithTrackSteps(slide, clamped, specimens).map { shiftNodeBeatsOnInsert(it, clamped) }
             slide.copy(beats = newBeats, nodes = newNodes)
         }
 
@@ -47,8 +49,10 @@ object DeckStructureEdits {
      * - Its manual delays go along with the elements that did not animate on `beatIndex - 1` yet.
      * - Its `phases` and `stagger` go along when nothing plays on `beatIndex - 1`. Otherwise that beat keeps
      *   its own, and the elements that move keep their stagger offsets as manual delays ([MergedStepTiming]).
+     * - A specimen track moves like a build, also one that plays on the step that its specimen declares: see
+     *   [insertBeat] for [specimens].
      */
-    fun deleteBeat(document: DeckDocument, slideId: String, beatIndex: Int): DeckDocument =
+    fun deleteBeat(document: DeckDocument, slideId: String, beatIndex: Int, specimens: DeckSpecimenRegistry): DeckDocument =
         updateSlide(shiftLoopStarts(document, slideId, fromBeat = beatIndex, by = -1), slideId) { slide ->
             require(beatIndex in 1..slide.beats.lastIndex) {
                 "Cannot delete beat $beatIndex on slide '$slideId' (valid range 1..${slide.beats.lastIndex})."
@@ -60,13 +64,15 @@ object DeckStructureEdits {
                 deletedBeat.notes.isNullOrBlank() -> prevBeat.notes
                 else -> "${prevBeat.notes}\n${deletedBeat.notes}"
             }
-            val allNodes = SegmentStaggerOrdering.flattenSlideNodes(slide.nodes).map { it.node }
-            fun animates(node: NodeSpec, beat: Int) = SegmentPlanner.hasBuildOn(node, beat, slide.beats.lastIndex) ||
-                node.specimen?.tracks.orEmpty().values.any { it.beat == beat }
-            val movedIds = allNodes.filter { animates(it, beatIndex) && !animates(it, beatIndex - 1) }.mapTo(HashSet()) { it.id }
+            val entries = SegmentStaggerOrdering.flattenSlideNodes(slide.nodes)
+            // The tracks of a specimen that is not on the slide on that step do not play.
+            fun animates(entry: SegmentStaggerOrdering.FlatNodeEntry, beat: Int) =
+                SegmentPlanner.hasBuildOn(entry.node, beat, slide.beats.lastIndex) ||
+                    entry.node.specimen?.trackSteps(specimens).orEmpty().containsValue(beat) && isSpecimenPresentAtBeat(entry, beat)
+            val movedIds = entries.filter { animates(it, beatIndex) && !animates(it, beatIndex - 1) }.mapTo(HashSet()) { it.node.id }
             val mergedBeat = MergedStepTiming.of(document, slide, beatIndex, movedIds).copy(
                 notes = mergedNotes,
-                autoAdvanceMs = (if (allNodes.any { animates(it, beatIndex) }) deletedBeat else prevBeat).autoAdvanceMs,
+                autoAdvanceMs = (if (entries.any { animates(it, beatIndex) }) deletedBeat else prevBeat).autoAdvanceMs,
             )
             val newBeats = slide.beats.toMutableList().apply {
                 set(beatIndex - 1, mergedBeat)
@@ -77,7 +83,7 @@ object DeckStructureEdits {
                 targetBeat = beatIndex - 1,
                 deletedBeat = beatIndex,
             )
-            val newNodes = slide.nodes.map { shiftNodeBeatsOnDelete(it, beatIndex, pinning) }
+            val newNodes = nodesWithTrackSteps(slide, beatIndex, specimens).map { shiftNodeBeatsOnDelete(it, beatIndex, pinning) }
             slide.copy(beats = newBeats, nodes = newNodes)
         }
 

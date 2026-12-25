@@ -7,6 +7,7 @@ import dev.sebastiano.ciacola.document.BuildStartEdits
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
+import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.DeckStructureEdits
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.NodeSpec
@@ -108,7 +109,7 @@ class ReviewStepFollowingTest {
     @Test
     fun aStepAddedBeforeTheCommentMovesItAndTheAgentGetsTheNewNumber() {
         write(comment("rc-1", step = 2))
-        edit { DeckStructureEdits.insertBeat(it, "s", 1) }
+        edit { DeckStructureEdits.insertBeat(it, "s", 1, DeckSpecimenRegistry.Empty) }
 
         assertEquals(listOf(3), steps())
         assertContains(review.formatAgentMessage(review.comments.toList()), "Beat 4/4 (beatIndex=3)")
@@ -126,7 +127,7 @@ class ReviewStepFollowingTest {
     @Test
     fun aStepAddedAfterTheCommentOnlyChangesTheCount() {
         write(comment("rc-1", step = 1))
-        edit { DeckStructureEdits.insertBeat(it, "s", 2) }
+        edit { DeckStructureEdits.insertBeat(it, "s", 2, DeckSpecimenRegistry.Empty) }
 
         assertEquals(listOf(1), steps())
         assertContains(review.formatAgentMessage(review.comments.toList()), "Beat 2/4 (beatIndex=1)")
@@ -135,7 +136,7 @@ class ReviewStepFollowingTest {
     @Test
     fun aCommentOnADeletedStepGoesToTheStepBeforeAndUndoBringsItBack() {
         write(comment("rc-0", step = 0), comment("rc-1", step = 1), comment("rc-2", step = 2))
-        edit { DeckStructureEdits.deleteBeat(it, "s", 1) }
+        edit { DeckStructureEdits.deleteBeat(it, "s", 1, DeckSpecimenRegistry.Empty) }
         assertEquals(listOf(0, 0, 1), steps())
 
         undo()
@@ -146,7 +147,7 @@ class ReviewStepFollowingTest {
 
     @Test
     fun aCommentWrittenOnAnAddedStepComesBackWithTheStep() {
-        edit { DeckStructureEdits.insertBeat(it, "s", 2) }
+        edit { DeckStructureEdits.insertBeat(it, "s", 2, DeckSpecimenRegistry.Empty) }
         write(comment("rc-added", step = 2), comment("rc-last", step = 3))
 
         undo()
@@ -167,7 +168,7 @@ class ReviewStepFollowingTest {
             comment("rc-header", step = 2, animation = ReviewAnimationRef(ReviewAnimationKind.BuildStep, slideId = "s", beat = 2)),
         )
         val written = review.comments.toList()
-        edit { BuildStartEdits.setStart(it, "s", "b", 0, BuildStart.OnClick) }
+        edit { BuildStartEdits.setStart(it, "s", "b", 0, BuildStart.OnClick, DeckSpecimenRegistry.Empty) }
 
         assertEquals(listOf(1, 3, 2, 3, 3), steps())
         assertEquals(listOf(null, null, 2, 3, 3), review.comments.map { it.animation?.beat })
@@ -193,7 +194,7 @@ class ReviewStepFollowingTest {
     fun aCancelledGestureMovesNothing() {
         write(comment("rc-1", step = 2))
         val gesture = checkNotNull(deck.begin("Insert"))
-        gesture.update { DeckStructureEdits.insertBeat(it, "s", 1) }
+        gesture.update { DeckStructureEdits.insertBeat(it, "s", 1, DeckSpecimenRegistry.Empty) }
         settle()
         assertEquals(listOf(2), steps(), "a preview is not a change yet")
         gesture.cancel()
@@ -208,7 +209,7 @@ class ReviewStepFollowingTest {
             review.markCommentAppliedAsync("rc-applied")
             review.deleteCommentAsync("rc-discarded")
         }
-        edit { DeckStructureEdits.insertBeat(it, "s", 1) }
+        edit { DeckStructureEdits.insertBeat(it, "s", 1, DeckSpecimenRegistry.Empty) }
         assertEquals(listOf("rc-applied" to 3), review.comments.map { it.id to it.frameIndex })
         assertEquals(ReviewCommentStatus.Applied, only("rc-applied").status)
 
@@ -227,7 +228,7 @@ class ReviewStepFollowingTest {
         undo()
         assertEquals(written, review.comments.toList())
 
-        edit { DeckStructureEdits.insertBeat(it, "s", 1) }
+        edit { DeckStructureEdits.insertBeat(it, "s", 1, DeckSpecimenRegistry.Empty) }
         assertEquals(listOf(3), steps())
         // The author drops Studio's version for the one in the file, which has the same content as before.
         deck.applyExternalChange(deckWith(steps = 3))
@@ -241,7 +242,7 @@ class ReviewStepFollowingTest {
         val folder = review.storyboardDir.toFile()
         check(folder.setWritable(false)) { "could not make the test folder read-only" }
         try {
-            edit { DeckStructureEdits.insertBeat(it, "s", 1) }
+            edit { DeckStructureEdits.insertBeat(it, "s", 1, DeckSpecimenRegistry.Empty) }
             assertEquals(ReviewNoticeKind.Failed, review.activityNotice?.kind)
             assertEquals(listOf(2), steps(), "the list shows what the file has")
         } finally {

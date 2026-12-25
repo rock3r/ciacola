@@ -14,6 +14,7 @@ import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
+import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.DeckStructureEdits
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.Fill
@@ -159,8 +160,8 @@ class LintFixAfterEditTest {
         val node = offSlide.copy(frame = FrameSpec(200.0, 300.0, 400.0, 60.0), builds = listOf(moves))
         // The second edit has as many steps as the checked slide again.
         val edits = listOf<(DeckDocument) -> DeckDocument>(
-            { DeckStructureEdits.deleteBeat(it, "s", 1) },
-            { DeckStructureEdits.insertBeat(DeckStructureEdits.deleteBeat(it, "s", 1), "s", 2) },
+            { DeckStructureEdits.deleteBeat(it, "s", 1, DeckSpecimenRegistry.Empty) },
+            { DeckStructureEdits.insertBeat(DeckStructureEdits.deleteBeat(it, "s", 1, DeckSpecimenRegistry.Empty), "s", 2, DeckSpecimenRegistry.Empty) },
         )
         for (edit in edits) {
             checkedAndPaused(node, steps = 3).use { controller ->
@@ -253,7 +254,8 @@ class LintFixAfterEditTest {
         // has notes: a deck that is equal to the one before is no edit, and its fix would still be right.
         runOnIdle {
             controller.store.edit("Edit steps") { document ->
-                val replaced = DeckStructureEdits.insertBeat(DeckStructureEdits.deleteBeat(document, "s", 1), "s", 1)
+                val without = DeckStructureEdits.deleteBeat(document, "s", 1, DeckSpecimenRegistry.Empty)
+                val replaced = DeckStructureEdits.insertBeat(without, "s", 1, DeckSpecimenRegistry.Empty)
                 replaced.copy(slides = replaced.slides.map { it.copy(beats = listOf(it.beats[0], BeatSpec(notes = "New"))) })
             }
         }

@@ -79,6 +79,7 @@ class LegacyOverridesImporterCliTest {
         ) as DeckDecodeResult.Success
         val report = LegacyOverridesImporter.importFromFiles(
             document = decoded.document,
+            specimens = AllDocumentDecks.foundation.specimens,
             elementOverridesFile = elem,
             timelineOverridesFile = timeline,
             archiveDir = root.resolve("expected-archive"),

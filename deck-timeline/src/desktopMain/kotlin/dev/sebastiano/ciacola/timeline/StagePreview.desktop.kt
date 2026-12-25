@@ -127,7 +127,7 @@ object StagePreviewDocuments {
                 if (slide.id != preview.slideId || missing == 0) slide else slide.copy(beats = slide.beats + List(missing) { BeatSpec() })
             },
         )
-        doc = DeckStructureEdits.insertBeat(doc, preview.slideId, step)
+        doc = DeckStructureEdits.insertBeat(doc, preview.slideId, step, specimens)
         // The new step times the build like its own step does: a duration, curve or stagger the build
         // inherits from its step's phases still applies in the preview.
         val own = document.slides.first { it.id == preview.slideId }.beats.getOrNull(preview.build.beat)
