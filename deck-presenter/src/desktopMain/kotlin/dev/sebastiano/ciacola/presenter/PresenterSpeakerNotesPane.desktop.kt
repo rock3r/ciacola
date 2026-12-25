@@ -70,8 +70,8 @@ import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
 import org.jetbrains.jewel.foundation.shortcut.shortcut
 
 /**
- * Speaker notes pane with inline editing: an empty slide shows "No notes for this slide" with an
- * `Add notes` action, and slides with notes get an `Edit` action. While editing, every key types
+ * Speaker notes pane with inline editing: a Build Step without notes shows an empty state with an
+ * `Add Notes` action, and slides with notes get an `Edit` action. While editing, every key types
  * into the notes field (navigation and curtain shortcuts are suspended); `⌘↵` saves, `Esc` cancels.
  * Navigating away (either window), switching decks, or closing the Presenter window auto-commits a
  * changed draft to the build it was opened on.
@@ -209,7 +209,7 @@ internal fun PresenterSpeakerNotesPane(
                     controller = controller,
                 )
 
-                !resolved.hasNotes -> EmptyNotesState(controller)
+                !resolved.hasNotes -> EmptyNotesState(controller, resolved)
 
                 else -> NotesContent(controller, resolved, scrollState)
             }
@@ -229,8 +229,9 @@ fun presenterNotesEditLabel(resolved: ResolvedSpeakerNotes): String =
     }
 
 @Composable
-private fun EmptyNotesState(controller: PresenterController) {
+private fun EmptyNotesState(controller: PresenterController, resolved: ResolvedSpeakerNotes) {
     val globalColors = JewelTheme.globalColors
+    val withoutNotes = if (resolved.slideHasNotes) "Build Step" else "slide"
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -240,7 +241,7 @@ private fun EmptyNotesState(controller: PresenterController) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
-            text = "No notes for this slide",
+            text = "No notes for this $withoutNotes",
             style = JewelTheme.typography.h4TextStyle,
             color = globalColors.text.normal,
         )
@@ -248,7 +249,7 @@ private fun EmptyNotesState(controller: PresenterController) {
         if (controller.canEditNotes) {
             PresenterNotesButton(
                 label = "Add Notes",
-                tooltip = "Write speaker notes for this slide",
+                tooltip = "Write speaker notes for this $withoutNotes",
                 testTag = "ciacola-presenter-notes-add",
                 onClick = { controller.beginEditingNotes() },
             )

@@ -30,6 +30,8 @@ data class ResolvedSpeakerNotes(
     val isVirtualHoldBeat: Boolean,
     val slideNotes: String,
     val beatNote: String?,
+    /** Whether any Build Step that this slide plays has notes, also when [hasNotes] is `false` here. */
+    val slideHasNotes: Boolean = false,
 ) {
     val hasNotes: Boolean
         get() = !beatNote.isNullOrBlank() || slideNotes.isNotBlank()
@@ -51,6 +53,8 @@ data class DeckSpeakerNotes(
         val title = sceneNotes?.title?.takeIf { it.isNotBlank() } ?: "Slide ${index.sceneIndex + 1}"
         val beatNote = sceneNotes?.beatNotes?.get(baseBeatIndex)?.takeIf { it.isNotBlank() }
         val slideNotes = sceneNotes?.slideNotes?.trim().orEmpty()
+        // A return slide plays fewer steps than it may declare notes for.
+        val playedBeats = storyboard.scenes.getOrNull(index.sceneIndex)?.frames?.indices ?: IntRange.EMPTY
 
         return ResolvedSpeakerNotes(
             sceneIndex = index.sceneIndex,
@@ -60,6 +64,7 @@ data class DeckSpeakerNotes(
             isVirtualHoldBeat = false,
             slideNotes = slideNotes,
             beatNote = beatNote,
+            slideHasNotes = slideNotes.isNotEmpty() || playedBeats.any { !sceneNotes?.beatNotes?.get(it).isNullOrBlank() },
         )
     }
 
