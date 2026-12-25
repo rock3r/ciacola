@@ -12,9 +12,6 @@ class CopiedNodeSettings private constructor(
     private val loopPeriodsMs: Map<String, Long>,
     private val loopConfigs: Map<String, LoopConfigSpec>,
 ) {
-    /** A manual delay, and the index of the build that it moves. */
-    private data class ManualStart(val buildIndex: Int, val delayMs: Int)
-
     /**
      * The manual delays of the [pasted] elements, by build step and new id. [originals] are the elements
      * as they were copied, [copyIds] has the new id of each one that was pasted, and [lastStep] is the
@@ -92,20 +89,10 @@ class CopiedNodeSettings private constructor(
             val copiedIds = nodes.mapTo(HashSet()) { it.id }
             return CopiedNodeSettings(
                 slideId = slideId,
-                starts = nodes.associate { it.id to startsOf(slide, it) }.filterValues { it.isNotEmpty() },
+                starts = nodes.associate { it.id to ManualStarts.of(slide, it) }.filterValues { it.isNotEmpty() },
                 loopPeriodsMs = document.loopPeriodsMs.copiedLoops(slideId, slideId) { id -> id.takeIf { it in copiedIds } },
                 loopConfigs = document.loopConfigs.copiedLoops(slideId, slideId) { id -> id.takeIf { it in copiedIds } },
             )
-        }
-
-        private fun startsOf(slide: SlideSpec, node: NodeSpec): Map<Int, ManualStart> {
-            val result = HashMap<Int, ManualStart>()
-            slide.beats.forEachIndexed { step, beat ->
-                val delayMs = beat.stagger?.manual?.get(node.id)
-                val buildIndex = if (delayMs != null) SegmentPlanner.firstPlannedBuildOn(node, step, slide.beats.lastIndex) else null
-                if (delayMs != null && buildIndex != null) result[step] = ManualStart(buildIndex, delayMs)
-            }
-            return result
         }
     }
 }

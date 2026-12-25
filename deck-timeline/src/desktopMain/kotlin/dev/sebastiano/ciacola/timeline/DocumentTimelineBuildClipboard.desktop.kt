@@ -18,16 +18,34 @@ import dev.sebastiano.ciacola.document.BuildEffectRegistry
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckStructureEdits
 import dev.sebastiano.ciacola.document.DeliveryBy
+import dev.sebastiano.ciacola.document.ManualStart
+import dev.sebastiano.ciacola.document.ManualStarts
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.PieceDelivery
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
+import java.util.IdentityHashMap
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.Text
 
-/** Effect builds copied from [sourceNodeId] on [sourceSlideId], ready to paste onto other nodes. */
+/**
+ * Effect builds copied from [sourceNodeId] on [sourceSlideId], ready to paste onto other nodes. [starts]
+ * are the delays of the ones that the author moved by hand.
+ */
 @Immutable
-data class CopiedBuilds(val sourceSlideId: String, val sourceNodeId: String, val builds: List<Build>)
+data class CopiedBuilds(
+    val sourceSlideId: String,
+    val sourceNodeId: String,
+    val builds: List<Build>,
+    val starts: Map<CopiedStart, Int> = emptyMap(),
+)
+
+/**
+ * Where a hand-set start applies: the index of its build in [CopiedBuilds.builds], and how many build
+ * steps after that build's own one. Only a chart or table that builds in over several steps has a later one.
+ */
+@Immutable
+data class CopiedStart(val build: Int, val stepsLater: Int)
 
 /** What a paste did: how many builds landed, and why the others were left out. */
 @Immutable
@@ -45,14 +63,25 @@ data class BuildPasteResult(val pasted: Int, val skipped: List<String>)
  * when their effect does not support the target's kind (for example `keyboard` on a shape). Exits
  * and emphasis may land on the first beat: the slide's entrance plays them like any later step.
  * Changes are never copied, so none can land on the first beat, where a change is the resting look.
+ *
+ * A start that the author gave a copied build by hand comes along, also to the beat a build is clamped
+ * to, while that build plays first there. The target's own hand-set starts stay only on the builds that
+ * stay and that they moved before.
  */
 internal object DocumentTimelineBuildClipboard {
 
-    /** The copyable builds of [node]. */
-    fun copy(slideId: String, node: NodeSpec): CopiedBuilds? {
-        val effectBuilds = node.builds.filter { it is Build.Enter || it is Build.Exit || it is Build.Emphasis }
-        if (effectBuilds.isEmpty()) return null
-        return CopiedBuilds(slideId, node.id, effectBuilds)
+    /** The copyable builds of [node], with its hand-set [starts] by beat ([ManualStarts.of]). */
+    fun copy(slideId: String, node: NodeSpec, starts: Map<Int, ManualStart> = emptyMap()): CopiedBuilds? {
+        val copiedIndices = node.builds.indices.filter { isEffect(node.builds[it]) }
+        if (copiedIndices.isEmpty()) return null
+        val copiedStarts = starts.entries.mapNotNull { (beat, start) ->
+            val build = node.builds[start.buildIndex]
+            // The planner ignores the delay of a build that starts after another one. The pasted build
+            // starts after nothing, so the delay would start to count.
+            if (!isEffect(build) || build.after != null) return@mapNotNull null
+            CopiedStart(copiedIndices.indexOf(start.buildIndex), beat - build.beat) to start.delayMs
+        }
+        return CopiedBuilds(slideId, node.id, copiedIndices.map { node.builds[it] }, copiedStarts.toMap())
     }
 
     fun paste(
@@ -66,33 +95,50 @@ internal object DocumentTimelineBuildClipboard {
         val lastBeat = slide.beats.lastIndex.coerceAtLeast(0)
         val target = DocumentTimelineMutationSupport.findNodeOnSlide(doc, slideId, nodeId) ?: return doc to BuildPasteResult(0, emptyList())
         val skipped = ArrayList<String>()
-        val adapted = copied.builds.mapNotNull { build ->
+        // The index in the copy of each adapted build. Each one is a new object, so equal builds stay apart.
+        val copiedIndexOf = IdentityHashMap<Build, Int>()
+        val adapted = copied.builds.mapIndexedNotNull { index, build ->
             val effectId = when (build) {
                 is Build.Enter -> build.effect
                 is Build.Exit -> build.effect
                 is Build.Emphasis -> build.effect
-                else -> return@mapNotNull null
+                else -> return@mapIndexedNotNull null
             }
             val decl = effects.find(effectId)
             val kind = target.kind
             if (decl != null && kind != null && kind !in decl.supportedNodeKinds) {
                 skipped += "'$effectId' does not play on ${kind.name.lowercase()} nodes"
-                return@mapNotNull null
+                return@mapIndexedNotNull null
             }
-            adapt(build, lastBeat)
+            adapt(build, lastBeat).also { copiedIndexOf[it] = index }
         }
         if (adapted.isEmpty()) return doc to BuildPasteResult(0, skipped)
         // Remove the target's own effect builds the way deleting them does, so builds that waited
         // on them (`after: "box#in"`, here or on other nodes) are re-pointed instead of dangling.
         val original = target.builds
+        val ownStarts = ManualStarts.of(slide, target)
         var next = doc
         for (i in original.indices.reversed()) {
-            if (isEffect(original[i])) next = DeckStructureEdits.deleteBuild(next, slideId, nodeId, i, keepBeatDelay = true)
+            if (isEffect(original[i])) next = DeckStructureEdits.deleteBuild(next, slideId, nodeId, i)
         }
+        var sequence = emptyList<Build>()
         next = DocumentTimelineMutationSupport.updateNodeOnSlide(next, slideId, nodeId) { node ->
-            val merged = node.copy(builds = mergeIntoSequence(original, node.builds, adapted))
+            sequence = mergeIntoSequence(original, node.builds, adapted)
+            val merged = node.copy(builds = sequence)
             // Every effect build is a pasted one now. Each plays on the element as the changes before it left it.
             merged.copy(builds = merged.builds.mapIndexed { i, build -> withPlayableUnit(build, EffectAvailability.nodeForPicker(merged, i), effects) })
+        }
+        // The target's kept builds, in the order they have in both lists.
+        val keptIndices = original.indices.filterNot { isEffect(original[it]) }
+        next = ManualStarts.replace(next, slideId, nodeId) { beat, index ->
+            val build = sequence[index]
+            val copiedIndex = copiedIndexOf[build]
+            if (copiedIndex != null) {
+                copied.starts[CopiedStart(copiedIndex, beat - build.beat)]
+            } else {
+                val originalIndex = keptIndices[sequence.take(index).count { it !in copiedIndexOf }]
+                ownStarts[beat]?.takeIf { it.buildIndex == originalIndex }?.delayMs
+            }
         }
         return next to BuildPasteResult(adapted.size, skipped)
     }
@@ -174,8 +220,9 @@ internal fun DocumentTimelineController.inspectedNode(): Pair<String, String>? {
 /** Copies the inspected node's builds; `false` when it has none. */
 internal fun DocumentTimelineController.copyBuildsOfInspectedNode(): Boolean {
     val (slideId, nodeId) = inspectedNode() ?: return false
-    val node = DocumentTimelineMutationSupport.findNodeOnSlide(store.document, slideId, nodeId) ?: return false
-    copiedBuilds = DocumentTimelineBuildClipboard.copy(slideId, node) ?: return false
+    val slide = store.document.slides.firstOrNull { it.id == slideId } ?: return false
+    val node = DocumentTimelineMutationSupport.findNodeIn(slide, nodeId) ?: return false
+    copiedBuilds = DocumentTimelineBuildClipboard.copy(slideId, node, ManualStarts.of(slide, node)) ?: return false
     return true
 }
 

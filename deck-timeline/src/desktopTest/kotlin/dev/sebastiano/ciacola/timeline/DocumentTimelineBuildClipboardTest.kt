@@ -21,6 +21,9 @@ import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.BuildRepeat
+import dev.sebastiano.ciacola.document.ChartPayload
+import dev.sebastiano.ciacola.document.ChartSeries
+import dev.sebastiano.ciacola.document.ChartType
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentCodec
 import dev.sebastiano.ciacola.document.DeckDocumentStore
@@ -324,5 +327,116 @@ class DocumentTimelineBuildClipboardTest {
         assertEquals(1, zero.pasted)
         assertTrue(zero.skipped.isEmpty(), "${zero.skipped}")
         assertEquals(0, zeroDoc.node("s0", "caption").builds.filterIsInstance<Build.Exit>().single().beat)
+    }
+
+    private fun enterOn(beat: Int, after: String? = null) = Build.Enter(beat = beat, effect = "dissolve", after = after, durationMs = 300)
+
+    private fun pulseOn(beat: Int) = Build.Emphasis(beat = beat, effect = "pulse", durationMs = 200)
+
+    private fun turnOn(beat: Int) = Build.Change(beat = beat, set = buildJsonObject { put("rotation", 45) })
+
+    /** Slide `a` with the elements `source`, `target` and `other`, and slide `b` with `late`. [starts] are the hand-set starts of `a`, by step. */
+    private fun startsDoc(
+        source: List<Build>,
+        target: List<Build> = emptyList(),
+        steps: Int = 3,
+        lateSteps: Int = 2,
+        starts: Map<Int, Map<String, Int>>,
+    ): DeckDocument {
+        fun box(id: String, builds: List<Build>) =
+            NodeSpec(id = id, frame = FrameSpec(0.0, 0.0, 200.0, 200.0), shape = ShapePayload(geometry = ShapeGeometry.Rect), builds = builds)
+        return doc().copy(
+            slides = listOf(
+                SlideSpec(
+                    id = "a",
+                    beats = List(steps) { step -> BeatSpec(stagger = starts[step]?.let { Stagger(manual = it) }) },
+                    nodes = listOf(box("source", source), box("target", target), box("other", listOf(enterOn(1)))),
+                ),
+                SlideSpec(id = "b", beats = List(lateSteps) { BeatSpec() }, nodes = listOf(box("late", emptyList()))),
+            ),
+        )
+    }
+
+    /** Copies the animations of `source` and pastes them onto [nodeId], as the commands do. */
+    private fun pasteOnto(document: DeckDocument, slideId: String, nodeId: String): DeckDocumentStore {
+        val store = DeckDocumentStore(document, initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentTimelineController(store = store)
+        fun inspect(slide: String, node: String) {
+            controller.updatePresentedLocation(slide, store.document.slides.indexOfFirst { it.id == slide }, 0)
+            controller.selectTracksForNode(slide, node)
+        }
+        inspect("a", "source")
+        assertTrue(controller.copyBuildsOfInspectedNode())
+        inspect(slideId, nodeId)
+        assertNotNull(controller.pasteBuildsOntoInspectedNode())
+        return store
+    }
+
+    private fun DeckDocument.handSetStarts(slideId: String) = slides.first { it.id == slideId }.beats.map { it.stagger?.manual.orEmpty() }
+
+    private fun DeckDocument.startOf(slideId: String, beat: Int, nodeId: String): Int =
+        SegmentPlanner.planSegment(this, slideId, beat).tracks.first { it.nodeId == nodeId }.startMs
+
+    @Test
+    fun `pasted animations start when the copied ones do, and one undo takes that back`() {
+        val before = startsDoc(
+            source = listOf(enterOn(1), pulseOn(2)),
+            target = listOf(enterOn(1)),
+            starts = mapOf(1 to mapOf("source" to 800, "target" to 400, "other" to 90), 2 to mapOf("source" to 250)),
+        )
+        val store = pasteOnto(before, "a", "target")
+        assertEquals(800, store.document.startOf("a", 1, "target"))
+        assertEquals(250, store.document.startOf("a", 2, "target"))
+        assertEquals(90, store.document.startOf("a", 1, "other"))
+        assertEquals(800, store.document.startOf("a", 1, "source"))
+        store.undo()
+        assertEquals(before, store.document)
+    }
+
+    @Test
+    fun `a paste drops the starts of the animations it replaces and keeps those of the target's changes`() {
+        val document = startsDoc(
+            source = listOf(pulseOn(1)),
+            // Step 2 loses its enter, so its change plays first now. Step 3 has only a change. Step 4 has nothing left.
+            target = listOf(enterOn(1), enterOn(2), turnOn(2), turnOn(3), Build.Exit(beat = 4, effect = "dissolve")),
+            steps = 5,
+            starts = mapOf(
+                1 to mapOf("target" to 400, "other" to 90),
+                2 to mapOf("target" to 500),
+                3 to mapOf("target" to 600),
+                4 to mapOf("target" to 700),
+            ),
+        )
+        val pasted = pasteOnto(document, "a", "target").document
+        assertEquals(listOf(emptyMap(), mapOf("other" to 90), emptyMap(), mapOf("target" to 600), emptyMap()), pasted.handSetStarts("a"))
+    }
+
+    @Test
+    fun `on a slide with fewer steps a start follows its animation, and counts only if it did before`() {
+        val two = startsDoc(source = listOf(enterOn(2), pulseOn(3)), steps = 4, starts = mapOf(2 to mapOf("source" to 800), 3 to mapOf("source" to 500)))
+        assertEquals(800, pasteOnto(two, "b", "late").document.startOf("b", 1, "late"))
+
+        // The pulse starts when the enter ends, so its own start says nothing about the enter.
+        val onlySecond = startsDoc(source = listOf(enterOn(2), pulseOn(3)), steps = 4, starts = mapOf(3 to mapOf("source" to 500)))
+        assertEquals(0, pasteOnto(onlySecond, "b", "late").document.startOf("b", 1, "late"))
+
+        // An animation that starts after another element ignores its hand-set start. The pasted one starts after nothing.
+        val waits = startsDoc(source = listOf(enterOn(1, after = "other")), starts = mapOf(1 to mapOf("source" to 800)))
+        assertEquals(0, pasteOnto(waits, "b", "late").document.startOf("b", 1, "late"))
+    }
+
+    @Test
+    fun `a chart that builds in over several steps keeps the start of a later step`() {
+        val enter = Build.Enter(beat = 1, effect = "dissolve", by = DeliveryBy.Set, perBeat = true, durationMs = 300)
+        val bars = ChartPayload(type = ChartType.Bar, categories = listOf("A", "B", "C"), series = listOf(ChartSeries("x", listOf(1.0, 2.0, 3.0))))
+        val boxes = startsDoc(source = listOf(enter), steps = 5, starts = mapOf(2 to mapOf("source" to 350)))
+        val charts = boxes.copy(
+            slides = boxes.slides.map { slide ->
+                slide.copy(nodes = slide.nodes.map { if (it.id == "source" || it.id == "target") it.copy(shape = null, chart = bars) else it })
+            },
+        )
+        assertEquals(350, charts.startOf("a", 2, "source"), "the chart still builds in on step 2")
+        val pasted = pasteOnto(charts, "a", "target").document
+        assertEquals(listOf(null, null, 350, null, null), pasted.handSetStarts("a").map { it["target"] })
     }
 }
