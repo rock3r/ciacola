@@ -73,8 +73,8 @@ internal fun DocumentElementInspectorController.setLoupeField(
     at = target,
 )
 
-internal fun DocumentElementInspectorController.resetLoupeField(field: String): Boolean =
-    resetPropertyAtCurrentBeat("Reset loupe ${InspectorDisplayNames.fieldWords(field)}", listOf("loupe", field))
+internal fun DocumentElementInspectorController.resetLoupeField(field: String, nodeIds: List<String>? = null): Boolean =
+    resetPropertyAtCurrentBeat("Reset loupe ${InspectorDisplayNames.fieldWords(field)}", listOf("loupe", field), nodeIds = nodeIds)
 
 /** Glass anchor in slide units, or `null` to follow the target's centre. */
 internal fun DocumentElementInspectorController.setLoupeAnchor(
@@ -182,102 +182,116 @@ internal fun LoupePayload.overridesLift(field: String): Boolean = isGlass && lif
  * The `loupe` inspector: mode, and for glass the lens shape, size, lift (with its zoom and size
  * curves), optics, anchor and bitmap sampling. Every edit follows the active beat like the other
  * sections, so a beat > 0 writes a `change` build.
+ *
+ * With several loupes selected, a row shows and edits the ones that use it on this build: a glass
+ * setting leaves callouts alone. A value those loupes do not share shows as mixed.
  */
 @Composable
-internal fun DocumentLoupeSection(controller: DocumentElementInspectorController, node: NodeSpec) {
-    val loupe = node.loupe ?: return
-    val base = controller.activeSlide()?.let { DocumentThemeResolver.findNode(it.nodes, node.id) }
-    // The number fields write to the loupes selected now (the same nodes the choice rows and reset
-    // edit), on this build, not to whatever is selected when a typed edit is saved.
-    val target = controller.nodeEditTarget(controller.targetsFor(null))
+internal fun DocumentLoupeSection(controller: DocumentElementInspectorController, node: NodeSpec, targets: List<EditTarget>) {
+    if (node.loupe == null) return
+    val all = targets.mapNotNull { target -> target.resolved.loupe?.let { SelectedLoupe(target, it) } }
+    val (glass, callouts) = all.partition { it.loupe.isGlass }
+    val rounded = glass.filter { it.loupe.shape == LoupeShapes.ROUNDED_RECT }
     val beat = controller.activeBeat
-    fun modified(field: String): Boolean = when {
-        base == null -> false
-        beat > 0 -> isKeyPatchedAtBeat(base, beat, listOf("loupe", field))
-        else -> base.loupe?.let { field in loupeFieldsSet(it) } == true
+    fun modified(field: String, loupes: List<SelectedLoupe>): Boolean = loupes.any { (target) ->
+        if (beat > 0) isKeyPatchedAtBeat(target.base, beat, listOf("loupe", field)) else target.base.loupe?.let { field in loupeFieldsSet(it) } == true
     }
 
+    /** One number of [loupes]. Nothing when none of the selected loupes uses it. */
     @Composable
     fun number(
         field: String,
         label: String,
-        value: Double,
+        loupes: List<SelectedLoupe>,
         range: ClosedFloatingPointRange<Float>,
         step: Float,
         format: InspectorNumberFormat = InspectorNumberFormat.forStep(step.toDouble()),
         key: String = field,
-        onSet: (Double, Boolean) -> Unit = { v, inTx -> controller.setLoupeField(field, JsonPrimitive(v), inTx, target) },
-    ) = DocumentNumberControl(
-        label = label,
-        value = value,
-        range = range.start.toDouble()..range.endInclusive.toDouble(),
-        format = format,
-        step = step.toDouble(),
-        tagPrefix = "loupe-$field",
-        controller = controller,
-        onChanged = onSet,
-        onReset = { controller.resetLoupeField(key) },
-        editTarget = target,
-        modified = modified(key),
-    )
+        onSet: (Double, Boolean, NodeEditTarget?) -> Unit = { v, inTx, at -> controller.setLoupeField(field, JsonPrimitive(v), inTx, at) },
+        read: (LoupePayload) -> Double,
+    ) {
+        if (loupes.isEmpty()) return
+        val ids = loupes.map { it.target.id }
+        val values = loupes.map { read(it.loupe) }
+        // The field writes to these loupes, on this build, not to whatever is selected when a typed edit is saved.
+        val at = controller.nodeEditTarget(ids)
+        DocumentNumberControl(
+            label = label,
+            value = values.first(),
+            mixed = values.distinct().size > 1,
+            range = range.start.toDouble()..range.endInclusive.toDouble(),
+            format = format,
+            step = step.toDouble(),
+            tagPrefix = "loupe-$field",
+            controller = controller,
+            onChanged = { v, inTx -> onSet(v, inTx, at) },
+            onReset = { controller.resetLoupeField(key, ids) },
+            editTarget = at,
+            modified = modified(key, loupes),
+        )
+    }
+
+    @Composable
+    fun choice(label: String, field: String, choices: List<String>, loupes: List<SelectedLoupe>, shown: (LoupePayload) -> String) {
+        if (loupes.isNotEmpty()) LoupeChoiceRow(label, field, choices, loupes, modified(field, loupes), controller, shown)
+    }
 
     InspectorSection(title = "Loupe", testTag = "ciacola-doc-loupe-section") {
-        LoupeChoiceRow("Mode", "mode", LoupeModes.ALL.toList(), loupe, modified("mode"), controller) { it.mode ?: LoupeModes.CALLOUT }
-        if (!loupe.isGlass) {
-            number("zoom", "Zoom", loupe.resolvedZoom, 0.25f..16f, 0.05f)
-            number("diameter", "Diameter", loupe.diameter ?: LoupeGlass.DEFAULT_SIZE, 40f..1200f, 1f, InspectorNumberFormat.Length)
-            return@InspectorSection
-        }
-        LoupeChoiceRow("Shape", "shape", LoupeShapes.ALL.toList(), loupe, modified("shape"), controller) { it.shape ?: LoupeShapes.CIRCLE }
-        if (loupe.shape == LoupeShapes.ROUNDED_RECT) {
-            number("cornerRadius", "Corners", loupe.cornerRadius ?: 28.0, 0f..200f, 1f, InspectorNumberFormat.Length)
-            number("aspectRatio", "Aspect", loupe.aspectRatio ?: 1.6, 0.25f..4f, 0.05f)
-        }
+        choice("Mode", "mode", LoupeModes.ALL.toList(), all) { it.mode ?: LoupeModes.CALLOUT }
+        choice("Shape", "shape", LoupeShapes.ALL.toList(), glass) { it.shape ?: LoupeShapes.CIRCLE }
+        number("cornerRadius", "Corners", rounded, 0f..200f, 1f, InspectorNumberFormat.Length) { it.cornerRadius ?: 28.0 }
+        number("aspectRatio", "Aspect", rounded, 0.25f..4f, 0.05f) { it.aspectRatio ?: 1.6 }
 
-        number("lift", "Lift", loupe.lift ?: 0.0, 0f..1f, 0.01f)
-        number("maxZoom", "Max zoom", loupe.resolvedMaxZoom, 1f..16f, 0.5f, InspectorNumberFormat.plain(2))
-        LoupeLiftPreview(loupe)
-        number("zoom", "Zoom", loupe.resolvedZoom, 0.25f..16f, 0.05f)
-        FollowLiftRow(loupe, "zoom", "Zoom", controller)
-        number("baseSize", "Base size", loupe.baseSize ?: LoupeGlass.DEFAULT_SIZE, 40f..1200f, 1f, InspectorNumberFormat.Length)
-        number("size", "Size", loupe.resolvedSize, 40f..1200f, 1f, InspectorNumberFormat.Length)
-        FollowLiftRow(loupe, "size", "Size", controller)
+        number("lift", "Lift", glass, 0f..1f, 0.01f) { it.lift ?: 0.0 }
+        number("maxZoom", "Max zoom", glass, 1f..16f, 0.5f, InspectorNumberFormat.plain(2)) { it.resolvedMaxZoom }
+        // One curve, so only when the loupes share all that it draws.
+        glass.map { it.loupe }.distinctBy(::liftPreviewValues).singleOrNull()?.let { LoupeLiftPreview(it) }
+        number("zoom", "Zoom", all, 0.25f..16f, 0.05f) { it.resolvedZoom }
+        FollowLiftRow(glass, "zoom", "Zoom", controller)
+        number("diameter", "Diameter", callouts, 40f..1200f, 1f, InspectorNumberFormat.Length) { it.diameter ?: LoupeGlass.DEFAULT_SIZE }
+        number("baseSize", "Base size", glass, 40f..1200f, 1f, InspectorNumberFormat.Length) { it.baseSize ?: LoupeGlass.DEFAULT_SIZE }
+        number("size", "Size", glass, 40f..1200f, 1f, InspectorNumberFormat.Length) { it.resolvedSize }
+        FollowLiftRow(glass, "size", "Size", controller)
 
-        number("thickness", "Thickness", loupe.thickness ?: 1.0, 0f..1f, 0.01f)
-        number("ior", "IOR", loupe.ior ?: 1.5, 1f..2.5f, 0.01f)
-        number("dispersion", "Dispersion", loupe.dispersion ?: 2.5, 0f..12f, 0.1f)
+        number("thickness", "Thickness", glass, 0f..1f, 0.01f) { it.thickness ?: 1.0 }
+        number("ior", "IOR", glass, 1f..2.5f, 0.01f) { it.ior ?: 1.5 }
+        number("dispersion", "Dispersion", glass, 0f..12f, 0.1f) { it.dispersion ?: 2.5 }
 
-        val anchor = loupe.anchor
         val stageWidth = controller.store.document.stage.width.toDouble().coerceAtLeast(1.0)
         val stageHeight = controller.store.document.stage.height.toDouble().coerceAtLeast(1.0)
-        val (anchorX, anchorY) = controller.displayedLoupeAnchor(loupe)
         // Read now: a typed edit can be saved after the stage has moved to another build or slide.
-        val centres = controller.loupeTargetCentres(target?.nodeIds.orEmpty())
-        number("anchorX", "Anchor X", anchorX, 0f..stageWidth.toFloat(), 1f, InspectorNumberFormat.Length, key = "anchor") { v, inTx ->
-            controller.setLoupeAnchorAxis(horizontal = true, v, inTx, target, centres)
-        }
-        number("anchorY", "Anchor Y", anchorY, 0f..stageHeight.toFloat(), 1f, InspectorNumberFormat.Length, key = "anchor") { v, inTx ->
-            controller.setLoupeAnchorAxis(horizontal = false, v, inTx, target, centres)
-        }
-        if (anchor != null) {
+        val centres = controller.loupeTargetCentres(glass.map { it.target.id })
+        number("anchorX", "Anchor X", glass, 0f..stageWidth.toFloat(), 1f, InspectorNumberFormat.Length, key = "anchor", onSet = { v, inTx, at ->
+            controller.setLoupeAnchorAxis(horizontal = true, v, inTx, at, centres)
+        }) { controller.displayedLoupeAnchor(it).first }
+        number("anchorY", "Anchor Y", glass, 0f..stageHeight.toFloat(), 1f, InspectorNumberFormat.Length, key = "anchor", onSet = { v, inTx, at ->
+            controller.setLoupeAnchorAxis(horizontal = false, v, inTx, at, centres)
+        }) { controller.displayedLoupeAnchor(it).second }
+        val anchored = glass.filter { it.loupe.anchor != null }.map { it.target.id }
+        if (anchored.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().height(InspectorTokens.RowHeight), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedButton(
                     enabled = LocalInspectorEnabled.current,
-                    onClick = { controller.setLoupeField("anchor", null) },
+                    onClick = { controller.setLoupeField("anchor", null, target = controller.nodeEditTarget(anchored)) },
                     modifier = Modifier.testTag("ciacola-loupe-anchor-target"),
                 ) { Text("Centre on target", style = inspectorBodyStyle()) }
             }
         }
-        LoupeChoiceRow(
-            "Bitmaps",
-            "bitmapSampling",
-            LoupeBitmapSampling.ALL.toList(),
-            loupe,
-            modified("bitmapSampling"),
-            controller,
-        ) { it.bitmapSampling ?: LoupeBitmapSampling.SMOOTH }
+        choice("Bitmaps", "bitmapSampling", LoupeBitmapSampling.ALL.toList(), glass) { it.bitmapSampling ?: LoupeBitmapSampling.SMOOTH }
     }
 }
+
+/** A selected loupe and its settings on the active build. */
+private data class SelectedLoupe(val target: EditTarget, val loupe: LoupePayload)
+
+/** What [LoupeLiftPreview] draws of a loupe. */
+private fun liftPreviewValues(loupe: LoupePayload): List<Any> = listOf(
+    loupe.lift ?: 0.0,
+    loupe.resolvedMaxZoom,
+    loupe.baseSize ?: LoupeGlass.DEFAULT_SIZE,
+    loupe.overridesLift("zoom"),
+    loupe.overridesLift("size"),
+)
 
 private fun loupeFieldsSet(loupe: LoupePayload): Set<String> = buildSet {
     if (loupe.mode != null) add("mode")
@@ -297,28 +311,29 @@ private fun loupeFieldsSet(loupe: LoupePayload): Set<String> = buildSet {
     if (loupe.bitmapSampling != null) add("bitmapSampling")
 }
 
-/** One choice of a loupe. [shown] reads it, with the default of a value the deck leaves out. */
+/** One choice of [loupes]. [shown] reads it, with the default of a value the deck leaves out. */
 @Composable
 private fun LoupeChoiceRow(
     label: String,
     field: String,
     choices: List<String>,
-    loupe: LoupePayload,
+    loupes: List<SelectedLoupe>,
     modified: Boolean,
     controller: DocumentElementInspectorController,
     shown: (LoupePayload) -> String,
 ) {
-    val current = shown(loupe)
-    InspectorLabeledRow(label, modified = modified, dotTag = "ciacola-loupe-$field", onReset = { controller.resetLoupeField(field) }) {
+    val ids = loupes.map { it.target.id }
+    val current = loupes.map { shown(it.loupe) }.distinct().singleOrNull()
+    InspectorLabeledRow(label, modified = modified, dotTag = "ciacola-loupe-$field", onReset = { controller.resetLoupeField(field, ids) }) {
         InspectorMenuComboBox(
-            labelContent = { Text(humanizeTokenKey(current), style = inspectorBodyStyle()) },
+            labelContent = { Text(current?.let(::humanizeTokenKey) ?: MIXED_VALUE_PLACEHOLDER, style = inspectorBodyStyle()) },
             enabled = LocalInspectorEnabled.current,
             modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag("ciacola-loupe-$field"),
             content = {
                 for (choice in choices) {
                     selectableItem(
                         selected = current == choice,
-                        onClick = { controller.setLoupeField(field, JsonPrimitive(choice), target = controller.choiceTarget(choice) { it.loupe?.let(shown) }) },
+                        onClick = { controller.setLoupeField(field, JsonPrimitive(choice), target = controller.choiceTarget(choice, ids) { it.loupe?.let(shown) }) },
                     ) { Text(humanizeTokenKey(choice), style = inspectorBodyStyle()) }
                 }
             },
@@ -326,10 +341,11 @@ private fun LoupeChoiceRow(
     }
 }
 
-/** Says when [field] is pinned instead of following lift, with a one-click hand-back. */
+/** Says when [field] of any of [loupes] is pinned instead of following lift, with a one-click hand-back. */
 @Composable
-private fun FollowLiftRow(loupe: LoupePayload, field: String, label: String, controller: DocumentElementInspectorController) {
-    if (!loupe.overridesLift(field)) return
+private fun FollowLiftRow(loupes: List<SelectedLoupe>, field: String, label: String, controller: DocumentElementInspectorController) {
+    val pinned = loupes.filter { it.loupe.overridesLift(field) }.map { it.target.id }
+    if (pinned.isEmpty()) return
     Row(
         modifier = Modifier.fillMaxWidth().height(InspectorTokens.RowHeight).padding(start = InspectorRowDefaults.LabelInset),
         verticalAlignment = Alignment.CenterVertically,
@@ -343,7 +359,7 @@ private fun FollowLiftRow(loupe: LoupePayload, field: String, label: String, con
         )
         OutlinedButton(
             enabled = LocalInspectorEnabled.current,
-            onClick = { controller.setLoupeField(field, null) },
+            onClick = { controller.setLoupeField(field, null, target = controller.nodeEditTarget(pinned)) },
             modifier = Modifier.testTag("ciacola-loupe-$field-follow-lift"),
         ) { Text("Follow lift", style = inspectorBodyStyle()) }
     }

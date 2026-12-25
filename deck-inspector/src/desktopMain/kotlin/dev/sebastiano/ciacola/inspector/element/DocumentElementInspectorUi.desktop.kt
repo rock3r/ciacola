@@ -152,7 +152,7 @@ private fun ElementInspectorContent(
                             DocumentSpecimenParamsSection(controller = controller, node = node, declaration = specimenDecl)
                         }
                         if (node.loupe != null) {
-                            DocumentLoupeSection(controller = controller, node = node)
+                            DocumentLoupeSection(controller = controller, node = node, targets = presentTargets)
                         }
                         if (node.particles != null) {
                             DocumentParticlesSection(controller = controller, node = node)
