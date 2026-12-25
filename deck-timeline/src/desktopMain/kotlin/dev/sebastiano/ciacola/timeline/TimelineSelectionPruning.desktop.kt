@@ -7,7 +7,7 @@ import dev.sebastiano.ciacola.document.DeckDocument
  * Removes timeline selections that no longer exist in the document, for example after Undo or Redo
  * removed an animation. Rows whose track or loop is gone leave the selection; the primary row moves
  * to the last remaining row. A Build Step header whose step is gone, or a transition header whose
- * slides are gone, is cleared.
+ * slides no longer play one after the other, is cleared.
  *
  * It never changes the stage selection: the stage prunes its own selection. Call it after
  * [DocumentTimelineController.refreshSnapshot], so the snapshot matches the document.
@@ -25,12 +25,18 @@ fun DocumentTimelineController.pruneMissingSelection(): Boolean {
             val slide = slides.firstOrNull { it.id == sel.slideId }
             if (slide != null && sel.beatIndex in 0..slide.beats.lastIndex.coerceAtLeast(0)) false else dropSelectionQuietly()
         }
-        is DocumentTimelineSelection.TransitionHeader -> {
-            val bothExist = slides.any { it.id == sel.fromSlideId } && slides.any { it.id == sel.toSlideId }
-            if (bothExist) false else dropSelectionQuietly()
-        }
+        is DocumentTimelineSelection.TransitionHeader -> dropMissingTransition()
         is DocumentTimelineSelection.Track, is DocumentTimelineSelection.Loop -> pruneRows(knownRows)
     }
+}
+
+/**
+ * Clears the selection of a transition that no longer plays, for example because one of its slides
+ * moved. Its settings are stored on the first slide, so an edit would change another transition.
+ */
+private fun DocumentTimelineController.dropMissingTransition(): Boolean {
+    val sel = selection as? DocumentTimelineSelection.TransitionHeader ?: return false
+    return if (snapshot.transitionHeader(sel.fromSlideId, sel.toSlideId) != null) false else dropSelectionQuietly()
 }
 
 private fun DocumentTimelineController.pruneRows(knownRows: Set<String>): Boolean {
@@ -77,7 +83,7 @@ private fun DocumentTimelineController.dropSelectionQuietly(): Boolean {
  * example when Undo puts back an animation before the selected one, or a reload adds one there. A
  * row id contains the animation's position in that list, so without this the selection would point
  * at another animation. A selected animation that is gone leaves the selection when another one
- * took its position.
+ * took its position. So does a transition that no longer plays.
  *
  * [before] is the snapshot planned from [oldDocument]; [DocumentTimelineController.snapshot] is
  * already planned from [newDocument]. Like [pruneMissingSelection], it never changes the stage selection.
@@ -88,6 +94,7 @@ internal fun DocumentTimelineController.keepSelectionOnSameBuilds(
     newDocument: DeckDocument,
 ) {
     if (oldDocument === newDocument) return
+    if (dropMissingTransition()) return
     val rows = selectedTrackIds
     val expanded = expandedTextTrackId
     val morph = selectedMorphPhase
