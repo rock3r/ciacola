@@ -18,12 +18,15 @@ import dev.bnorm.storyboard.easel.Easel
 import dev.bnorm.storyboard.easel.rememberAnimatic
 import dev.sebastiano.ciacola.buildFoundationTestStoryboard
 import dev.sebastiano.ciacola.createLoadedTestDeckStore
+import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.document.render.DocumentKeyboardCaptureController
 import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
+import dev.sebastiano.ciacola.loadFoundationTestDocument
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.timeline.StagePreview
 import dev.sebastiano.ciacola.timeline.StageTransitionPreview
@@ -39,11 +42,20 @@ import kotlinx.coroutines.launch
 /** What the author left open in Edit does not reach the audience: a half-played animation, an entered specimen, or the preview of a pick. */
 @OptIn(ExperimentalTestApi::class)
 class PresentStartsCleanTest {
-    private val store = createLoadedTestDeckStore()
+    private val store = createLoadedTestDeckStore(withAnimatedFirstStep(loadFoundationTestDocument(), slideIndex = 1))
     private val timeline = DocumentTimelineController(store)
     private var presenting by mutableStateOf(false)
     private lateinit var animatic: Animatic
     private lateinit var scope: CoroutineScope
+
+    /** [document] with an element that enters on the first Build Step of the slide at [slideIndex]. */
+    private fun withAnimatedFirstStep(document: DeckDocument, slideIndex: Int): DeckDocument = document.copy(
+        slides = document.slides.mapIndexed { index, slide ->
+            if (index != slideIndex) return@mapIndexed slide
+            val entering = slide.nodes.first { it.text != null }
+            slide.copy(nodes = slide.nodes.map { if (it.id == entering.id) it.copy(builds = listOf(Build.Enter(beat = 0, effect = "rise", durationMs = 600))) else it })
+        },
+    )
 
     private fun ComposeUiTest.showStage() {
         val storyboard = buildFoundationTestStoryboard(store = store)
@@ -82,6 +94,24 @@ class PresentStartsCleanTest {
 
         next()
         assertEquals(Storyboard.Index(scene, step + 1), animatic.currentIndex, "the first press plays a whole step")
+    }
+
+    @Test
+    fun theStartOfALaterSlideShowsItsWholeFirstStep() = runComposeUiTest {
+        showStage()
+        val first = timeline.snapshot.beatHeaders.first { it.sceneIndex > 0 && it.beatIndex == 0 && it.segmentMs > 0 }
+        runOnIdle { timeline.seekToMs(first.startMs, allowCrossSlide = true) } // As a click on the step's tick does.
+        waitForIdle()
+        val parked = animatic.stateDescriptors[animatic.activeFromStateIndex]
+        assertTrue(parked.isBoundaryStart && parked.sceneIndex == first.sceneIndex, "the stage waits before the first step")
+
+        presenting = true
+        waitForIdle()
+
+        val shown = animatic.stateDescriptors[animatic.activeFromStateIndex]
+        assertFalse(shown.isBoundaryStart, "the first step is on screen")
+        assertEquals(animatic.activeFromStateIndex, animatic.activeToStateIndex, "the stage rests")
+        assertEquals(Storyboard.Index(first.sceneIndex, 0), animatic.currentIndex)
     }
 
     @Test

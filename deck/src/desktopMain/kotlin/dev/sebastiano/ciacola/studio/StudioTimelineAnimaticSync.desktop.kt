@@ -249,9 +249,10 @@ internal fun TimelineAnimaticSyncEffects(
             cancelPlayback()
             clearPendingScrubState(forceClearInFlight = true)
             lastAppliedAnimaticPos = null
-            // The timeline can leave the stage in the middle of an animation. An audience must not see
-            // that frame, so the stage rests on the Build Step that Studio shows for it.
-            if (animatic.isParkedMidSegment) {
+            // The timeline can leave the stage in the middle of an animation, or at the start of a slide
+            // whose first Build Step has not played. An audience must not see that frame, so the stage
+            // rests on the Build Step that Studio shows for it.
+            if (animatic.isParkedBetweenFrames) {
                 val (sceneIndex, beatIndex) = animatic.presentedLocation()
                 animatic.jumpTo(Storyboard.Index(sceneIndex, beatIndex))
             }
