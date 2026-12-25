@@ -38,6 +38,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
@@ -424,9 +425,13 @@ fun MagnifierLoupeStage(
     val geometryObserver = LocalLoupeGeometryObserver.current
     val loupeStyle = theme.styles.loupe
     val specimenLayer = rememberGraphicsLayer()
+    // While one solid background fades into another, the lens shows the mix the stage shows.
+    val fadingBackground = LocalGlassLensBackdrop.current?.takeIf { it.isSolid }
+    val backdropMatrix = remember { Matrix() }
     var stageCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var decorated by remember { mutableStateOf<DecoratedContainer?>(null) }
     var loupeRect by remember { mutableStateOf<Rect?>(null) }
+    var lensCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
 
     val targetCaptureDecoration = remember { Decoration { container -> decorated = container } }
     // The target as it is drawn now, or null when its clipping parents show nothing of it.
@@ -556,6 +561,7 @@ fun MagnifierLoupeStage(
                 modifier = boxModifier
                     .testTag("ciacola-magnifier-loupe")
                     .onPlaced { coords ->
+                        lensCoords = coords
                         stageCoords?.let { root ->
                             loupeRect = root.localBoundingBoxOf(coords)
                         }
@@ -592,6 +598,7 @@ fun MagnifierLoupeStage(
                         val activeLensBg = lensBackgroundColorProvider?.invoke() ?: lensBackgroundColor
                         clipPath(circle) {
                             drawRect(color = effectiveBg)
+                            if (fadingBackground != null) drawGlassLensBackdrop(fadingBackground, lensCoords, backdropMatrix)
                             if (activeLensBg != Color.Unspecified) {
                                 drawRect(color = activeLensBg)
                             }
@@ -602,6 +609,10 @@ fun MagnifierLoupeStage(
                                 bottom = center.y + (src.bottom + padYPx - src.center.y) * effectiveZoom,
                             )
                             clipRect(sample.left, sample.top, sample.right, sample.bottom) {
+                                if (fadingBackground != null) {
+                                    drawRect(color = effectiveBg)
+                                    drawGlassLensBackdrop(fadingBackground, lensCoords, backdropMatrix)
+                                }
                                 withTransform({
                                     // Translate so src.center inside specimenLayer lands at loupe center, scaled by effectiveZoom
                                     translate(
@@ -610,7 +621,7 @@ fun MagnifierLoupeStage(
                                     )
                                     scale(scaleX = effectiveZoom, scaleY = effectiveZoom, pivot = Offset.Zero)
                                 }) {
-                                    drawRect(color = effectiveBg, size = specimenLayer.size.toSize())
+                                    if (fadingBackground == null) drawRect(color = effectiveBg, size = specimenLayer.size.toSize())
                                     drawLayer(specimenLayer)
                                 }
                             }

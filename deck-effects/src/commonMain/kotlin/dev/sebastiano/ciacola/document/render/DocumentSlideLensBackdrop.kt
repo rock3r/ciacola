@@ -23,17 +23,23 @@ private fun containsLoupe(node: NodeSpec): Boolean = node.loupe != null || node.
 
 private fun SlideSpec.hasPaintedBackground(): Boolean = background is Fill.Gradient || background is Fill.Image
 
+/** Whether the solid backgrounds of the two slides can have different colours. */
+private fun SlideSpec.mayChangeBackground(other: SlideSpec): Boolean =
+    background != other.background || palette != other.palette
+
 /**
- * The backdrop for the glass lenses of [slide], and of [other] during a Magic Move between the two.
- * `null` when no lens needs it: without a loupe, or when the backgrounds are solid colours.
+ * The backdrop for the lenses of [slide], and of [other] during a Magic Move between the two.
+ * `null` when no lens needs it: without a loupe, or when the background is one solid colour that
+ * does not change.
  */
 @Composable
 internal fun rememberSlideLensBackdrop(slide: SlideSpec, other: SlideSpec? = null): GlassLensBackdrop? {
+    val painted = slide.hasPaintedBackground() || other?.hasPaintedBackground() == true
     val needed = remember(slide, other) {
-        (slide.hasPaintedBackground() || other?.hasPaintedBackground() == true) &&
+        (painted || (other != null && slide.mayChangeBackground(other))) &&
             (slide.nodes.any(::containsLoupe) || other?.nodes?.any(::containsLoupe) == true)
     }
-    return if (needed) rememberGlassLensBackdrop() else null
+    return if (needed) rememberGlassLensBackdrop(isSolid = !painted) else null
 }
 
 /**
