@@ -33,6 +33,7 @@ import dev.sebastiano.ciacola.document.DataDelivery
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeliveryBy
 import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.KeyboardTyping
 import dev.sebastiano.ciacola.document.LoupeGlass
 import dev.sebastiano.ciacola.document.ManualStarts
 import dev.sebastiano.ciacola.document.MarkStyles
@@ -733,10 +734,13 @@ internal object BuildEffectEdits {
             else -> null
         }?.takeIf { keepsPieces }
         val perBeat = keepsPieces && (build as? Build.Enter)?.perBeat == true
-        // The 0 ms of an instant effect, such as Appear, is not a choice of the author: with it, no other effect shows.
-        val wasInstant = !sameEffect && build.durationMs == 0 &&
-            DocumentTimelineAxisEdits.effectOf(build)?.let { BuildEffectRegistry.Standard.find(it) }?.defaultDurationMs == 0
-        val durationMs = if (wasInstant) decl.defaultDurationMs else build.durationMs
+        // The default duration of these effects is not a choice of the author, and does not suit another effect:
+        // the 0 ms of an instant effect, such as Appear, and the one keystroke of Keyboard. Nor does the
+        // default of another effect suit Keyboard, which types at its own speed.
+        val old = if (sameEffect) null else DocumentTimelineAxisEdits.effectOf(build)?.let { BuildEffectRegistry.Standard.find(it) }
+        val takesNewDuration = old != null && build.durationMs == old.defaultDurationMs &&
+            (old.defaultDurationMs == 0 || KeyboardTyping.EFFECT_ID in listOf(old.id, decl.id))
+        val durationMs = if (takesNewDuration) KeyboardTyping.newBuildDurationMs(decl) else build.durationMs
         return when (kind) {
             Kind.Enter -> Build.Enter(
                 beat = build.beat, id = build.id, effect = decl.id, direction = direction, args = args, channels = channels,

@@ -25,6 +25,7 @@ import dev.sebastiano.ciacola.core.fonts.FontAxisCatalog
 import dev.sebastiano.ciacola.core.fonts.VariationAxisRange
 import dev.sebastiano.ciacola.document.AxisEffects
 import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.BuildEffectRegistry
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -92,6 +93,37 @@ class EffectBrowserTest {
 
         runOnIdle { controller.store.undo() }
         assertEquals(before, controller.buildsOf("s1:prose"))
+    }
+
+    @Test
+    fun `an added Keyboard animation types the text at its typing speed`() = runComposeUiTest {
+        val controller = TimelineFixtures.controller()
+        controller.updatePresentedLocation("s001", sceneIndex = 0, beatIndex = 1)
+        controller.selectTracksForNode("s001", "s1:prose")
+        controller.requestOpenAddAnimationMenu()
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(420.dp, 1000.dp)) { DocumentTimelineMotionInspector(controller = controller) }
+            }
+        }
+        waitForIdle()
+        onNodeWithTag("ciacola-add-anim-group-exit", useUnmergedTree = true).performClick()
+        onNodeWithTag("ciacola-add-anim-search", useUnmergedTree = true).performTextInput("keyboard")
+        waitForIdle()
+        onNodeWithTag("ciacola-add-anim-exit-keyboard", useUnmergedTree = true).performClick()
+        waitForIdle()
+
+        val index = controller.buildsOf("s1:prose").indexOfFirst { it is Build.Exit && it.effect == "keyboard" }
+        val track = controller.snapshot.trackRefsByTrackId.values.filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
+            .single { it.nodeId == "s1:prose" && it.buildIndex == index }
+        val slots = assertNotNull(track.trackPlan.pieces).slots
+        assertTrue(slots.size > 1)
+        assertEquals(slots.size, slots.map { it.startMs }.distinct().size, "one letter after the other: $slots")
+        val request = EffectCatalog.previewRequest(
+            EffectCatalog.entries(BuildEffectRegistry.Standard, BuildEffectEdits.Kind.Exit, nodeKind = null).single { it.declaration.id == "keyboard" },
+            nodeKind = null,
+        )
+        assertNull(request.build.durationMs, "the preview types too")
     }
 
     @Test

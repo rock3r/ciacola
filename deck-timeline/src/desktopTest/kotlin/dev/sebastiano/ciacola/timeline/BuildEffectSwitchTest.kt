@@ -89,6 +89,23 @@ class BuildEffectSwitchTest {
     }
 
     @Test
+    fun `Keyboard types at its own speed unless the author chose a duration`() {
+        fun switched(from: Build, to: String) = BuildEffectEdits.withEffect(from, BuildEffectEdits.Kind.Enter, decl(to), text).durationMs
+        val dissolve = Build.Enter(beat = 1, effect = "dissolve", durationMs = decl("dissolve").defaultDurationMs)
+        assertNull(switched(dissolve, "keyboard"), "the default of the old effect")
+        assertNull(switched(Build.Enter(beat = 1, effect = "appear", durationMs = 0), "keyboard"))
+        assertEquals(1200, switched(dissolve.copy(durationMs = 1200), "keyboard"), "typed by the author")
+    }
+
+    @Test
+    fun `an effect picked in place of Keyboard does not last one keystroke`() {
+        val keyboard = Build.Enter(beat = 1, effect = "keyboard", durationMs = 50)
+        fun switched(from: Build) = BuildEffectEdits.withEffect(from, BuildEffectEdits.Kind.Enter, decl("fadeMove"), text).durationMs
+        assertEquals(decl("fadeMove").defaultDurationMs, switched(keyboard))
+        assertEquals(1200, switched(keyboard.copy(durationMs = 1200)), "typed by the author")
+    }
+
+    @Test
     fun `a direction stays only when the new effect declares it`() {
         val enter = Build.Enter(beat = 1, effect = "fadeMove", direction = "up")
         assertEquals("up", BuildEffectEdits.directionOf(BuildEffectEdits.withEffect(enter, BuildEffectEdits.Kind.Exit, decl("moveIn"), text)))

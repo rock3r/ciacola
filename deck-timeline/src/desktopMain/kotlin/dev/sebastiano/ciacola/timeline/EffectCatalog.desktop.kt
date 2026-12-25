@@ -9,6 +9,7 @@ import dev.sebastiano.ciacola.document.BuildEffectDeclaration
 import dev.sebastiano.ciacola.document.BuildEffectRegistry
 import dev.sebastiano.ciacola.document.DeliveryBy
 import dev.sebastiano.ciacola.document.EffectTier
+import dev.sebastiano.ciacola.document.KeyboardTyping
 import dev.sebastiano.ciacola.document.MotionPresetDeclarations
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.TransitionSpec
@@ -200,7 +201,12 @@ internal object EffectCatalog {
             kinds.size <= 2 -> kinds.joinToString(" and ") { TimelineDisplayNames.humanizeId(it.name) } + " only"
             else -> null
         }
-        val duration = if (decl.defaultDurationMs <= 0) "Instant" else "${decl.defaultDurationMs} ms"
+        val durationMs = KeyboardTyping.newBuildDurationMs(decl)
+        val duration = when {
+            durationMs == null -> "At typing speed"
+            durationMs <= 0 -> "Instant"
+            else -> "$durationMs ms"
+        }
         return listOfNotNull(restriction, duration).joinToString(" · ")
     }
 
@@ -251,15 +257,15 @@ internal object EffectCatalog {
         val build = when (entry.kind) {
             BuildEffectEdits.Kind.Enter -> Build.Enter(
                 beat = 1, effect = decl.id, direction = direction, by = pieces,
-                durationMs = decl.defaultDurationMs, curve = decl.defaultCurve,
+                durationMs = KeyboardTyping.newBuildDurationMs(decl), curve = decl.defaultCurve,
             )
             BuildEffectEdits.Kind.Emphasis -> Build.Emphasis(
                 beat = 1, effect = decl.id, direction = direction, by = pieces,
-                durationMs = decl.defaultDurationMs, curve = decl.defaultCurve,
+                durationMs = KeyboardTyping.newBuildDurationMs(decl), curve = decl.defaultCurve,
             )
             BuildEffectEdits.Kind.Exit -> Build.Exit(
                 beat = 1, effect = decl.id, direction = direction, by = pieces,
-                durationMs = decl.defaultDurationMs, curve = decl.defaultCurve,
+                durationMs = KeyboardTyping.newBuildDurationMs(decl), curve = decl.defaultCurve,
             )
         }
         val sweep = hint?.sweepMs ?: (decl.defaultDurationMs * if (pieces == DeliveryBy.Whole) 1 else 2)

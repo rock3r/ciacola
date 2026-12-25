@@ -13,9 +13,18 @@ object KeyboardTyping {
     /** Length of one keystroke slot: the `keyboard` declaration's default duration. */
     const val KEYSTROKE_MS: Int = 50
 
+    /** The id of the effect that types text. */
+    const val EFFECT_ID: String = "keyboard"
+
+    /**
+     * The duration that a new build of [decl] stores. `keyboard` stores none, so the typing speed sets its
+     * length: its default duration is one keystroke, and a whole text that fits into it shows all at once.
+     */
+    fun newBuildDurationMs(decl: BuildEffectDeclaration): Int? = decl.defaultDurationMs.takeUnless { decl.id == EFFECT_ID }
+
     /** True when [effectId] is `keyboard` on a whole [node] that has text. */
     fun typesWholeText(effectId: String, by: DeliveryBy, node: NodeSpec): Boolean =
-        effectId == "keyboard" && by == DeliveryBy.Whole && node.text != null
+        effectId == EFFECT_ID && by == DeliveryBy.Whole && node.text != null
 
     /**
      * Fits the keystrokes of [schedule] into [durationMs] when the build sets one: the last
