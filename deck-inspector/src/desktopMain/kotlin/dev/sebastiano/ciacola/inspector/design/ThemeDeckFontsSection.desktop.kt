@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
+import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
 import dev.sebastiano.ciacola.core.fonts.DeckFontFamilyChoices
 import dev.sebastiano.ciacola.core.fonts.FontAxes
 import dev.sebastiano.ciacola.core.fonts.FontOrigin
@@ -127,14 +128,16 @@ internal fun ThemeDeckFontsSection(controller: DocumentThemeInspectorController)
     val families = remember(fonts) { DeckFontFamilyChoices.declaredFamilies(fonts) }
     if (families.isEmpty()) return
     InspectorSection(title = "Deck fonts", testTag = "ciacola-doc-theme-deck-fonts-section") {
-        for (family in families) DeckFontRow(controller, family, isSystem = fonts.any { it.family == family && it.system })
+        for (family in families) DeckFontRow(controller, family, fonts)
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun DeckFontRow(controller: DocumentThemeInspectorController, family: String, isSystem: Boolean) {
-    val face = remember(controller.deckFontFaces, family) { controller.deckFontFaces.fontFamily(family) }
+private fun DeckFontRow(controller: DocumentThemeInspectorController, family: String, fonts: List<DeckFontDeclaration>) {
+    val isSystem = fonts.any { it.family == family && it.system }
+    // All the deck's fonts, because a family that does not load is drawn in its fallback.
+    val face = remember(controller.deckFontFaces, family, fonts) { controller.deckFontFaces.fontFamily(family) }
     var menuOpen by remember { mutableStateOf(false) }
     // The license may read a file or the offline Google Fonts catalog, so it loads off the UI thread.
     val license by produceState<DeckFontLicense?>(null, controller.deckFontFaces, family, menuOpen, isSystem) {
