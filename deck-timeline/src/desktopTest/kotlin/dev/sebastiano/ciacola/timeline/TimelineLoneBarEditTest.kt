@@ -195,4 +195,21 @@ class TimelineLoneBarEditTest {
         assertTrue(c.setTransitionNodeManualDelay("s1", "new", planned))
         assertEquals(200, c.transitionBar("new").trackPlan.startMs, "the bar stays where it was")
     }
+
+    @Test
+    fun `a bar is marked as placed by hand only where that start counts`() {
+        val c = controller(
+            text("a", 0.0, Build.Enter(beat = 1, effect = "dissolve", durationMs = 300)),
+            text("b", 100.0, Build.Enter(beat = 1, effect = "dissolve", durationMs = 300, after = "a")),
+        )
+        assertTrue(c.setBeatNodeManualDelay("s1", 1, "a", 100))
+        assertTrue(c.setBeatNodeManualDelay("s1", 1, "b", 900))
+        assertTrue(c.setTransitionNodeManualDelay("s1", "a", 50))
+        assertEquals(400, c.build("b").trackPlan.startMs, "b starts when a ends")
+        assertEquals(
+            listOf(true, false, true),
+            listOf(c.build("a"), c.build("b"), c.transitionBar("a")).map { hasManualStaggerOverride(c.store.document, it) },
+            "a on the step, b on the step, a in the transition",
+        )
+    }
 }

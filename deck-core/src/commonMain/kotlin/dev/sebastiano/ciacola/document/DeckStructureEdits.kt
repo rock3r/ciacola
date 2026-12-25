@@ -88,8 +88,8 @@ object DeckStructureEdits {
     /**
      * Deletes build [buildIndex] from node [nodeId] on slide [slideId]:
      * any dependent build on the same beat whose `after` pointed at the deleted build takes over
-     * the deleted build's own `after`. The node's manual delay goes from each beat on which it no
-     * longer animates.
+     * the deleted build's own `after`. A manual delay of the node goes from each beat where it moved the
+     * deleted build. One that did not count goes too when its build no longer waits ([ManualStarts]).
      * Later builds keep the place where they end, so their motion paths follow ([MotionPathEnds]).
      */
     fun deleteBuild(
@@ -182,18 +182,9 @@ object DeckStructureEdits {
                 }
             }
         }
-        // A `perBeat` chart or table animates on later beats too, so every beat is checked. A
-        // specimen's own tracks can still take part in a beat without a build.
-        val beats = if (targetNode.specimen != null) {
-            slide.beats
-        } else {
-            val remaining = targetNode.copy(builds = targetNode.builds.filterIndexed { i, _ -> i != buildIndex })
-            fun animates(node: NodeSpec, beat: Int) = SegmentPlanner.hasBuildOn(node, beat, slide.beats.lastIndex)
-            slide.beats.mapIndexed { i, beat ->
-                if (animates(targetNode, i) && !animates(remaining, i)) beat.withoutManualDelays(setOf(nodeId)) else beat
-            }
-        }
-        slide.copy(nodes = rewiringNodes, beats = beats)
+        slide.copy(nodes = rewiringNodes)
+    }.let { deleted ->
+        ManualStarts.followBuilds(document, deleted, slideId, nodeId) { if (it >= buildIndex) it + 1 else it }
     }
 
     /**
@@ -250,6 +241,7 @@ object DeckStructureEdits {
      * Moves build [fromIndex] to [toIndex] on node [nodeId] in slide [slideId]. Both are on the same beat.
      * A build of the node that would wait for itself in the new order loses its `after`.
      * Each build keeps the place where it ends, so its motion path follows ([MotionPathEnds]).
+     * A manual delay of the node goes from each beat where another build now plays first ([ManualStarts]).
      */
     fun moveBuild(
         document: DeckDocument,
@@ -257,8 +249,9 @@ object DeckStructureEdits {
         nodeId: String,
         fromIndex: Int,
         toIndex: Int,
-    ): DeckDocument =
-        updateSlide(document, slideId) { slide ->
+    ): DeckDocument {
+        var newOrder = emptyList<Int>()
+        val moved = updateSlide(document, slideId) { slide ->
             val targetNode = findNode(slide.nodes, nodeId)
                 ?: error("Node '$nodeId' not found on slide '$slideId'.")
             require(fromIndex in targetNode.builds.indices) {
@@ -274,6 +267,7 @@ object DeckStructureEdits {
 
             val originalIndices = targetNode.builds.indices.toMutableList()
             originalIndices.add(toIndex, originalIndices.removeAt(fromIndex))
+            newOrder = originalIndices
             val reordered = originalIndices.map { targetNode.builds[it] }
 
             // Clear any same-node `after` pointing to self or a later build on the same node/beat.
@@ -305,6 +299,9 @@ object DeckStructureEdits {
             }
             BuildStartEdits.withoutNewLoops(slide, slide.copy(nodes = newNodes), nodeId, originalIndices)
         }
+        if (newOrder.isEmpty()) return moved
+        return ManualStarts.followBuilds(document, moved, slideId, nodeId) { newOrder[it] }
+    }
 
     /**
      * Duplicates build [buildIndex] on node [nodeId] in slide [slideId] (clearing `id` and `after`,

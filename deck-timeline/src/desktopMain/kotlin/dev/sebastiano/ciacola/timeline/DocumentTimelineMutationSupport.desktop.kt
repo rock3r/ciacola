@@ -323,6 +323,19 @@ internal object DocumentTimelineMutationSupport {
         return ResolvedPhaseTimings(exit = exit, move = move, enter = enter)
     }
 
+    /** The first build that [nodeId] plays on a step: the one that a manual start moves. */
+    private fun firstBuildTrack(snapshot: DocumentTimelineSnapshot, slideId: String, beatIndex: Int, nodeId: String): TrackPlan? =
+        snapshot.slideBeatPlans[slideId]?.getOrNull(beatIndex)?.tracks
+            ?.firstOrNull { it.nodeId == nodeId && it.kind != TrackKind.SpecimenTrack }
+
+    /** Whether [nodeId] waits for another element on a step. A manual start does not count there. */
+    fun waitsForAnotherNode(snapshot: DocumentTimelineSnapshot, slideId: String, beatIndex: Int, nodeId: String): Boolean =
+        firstBuildTrack(snapshot, slideId, beatIndex, nodeId)?.isSequenced == true
+
+    /**
+     * What the step's Elements table shows as the start of [nodeId]: its manual start, or the offset that the
+     * stagger gives it. For a node that waits for another one, it is where the node starts in the step.
+     */
     fun plannedNodeDelayMs(
         doc: DeckDocument,
         snapshot: DocumentTimelineSnapshot,
@@ -331,18 +344,18 @@ internal object DocumentTimelineMutationSupport {
         nodeId: String,
     ): Int {
         val slide = doc.slides.firstOrNull { it.id == slideId }
+        val track = firstBuildTrack(snapshot, slideId, beatIndex, nodeId)
+        if (track?.isSequenced == true) return track.startMs
         val manual = slide?.beats?.getOrNull(beatIndex)?.stagger?.manual?.get(nodeId)
         if (manual != null) return manual
-        val plan = snapshot.slideBeatPlans[slideId]?.getOrNull(beatIndex)
-        val track = plan?.tracks?.firstOrNull { it.nodeId == nodeId && it.kind != TrackKind.SpecimenTrack }
-            ?: return 0
+        if (track == null) return 0
         val phaseDelay = when (track.kind) {
             TrackKind.Exit -> slide?.beats?.getOrNull(beatIndex)?.phases?.exit?.delayMs ?: 0
             TrackKind.Enter -> slide?.beats?.getOrNull(beatIndex)?.phases?.enter?.delayMs ?: 0
             else -> slide?.beats?.getOrNull(beatIndex)?.phases?.move?.delayMs ?: 0
         }
         // The build's own delay comes on top of the stagger offset, so it is not part of it.
-        val build = track.buildIndex?.takeUnless { track.isSequenced }?.let { findNodeOnSlide(doc, slideId, nodeId)?.builds?.getOrNull(it) }
+        val build = track.buildIndex?.let { findNodeOnSlide(doc, slideId, nodeId)?.builds?.getOrNull(it) }
         return (track.startMs - phaseDelay - (build?.delayMs ?: 0)).coerceAtLeast(0)
     }
 
