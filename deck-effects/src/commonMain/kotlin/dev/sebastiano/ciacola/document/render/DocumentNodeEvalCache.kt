@@ -74,7 +74,7 @@ internal fun rememberStructuralNodeDescriptors(
 ): List<StructuralNodeDescriptor> {
     val lastBeat = ctx.slide.beats.lastIndex.coerceAtLeast(0)
     val beatCtx = remember(ctx.slide.id, ctx.structuralClock.segment, lastBeat) {
-        DocumentMotionEvaluator.resolveSlideBeatsForClock(ctx.slide, ctx.structuralClock, lastBeat)
+        resolveSlideBeatsForClock(ctx.slide, ctx.structuralClock, lastBeat)
     }
     val settledBeat = if (beatCtx.isRestingOnSlide) beatCtx.toBeat else beatCtx.fromBeat
     val isPreEntrance = ctx.slide.settledFromBeat == null &&
