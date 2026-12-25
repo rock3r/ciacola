@@ -28,6 +28,7 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.Stagger
 import dev.sebastiano.ciacola.document.StaggerOrder
+import dev.sebastiano.ciacola.document.TablePayload
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
@@ -225,6 +226,39 @@ class PieceDeliveryStaggerTest {
         onNodeWithTag("ciacola-fragment-toggle-subrows", useUnmergedTree = true).assertDoesNotExist()
         onNodeWithText("Text fragments", useUnmergedTree = true).assertDoesNotExist()
         onNodeWithText("Pieces", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun `table cells offer a stagger and a reverse but no order`() = runComposeUiTest {
+        val doc = TimelineFixtures.deck().let { doc ->
+            val table = NodeSpec(
+                id = "table",
+                frame = FrameSpec(0.0, 0.0, 400.0, 200.0),
+                table = TablePayload(rows = listOf(listOf("a", "b"), listOf("c", "d"))),
+                builds = listOf(Build.Enter(beat = 1, effect = "rise", by = DeliveryBy.Cell)),
+            )
+            doc.copy(slides = doc.slides.map { if (it.id == "s001") it.copy(nodes = it.nodes + table) else it })
+        }
+        val controller = TimelineFixtures.controller(doc)
+        controller.updatePresentedLocation("s001", sceneIndex = 0, beatIndex = 1)
+        controller.selectTrack(
+            controller.snapshot.trackRefsByTrackId.values
+                .filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
+                .single { it.nodeId == "table" }
+                .trackId,
+        )
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(420.dp, 700.dp)) { DocumentTimelineMotionInspector(controller = controller) }
+            }
+        }
+        waitForIdle()
+        onNodeWithTag("ciacola-scrub-input-delivery-stagger", useUnmergedTree = true).assertExists()
+        onNodeWithTag("ciacola-delivery-stagger-reverse", useUnmergedTree = true).assertExists()
+        onNodeWithText("Order", useUnmergedTree = true).assertDoesNotExist()
+        for (order in StaggerOrder.entries) {
+            onNodeWithTag("ciacola-delivery-order-${order.name}", useUnmergedTree = true).assertDoesNotExist()
+        }
     }
 
     @Test
