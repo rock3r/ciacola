@@ -42,7 +42,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -50,9 +49,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -72,6 +68,7 @@ import dev.sebastiano.ciacola.ui.StudioMotionValues
 import dev.sebastiano.ciacola.ui.studioScrollToItem
 import dev.sebastiano.ciacola.ui.FocusPopupWindowOnOpen
 import dev.sebastiano.ciacola.ui.NoTouchSelectionHandles
+import dev.sebastiano.ciacola.ui.onPointerMoved
 import dev.sebastiano.ciacola.ui.shortcut.EscapeHoldLatch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -418,21 +415,10 @@ private fun <T> PreviewList(
             .heightIn(max = height)
             // The row under the pointer becomes active only when the pointer itself moves: rows
             // that scroll under a pointer at rest (after an arrow key) do not take over.
-            .pointerInput(listState) {
-                var last: Offset? = null
-                awaitPointerEventScope {
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
-                        if (event.type == PointerEventType.Exit) last = null
-                        if (event.type != PointerEventType.Move && event.type != PointerEventType.Enter) continue
-                        val position = event.changes.firstOrNull()?.position ?: continue
-                        if (position == last) continue
-                        last = position
-                        val y = position.y.toInt()
-                        val row = listState.layoutInfo.visibleItemsInfo.firstOrNull { y >= it.offset && y < it.offset + it.size }
-                        (row?.key as? String)?.let { latestOnPoint(it) }
-                    }
-                }
+            .onPointerMoved(listState) { position ->
+                val y = position.y.toInt()
+                val row = listState.layoutInfo.visibleItemsInfo.firstOrNull { y >= it.offset && y < it.offset + it.size }
+                (row?.key as? String)?.let { latestOnPoint(it) }
             }
             .testTag("$tagPrefix-list"),
         verticalArrangement = Arrangement.spacedBy(ROW_GAP),
