@@ -52,6 +52,7 @@ import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
 import dev.bnorm.storyboard.easel.SceneMode
 import dev.bnorm.storyboard.easel.ScenePreview
+import dev.bnorm.storyboard.easel.displaySlideTitle
 import dev.bnorm.storyboard.easel.internal.requestFocus
 import dev.bnorm.storyboard.easel.rememberSharedContentState
 import dev.bnorm.storyboard.easel.sharedElement
@@ -59,41 +60,16 @@ import kotlin.math.abs
 
 internal const val OVERVIEW_LARGE_DECK_THRESHOLD = 12
 
-private val RAW_SPECIMEN_TITLE_REGEX = Regex("^[a-z][a-z0-9_-]*\\.([A-Za-z][A-Za-z0-9_]*)$")
 private val WORD_SPLIT_REGEX = Regex("[\\s\\-_:/·.]+")
 
 internal fun formatOverviewBadgeNumber(slideIndex: Int): String =
     "#${(slideIndex + 1).toString().padStart(2, '0')}"
 
-internal fun cleanOverviewSlideTitle(
-    rawTitle: String?,
-    slideIndex: Int,
-): String? {
-    val trimmed = rawTitle?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-    val oneBased = slideIndex + 1
-    // Strip redundant "Slide N · " or "Slide N:" prefix since cards already carry a `#NN` badge.
-    // The number must end there: "Slide 10" on slide 1 is a title, not a prefix.
-    val prefixRegex = Regex("^Slide\\s+0?$oneBased(?![\\p{L}\\p{N}])\\s*(?:[·:\\-–—]+\\s*)?", RegexOption.IGNORE_CASE)
-    val stripped = trimmed.replace(prefixRegex, "").trim()
-    if (stripped.isEmpty()) return null
-    val specimenMatch = RAW_SPECIMEN_TITLE_REGEX.matchEntire(stripped)
-    if (specimenMatch != null) {
-        val rawName = specimenMatch.groupValues[1]
-        val spaced = rawName
-            .replace(Regex("([a-z])([A-Z])"), "$1 $2")
-            .replace(Regex("([A-Za-z])([0-9])"), "$1 $2")
-            .replace('_', ' ')
-            .trim()
-        return spaced.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
-    }
-    return stripped
-}
-
 internal fun overviewSlideLabel(
     column: OverviewState.SceneColumn<*>,
     slideTitle: ((Int) -> String?)? = null,
 ): String {
-    val explicit = cleanOverviewSlideTitle(slideTitle?.invoke(column.index), column.index)
+    val explicit = displaySlideTitle(slideTitle?.invoke(column.index), column.index)
     if (!explicit.isNullOrEmpty()) return explicit
     val frameLabel = column.items.firstOrNull()?.state
         ?.takeIf { it is String || it is Enum<*> }
@@ -117,7 +93,7 @@ private class QuickJumpQuery(query: String) {
 private fun QuickJumpQuery.titleTier(col: OverviewState.SceneColumn<*>, slideTitle: ((Int) -> String?)?): Int {
     val numStr = (col.index + 1).toString()
     val padded = numStr.padStart(2, '0')
-    val cleanTitle = cleanOverviewSlideTitle(slideTitle?.invoke(col.index), col.index).orEmpty()
+    val cleanTitle = displaySlideTitle(slideTitle?.invoke(col.index), col.index).orEmpty()
     val rawTitle = slideTitle?.invoke(col.index)?.trim().orEmpty()
     val label = overviewSlideLabel(col, slideTitle)
     val searchable = "$cleanTitle $rawTitle $label".foldForSlideSearch()

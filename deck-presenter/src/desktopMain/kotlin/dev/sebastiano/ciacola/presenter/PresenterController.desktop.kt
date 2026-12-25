@@ -13,6 +13,7 @@ import androidx.compose.runtime.snapshotFlow
 import dev.bnorm.storyboard.AdvanceDirection
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
+import dev.bnorm.storyboard.easel.displaySlideTitle
 import dev.sebastiano.ciacola.core.logging.CiacolaLoggers
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.ZoomNavigation
@@ -824,29 +825,10 @@ class PresenterController(
         const val NOTES_FONT_STEP_SP = 2f
 
         private val WALL_CLOCK_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
-        // A camelCase name or a slide number ("s01") after the dot marks a raw key: "node.js" and "build.gradle" are titles.
-        private val RAW_SPECIMEN_KEY_REGEX = Regex("^[a-z][a-z0-9_-]*\\.([a-z][A-Za-z0-9_]*[A-Z][A-Za-z0-9_]*|s[0-9]+)$")
 
-        /** Strips redundant `Slide N · ` prefixes and humanizes raw `prefix.camelCase` specimen keys. */
-        fun humanizePresenterSlideTitle(rawTitle: String, sceneIndex: Int): String {
-            val trimmed = rawTitle.trim()
-            val oneBased = sceneIndex + 1
-            if (trimmed.isEmpty()) return "Slide $oneBased"
-            // The number must end there: "Slide 10" and "Slide 1.5" on slide 1 are titles, not prefixes.
-            val prefixRegex = Regex("^Slide\\s+0?$oneBased(?![\\p{L}\\p{N}]|[.,]\\p{N})\\s*(?:[·:\\-–—]+\\s*)?", RegexOption.IGNORE_CASE)
-            val stripped = trimmed.replace(prefixRegex, "").trim()
-            if (stripped.isEmpty()) return "Slide $oneBased"
-            val match = RAW_SPECIMEN_KEY_REGEX.matchEntire(stripped)
-            if (match != null) {
-                val spaced = match.groupValues[1]
-                    .replace(Regex("([a-z])([A-Z])"), "$1 $2")
-                    .replace(Regex("([A-Za-z])([0-9])"), "$1 $2")
-                    .replace('_', ' ')
-                    .trim()
-                return spaced.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
-            }
-            return stripped
-        }
+        /** The title as the Overview shows it too ([displaySlideTitle]), or `Slide N` when there is none. */
+        fun humanizePresenterSlideTitle(rawTitle: String, sceneIndex: Int): String =
+            displaySlideTitle(rawTitle, sceneIndex) ?: "Slide ${sceneIndex + 1}"
     }
 }
 

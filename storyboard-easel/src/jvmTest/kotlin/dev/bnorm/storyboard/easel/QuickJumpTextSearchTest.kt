@@ -63,6 +63,29 @@ class QuickJumpTextSearchTest {
     }
 
     @Test
+    fun titleWithADotInItIsShownInFull() {
+        val expected = listOf("node.js", "build.gradle", "kotlinx.coroutines", "jetbrains.com", "node.js")
+        val titled: (Int) -> String? = { (expected.dropLast(1) + "Slide 5 · node.js").getOrNull(it) }
+        assertEquals(expected, state.columns.take(5).map { overviewSlideLabel(it, titled) })
+    }
+
+    @Test
+    fun decimalNumberAfterSlideIsPartOfTheTitle() {
+        val titled: (Int) -> String? = { listOf("Slide 1.5 improvements", "Slide 2,5 times faster").getOrNull(it) }
+        val labels = state.columns.take(2).map { overviewSlideLabel(it, titled) }
+        assertEquals(listOf("Slide 1.5 improvements", "Slide 2,5 times faster"), labels)
+    }
+
+    @Test
+    fun rawKeysAndNumberPrefixesAreStillCleaned() {
+        val titled: (Int) -> String? = {
+            listOf("Slide 1: Title", "slides.s07SomeName", "njpt.s01", "shaders.trippyKaleidoscope").getOrNull(it)
+        }
+        val labels = state.columns.take(4).map { overviewSlideLabel(it, titled) }
+        assertEquals(listOf("Title", "S 07Some Name", "S 01", "Trippy Kaleidoscope"), labels)
+    }
+
+    @Test
     fun bodyTextMatchesRankAfterTitlesAndBeforeNotes() {
         val matches = filterOverviewSlideColumns(state.columns, "van", titles, searchText).map { it.index }
         assertEquals(listOf(2, 23, 5), matches, "title match first, then body text, then notes")
