@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -61,6 +62,7 @@ import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.InspectorNumberField
 import dev.sebastiano.ciacola.ui.InspectorNumberFormat
+import dev.sebastiano.ciacola.ui.InspectorRowDefaults
 import dev.sebastiano.ciacola.ui.wholeDigitsFor
 import dev.sebastiano.ciacola.ui.InspectorTokens
 import dev.sebastiano.ciacola.ui.ModifiedDot
@@ -74,6 +76,7 @@ import dev.sebastiano.ciacola.ui.RegisterPendingTextEdit
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 import dev.sebastiano.ciacola.ui.LineFeedsOnly
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
+import dev.sebastiano.ciacola.ui.inspectorSecondaryTextColor
 import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
@@ -667,26 +670,33 @@ internal fun roundToLength(value: Double): Double {
  * Declared specimen **Parameters**: shader uniforms and other declared parameters share one
  * flat section. Float/int parameters are number fields with their unit, like every other number
  * in the Design tab (#504); every parameter shows a modified dot (click to reset).
+ *
+ * With several specimens selected it edits those of the first one's kind, shows a value they do not
+ * share as mixed, and says so when another kind is selected too.
  */
 @Composable
 internal fun DocumentSpecimenParamsSection(
     controller: DocumentElementInspectorController,
     node: NodeSpec,
+    targets: List<EditTarget>,
     declaration: SpecimenDeclaration,
 ) {
     if (declaration.params.isEmpty()) return
     val paramsMap = node.specimen?.params.orEmpty()
-    val base = controller.activeSlide()?.let { DocumentThemeResolver.findNode(it.nodes, node.id) }
-    val beat = controller.activeBeat
-    fun modifiedAt(name: String): Boolean = when {
-        base == null -> false
-        beat > 0 -> isKeyPatchedAtBeat(base, beat, listOf("specimen", "params", name))
-        else -> base.specimen?.params?.containsKey(name) == true
-    }
     // The specimens, slide and build this editor writes to, read now: a typed edit saved after the
     // selection or the build changes still goes where it was typed.
     val target = controller.nodeEditTarget(controller.specimenPeerIds())
-    val editor = remember(controller, base, target) {
+    val ids = target?.nodeIds.orEmpty()
+    val bases = controller.activeSlide()?.let { slide -> ids.mapNotNull { DocumentThemeResolver.findNode(slide.nodes, it) } }.orEmpty()
+    val beat = controller.activeBeat
+    fun modifiedAt(name: String): Boolean = bases.any { base ->
+        if (beat > 0) isKeyPatchedAtBeat(base, beat, listOf("specimen", "params", name)) else base.specimen?.params?.containsKey(name) == true
+    }
+    val (peers, others) = targets.filter { it.resolved.specimen != null }.partition { it.id in ids }
+    val mixed = declaration.params.filter { spec ->
+        peers.distinctBy { shownSpecimenParam(spec, it.resolved.specimen?.params?.get(spec.name)) }.size > 1
+    }.mapTo(mutableSetOf()) { it.name }
+    val editor = remember(controller, bases, target) {
         object : ParamRowEditor {
             override fun isModified(name: String) = modifiedAt(name)
             override fun setFloat(spec: ParamSpec.FloatParam, value: Float, inGesture: Boolean) {
@@ -721,6 +731,14 @@ internal fun DocumentSpecimenParamsSection(
         title = "Parameters",
         testTag = "ciacola-doc-specimen-params-section",
     ) {
+        if (others.isNotEmpty()) {
+            Text(
+                "Only the specimens of the first selected kind change.",
+                style = inspectorBodyStyle(),
+                color = inspectorSecondaryTextColor(),
+                modifier = Modifier.padding(start = InspectorRowDefaults.LabelInset, bottom = 4.dp).testTag("ciacola-specimen-first-kind-note"),
+            )
+        }
         ParamSpecRows(
             specs = declaration.params,
             values = paramsMap,
@@ -729,10 +747,12 @@ internal fun DocumentSpecimenParamsSection(
             resetKey = target,
             numericFields = true,
             textInputModifier = Modifier.trackAuthoringTextInputFocus(),
+            mixed = mixed,
             colorRow = { spec, raw, modified ->
                 InspectorColorRow(
                     label = spec.label,
-                    currentValue = shownSpecimenColor(spec, raw),
+                    currentValue = shownSpecimenColor(spec, raw).takeUnless { spec.name in mixed },
+                    mixed = spec.name in mixed,
                     controller = controller,
                     tagPrefix = "specimen-param-${spec.name}",
                     modified = modified,

@@ -41,6 +41,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -53,11 +54,11 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonElement
 import org.jetbrains.jewel.foundation.theme.JewelTheme
-import org.jetbrains.jewel.ui.component.CheckboxRow
 import org.jetbrains.jewel.ui.component.Slider
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.TextField
 import org.jetbrains.jewel.ui.component.Tooltip
+import org.jetbrains.jewel.ui.component.TriStateCheckboxRow
 import org.jetbrains.jewel.ui.typography
 
 // Compact inspector controls shared by the Design and Animate panes, and the rows generated from
@@ -337,6 +338,9 @@ fun SteppedSliderRow(
     )
 }
 
+/** What a row shows when the edited elements have different values. */
+private const val MIXED = "Mixed"
+
 /** Where [ParamSpecRows] reads modified state and writes edits: a specimen's params, a build's args. */
 interface ParamRowEditor {
     fun isModified(name: String): Boolean
@@ -362,6 +366,9 @@ interface ParamRowEditor {
  * With [numericFields], numbers are typed fields instead of sliders ([NumericParamRow]): drag the
  * label to scrub, with the unit after the value (field tags are `ciacola-scrub-*-<tagPrefix>-<name>`).
  * [textInputModifier] goes on those fields' text input, for hosts that track text focus.
+ *
+ * [mixed] names the parameters whose value differs between the edited elements: those rows (sliders
+ * aside) show `Mixed` in place of the value, and an edit replaces it for all of them.
  */
 @Composable
 fun ParamSpecRows(
@@ -373,11 +380,13 @@ fun ParamSpecRows(
     colorRow: (@Composable (spec: ParamSpec.ColorParam, raw: JsonElement?, modified: Boolean) -> Unit)? = null,
     numericFields: Boolean = false,
     textInputModifier: Modifier = Modifier,
+    mixed: Set<String> = emptySet(),
 ) {
     val ordered = specs.sortedBy { if (it is ParamSpec.FloatParam && it.isUniform) 0 else 1 }
     for (spec in ordered) {
+        val isMixed = spec.name in mixed
         if (numericFields && (spec is ParamSpec.FloatParam || spec is ParamSpec.IntParam)) {
-            NumericParamRow(spec, values[spec.name], editor, "$tagPrefix-${spec.name}", resetKey, textInputModifier)
+            NumericParamRow(spec, values[spec.name], editor, "$tagPrefix-${spec.name}", resetKey, textInputModifier, isMixed)
             continue
         }
         when (spec) {
@@ -424,10 +433,10 @@ fun ParamSpecRows(
                     horizontalArrangement = Arrangement.spacedBy(InspectorRowDefaults.Gap),
                 ) {
                     ModifiedDot(editor.isModified(spec.name), spec.label, "ciacola-$tagPrefix-${spec.name}") { editor.reset(spec.name) }
-                    CheckboxRow(
+                    TriStateCheckboxRow(
                         text = spec.label,
-                        checked = resolved,
-                        onCheckedChange = { editor.setBoolean(spec, it) },
+                        state = if (isMixed) ToggleableState.Indeterminate else ToggleableState(resolved),
+                        onClick = { editor.setBoolean(spec, isMixed || !resolved) },
                         enabled = LocalInspectorEnabled.current,
                         textStyle = inspectorBodyStyle(),
                         modifier = Modifier.testTag("ciacola-$tagPrefix-${spec.name}"),
@@ -447,13 +456,13 @@ fun ParamSpecRows(
                     leading = { ModifiedDot(editor.isModified(spec.name), spec.label, "ciacola-$tagPrefix-${spec.name}") { editor.reset(spec.name) } },
                 ) {
                     InspectorMenuComboBox(
-                        labelContent = { Text(DeckDisplayNames.tokenDisplayName(resolved), style = inspectorBodyStyle()) },
+                        labelContent = { Text(if (isMixed) MIXED else DeckDisplayNames.tokenDisplayName(resolved), style = inspectorBodyStyle()) },
                         enabled = LocalInspectorEnabled.current,
                         modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag("ciacola-$tagPrefix-${spec.name}"),
                         content = {
                             for (choice in spec.choices) {
                                 selectableItem(
-                                    selected = resolved == choice,
+                                    selected = !isMixed && resolved == choice,
                                     onClick = { editor.setChoice(spec, choice) },
                                 ) { Text(DeckDisplayNames.tokenDisplayName(choice), style = inspectorBodyStyle()) }
                             }
@@ -463,7 +472,7 @@ fun ParamSpecRows(
             }
             is ParamSpec.StringParam -> {
                 // Each [resetKey] has its own field, which saves its text to its own [editor] when it goes.
-                key(resetKey) { StringParamRow(spec, values[spec.name], editor, "$tagPrefix-${spec.name}") }
+                key(resetKey) { StringParamRow(spec, values[spec.name], editor, "$tagPrefix-${spec.name}", isMixed) }
             }
         }
     }
@@ -471,11 +480,12 @@ fun ParamSpecRows(
 
 /**
  * A text parameter's row. Leaving the field, or removing it (the selection moved), saves what was
- * typed. Until something is typed the field follows the value, also while it has the focus.
+ * typed. Until something is typed the field follows the value, also while it has the focus. With
+ * [mixed] there is no one value: the field is empty over a `Mixed` placeholder.
  */
 @Composable
-private fun StringParamRow(spec: ParamSpec.StringParam, raw: JsonElement?, editor: ParamRowEditor, tagPrefix: String) {
-    val resolved = ParamResolver.resolve(spec, raw).value
+private fun StringParamRow(spec: ParamSpec.StringParam, raw: JsonElement?, editor: ParamRowEditor, tagPrefix: String, mixed: Boolean) {
+    val resolved = if (mixed) "" else ParamResolver.resolve(spec, raw).value
     val tfState = rememberTextFieldState(initialText = resolved)
     var fieldFocused by remember { mutableStateOf(false) }
     // The value the field last showed or saved: any other text was typed since.
@@ -517,6 +527,7 @@ private fun StringParamRow(spec: ParamSpec.StringParam, raw: JsonElement?, edito
         TextField(
             enabled = LocalInspectorEnabled.current,
             state = tfState,
+            placeholder = if (mixed) ({ Text(MIXED, modifier = Modifier.testTag("ciacola-$tagPrefix-placeholder")) }) else null,
             modifier = Modifier
                 .weight(1f)
                 .onFocusChanged { st ->

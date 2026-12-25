@@ -31,7 +31,10 @@ fun DocumentElementInspectorController.setSpecimenBooleanParam(
     spec: ParamSpec.BooleanParam,
     value: Boolean,
     allBeats: Boolean = false,
-): Boolean = setSpecimenParamRaw(spec.name, JsonPrimitive(value), useActiveGesture = false, allBeats = allBeats)
+): Boolean {
+    val at = choiceTarget(value, specimenPeerIds()) { it.specimen?.let { s -> ParamResolver.resolve(spec, s.params[spec.name]).value } }
+    return setSpecimenParamRaw(spec.name, JsonPrimitive(value), allBeats = allBeats, at = at.takeUnless { allBeats })
+}
 
 fun DocumentElementInspectorController.setSpecimenColorParam(
     spec: ParamSpec.ColorParam,
@@ -46,6 +49,17 @@ fun DocumentElementInspectorController.setSpecimenColorParam(
 /** What the colour row of [spec] shows for the stored value [raw]: a token or a hex colour. */
 internal fun shownSpecimenColor(spec: ParamSpec.ColorParam, raw: JsonElement?): String =
     (raw as? JsonPrimitive)?.content ?: ParamResolver.resolve(spec, raw).value.toHexString()
+
+/**
+ * What the row of [spec] shows for the stored value [raw], to tell whether specimens differ. A missing
+ * value is its default, and a hex colour is the same in any spelling.
+ */
+internal fun shownSpecimenParam(spec: ParamSpec<*>, raw: JsonElement?): Any? =
+    if (spec is ParamSpec.ColorParam) {
+        shownSpecimenColor(spec, raw).let { ParamResolver.parseHexColorOrNull(it) ?: it }
+    } else {
+        ParamResolver.resolve(spec, raw).value
+    }
 
 fun DocumentElementInspectorController.setSpecimenChoiceParam(
     spec: ParamSpec.ChoiceParam,
