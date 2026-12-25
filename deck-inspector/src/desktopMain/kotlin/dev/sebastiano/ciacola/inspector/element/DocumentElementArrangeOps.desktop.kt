@@ -269,7 +269,7 @@ object DocumentElementArrangeOps {
      * Where [nodeId] draws on the stage: its layout bounds ([nodeChromeLayoutBounds]) through its
      * own layer transform and those of its ancestors (`scale` about `origin`, `rotation`, `offset`),
      * with [NodeDrawTransform], as the renderer draws it. The selection outline, resize handles,
-     * hit testing, marquee and smart guides use these bounds; layout edits keep [nodeStageBounds].
+     * hit testing, marquee, smart guides, align and distribute use these bounds; layout edits keep [nodeStageBounds].
      *
      * A node placed from measured stage bounds (no explicit `frame.x` / `frame.y`, or a flow child)
      * already has its ancestors' layers in those bounds. Its local box is recovered from them (see
@@ -545,17 +545,14 @@ object DocumentElementArrangeOps {
     /**
      * Moves each node by its stage delta (compensating for selected moving ancestors) in ONE undo step.
      *
-     * With [asDrawn], a delta is a move seen on the stage (a drag or a nudge), so the frame moves by
-     * that delta taken back through the scale and rotation of the node's containers on the active
-     * build. Without it, a delta is between layout boxes, which are measured before those layers
-     * (align and distribute), and moves the frame as it is. A move with the [mergeKey] of the edit
-     * before it joins the undo step of that edit.
+     * A delta is a move seen on the stage, so the frame moves by that delta taken back through the
+     * scale and rotation of the node's containers on the active build. A move with the [mergeKey] of
+     * the edit before it joins the undo step of that edit.
      */
     fun moveNodesBy(
         controller: DocumentElementInspectorController,
         deltas: Map<String, Offset>,
         label: String,
-        asDrawn: Boolean = false,
         mergeKey: Any? = null,
     ): Boolean {
         if (controller.store.isReadOnly) return false
@@ -572,7 +569,7 @@ object DocumentElementArrangeOps {
             val chain = findAncestorChain(slide.nodes, id) ?: return@mapNotNull null
             if (!canMove(chain)) return@mapNotNull null
             var resolved = resolveArrangeNode(controller, id) ?: return@mapNotNull null
-            if (asDrawn) controller.alignedBoxInContainer(chain)?.let { resolved = resolved.copy(stageBounds = it.translate(resolved.parentOrigin)) }
+            controller.alignedBoxInContainer(chain)?.let { resolved = resolved.copy(stageBounds = it.translate(resolved.parentOrigin)) }
             MoveCandidate(id, delta, chain, resolved)
         }.sortedBy { it.chain.size }
 
@@ -582,7 +579,7 @@ object DocumentElementArrangeOps {
         val localMoves = LinkedHashMap<String, LocalMove>()
         for (c in candidates) {
             val ancestorShift = nearestAncestorShift(c.chain, effectiveStageShifts)
-            val space = if (asDrawn) ContainerSpace.of(slide, controller.activeBeat, c.id) else ContainerSpace(null)
+            val space = ContainerSpace.of(slide, controller.activeBeat, c.id)
             val localDelta = space.toFrame(Offset(c.stageDelta.x - ancestorShift.x, c.stageDelta.y - ancestorShift.y))
             effectiveStageShifts[c.id] = c.stageDelta
             if (moved(localDelta.x) || moved(localDelta.y)) {
@@ -659,7 +656,7 @@ object DocumentElementArrangeOps {
         if (ids.isEmpty()) return false
         val delta = Offset(dx.toFloat(), dy.toFloat())
         val burst = controller.nudgeBurst.mergeKey(controller.nodeEditTarget(ids), nowMs)
-        return moveNodesBy(controller, ids.associateWith { delta }, nudgeLabel(ids.size), asDrawn = true, mergeKey = burst)
+        return moveNodesBy(controller, ids.associateWith { delta }, nudgeLabel(ids.size), mergeKey = burst)
     }
 
     fun alignSelected(controller: DocumentElementInspectorController, alignment: NodeAlignment): Boolean {
@@ -683,13 +680,14 @@ object DocumentElementArrangeOps {
     /** False for a connector, whose ends place it and whose box is its whole container, and for a mark, which sits on its text. */
     internal fun hasOwnBox(node: NodeSpec): Boolean = node.connector == null && node.mark == null
 
+    /** Where the selected elements draw, as their outlines show it: align and distribute work on what the author sees. */
     private fun selectedBounds(controller: DocumentElementInspectorController): Map<String, Rect> {
         val out = LinkedHashMap<String, Rect>()
         val nodes = controller.activeSlide()?.nodes.orEmpty()
         for (id in presentTargetIds(controller)) {
             if (isFlowChild(controller, id)) continue
             if (DocumentThemeResolver.findNode(nodes, id)?.let(::hasOwnBox) == false) continue
-            nodeStageBounds(controller, id)?.let { out[id] = it }
+            nodeDrawnStageBounds(controller, id)?.let { out[id] = it }
         }
         return out
     }

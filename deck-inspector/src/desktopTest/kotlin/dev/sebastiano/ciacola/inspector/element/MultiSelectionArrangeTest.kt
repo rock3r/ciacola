@@ -16,6 +16,7 @@ import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.MarkPayload
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
+import dev.sebastiano.ciacola.document.ScaleValue
 import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.SlideSpec
@@ -488,6 +489,7 @@ class MultiSelectionArrangeTest {
 
         for (alone in listOf("link", "mark")) {
             c.selectNodes(setOf(alone), primaryId = alone)
+            assertFalse(c.canNudgeSelection(), "with only $alone selected, the arrows stay with slide navigation")
             assertFalse(c.nudgeSelectedNodes(10.0, 0.0), "$alone does not move with the arrows")
             c.beginMultiDrag(alone)
             assertFalse(c.commitMultiDrag(400.0, 0.0), "$alone does not move with a drag")
@@ -502,5 +504,72 @@ class MultiSelectionArrangeTest {
         assertEquals(before + 410.0, frameOf(store, "a").x)
         assertEquals(link, node("link"))
         assertEquals(mark, node("mark"))
+    }
+
+    private fun box(id: String, x: Double, y: Double, w: Double, h: Double) =
+        NodeSpec(id = id, frame = FrameSpec(x = x, y = y, w = w, h = h), shape = ShapePayload(geometry = ShapeGeometry.Rect))
+
+    private fun controllerOf(vararg nodes: NodeSpec): DocumentElementInspectorController {
+        val base = arrangeTestDocument()
+        val doc = base.copy(slides = listOf(base.slides.single().copy(nodes = nodes.toList())))
+        return DocumentElementInspectorController(DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)).also { it.selectLocation("s1", 0) }
+    }
+
+    private fun drawn(c: DocumentElementInspectorController, id: String): Rect =
+        assertNotNull(DocumentElementArrangeOps.nodeDrawnStageBounds(c, id))
+
+    @Test
+    fun alignLinesUpTheEdgesThatTurnedAndScaledElementsDraw() {
+        val c = controllerOf(
+            box("turned", 100.0, 100.0, 200.0, 50.0).copy(rotation = 90.0),
+            box("big", 600.0, 400.0, 200.0, 100.0).copy(scale = ScaleValue.Uniform(1.5)),
+            box("plain", 400.0, 700.0, 100.0, 50.0),
+        )
+        c.selectNode("turned")
+        assertTrue(c.alignSelectedNodes(NodeAlignment.Left))
+        assertEquals(0f, drawn(c, "turned").left, 0.5f, "one element lines up with the slide")
+        assertEquals(25f, drawn(c, "turned").top, 0.5f, "only the aligned axis moves")
+
+        c.selectNodes(setOf("turned", "big", "plain"))
+        assertTrue(c.alignSelectedNodes(NodeAlignment.Right))
+        val right = drawn(c, "big").right
+        assertEquals(850f, right, 0.5f)
+        assertEquals(right, drawn(c, "turned").right, 0.5f)
+        assertEquals(right, drawn(c, "plain").right, 0.5f)
+    }
+
+    @Test
+    fun distributeGivesTurnedAndScaledElementsEqualVisibleGaps() {
+        val c = controllerOf(
+            box("turned", 100.0, 100.0, 200.0, 50.0).copy(rotation = 90.0),
+            box("big", 400.0, 400.0, 200.0, 100.0).copy(scale = ScaleValue.Uniform(1.5)),
+            box("plain", 1_200.0, 700.0, 100.0, 50.0),
+        )
+        c.selectNodes(setOf("turned", "big", "plain"))
+        assertTrue(c.distributeSelectedNodes(DistributeAxis.Horizontal))
+        val before = drawn(c, "big").left - drawn(c, "turned").right
+        val after = drawn(c, "plain").left - drawn(c, "big").right
+        assertEquals(before, after, 1f)
+    }
+
+    @Test
+    fun alignInAScaledContainerLinesUpWithAnElementOutsideIt() {
+        val c = controllerOf(
+            NodeSpec(
+                id = "group",
+                frame = FrameSpec(x = 200.0, y = 200.0, w = 400.0, h = 300.0),
+                stack = ContainerPayload(children = listOf(box("inside", 100.0, 50.0, 80.0, 40.0))),
+            ).copy(scale = ScaleValue.Uniform(2.0)),
+            box("outside", 1_000.0, 800.0, 100.0, 50.0),
+        )
+        c.selectNodes(setOf("inside", "outside"))
+        val left = drawn(c, "inside").left
+        assertTrue(c.alignSelectedNodes(NodeAlignment.Left))
+        assertEquals(left, drawn(c, "inside").left, 0.5f)
+        assertEquals(left, drawn(c, "outside").left, 0.5f)
+
+        c.selectNode("inside")
+        assertTrue(c.alignSelectedNodes(NodeAlignment.Left))
+        assertEquals(0f, drawn(c, "inside").left, 0.5f, "one element lines up with the slide")
     }
 }

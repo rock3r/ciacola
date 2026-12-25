@@ -749,7 +749,7 @@ internal object DocumentElementInspectorKeys {
         if (controller.textInputHasFocus || controller.inlineEditingNodeId != null) return false
         if (controller.selectedNodeIds.isEmpty() || controller.store.isReadOnly) return false
         // Nothing positionable is selected on this build: leave the arrows to slide navigation.
-        return DocumentElementArrangeOps.presentTargetIds(controller).any { !DocumentElementArrangeOps.isFlowChild(controller, it) }
+        return DocumentElementArrangeOps.presentTargetIds(controller).any { DocumentElementArrangeOps.canMove(controller, it) }
     }
 }
 
