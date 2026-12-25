@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.timeline
 
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.TextMorphSpec
+import dev.sebastiano.ciacola.document.ZoomNavigation
 
 /**
  * The morph that the Magic Move text bar [ref] plays when its transition sets none: the arriving
@@ -11,6 +12,31 @@ import dev.sebastiano.ciacola.document.TextMorphSpec
  */
 internal fun pairedTextMorph(doc: DeckDocument, ref: DocumentTimelineTrackRef.TransitionTrackBar): TextMorphSpec? {
     if (!ref.isTextMorph) return null
-    val pair = MagicMovePathPresets.pair(doc, ref.fromSlideId, ref.toSlideId, ref.nodeId) ?: return null
+    return pairedTextMorph(doc, ref.fromSlideId, ref.toSlideId, ref.nodeId)
+}
+
+private fun pairedTextMorph(doc: DeckDocument, fromSlideId: String, toSlideId: String, nodeId: String): TextMorphSpec? {
+    val pair = MagicMovePathPresets.pair(doc, fromSlideId, toSlideId, nodeId) ?: return null
     return pair.toNode.text?.morph ?: pair.fromNode.text?.morph
+}
+
+/**
+ * [after] with the new unit on every Magic Move text whose elements morph in another way than in [before].
+ * A timing edit saves the whole morph on the transition, with the unit of that moment. That morph wins
+ * over the elements' own ones, so it would keep the old unit. Its stagger and phases stay.
+ */
+internal fun withTransitionMorphUnits(before: DeckDocument, after: DeckDocument): DeckDocument {
+    val units = HashMap<String, Map<String, TextMorphSpec>>()
+    ZoomNavigation.playedSlides(after).zipWithNext { from, to ->
+        val saved = from.transition?.text.orEmpty()
+        val next = saved.mapValues { (nodeId, morph) ->
+            val own = pairedTextMorph(after, from.id, to.id, nodeId)
+            if (own == pairedTextMorph(before, from.id, to.id, nodeId)) morph else morph.copy(by = (own ?: TextMorphSpec()).by)
+        }
+        if (next != saved) units[from.id] = next
+    }
+    if (units.isEmpty()) return after
+    return after.copy(
+        slides = after.slides.map { slide -> units[slide.id]?.let { slide.copy(transition = slide.transition?.copy(text = it)) } ?: slide },
+    )
 }

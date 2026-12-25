@@ -44,11 +44,12 @@ internal enum class TextMorphByOption(val label: String, val by: MorphBy?) {
  * Morph by is one value for the whole node, so the node's Build Steps stop overriding it: a
  * `set.text.morph.by` patch is dropped, and a Build Step's own morph takes the new unit. Without
  * this, an older override (for example one written for a single Build Step) would keep its unit.
+ * The same goes for a Magic Move whose timing for this text was edited ([withTransitionMorphUnits]).
  */
 internal fun DocumentTimelineController.setTextMorphBy(slideId: String, nodeId: String, option: TextMorphByOption): Boolean {
     val label = if (option.by == null) "Morph text as a whole" else "Morph text by ${option.label.lowercase()}"
     return applyDocumentMutation(label, useActiveGesture = false) { doc ->
-        DocumentTimelineMutationSupport.updateNodeOnSlide(doc, slideId, nodeId) { node ->
+        val updated = DocumentTimelineMutationSupport.updateNodeOnSlide(doc, slideId, nodeId) { node ->
             val text = node.text ?: return@updateNodeOnSlide node
             val nextMorph = option.by?.let { by -> (text.morph ?: TextMorphSpec()).copy(by = by) }
             val nextBuilds = node.builds.map { build ->
@@ -60,6 +61,7 @@ internal fun DocumentTimelineController.setTextMorphBy(slideId: String, nodeId: 
             val next = node.copy(text = text.copy(morph = nextMorph), builds = nextBuilds)
             if (next == node) node else next
         }
+        if (updated == doc) doc else withTransitionMorphUnits(before = doc, after = updated)
     }
 }
 
