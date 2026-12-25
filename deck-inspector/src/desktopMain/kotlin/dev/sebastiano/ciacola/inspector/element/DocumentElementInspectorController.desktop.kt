@@ -180,7 +180,7 @@ class DocumentElementInspectorController(
 
     /** Notices emitted when manual fragment delays are pruned after a text edit. */
     var remapNotices: List<ManualDelayRemapNotice> by mutableStateOf(emptyList())
-        private set
+        internal set
 
     private var activeTx: EditTransaction? = null
     private var gestureStartDocument: DeckDocument? = null
@@ -671,6 +671,7 @@ class DocumentElementInspectorController(
         targetBeat: Int? = null,
         live: Boolean = false,
         writesAllBuilds: Boolean = false, // All builds: [edit] already wrote every build step itself.
+        startFrom: (DeckDocument) -> DeckDocument = { it }, // The document that a non-[live] edit is applied to.
         edit: (DeckDocument, String, String, Int) -> Pair<DeckDocument, List<ManualDelayRemapNotice>>,
     ): Boolean {
         if (nodeIds.isEmpty()) return false
@@ -681,7 +682,7 @@ class DocumentElementInspectorController(
         var capturedNotices: List<ManualDelayRemapNotice> = emptyList()
         val allBuilds = editAllBuilds && beat > 0
         val ok = applyMutation("Edit text", useActiveGesture = live) { current ->
-            val start = if (live) activeGestureStartDocument() ?: current else current
+            val start = if (live) activeGestureStartDocument() ?: current else startFrom(current)
             val slide = start.slides.firstOrNull { it.id == slideId } ?: return@applyMutation current
             if (beat !in slide.beats.indices) return@applyMutation current
             capturedNotices = emptyList()
@@ -982,9 +983,10 @@ class DocumentElementInspectorController(
         editsToApply: List<TextRangeEdit>,
         live: Boolean = false,
         formats: List<InlineFormatStep> = emptyList(),
+        startFrom: (DeckDocument) -> DeckDocument = { it },
     ): Boolean {
         val allBuilds = editAllBuilds && startBeat > 0 // Edits and formats replay on each build step.
-        return applyTextEdits(listOf(id), startSlideId, startBeat, live, writesAllBuilds = allBuilds) { doc, slideId, nodeId, beat ->
+        return applyTextEdits(listOf(id), startSlideId, startBeat, live, allBuilds, startFrom) { doc, slideId, nodeId, beat ->
             applyInlineSessionToDocument(doc, slideId, nodeId, beat, oldText, finalText, editsToApply, formats, allBuilds, stageThemeName())
         }
     }
