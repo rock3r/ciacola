@@ -231,7 +231,7 @@ private fun HighlightLinesField(
     val edit = rememberElementTextEdit(formatHighlightLines(code.highlightLines.map { it + 1 })) { text ->
         val lines = parseHighlightLines(text)?.map { it - 1 } ?: return@rememberElementTextEdit false
         if (lines != code.highlightLines) {
-            controller.setCodeField("highlightLines", highlightLinesJson(lines), "Edit highlighted lines", at = target)
+            controller.setHighlightLines(lines, target)
         }
         true
     }

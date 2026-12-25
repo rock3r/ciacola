@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.inspector.element
 
+import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.CodePayload
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeSpec
@@ -52,6 +53,38 @@ internal fun withCodeSource(node: NodeSpec, text: String, onlyBeat: Int?, anchor
     }
     // With all builds edited, every build has the source, so the later builds do not have to set it any more.
     return if (onlyBeat == null) JsonMergePatch.applyToAllBeats(edited, source, anchorBeats) else edited
+}
+
+/**
+ * Sets the highlighted 0-based [lines] of the code blocks in [at], in one undo step. The lines were
+ * typed for the source on that build, so a build that shows other source keeps the lines it had.
+ */
+internal fun DocumentElementInspectorController.setHighlightLines(lines: List<Int>, at: NodeEditTarget): Boolean =
+    applyMutation("Edit highlighted lines", useActiveGesture = false) { doc ->
+        val slide = doc.slides.firstOrNull { it.id == at.slideId }
+        at.nodeIds.fold(doc) { acc, id ->
+            val anchorBeats = slide?.let { JsonMergePatch.referencedNodeAnchorBeats(it, id) }.orEmpty()
+            DocumentThemeResolver.updateNodeInSlide(acc, at.slideId, id) { node ->
+                if (node.code == null) node else withHighlightLines(node, lines, at.beat, at.allBuilds, anchorBeats)
+            }
+        }
+    }
+
+/** [node] with [lines] highlighted on [beat], or on every build with the source of [beat] when [allBuilds]. */
+internal fun withHighlightLines(node: NodeSpec, lines: List<Int>, beat: Int, allBuilds: Boolean, anchorBeats: Set<Int>): NodeSpec {
+    val source = JsonMergePatch.resolveNodeAtBeat(node, beat).code?.value ?: return node
+    fun patch(value: List<Int>) = JsonMergePatch.nestedPatch(listOf("code", "highlightLines"), highlightLinesJson(value))
+    if (allBuilds && node.eachBuildState().all { it.code?.value == source }) return JsonMergePatch.applyToAllBeats(node, patch(lines), anchorBeats)
+
+    // With one build edited, a later build takes the new lines from it, unless it sets its own.
+    val laterChanges = node.builds.count { it is Build.Change && it.beat > beat }
+    val inherited = JsonMergePatch.applyEditAtBeat(node, beat, patch(lines), anchorBeats).eachBuildState().takeLast(laterChanges).iterator()
+    return editEachBuild(node, anchorBeats, firstBeat = if (allBuilds) 0 else beat) { was, now, isFirst ->
+        val sameSource = was.code?.value == source
+        val next = if (allBuilds || isFirst) lines else inherited.next().code?.highlightLines.orEmpty()
+        val want = if (sameSource) next else was.code?.highlightLines.orEmpty()
+        if (want == now.code?.highlightLines) null else patch(want)
+    }
 }
 
 /**

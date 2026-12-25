@@ -83,6 +83,31 @@ class TwoChangesOnOneBuildTest {
     }
 
     @Test
+    fun `the colour of a connector`() {
+        val strokes = listOf(stroke("#00FF00", 9.0), stroke("#0000FF", 7.0)).map { change("connector", "stroke", value = it) }
+        val c = controller(NodeSpec(id = "n", connector = ConnectorPayload(from = "a", to = "b"), builds = strokes))
+        c.setConnectorStrokeColor("#FF0000", c.nodeEditTarget(listOf("n")))
+        assertEquals(listOf(StrokeSpec("#FF0000", 9.0), StrokeSpec("#FF0000", 7.0)), c.edited.map { it.connector?.stroke })
+    }
+
+    @Test
+    fun `the colour of a connector whose stroke is set by a change on the first step`() {
+        for (beat in listOf(0, 1)) {
+            val first = Build.Change(beat = 0, set = JsonMergePatch.nestedPatch(listOf("connector", "stroke"), stroke("#00FF00", 9.0)))
+            val c = controller(NodeSpec(id = "n", connector = ConnectorPayload(from = "a", to = "b"), builds = listOf(first)))
+            c.selectLocation("s1", beat)
+            c.selectNode("n")
+            c.editAllBuilds = true
+            c.setConnectorStrokeColor("#FF0000", c.nodeEditTarget(listOf("n")))
+            val node = c.store.document.slides.single().nodes.first()
+            assertEquals(StrokeSpec("#FF0000", 9.0), node.connector?.stroke, "the base, edited on build $beat")
+            for (shown in 0..1) {
+                assertEquals(StrokeSpec("#FF0000", 9.0), JsonMergePatch.resolveNodeAtBeat(node, shown).connector?.stroke, "build $shown, edited on build $beat")
+            }
+        }
+    }
+
+    @Test
     fun `the stroke width of a shape`() {
         val builds = listOf("#00FF00", "#0000FF").map { change("shape", "stroke", value = stroke(it, 9.0)) }
         val c = controller(NodeSpec(id = "n", shape = ShapePayload(ShapeGeometry.Rect, stroke = StrokeSpec("#FF0000", 6.0)), builds = builds))

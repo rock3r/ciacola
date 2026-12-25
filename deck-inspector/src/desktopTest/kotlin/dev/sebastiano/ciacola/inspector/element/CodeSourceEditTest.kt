@@ -61,4 +61,74 @@ class CodeSourceEditTest {
         assertEquals("c\nd", next.codeAt(2).value)
         assertEquals(listOf(1), next.codeAt(2).highlightLines, "build 2 shows its own code, so its line does not move")
     }
+
+    /** Build 1 shows other code, and build 2 shows the code of the base again. */
+    private fun codeThatChangesAndComesBack(vararg more: Build) = NodeSpec(
+        id = "code",
+        code = CodePayload(value = "a\nb\nc", highlightLines = listOf(0)),
+        builds = listOf(source(1, "x\ny\nz"), source(2, "a\nb\nc")) + more,
+    )
+
+    private fun NodeSpec.linesOnEachBuild() = (0..2).map { codeAt(it).highlightLines }
+
+    @Test
+    fun `lines for all builds reach only the builds with the same code`() {
+        val node = codeThatChangesAndComesBack()
+        val onOther = withHighlightLines(node, listOf(2), beat = 1, allBuilds = true, anchorBeats = emptySet())
+        assertEquals(listOf(listOf(0), listOf(2), listOf(0)), onOther.linesOnEachBuild())
+        val onSame = withHighlightLines(node, listOf(2), beat = 2, allBuilds = true, anchorBeats = emptySet())
+        assertEquals(listOf(listOf(2), listOf(0), listOf(2)), onSame.linesOnEachBuild(), "build 1 keeps the line it inherited")
+        val cleared = withHighlightLines(node, emptyList(), beat = 2, allBuilds = true, anchorBeats = emptySet())
+        assertEquals(listOf(emptyList(), listOf(0), emptyList()), cleared.linesOnEachBuild())
+    }
+
+    @Test
+    fun `lines on one build are not inherited by a later build with other code`() {
+        val node = codeThatChangesAndComesBack()
+        val onFirst = withHighlightLines(node, listOf(2), beat = 0, allBuilds = false, anchorBeats = emptySet())
+        assertEquals(listOf(listOf(2), listOf(0), listOf(2)), onFirst.linesOnEachBuild())
+        val onSecond = withHighlightLines(node, listOf(2), beat = 1, allBuilds = false, anchorBeats = emptySet())
+        assertEquals(listOf(listOf(0), listOf(2), listOf(0)), onSecond.linesOnEachBuild(), "build 2 shows other code than build 1")
+    }
+
+    @Test
+    fun `a later build with the same code keeps lines of its own`() {
+        val node = codeThatChangesAndComesBack(highlight(2, 1))
+        val next = withHighlightLines(node, listOf(2), beat = 0, allBuilds = false, anchorBeats = emptySet())
+        assertEquals(listOf(listOf(2), listOf(0), listOf(1)), next.linesOnEachBuild())
+    }
+
+    @Test
+    fun `with the same code everywhere the lines are written as any other value`() {
+        val node = NodeSpec(
+            id = "code",
+            code = CodePayload(value = "a\nb\nc", highlightLines = listOf(0)),
+            builds = listOf(highlight(1, 1), highlight(2, 2)),
+        )
+        val patch = JsonMergePatch.nestedPatch(listOf("code", "highlightLines"), highlightLinesJson(listOf(0, 1)))
+        for (beat in 1..2) {
+            assertEquals(
+                JsonMergePatch.applyToAllBeats(node, patch),
+                withHighlightLines(node, listOf(0, 1), beat, allBuilds = true, anchorBeats = emptySet()),
+            )
+        }
+        for (beat in 0..2) {
+            assertEquals(
+                JsonMergePatch.applyEditAtBeat(node, beat, patch),
+                withHighlightLines(node, listOf(0, 1), beat, allBuilds = false, anchorBeats = emptySet()),
+            )
+        }
+    }
+
+    @Test
+    fun `two changes on one build each keep or take the lines by the code they show`() {
+        val node = NodeSpec(
+            id = "code",
+            code = CodePayload(value = "a\nb\nc", highlightLines = listOf(0)),
+            builds = listOf(highlight(1, 1), source(1, "x\ny\nz")),
+        )
+        val next = withHighlightLines(node, listOf(2), beat = 1, allBuilds = true, anchorBeats = emptySet())
+        assertEquals(listOf(0), next.codeAt(0).highlightLines)
+        assertEquals(listOf(listOf(1), listOf(2)), next.builds.indices.map { JsonMergePatch.resolveNodeAfterBuild(next, it).code?.highlightLines })
+    }
 }

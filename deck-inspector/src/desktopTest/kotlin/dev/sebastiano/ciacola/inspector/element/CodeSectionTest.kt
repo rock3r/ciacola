@@ -331,6 +331,27 @@ class CodeSectionTest {
     }
 
     @Test
+    fun linesForAllBuildsLeaveTheBuildWithOtherCode() = runComposeUiTest {
+        val (store, c) = setup(beats = 2)
+        c.setHighlightLines(listOf(0), checkNotNull(c.nodeEditTarget(listOf("snippet"))))
+        c.selectLocation("s1", 1)
+        c.editAllBuilds = false
+        c.setCodeSource("fun x() = 1\nfun y() = 2\nfun z() = 3", checkNotNull(c.nodeEditTarget(listOf("snippet"))))
+        c.editAllBuilds = true
+        show(c)
+        val lines = onNodeWithTag("ciacola-doc-code-highlight", useUnmergedTree = true)
+        lines.performClick()
+        lines.performTextReplacement("3")
+        lines.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals(listOf(2), store.codeAt(1).highlightLines)
+        assertEquals(listOf(0), store.codeAt(0).highlightLines, "the first build shows other code")
+        runOnIdle { store.undo() }
+        // The rewritten lines kept the highlight of the lines they replaced.
+        assertEquals(listOf(listOf(0), listOf(0)), listOf(0, 1).map { store.codeAt(it).highlightLines }, "one undo step")
+    }
+
+    @Test
     fun leavingTheFieldAfterAnUndoDoesNotWriteTheUndoneCodeAgain() = runComposeUiTest {
         val (store, c) = setup()
         val original = store.code().value

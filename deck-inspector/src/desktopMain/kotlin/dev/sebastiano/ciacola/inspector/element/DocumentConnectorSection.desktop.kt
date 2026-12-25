@@ -20,6 +20,7 @@ import dev.sebastiano.ciacola.document.HeadStyle
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.NodeKind
+import dev.sebastiano.ciacola.document.effectiveStroke
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import dev.sebastiano.ciacola.ui.InspectorRowDefaults
@@ -89,9 +90,8 @@ internal fun DocumentElementInspectorController.setConnectorField(
     value: JsonElement,
     label: String,
     nodeId: String? = null,
-    useActiveGesture: Boolean = false,
     at: NodeEditTarget? = null,
-): Boolean = applyPatchAtCurrentBeat(label, JsonMergePatch.nestedPatch(listOf("connector") + field, value), nodeId, useActiveGesture, at)
+): Boolean = applyPatchAtCurrentBeat(label, JsonMergePatch.nestedPatch(listOf("connector") + field, value), nodeId, at = at)
 
 private fun flatten(nodes: List<NodeSpec>): List<NodeSpec> = nodes.flatMap { listOf(it) + flatten(it.children) }
 
@@ -271,6 +271,51 @@ private fun withConnectorWidth(node: NodeSpec, width: Double, onlyBeat: Int?, an
 }
 
 /**
+ * Sets the stroke colour of each connector in [at], in one undo step. Each connector keeps the width it
+ * draws on each build. One without a stroke draws the default line, so it gets that line's width too.
+ */
+internal fun DocumentElementInspectorController.setConnectorStrokeColor(
+    color: String,
+    at: NodeEditTarget?,
+    useActiveGesture: Boolean = false,
+): Boolean {
+    if (at == null || at.nodeIds.isEmpty()) return false
+    return applyMutation("Edit connector stroke", useActiveGesture) { doc ->
+        val slide = doc.slides.firstOrNull { it.id == at.slideId }
+        at.nodeIds.fold(doc) { acc, id ->
+            val anchorBeats = slide?.let { JsonMergePatch.referencedNodeAnchorBeats(it, id) }.orEmpty()
+            DocumentThemeResolver.updateNodeInSlide(acc, at.slideId, id) { node ->
+                if (node.connector == null) node else withConnectorStrokeColor(node, color, at, anchorBeats)
+            }
+        }
+    }
+}
+
+private fun withConnectorStrokeColor(node: NodeSpec, color: String, at: NodeEditTarget, anchorBeats: Set<Int>): NodeSpec {
+    val firstBeat = if (at.allBuilds) 0 else at.beat
+    val editable = if (firstBeat == 0) withFirstStrokeInBase(node, "connector", { it.connector?.stroke }, anchorBeats) else node
+    val colored = editEachBuild(editable, anchorBeats, firstBeat) { was, now, isFirst ->
+        val drawn = was.connector?.effectiveStroke ?: return@editEachBuild null
+        val current = now.connector ?: return@editEachBuild null
+        val picks = at.allBuilds || isFirst
+        // A later build takes the picked colour from the edited one, unless it sets its own. Its width stays.
+        val want = if (picks) drawn.copy(color = color) else drawn.copy(color = current.effectiveStroke.color)
+        val stored = current.stroke
+        val unchanged = if (picks) stored == want else current.effectiveStroke == want
+        if (unchanged) return@editEachBuild null
+        val stroke = buildJsonObject {
+            if (stored?.color != want.color) put("color", want.color)
+            if (stored?.width != want.width) put("width", want.width)
+        }
+        JsonMergePatch.nestedPatch(listOf("connector", "stroke"), stroke)
+    }
+    if (colored === editable) return node
+    if (!at.allBuilds) return colored
+    // Every build has the colour now, so the later builds do not have to set it any more.
+    return JsonMergePatch.applyToAllBeats(colored, JsonMergePatch.nestedPatch(listOf("connector", "stroke", "color"), JsonPrimitive(color)), anchorBeats)
+}
+
+/**
  * Sets the start or end head of each connector in [at], in one undo step. The other end keeps the head
  * it draws: a connector without `heads` draws the default of its style, and writing one end alone
  * would remove it. The later builds keep the other end they draw too.
@@ -305,10 +350,10 @@ private fun withConnectorHead(node: NodeSpec, start: Boolean, style: HeadStyle, 
         JsonMergePatch.nestedPatch(listOf("connector", "heads"), heads)
     }
 
-/** The lines' colour, and the width of those that have a stroke (a stroke needs a colour). */
+/** The colour the lines draw with, and the width of those that store a stroke (a stroke needs a colour). */
 @Composable
 private fun ConnectorStroke(controller: DocumentElementInspectorController, connectors: List<EditTarget>) {
-    val colors = connectors.map { it.resolved.connector?.stroke?.color }.distinct()
+    val colors = connectors.map { it.resolved.connector?.effectiveStroke?.color }.distinct()
     InspectorColorRow(
         label = "Stroke",
         currentValue = colors.singleOrNull(),
@@ -317,7 +362,10 @@ private fun ConnectorStroke(controller: DocumentElementInspectorController, conn
         tagPrefix = "doc-connector-stroke",
         modified = false,
         onChanged = { color, inGesture ->
-            controller.setConnectorField(listOf("stroke", "color"), color?.let(::JsonPrimitive) ?: JsonNull, "Edit connector stroke", useActiveGesture = inGesture)
+            if (color != null) {
+                val at = controller.choiceTarget(color) { it.connector?.effectiveStroke?.color }
+                controller.setConnectorStrokeColor(color, at, useActiveGesture = inGesture)
+            }
         },
         onReset = null,
         allowClear = false,
