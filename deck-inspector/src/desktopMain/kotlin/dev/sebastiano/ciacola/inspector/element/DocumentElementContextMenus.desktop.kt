@@ -583,7 +583,7 @@ internal object DocumentElementAuthoringOps {
         val singleTextId = primaryId?.takeIf { targetNodeIds.size == 1 }?.let { id ->
             val base = slide?.let { DocumentThemeResolver.findNode(it.nodes, id) }
             val resolved = base?.let { JsonMergePatch.resolveNodeAtBeat(it, controller.activeBeat) }
-            if (resolved?.text != null && JsonMergePatch.isNodePresentAtBeat(base, controller.activeBeat)) id else null
+            if (slide != null && resolved?.text != null && DocumentElementArrangeOps.isPresentOnBeat(slide, id, controller.activeBeat)) id else null
         }
         val callbacks = hostCallbacksFor(controller)
 
@@ -762,7 +762,7 @@ internal object DocumentElementInspectorKeys {
         val id = controller.selectedNodeIds.singleOrNull() ?: return null
         val slide = controller.activeSlide() ?: return null
         val base = DocumentThemeResolver.findNode(slide.nodes, id) ?: return null
-        if (!JsonMergePatch.isNodePresentAtBeat(base, controller.activeBeat)) return null
+        if (!DocumentElementArrangeOps.isPresentOnBeat(slide, id, controller.activeBeat)) return null
         return id.takeIf { JsonMergePatch.resolveNodeAtBeat(base, controller.activeBeat).text?.value?.plainText != null }
     }
 
