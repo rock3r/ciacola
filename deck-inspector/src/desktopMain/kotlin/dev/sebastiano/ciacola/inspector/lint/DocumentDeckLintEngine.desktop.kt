@@ -794,6 +794,7 @@ class DocumentDeckLintEngine(
                                     ratio = decision.ratio,
                                     requiredRatio = decision.requiredRatio,
                                     note = "static analytical contrast",
+                                    unreadableColors = decision.unreadableColors,
                                 )
                             }
                         }
@@ -872,17 +873,17 @@ class DocumentDeckLintEngine(
                 val deferredOverlaySamples = mutableListOf<DeferredOverlaySample>()
 
                 // Runs can have their own colors, so the worst one counts, not the color of the whole text.
-                fun worstSampledRatio(
+                fun sampledContrast(
                     entry: LaidOutNode,
                     fg: androidx.compose.ui.graphics.Color,
                     sampleRect: Rect,
                     buffer: StagePixelBuffer,
-                ): Float? {
+                ): List<TextColorContrast>? {
                     val text = entry.node.text ?: return null
                     // The box around turned plain text is mostly empty, so its own area counts there too.
                     val areas = rendered?.runAreasByNodeId?.get(entry.node.id)
                         ?.takeIf { runs -> text.value is RichTextValue.Runs || runs.any { lines -> lines.any { it.isTurned } } }
-                    return backdropRenderer.worstTextContrast(
+                    return backdropRenderer.textContrast(
                         buffer = buffer,
                         colors = DocumentDeckLintLayout.drawnTextColors(text, fg, slide, document, themeSpec),
                         runAreas = areas,
@@ -890,16 +891,17 @@ class DocumentDeckLintEngine(
                         stageWidth = stageW,
                         stageHeight = stageH,
                         opacity = entry.effectiveOpacity.toFloat(),
-                    )
+                    ).takeIf { it.isNotEmpty() }
                 }
 
                 fun recordSampledContrast(
                     entry: LaidOutNode,
                     req: StaticContrastDecision.RequiresPixelRender,
                     sampleRect: Rect,
-                    sampledRatio: Float?,
+                    sampled: List<TextColorContrast>?,
                 ) {
-                    if (sampledRatio != null) {
+                    if (sampled != null) {
+                        val sampledRatio = sampled.minOf { it.ratio }
                         if (sampledRatio < req.requiredRatio) {
                             issues += lowContrastIssue(
                                 slide = slide,
@@ -911,6 +913,7 @@ class DocumentDeckLintEngine(
                                 ratio = sampledRatio,
                                 requiredRatio = req.requiredRatio,
                                 note = "real 480x270 render (${req.reason})",
+                                unreadableColors = sampled.filter { it.ratio < req.requiredRatio }.map { it.colors },
                             )
                         }
                     } else {
@@ -973,8 +976,8 @@ class DocumentDeckLintEngine(
                         continue
                     }
 
-                    val sampledRatio = worstSampledRatio(entry, fg, sampleRect, rendered.buffer)
-                    recordSampledContrast(entry, req, sampleRect, sampledRatio)
+                    val sampled = sampledContrast(entry, fg, sampleRect, rendered.buffer)
+                    recordSampledContrast(entry, req, sampleRect, sampled)
                 }
 
                 // Re-render backdrop excluding higher-z foreground overlays (e.g. strikeout strokes painted over text).
@@ -1002,8 +1005,8 @@ class DocumentDeckLintEngine(
                         )
                         continue
                     }
-                    val sampledRatio = worstSampledRatio(deferred.entry, deferred.fg, deferred.sampleRect, unoccluded.buffer)
-                    recordSampledContrast(deferred.entry, deferred.req, deferred.sampleRect, sampledRatio)
+                    val sampled = sampledContrast(deferred.entry, deferred.fg, deferred.sampleRect, unoccluded.buffer)
+                    recordSampledContrast(deferred.entry, deferred.req, deferred.sampleRect, sampled)
                 }
             }
         }

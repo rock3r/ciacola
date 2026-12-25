@@ -73,15 +73,18 @@ private fun TextLayoutResult.lineArea(line: Int, start: Int, end: Int, toStage: 
     )
 }
 
+/** How well the letters in [colors] can be read. */
+internal data class TextColorContrast(val colors: TextColorPair, val ratio: Float)
+
 /**
- * The contrast of the hardest color to read in a text. Each color is compared with the pixels of [buffer]
+ * The contrast of each color in a text. Each color is compared with the pixels of [buffer]
  * under its own letters.
  *
  * [runAreas] holds the areas of each run. When the area of a color is not known, the color is compared with
  * the whole [textRect]: this can report text that is readable, but it does not hide text that is not.
- * Returns null when no letter is inside [buffer].
+ * A color with no letter inside [buffer] is left out.
  */
-internal fun DocumentDeckLintBackdropRenderer.worstTextContrast(
+internal fun DocumentDeckLintBackdropRenderer.textContrast(
     buffer: StagePixelBuffer,
     colors: List<DrawnTextColor>,
     runAreas: List<List<RunLineArea>>?,
@@ -89,20 +92,32 @@ internal fun DocumentDeckLintBackdropRenderer.worstTextContrast(
     stageWidth: Float,
     stageHeight: Float,
     opacity: Float,
-): Float? = colors.mapNotNull { drawn ->
+): List<TextColorContrast> = colors.mapNotNull { drawn ->
+    contrastOf(buffer, drawn, runAreas, textRect, stageWidth, stageHeight, opacity)?.let { TextColorContrast(drawn.pair, it) }
+}
+
+private fun DocumentDeckLintBackdropRenderer.contrastOf(
+    buffer: StagePixelBuffer,
+    drawn: DrawnTextColor,
+    runAreas: List<List<RunLineArea>>?,
+    textRect: Rect,
+    stageWidth: Float,
+    stageHeight: Float,
+    opacity: Float,
+): Float? {
     val highlight = drawn.highlight
     if (highlight != null && minOf(highlight.alpha, drawn.foreground.alpha, opacity) >= OPAQUE_ALPHA_EPSILON) {
-        return@mapNotNull contrastRatio(drawn.foreground, highlight)
+        return contrastRatio(drawn.foreground, highlight)
     }
     val areas = drawn.runs.flatMap { runAreas?.getOrNull(it).orEmpty() }
-    if (areas.isNotEmpty()) {
+    return if (areas.isNotEmpty()) {
         sampleAreas(buffer, areas, stageWidth, stageHeight) { pixel -> drawn.contrastAt(pixel, opacity, pixelHasHighlight = true) }
     } else {
         sampleWorstBackdropContrastRatio(buffer, textRect, stageWidth, stageHeight) { pixel ->
             drawn.contrastAt(pixel, opacity, pixelHasHighlight = false)
         }
     }
-}.minOrNull()
+}
 
 /**
  * The contrast of these letters where the render without letters has [pixel]. The text and its highlight

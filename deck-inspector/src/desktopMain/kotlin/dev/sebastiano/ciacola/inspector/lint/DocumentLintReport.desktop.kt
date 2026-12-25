@@ -34,6 +34,8 @@ data class DocumentLintIssue(
     val evaluatedContentFingerprint: String? = null,
     /** Ids of the quick fixes this issue offers beyond its code's own (see [lintFixOptions]), best first. */
     val fixes: List<String> = emptyList(),
+    /** The text colors that are too hard to read, for a contrast issue. */
+    val unreadableColors: List<TextColorPair> = emptyList(),
 )
 
 @Immutable
