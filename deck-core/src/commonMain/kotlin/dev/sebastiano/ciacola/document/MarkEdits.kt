@@ -13,8 +13,11 @@ object MarkEdits {
     /**
      * Adds a [style] mark over `[start, end)` of text node [textNodeId] on [slideId], with a `draw`
      * enter build on [beat]. A highlighter goes just before the text's top-level element, so it
-     * draws under the glyphs; the other styles go just after it, so they draw over them. Returns
-     * the new document and the mark's id, or `null` when [textNodeId] is not a text node there.
+     * draws under the glyphs. When the text or one of its containers has a fill on any step, that
+     * fill would cover it, so it goes just after the element and tints the glyphs. The other styles
+     * go after the element, and after the highlighters of this text that follow it, so they draw over
+     * both. Returns the new document and the mark's id, or `null` when [textNodeId] is not a text
+     * node there.
      */
     fun addMark(
         document: DeckDocument,
@@ -42,7 +45,15 @@ object MarkEdits {
             mark = MarkPayload(anchor = textNodeId, start = s, end = e, style = style.takeIf { it != MarkStyles.HIGHLIGHTER }),
             builds = listOf(Build.Enter(beat = beat.coerceAtLeast(0), effect = MarkStyles.DRAW_EFFECT)),
         )
-        val index = if (style == MarkStyles.HIGHLIGHTER) topIndex else topIndex + 1
+        val index = when {
+            style != MarkStyles.HIGHLIGHTER -> {
+                // Marks of other texts in the same container can lie between the highlighters of this one.
+                val marksAfter = slide.nodes.drop(topIndex + 1).takeWhile { it.mark != null }
+                topIndex + 1 + marksAfter.indexOfLast { isHighlighterOf(it, textNodeId) } + 1
+            }
+            hasFillAround(slide.nodes[topIndex], textNodeId) -> topIndex + 1
+            else -> topIndex
+        }
         return DeckStructureEdits.insertNode(document, slideId, mark, index) to id
     }
 
@@ -194,6 +205,19 @@ object MarkEdits {
     private fun rangePatch(mark: MarkPayload): JsonObject = JsonObject(
         mapOf("mark" to JsonObject(mapOf("start" to JsonPrimitive(mark.start), "end" to (mark.end?.let { JsonPrimitive(it) } ?: JsonNull)))),
     )
+
+    private fun isHighlighterOf(node: NodeSpec, textNodeId: String): Boolean =
+        node.mark?.let { it.anchor == textNodeId && MarkStyles.styleOf(it) == MarkStyles.HIGHLIGHTER } == true
+
+    /** Whether text node [textNodeId], or a container that holds it in [node], has a fill on any step. */
+    private fun hasFillAround(node: NodeSpec, textNodeId: String): Boolean {
+        if (node.id != textNodeId && !contains(node, textNodeId)) return false
+        if ((changeBeats(node) + 0).any { hasFill(JsonMergePatch.resolveNodeAtBeat(node, it)) }) return true
+        return node.id != textNodeId && node.children.any { hasFillAround(it, textNodeId) }
+    }
+
+    private fun hasFill(node: NodeSpec): Boolean =
+        (node.text?.surface ?: node.stack?.surface ?: node.row?.surface ?: node.column?.surface)?.fill != null
 
     private fun contains(node: NodeSpec, id: String): Boolean = node.children.any { it.id == id || contains(it, id) }
 

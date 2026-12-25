@@ -6,7 +6,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -26,6 +29,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntOffset
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.MarkGeometry
 import dev.sebastiano.ciacola.document.MarkLine
@@ -60,6 +64,7 @@ class TextGlyphSink internal constructor(
     private val owner: Any,
     private val inspection: StageInspectionRegistry? = null,
     private val inspectionId: String? = null,
+    private val motion: (() -> Unit)? = null,
 ) {
     /**
      * Whether a mark reads this text's glyphs. A renderer must then report a layout that matches
@@ -76,7 +81,7 @@ class TextGlyphSink internal constructor(
 
     /** Called when the renderer's layout is placed: the origin [onLayout]'s coordinates start at. */
     fun onPlaced(coords: LayoutCoordinates) {
-        if (registry != null) for (id in nodeIds) registry.recordGlyphCoords(id, coords, owner)
+        if (registry != null) for (id in nodeIds) registry.recordGlyphCoords(id, coords, owner, motion)
         if (inspection != null && inspectionId != null) inspection.recordTextCoordinates(inspectionId, coords, owner)
     }
 }
@@ -118,6 +123,8 @@ internal fun ProvideTextGlyphSink(
     reportLayoutForEditing: Boolean = false,
     /** The mark anchors of [slide] when the caller already has them. */
     anchorIds: Set<String>? = null,
+    /** Reads the state that moves the text by graphics layers alone; see [StageAnchorRegistry.recordGlyphCoords]. */
+    motion: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val ids = remember(slide, outgoing, nodeId, outgoingId, anchorIds) {
@@ -134,7 +141,9 @@ internal fun ProvideTextGlyphSink(
         return
     }
     val owner = remember(nodeId) { Any() }
-    val sink = remember(ids, registry, owner, inspection, nodeId) { TextGlyphSink(ids, registry, owner, inspection, nodeId) }
+    val sink = remember(ids, registry, owner, inspection, nodeId, motion) {
+        TextGlyphSink(ids, registry, owner, inspection, nodeId, motion)
+    }
     DisposableEffect(registry, ids, owner, inspection, nodeId) {
         onDispose {
             if (registry != null) for (id in ids) registry.removeGlyphs(id, owner)
@@ -216,9 +225,21 @@ internal class MarkLinesCache {
     }
 }
 
-/** The anchored text's layout and coordinates: the Magic Move overlay's first, then the slide's. */
+/**
+ * The anchored text's layout and coordinates: the Magic Move overlay's first, then the slide's. The
+ * calling layout or draw runs again when the text moves, also while the slide rests.
+ */
 private fun glyphsFor(anchor: String, overlay: StageAnchorRegistry?, slide: StageAnchorRegistry?): Pair<TextLayoutResult, LayoutCoordinates>? =
     overlay?.glyphsOf(anchor) ?: slide?.glyphsOf(anchor)
+
+/**
+ * Where [markBox] placed a mark. The mark's draw reads it: a text that its container's layout moves
+ * can be placed after the mark, and the box then follows one frame later. Without this read the ink
+ * keeps the offset to the old box and moves twice as far as the text.
+ */
+internal class MarkBoxPlace {
+    var topLeft: IntOffset by mutableStateOf(IntOffset.Zero)
+}
 
 /**
  * Sizes a mark node to the area its lines cover on stage, so it is selected, outlined and faded
@@ -226,7 +247,12 @@ private fun glyphsFor(anchor: String, overlay: StageAnchorRegistry?, slide: Stag
  * like a connector, and places its content over the anchored text.
  */
 @Composable
-internal fun Modifier.markBox(payloadProvider: () -> MarkPayload, frameTick: () -> Unit = {}, look: () -> MarkLook): Modifier {
+internal fun Modifier.markBox(
+    payloadProvider: () -> MarkPayload,
+    place: MarkBoxPlace,
+    frameTick: () -> Unit = {},
+    look: () -> MarkLook,
+): Modifier {
     val overlay = LocalOverlayStageAnchorRegistry.current
     val slide = LocalStageAnchorRegistry.current
     val host = remember { arrayOfNulls<LayoutCoordinates>(1) }
@@ -270,6 +296,7 @@ internal fun Modifier.markBox(payloadProvider: () -> MarkPayload, frameTick: () 
                 val bw = (ceil(b.right).toInt() - left).coerceAtLeast(1)
                 val bh = (ceil(b.bottom).toInt() - top).coerceAtLeast(1)
                 val placeable = measurable.measure(Constraints.fixed(bw, bh))
+                place.topLeft = IntOffset(left, top)
                 layout(w, h) { placeable.place(left, top) }
             }
         }
@@ -290,6 +317,7 @@ internal fun DocumentMarkPayloadView(
     pathTrimProvider: (() -> PathTrimState?)?,
     payloadProvider: (() -> MarkPayload)?,
     frameTick: () -> Unit,
+    place: MarkBoxPlace,
     frameProvider: (() -> LayoutCoordinates?)? = null,
 ) {
     val overlay = LocalOverlayStageAnchorRegistry.current
@@ -304,6 +332,7 @@ internal fun DocumentMarkPayloadView(
     Canvas(modifier = modifier.fillMaxSize().onPlaced { canvasCoords[0] = it }) {
         // Reading the clock redraws the mark every frame its slide animates, so it follows the text.
         frameTick()
+        place.topLeft
         val active = payloadProvider?.invoke() ?: payload
         val look = lookCache[0]?.takeIf { it.first == active }?.second
             ?: MarkLook(active, colorResolver).also { lookCache[0] = active to it }
@@ -444,12 +473,14 @@ internal fun StaticMarkView(
     colorProvider: (() -> String?)? = null,
 ) {
     val look = remember(payload, colorResolver) { MarkLook(payload, colorResolver) }
+    val place = remember { MarkBoxPlace() }
     DocumentMarkPayloadView(
         payload = payload,
         colorResolver = colorResolver,
-        modifier = Modifier.markBox({ payload }, look = { look }).then(modifier),
+        modifier = Modifier.markBox({ payload }, place, look = { look }).then(modifier),
         pathTrimProvider = null,
         payloadProvider = colorProvider?.let { color -> { payload.copy(color = color() ?: payload.color) } },
         frameTick = { clockProvider() },
+        place = place,
     )
 }

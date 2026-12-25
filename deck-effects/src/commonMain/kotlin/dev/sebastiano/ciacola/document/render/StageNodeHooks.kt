@@ -244,13 +244,17 @@ internal class NodeMotion(
     val read: () -> Unit = {
         if (ownTransformCanMove) evalProvider()
         dragPreview?.offsetFor(nodeId)
-        container?.readWithEffects()
+        container?.readWithEffects?.invoke()
     }
 
-    private fun readWithEffects() {
+    /**
+     * Like [read], with the node's own build effects too. A mark reads it: it sits on the text's ink,
+     * which those effects move.
+     */
+    val readWithEffects: () -> Unit = {
         evalProvider()
         dragPreview?.offsetFor(nodeId)
-        container?.readWithEffects()
+        container?.readWithEffects?.invoke()
     }
 }
 
