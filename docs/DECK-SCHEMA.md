@@ -741,6 +741,10 @@ follow one another unless a `stagger` spreads them. They apply to `enter` and `e
 layer effects, and `perBeat` steps through them as it does for charts. Anything else plays on the
 whole node (`BUILD_BY_UNSUPPORTED`). See [Tables](TABLES.md).
 
+When an `enter` or `exit` build plays by `child`, `paragraph`, `word` or `character`, or with `keyboard`,
+the `surface` of the container or text follows its pieces. It fades in with the piece that starts
+first, and fades out with the piece that ends last. With `appear` and `keyboard` it shows and goes at once.
+
 Silent coarsening at render time (no lint, because it depends on the fonts at hand):
 
 - `character` needs the node's font declared in the deck's `fonts`; without a font resolver the text cannot be certified safe to split, so it is drawn by word.

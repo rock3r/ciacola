@@ -802,7 +802,7 @@ internal fun Modifier.deferredPadding(
 }
 
 /** Draws the outline of [surface]: a solid stroke inside the edge like `border`, a dashed one centred on it. */
-private fun DrawScope.drawSurfaceStroke(surface: SurfaceSpec, colorResolver: DocumentColorResolver, density: Density) {
+private fun DrawScope.drawSurfaceStroke(surface: SurfaceSpec, colorResolver: DocumentColorResolver, density: Density, alpha: Float) {
     val stroke = surface.stroke ?: return
     if (stroke.width <= 0.0) return
     val strokeColor = colorResolver.resolve(stroke.color, Color.Transparent)
@@ -820,17 +820,18 @@ private fun DrawScope.drawSurfaceStroke(surface: SurfaceSpec, colorResolver: Doc
             topLeft = Offset(half, half),
             size = Size(size.width - strokeW, size.height - strokeW),
             cornerRadius = CornerRadius(innerR, innerR),
+            alpha = alpha,
             style = composeStroke,
         )
     } else {
-        drawRoundRect(color = strokeColor, cornerRadius = CornerRadius(radiusPx, radiusPx), style = composeStroke)
+        drawRoundRect(color = strokeColor, cornerRadius = CornerRadius(radiusPx, radiusPx), alpha = alpha, style = composeStroke)
     }
 }
 
 /**
  * Fully deferred [applyDocumentSurfaceChrome] reading [surfaceProvider] inside `drawBehind` and
  * `graphicsLayer` so animated surface fills (solid, gradient, and image), strokes, and corner
- * radii never recompose.
+ * radii never recompose. [surfaceAlphaProvider] fades what the surface paints, not the content or its clip.
  */
 fun Modifier.applyDocumentSurfaceChrome(
     surfaceProvider: () -> SurfaceSpec?,
@@ -840,6 +841,7 @@ fun Modifier.applyDocumentSurfaceChrome(
     clipToShapeProvider: () -> Boolean = { true },
     deckId: String? = null,
     assetsRootDir: String? = null,
+    surfaceAlphaProvider: (() -> Float)? = null,
 ): Modifier {
     val initialRadiusDp = (fallbackSurface?.cornerRadius ?: 0.0).toStageDp(density)
     val initialShape: Shape = RoundedCornerShape(initialRadiusDp)
@@ -848,6 +850,8 @@ fun Modifier.applyDocumentSurfaceChrome(
     return this
         .drawBehind {
             val s = surfaceProvider() ?: return@drawBehind
+            val surfaceAlpha = surfaceAlphaProvider?.invoke() ?: 1f
+            if (surfaceAlpha <= 0f) return@drawBehind
             val radiusPx = (s.cornerRadius ?: 0.0).toFloat().coerceAtLeast(0f)
             when (val fill = s.fill) {
                 is Fill.Image -> if (imagePainter != null) {
@@ -868,7 +872,7 @@ fun Modifier.applyDocumentSurfaceChrome(
                         val drawBody: DrawScope.() -> Unit = {
                             translate(dx, dy) {
                                 with(painter) {
-                                    draw(dstSize, alpha = 1f, colorFilter = colorFilter)
+                                    draw(dstSize, alpha = surfaceAlpha, colorFilter = colorFilter)
                                 }
                             }
                         }
@@ -882,15 +886,18 @@ fun Modifier.applyDocumentSurfaceChrome(
                     }
                 }
                 null -> Unit
-                else -> drawDocumentFill(fill, colorResolver, cornerRadiusPx = radiusPx)
+                else -> drawDocumentFill(fill, colorResolver, cornerRadiusPx = radiusPx, alpha = surfaceAlpha)
             }
-            if (!s.stroke?.dash.isNullOrEmpty()) drawSurfaceStroke(s, colorResolver, density)
+            if (!s.stroke?.dash.isNullOrEmpty()) drawSurfaceStroke(s, colorResolver, density, surfaceAlpha)
         }
         .drawWithContent {
             drawContent()
             // Over the content, as `border` in the static chrome draws it. A dashed stroke is behind it in both.
             val s = surfaceProvider()
-            if (s != null && s.stroke?.dash.isNullOrEmpty()) drawSurfaceStroke(s, colorResolver, density)
+            if (s != null && s.stroke?.dash.isNullOrEmpty()) {
+                val surfaceAlpha = surfaceAlphaProvider?.invoke() ?: 1f
+                if (surfaceAlpha > 0f) drawSurfaceStroke(s, colorResolver, density, surfaceAlpha)
+            }
         }
         .let { m ->
             if (initialRadiusDp > 0.dp) m.loupeClipBoundary(initialShape) else m

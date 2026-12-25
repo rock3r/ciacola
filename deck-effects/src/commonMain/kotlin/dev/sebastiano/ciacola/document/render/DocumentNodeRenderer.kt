@@ -918,6 +918,7 @@ internal fun DocumentNodeItem(
                         } else {
                             null
                         },
+                        surfaceAlphaProvider = if (desc.surfaceFollowsPieces) remember(evalProvider) { { evalProvider().surfaceAlpha } } else null,
                     )
                 }
                 }

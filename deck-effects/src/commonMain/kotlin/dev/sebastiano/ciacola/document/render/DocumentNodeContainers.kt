@@ -77,7 +77,8 @@ internal fun DocumentStackContainer(
         parentContentPadTopPx = totalPad.top,
         parentContentCoordsHolder = contentCoordsHolder,
     )
-    val surfaceMod = if (desc.hasBeatChangeBuild) {
+    val deferSurface = desc.hasBeatChangeBuild || desc.surfaceFollowsPieces
+    val surfaceMod = if (deferSurface) {
         modifier
             .let { if (container.clip) it.loupeClipBoundary().clipToBounds() else it }
             .applyDocumentSurfaceChrome(
@@ -87,6 +88,7 @@ internal fun DocumentStackContainer(
                 density = density,
                 deckId = ctx.document.id,
                 assetsRootDir = ctx.config.assetsRootDir,
+                surfaceAlphaProvider = if (desc.surfaceFollowsPieces) ({ evalProvider().surfaceAlpha }) else null,
             )
     } else {
         modifier
@@ -110,7 +112,7 @@ internal fun DocumentStackContainer(
 
     CompositionLocalProvider(LocalStageParentElementId provides rawNode.id) {
         Box(modifier = surfaceMod, propagateMinConstraints = true) {
-            if (!desc.hasBeatChangeBuild) {
+            if (!deferSurface) {
                 DocumentContainerSurfaceImageFill(container.surface, ctx)
             }
             val childDeliveriesProvider = remember(desc.nodeCanDeliverChildren, evalProvider) {
@@ -196,7 +198,8 @@ internal fun DocumentFlowContainer(
         parentContentPadTopPx = totalPad.top,
         parentContentCoordsHolder = contentCoordsHolder,
     )
-    val containerMod = if (desc.hasBeatChangeBuild) {
+    val deferSurface = desc.hasBeatChangeBuild || desc.surfaceFollowsPieces
+    val containerMod = if (deferSurface) {
         modifier
             .let { if (container.clip) it.loupeClipBoundary().clipToBounds() else it }
             .applyDocumentSurfaceChrome(
@@ -209,6 +212,7 @@ internal fun DocumentFlowContainer(
                 density = density,
                 deckId = ctx.document.id,
                 assetsRootDir = ctx.config.assetsRootDir,
+                surfaceAlphaProvider = if (desc.surfaceFollowsPieces) ({ evalProvider().surfaceAlpha }) else null,
             )
     } else {
         modifier
@@ -265,7 +269,7 @@ internal fun DocumentFlowContainer(
 
     CompositionLocalProvider(LocalStageParentElementId provides rawNode.id) {
         Box(modifier = containerMod, propagateMinConstraints = true) {
-            if (!desc.hasBeatChangeBuild) {
+            if (!deferSurface) {
                 DocumentContainerSurfaceImageFill(container.surface, ctx)
             }
             val innerMod = if (desc.hasBeatChangeBuild) {
