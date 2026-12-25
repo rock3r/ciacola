@@ -43,6 +43,13 @@ private fun activeChartBeat(segment: DocSegment, slideId: String): Int? = when {
     else -> null
 }
 
+/** The last beat whose builds are over between segments: none while the slide arrives, unless it arrives settled. */
+private fun restChartBeat(ctx: DocumentNodeRenderContext): Int {
+    val segment = ctx.structuralClock.segment
+    val arrives = (segment as? DocSegment.AtStart)?.slideId == ctx.slide.id || (segment as? DocSegment.Cross)?.toSlideId == ctx.slide.id
+    return if (arrives && ctx.slide.settledFromBeat == null) -1 else ctx.beatIndex
+}
+
 private const val PHASE_REST = 0
 private const val PHASE_WHOLE_ANIM = 1
 private const val PHASE_PIECEWISE = 2
@@ -72,7 +79,8 @@ private sealed interface ChartPhase {
 }
 
 /**
- * Evaluates what [rawNode] (settled at [resolved]) draws on the deck timeline for [activeBeat].
+ * Evaluates what [rawNode] (settled at [resolved]) draws on the deck timeline for [activeBeat], or
+ * without one at rest on [restBeat].
  *
  * When [stopAt] is `null`, inspects [t] to return both the discrete [ChartPhaseKey] and the
  * corresponding [ChartPhase]. When [stopAt] is non-null, materializes that exact [ChartPhase]
@@ -83,10 +91,11 @@ private fun evaluateChartPhase(
     resolved: ChartPayload,
     ctx: DocumentNodeRenderContext,
     activeBeat: Int?,
+    restBeat: Int,
     t: Float,
     stopAt: ChartPhaseKey?,
 ): Pair<ChartPhaseKey, ChartPhase> {
-    val beat = activeBeat ?: ctx.beatIndex
+    val beat = activeBeat ?: restBeat
     // Every build already over: all before this beat, and at rest the beat's own builds too. The
     // segment's builds continue from that state below, so a segment ends where the beat rests.
     val visibility = ChartVisibility(rawNode, ctx)
@@ -279,6 +288,7 @@ internal fun DocumentChartPayloadView(
     modifier: Modifier,
 ) {
     val activeBeat = activeChartBeat(ctx.structuralClock.segment, ctx.slide.id)
+    val restBeat = restChartBeat(ctx)
     val hasChartTracksOnBeat = remember(rawNode, ctx.segmentPlan, activeBeat) {
         activeBeat != null && rawNode.builds.withIndex().any { (index, build) ->
             val kind = when {
@@ -297,7 +307,7 @@ internal fun DocumentChartPayloadView(
         ctx.slide.id,
         beatsLastIndex,
         activeBeat,
-        ctx.beatIndex,
+        restBeat,
         ctx.segmentPlan,
         ctx.reducedMotion,
         ctx.resolveNodeAtBeat,
@@ -307,7 +317,7 @@ internal fun DocumentChartPayloadView(
     ) {
         derivedStateOf {
             val t = if (hasChartTracksOnBeat) ctx.clockProvider().t else 0f
-            evaluateChartPhase(rawNode, payload, ctx, activeBeat, t, stopAt = null).first
+            evaluateChartPhase(rawNode, payload, ctx, activeBeat, restBeat, t, stopAt = null).first
         }
     }
     val phase = remember(
@@ -317,13 +327,13 @@ internal fun DocumentChartPayloadView(
         ctx.slide.id,
         beatsLastIndex,
         activeBeat,
-        ctx.beatIndex,
+        restBeat,
         ctx.segmentPlan,
         ctx.reducedMotion,
         ctx.resolveNodeAtBeat,
         ctx.resolveNodeAfterBuild,
     ) {
-        evaluateChartPhase(rawNode, payload, ctx, activeBeat, t = 0f, stopAt = phaseKey).second
+        evaluateChartPhase(rawNode, payload, ctx, activeBeat, restBeat, t = 0f, stopAt = phaseKey).second
     }
     val shown = when (phase) {
         is ChartPhase.Whole -> phase.to
