@@ -15,6 +15,9 @@ import kotlinx.serialization.json.put
  * Grows a text node's frame height to the height its edited text lays out to at the frame's width,
  * so a new line or a wrap never renders outside the frame. Only grows, never shrinks; frames
  * without an explicit width and height (flow children) are left to their layout.
+ *
+ * Text that is turned or scaled keeps its first line where [before], the document without the edit,
+ * draws it: see [withTurnedTextInPlace].
  */
 internal fun growFrameToFitText(
     doc: DeckDocument,
@@ -23,6 +26,7 @@ internal fun growFrameToFitText(
     beat: Int,
     allBuilds: Boolean,
     measurer: DocumentTextHeightMeasurer?,
+    before: DeckDocument = doc,
 ): DeckDocument {
     // The edit can have added the font that the text now uses.
     val fitting = measurer?.forDocument(doc) ?: return doc
@@ -33,8 +37,17 @@ internal fun growFrameToFitText(
     val grown = editBuilds(base, beat.takeUnless { allBuilds }, anchorBeats) { _, now ->
         neededHeight(now, fitting)?.let { needed -> buildJsonObject { put("frame", buildJsonObject { put("h", needed) }) } }
     }
-    return if (grown === base) doc else DocumentThemeResolver.updateNodeInSlide(doc, slideId, nodeId) { grown }
+    val original = nodeIn(before, slideId, nodeId) ?: base
+    val placed = if (DocumentElementArrangeOps.isFlowChild(slide, nodeId)) {
+        grown // Its row or column places it.
+    } else {
+        withTurnedTextInPlace(original, grown, firstBeat = if (allBuilds) 0 else beat, anchorBeats, fitting)
+    }
+    return if (placed === base) doc else DocumentThemeResolver.updateNodeInSlide(doc, slideId, nodeId) { placed }
 }
+
+private fun nodeIn(doc: DeckDocument, slideId: String, nodeId: String): NodeSpec? =
+    doc.slides.firstOrNull { it.id == slideId }?.let { DocumentThemeResolver.findNode(it.nodes, nodeId) }
 
 /** The `text` fields that change how much room the text needs. */
 private val TEXT_ROOM_FIELDS = setOf("size", "lineHeight", "tracking", "font", "weight", "italic", "style", "axes")
@@ -69,9 +82,10 @@ internal fun DocumentElementInspectorController.growFrameAfterTextEdit(
     patch: JsonObject,
 ): DeckDocument {
     if (!changesTextRoom(patch) || isStageResizing) return after
-    fun node(doc: DeckDocument) = doc.slides.firstOrNull { it.id == slideId }?.let { DocumentThemeResolver.findNode(it.nodes, nodeId) }
-    if (node(before) == node(after)) return after
-    return growFrameToFitText(after, slideId, nodeId, beat, allBuilds, textHeightMeasurer)
+    if (nodeIn(before, slideId, nodeId) == nodeIn(after, slideId, nodeId)) return after
+    // An edit that also moves the element has chosen its place: only the growth must not move the text.
+    val moves = (patch["frame"] as? JsonObject).orEmpty().keys.any { it == "x" || it == "y" }
+    return growFrameToFitText(after, slideId, nodeId, beat, allBuilds, textHeightMeasurer, before = if (moves) after else before)
 }
 
 /** The height [node] must grow to for its text to fit, or `null` when it fits or keeps its frame. */

@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.inspector.element
 
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.MotionPathEnds
 import dev.sebastiano.ciacola.document.NodeSpec
 import kotlinx.serialization.json.JsonObject
 
@@ -47,11 +48,17 @@ internal fun editBuilds(
 internal fun NodeSpec.changesAfter(beat: Int): List<Int> =
     builds.indices.filter { builds[it] is Build.Change && builds[it].beat > beat }.sortedBy { builds[it].beat }
 
-/** Writes [patch] to the `change` build at [index], which is on a later step than the first. */
+/**
+ * Writes [patch] to the `change` build at [index], which is on a later step than the first. A new place
+ * there is also where the next move starts, so the motion paths of the later builds follow it too.
+ */
 private fun withChangeEdit(node: NodeSpec, index: Int, patch: JsonObject): NodeSpec {
     val beat = node.builds[index].beat
     // An edit goes to the last change of a step, so the changes that follow on this step are left out for it.
     val upToChange = node.builds.filterIndexed { i, build -> i <= index || build.beat != beat || build !is Build.Change }
-    val edited = JsonMergePatch.applyEditAtBeat(node.copy(builds = upToChange), beat, patch).builds[index]
-    return node.copy(builds = node.builds.toMutableList().also { it[index] = edited })
+    val edited = JsonMergePatch.applyEditAtBeat(node.copy(builds = upToChange), beat, patch).builds[index] as Build.Change
+    if ("frame" !in patch && "rotation" !in patch) return node.copy(builds = node.builds.toMutableList().also { it[index] = edited })
+    // With its old path, because [MotionPathEnds] moves the end of every path once.
+    val withOldPath = edited.copy(path = (node.builds[index] as Build.Change).path)
+    return MotionPathEnds.follow(node, node.copy(builds = node.builds.toMutableList().also { it[index] = withOldPath }))
 }
