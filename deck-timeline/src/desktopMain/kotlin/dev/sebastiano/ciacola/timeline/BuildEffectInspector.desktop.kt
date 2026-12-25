@@ -13,6 +13,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.bnorm.storyboard.easel.isEnterKey
+import dev.sebastiano.ciacola.timeline.DocumentTimelineMutationSupport.pruneIfDefault
 import dev.sebastiano.ciacola.ui.InspectorPickerButton
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,9 +29,12 @@ import dev.sebastiano.ciacola.document.BuildEffectDeclaration
 import dev.sebastiano.ciacola.document.BuildEffectRegistry
 import dev.sebastiano.ciacola.document.BuildStart
 import dev.sebastiano.ciacola.document.BuildStartEdits
+import dev.sebastiano.ciacola.document.DataDelivery
+import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeliveryBy
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.LoupeGlass
+import dev.sebastiano.ciacola.document.ManualStarts
 import dev.sebastiano.ciacola.document.MarkStyles
 import dev.sebastiano.ciacola.document.MorphBy
 import dev.sebastiano.ciacola.document.MotionPresetDeclarations
@@ -38,6 +42,7 @@ import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ParamSpec
 import dev.sebastiano.ciacola.document.PieceDelivery
+import dev.sebastiano.ciacola.document.Stagger
 import dev.sebastiano.ciacola.document.TextGlyphPresetDeclarations
 import dev.sebastiano.ciacola.document.TextMorphSpec
 import dev.sebastiano.ciacola.ui.InspectorChoiceControl
@@ -141,7 +146,11 @@ internal fun BuildEffectInspectorSection(controller: DocumentTimelineController,
                         description = BuildEffectEdits::deliveryLabel,
                         tag = { "ciacola-track-by-${it.name.lowercase()}" },
                         controlTag = "ciacola-track-by",
-                    ) { by -> edit("Deliver by ${BuildEffectEdits.deliveryLabel(by).lowercase()}") { BuildEffectEdits.withBy(it, by) } }
+                    ) { by ->
+                        controller.applyDocumentMutation("Deliver by ${BuildEffectEdits.deliveryLabel(by).lowercase()}", useActiveGesture = false) { doc ->
+                            BuildEffectEdits.deliverBy(doc, ref, by)
+                        }
+                    }
                 }
             }
             BuildStartRow(controller, ref)
@@ -660,11 +669,31 @@ internal object BuildEffectEdits {
         else -> build
     }
 
-    fun withBy(build: Build, by: DeliveryBy): Build = when (build) {
-        is Build.Enter -> build.copy(by = by)
-        is Build.Exit -> build.copy(by = by)
-        is Build.Emphasis -> build.copy(by = by)
-        else -> build
+    /**
+     * [doc] with the build of [ref] delivered by [by] ([withBy]). A chart or table that builds in over
+     * several steps can then play on fewer or other steps. The element keeps its hand-set start on a
+     * step only where that start still moves the same build.
+     */
+    fun deliverBy(doc: DeckDocument, ref: DocumentTimelineTrackRef.SlideBuildTrack, by: DeliveryBy): DeckDocument {
+        val node = DocumentTimelineMutationSupport.findNodeOnSlide(doc, ref.slideId, ref.nodeId) ?: return doc
+        if (node.builds.getOrNull(ref.buildIndex)?.let(::byOf) == by) return doc
+        val starts = ManualStarts.of(doc, ref.slideId, node)
+        val next = DocumentTimelineAxisEdits.updateBuild(doc, ref.slideId, ref.nodeId, ref.buildIndex) { withBy(it, by) }
+        return ManualStarts.replace(next, ref.slideId, ref.nodeId) { step, index -> starts[step]?.takeIf { it.buildIndex == index }?.delayMs }
+    }
+
+    /**
+     * [build] delivered by [by]. The hand-set starts of the old pieces go: their addresses name pieces
+     * that are gone, or by chance other ones. `perBeat` goes too when the new unit has no pieces for it.
+     */
+    fun withBy(build: Build, by: DeliveryBy): Build {
+        fun Stagger.withoutPieces() = copy(manual = emptyMap()).pruneIfDefault()
+        return when (build) {
+            is Build.Enter -> build.copy(by = by, stagger = build.stagger?.withoutPieces(), perBeat = build.perBeat && DataDelivery.isDataUnit(by))
+            is Build.Exit -> build.copy(by = by, stagger = build.stagger?.withoutPieces())
+            is Build.Emphasis -> build.copy(by = by, stagger = build.stagger?.withoutPieces())
+            else -> build
+        }
     }
 
     /**
