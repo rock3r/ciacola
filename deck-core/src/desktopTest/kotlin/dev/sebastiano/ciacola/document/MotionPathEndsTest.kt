@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.document
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -89,6 +90,50 @@ class MotionPathEndsTest {
         val aimed = PathAlignment.alignedEndDeg(MotionPath.parse(change.path!!)!!, fromDeg = 0.0, offsetDeg = null)
         assertEquals(aimed, change.set.getValue("rotation").jsonPrimitive.double, 0.01)
         assertEquals(emptyList(), pathIssues(moved))
+    }
+
+    /** [car] without a position of its own: its alignment places it, so only the stage knows where it starts. */
+    private fun alignedCar() = car().copy(frame = FrameSpec(w = 80.0, h = 40.0), align = "center")
+
+    @Test
+    fun `a path that starts where the alignment places the element is not reported`() {
+        assertEquals(emptyList(), pathIssues(alignedCar()))
+    }
+
+    /** [car] whose move drops its position, so it ends where its alignment places it. */
+    private fun returningCar() = car().let {
+        val dropped = buildJsonObject { put("frame", buildJsonObject { put("x", JsonNull); put("y", JsonNull) }) }
+        it.copy(align = "center", builds = listOf(it.change().copy(set = dropped)))
+    }
+
+    @Test
+    fun `a path that ends where the alignment places the element is not reported`() {
+        assertEquals(emptyList(), pathIssues(returningCar()))
+    }
+
+    @Test
+    fun `moving the start of an element that returns to its alignment keeps the end on the stage`() {
+        val moved = JsonMergePatch.applyEditAtBeat(returningCar(), 0, frame(150.0, 80.0))
+        assertEquals("M 0 0 C 100 0 150 120 150 220", moved.change().path)
+    }
+
+    @Test
+    fun `a path that leads away from an alignment the element keeps is still reported`() {
+        val stays = alignedCar().let { it.copy(builds = listOf(it.change().copy(set = buildJsonObject { put("opacity", 0.5) }))) }
+        assertEquals(listOf("MOTION_PATH_ENDPOINT_MISMATCH"), pathIssues(stays))
+    }
+
+    @Test
+    fun `moving the end of an element that starts aligned moves the end of the path as far`() {
+        val moved = JsonMergePatch.applyEditAtBeat(alignedCar(), 1, frame(350.0, 260.0))
+        assertEquals("M 0 0 C 100 0 250 60 250 160", moved.change().path)
+    }
+
+    @Test
+    fun `placing an aligned element before its path keeps the end on the stage`() {
+        val placed = JsonMergePatch.applyEditAtBeat(alignedCar(), 0, frame(150.0, 80.0))
+        assertEquals("M 0 0 C 100 0 150 120 150 220", placed.change().path)
+        assertEquals(emptyList(), pathIssues(placed))
     }
 
     @Test

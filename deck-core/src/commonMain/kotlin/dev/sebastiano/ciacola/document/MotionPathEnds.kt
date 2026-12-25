@@ -51,7 +51,7 @@ object MotionPathEnds {
     private fun followOne(before: NodeSpec, oldIndex: Int, node: NodeSpec, index: Int): NodeSpec {
         val build = node.builds[index] as Build.Change
         val path = build.path?.let(MotionPath::parse) ?: return node
-        val followed = movedEnd(path, was = frameDelta(before, oldIndex), now = frameDelta(node, index))
+        val followed = newEnd(path, before, oldIndex, node, index)?.let { movedEnd(path, it) }
         val from = JsonMergePatch.resolveNodeBeforeBuild(node, index).rotation
         // Without an offset, or on a path without length, the element keeps the pose it starts with, so its end turns with its start.
         val turned = build.alignToPath && (build.alignOffset == null || path.length == 0.0) &&
@@ -67,9 +67,34 @@ object MotionPathEnds {
         return node.copy(builds = builds)
     }
 
-    /** [path] with its end on [now], or null when the edit did not change the move or the end is there. */
-    private fun movedEnd(path: MotionPath, was: MotionPath.Point, now: MotionPath.Point): MotionPath? {
-        if (now.x == was.x && now.y == was.y) return null
+    /**
+     * Where the edit puts the end of [path], or null when it did not change the move. When only the stage
+     * knows where the move starts or ends, the end of the path goes as far as the edit moved the other side.
+     */
+    private fun newEnd(path: MotionPath, before: NodeSpec, oldIndex: Int, node: NodeSpec, index: Int): MotionPath.Point? {
+        val oldStart = JsonMergePatch.resolveNodeBeforeBuild(before, oldIndex)
+        val oldEnd = JsonMergePatch.resolveNodeAfterBuild(before, oldIndex)
+        val start = JsonMergePatch.resolveNodeBeforeBuild(node, index)
+        val end = JsonMergePatch.resolveNodeAfterBuild(node, index)
+        val was = moveBetween(oldStart, oldEnd)
+        val now = moveBetween(start, end)
+        if (now != null || was != null) return now.takeIf { it != was }
+        val startShift = shiftOf(oldStart, start) ?: return null
+        val endShift = shiftOf(oldEnd, end) ?: return null
+        if (startShift == endShift) return null
+        return MotionPath.Point(path.end.x + endShift.x - startShift.x, path.end.y + endShift.y - startShift.y)
+    }
+
+    /** How far an edit moved a place, or null when it changed a place that only the stage knows. */
+    private fun shiftOf(old: NodeSpec, new: NodeSpec): MotionPath.Point? {
+        val from = old.frame.explicitPosition
+        val to = new.frame.explicitPosition
+        if (from != null && to != null) return MotionPath.Point(to.x - from.x, to.y - from.y)
+        return if (old.align == new.align && old.frame == new.frame) MotionPath.Point(0.0, 0.0) else null
+    }
+
+    /** [path] with its end on [now], or null when the end is there. */
+    private fun movedEnd(path: MotionPath, now: MotionPath.Point): MotionPath? {
         if (abs(path.end.x - now.x) <= SAME_END && abs(path.end.y - now.y) <= SAME_END) return null
         val lastAnchor = MotionPathEditing.anchorIndexOf(path, path.segments.lastIndex)
         return MotionPathEditing.moveAnchor(path, lastAnchor, MotionPath.Point(round2(now.x), round2(now.y)))
@@ -81,13 +106,17 @@ object MotionPathEnds {
             .filter { (node.builds[it] as? Build.Change)?.path != null }
             .sortedBy { node.builds[it].beat }
 
-    /** How far the build at [index] moves the node, as `MOTION_PATH_ENDPOINT_MISMATCH` measures it. */
-    private fun frameDelta(node: NodeSpec, index: Int): MotionPath.Point {
-        val start = JsonMergePatch.resolveNodeBeforeBuild(node, index).frame
-        val end = JsonMergePatch.resolveNodeAfterBuild(node, index).frame
-        val startX = start?.x ?: 0.0
-        val startY = start?.y ?: 0.0
-        return MotionPath.Point((end?.x ?: startX) - startX, (end?.y ?: startY) - startY)
+    /**
+     * How far a build moves a node that is [start] before it and [end] after it. `null` when the node
+     * leaves or reaches a place that its alignment gives: only the stage knows where that is.
+     */
+    internal fun moveBetween(start: NodeSpec, end: NodeSpec): MotionPath.Point? {
+        val startAligned = start.frame.explicitPosition == null
+        val endAligned = end.frame.explicitPosition == null
+        if (startAligned != endAligned || (startAligned && start.align != end.align)) return null
+        val startX = start.frame?.x ?: 0.0
+        val startY = start.frame?.y ?: 0.0
+        return MotionPath.Point((end.frame?.x ?: startX) - startX, (end.frame?.y ?: startY) - startY)
     }
 
     private fun round2(v: Double): Double = round(v * 100.0) / 100.0

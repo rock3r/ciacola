@@ -949,13 +949,12 @@ object DeckDocumentCodec {
             if (endPoint == null) {
                 issues += lintError("INVALID_MOTION_PATH", buildAddr, "Could not parse SVG motion path '${build.path}'.")
             } else {
-                val dx = (afterNode.frame?.x ?: beforeNode.frame?.x ?: 0.0) - (beforeNode.frame?.x ?: 0.0)
-                val dy = (afterNode.frame?.y ?: beforeNode.frame?.y ?: 0.0) - (beforeNode.frame?.y ?: 0.0)
-                if (abs(endPoint.first - dx) > 0.5 || abs(endPoint.second - dy) > 0.5) {
+                val move = MotionPathEnds.moveBetween(beforeNode, afterNode)
+                if (move != null && (abs(endPoint.first - move.x) > 0.5 || abs(endPoint.second - move.y) > 0.5)) {
                     issues += lintError(
                         "MOTION_PATH_ENDPOINT_MISMATCH",
                         buildAddr,
-                        "Motion path ends at (${endPoint.first}, ${endPoint.second}) but frame delta is ($dx, $dy).",
+                        "Motion path ends at (${endPoint.first}, ${endPoint.second}) but frame delta is (${move.x}, ${move.y}).",
                     )
                 }
             }
