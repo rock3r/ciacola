@@ -53,7 +53,16 @@ sealed interface DocumentTextRenderState {
         val axesInFlight: Boolean = false,
     ) : DocumentTextRenderState
 
-    /** Active morph between [from] and [to] at [elapsedMs] using [schedule]. */
+    /**
+     * Active morph between [from] and [to] at [elapsedMs] using [schedule].
+     *
+     * [fromFit] and [toFit] are the frames that "Shrink text to fit" fits each side to, or `null` for
+     * a side that keeps its authored size. They are the frames at the two ends of the morph, not the
+     * moving one, so each side is fitted once and the last frame matches the text at rest.
+     *
+     * [restIfSameFit] is set when the text is the same on both sides and only its fit can differ. When
+     * both sides fit at the same size, the text renders in that resting state and does not morph.
+     */
     @Immutable
     data class Morph(
         val from: TextPayload,
@@ -74,6 +83,9 @@ sealed interface DocumentTextRenderState {
         val characterDeliveryNode: Boolean = false,
         val clockSegment: DocSegment? = null,
         val trackStartMs: Int = 0,
+        val fromFit: TextFitFrame? = null,
+        val toFit: TextFitFrame? = null,
+        val restIfSameFit: Rest? = null,
     ) : DocumentTextRenderState
 
     /** Piece-level build (enter/exit/emphasis) on unchanged text (`word`, `character`, `paragraph`). */
@@ -93,6 +105,13 @@ sealed interface DocumentTextRenderState {
         val trackStartMs: Int = 0,
     ) : DocumentTextRenderState
 }
+
+/**
+ * The frame that "Shrink text to fit" fits a text to: [height] in document units and [widthPx], both
+ * with the surface padding included. A `null` [widthPx] uses the width the text view wraps at.
+ */
+@Immutable
+data class TextFitFrame(val widthPx: Int?, val height: Double)
 
 /**
  * Samples an SVG path data string at arc-length fraction [fraction] in `[0, 1]` and returns the
@@ -193,7 +212,8 @@ expect fun DocumentTextPayloadView(
     verticalAlign: Alignment.Vertical? = null,
     /**
      * For a text area that shrinks its text to fit: the frame height, in document units, that the
-     * text at rest must fit in. `null` renders the text at its authored size.
+     * text must fit in, at rest and while a build plays. `null` renders the text at its authored
+     * size. A text morph carries its own two frames ([DocumentTextRenderState.Morph.fromFit]).
      */
     autofitHeight: Double? = null,
     /**

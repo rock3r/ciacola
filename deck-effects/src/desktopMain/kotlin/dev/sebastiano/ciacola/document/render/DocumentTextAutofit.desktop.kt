@@ -169,10 +169,33 @@ internal fun TextPayload.scaledForFit(scale: Double, base: BaseMetrics): TextPay
     )
 }
 
+/** [payload] fitted to [frame]. [liveWidthPx] is the wrap width for a frame that has none. */
+private fun DocumentTextFitter.fitIn(payload: TextPayload, frame: TextFitFrame?, liveWidthPx: Int): TextPayload {
+    val width = frame?.widthPx ?: liveWidthPx
+    return if (frame == null || width == Int.MAX_VALUE) payload else fit(payload, width.toDouble(), frame.height)
+}
+
+/** This morph with each side fitted to its own frame, or a resting text when both sides fit alike. */
+private fun DocumentTextRenderState.Morph.fitted(fitter: DocumentTextFitter, liveWidthPx: Int): DocumentTextRenderState {
+    val fittedFrom = fitter.fitIn(from, fromFit, liveWidthPx)
+    val fittedTo = fitter.fitIn(to, toFit, liveWidthPx)
+    val rest = restIfSameFit
+    return when {
+        rest != null && fittedFrom == fittedTo -> rest.copy(payload = fittedTo)
+        fittedFrom === from && fittedTo === to -> this
+        else -> copy(from = fittedFrom, to = fittedTo)
+    }
+}
+
 /**
- * [renderState], with the payload of a text at rest scaled down to fit [autofitHeight] when it is a
- * text area that shrinks to fit. Other states, and texts without [autofitHeight], pass through
- * unchanged: a text that is building in or morphing keeps its authored size.
+ * [renderState], with the text of a text area that shrinks to fit scaled down to fit its frame.
+ *
+ * A text at rest, and a text that builds in, out or for emphasis, fits [autofitHeight], so the text
+ * has the same size and line breaks when the build ends. The pieces of a build keep their timing:
+ * the planner and the renderer both find them in the characters of the text, not in its line breaks.
+ * A morph fits each side to that side's own frame ([DocumentTextRenderState.Morph.fromFit]). These
+ * frames do not move, so the fitter answers from its cache on every frame after the first.
+ * Texts that do not shrink pass through unchanged.
  *
  * When [autofitHeightProvider] is set, it replaces [autofitHeight], and [maxWidthPxProvider]
  * replaces [maxWidthPx]. Both are read each time the state is read, so a change build that
@@ -213,12 +236,17 @@ internal fun rememberAutofitRenderState(
     return remember(renderState, fitter, maxWidthPx, autofitHeight, maxWidthPxProvider, autofitHeightProvider) {
         {
             val state = renderState()
-            val height = if (autofitHeightProvider != null) autofitHeightProvider() else autofitHeight
-            val width = maxWidthPxProvider?.invoke() ?: maxWidthPx
-            if (state is DocumentTextRenderState.Rest && state.payload.shrinksToFit && height != null && width != Int.MAX_VALUE) {
-                state.copy(payload = fitter.fit(state.payload, width.toDouble(), height))
-            } else {
-                state
+            fun liveWidthPx() = maxWidthPxProvider?.invoke() ?: maxWidthPx
+            fun fitLive(payload: TextPayload): TextPayload {
+                if (!payload.shrinksToFit) return payload
+                val height = if (autofitHeightProvider != null) autofitHeightProvider() else autofitHeight
+                return fitter.fitIn(payload, height?.let { TextFitFrame(widthPx = null, height = it) }, liveWidthPx())
+            }
+            when (state) {
+                is DocumentTextRenderState.Rest -> fitLive(state.payload).let { if (it === state.payload) state else state.copy(payload = it) }
+                is DocumentTextRenderState.Build -> fitLive(state.payload).let { if (it === state.payload) state else state.copy(payload = it) }
+                is DocumentTextRenderState.Morph ->
+                    if (state.fromFit == null && state.toFit == null) state else state.fitted(fitter, liveWidthPx())
             }
         }
     }
