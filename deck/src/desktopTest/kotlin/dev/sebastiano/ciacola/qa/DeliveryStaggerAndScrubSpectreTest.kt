@@ -157,7 +157,7 @@ class DeliveryStaggerAndScrubSpectreTest {
             // Part 2: Distance is a typed field with its unit.
             val distanceInput = scrollIntoView("ciacola-scrub-input-effect-arg-distance", offScreenIsAbove = true)
             shot("distance-field")
-            assertEquals("48", distanceInput.editableText ?: distanceInput.text)
+            assertEquals("96", distanceInput.editableText ?: distanceInput.text)
 
             // Part 3: a drag inside the field selects text and leaves the value alone.
             val inside: Rectangle = checkNotNull(scrollIntoView("ciacola-scrub-input-effect-arg-distance", offScreenIsAbove = true).boundsOnScreen)
@@ -193,7 +193,7 @@ class DeliveryStaggerAndScrubSpectreTest {
             val scrubbed = distance()
             println("DELIVERY_STAGGER distance=$scrubbed")
             assertNotEquals(null, scrubbed, "dragging the Distance label scrubs it")
-            assertTrue(checkNotNull(scrubbed) > 48.0, "a net drag to the right raises Distance, was $scrubbed")
+            assertTrue(checkNotNull(scrubbed) > 96.0, "a net drag to the right raises Distance, was $scrubbed")
             assertEquals(undoBefore + 2, store.undoHistoryLabels().size, "each label drag is one undo step")
             shot("distance-after-label-scrub")
         }

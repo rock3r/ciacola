@@ -72,7 +72,7 @@ class EffectArgumentFieldsTest {
     fun `Distance is a typed field with its unit, and typing sets the argument in one undo step`() = runComposeUiTest {
         val controller = show()
         val input = distanceInput()
-        input.assertIsDisplayed().assertTextEquals("48")
+        input.assertIsDisplayed().assertTextEquals("96")
         val inArgs = hasAnyAncestor(hasTestTag("ciacola-track-effect-args"))
         onNode(hasText("px") and inArgs, useUnmergedTree = true).assertIsDisplayed()
         onNodeWithTag("ciacola-effect-arg-distance-slider", useUnmergedTree = true).assertDoesNotExist()
@@ -123,7 +123,7 @@ class EffectArgumentFieldsTest {
         input.performClick()
         input.performTextReplacement("12345678")
         // Eight digits are more than Distance (0..1920 px) ever needs, so the edit does not go in.
-        input.assertTextEquals("48")
+        input.assertTextEquals("96")
         input.performKeyInput { pressKey(Key.Enter) }
         waitForIdle()
         assertTrue("distance" !in controller.args())
@@ -137,7 +137,7 @@ class EffectArgumentFieldsTest {
         input.performKeyInput { pressKey(Key.DirectionUp) }
         waitForIdle()
         // 0..1920 px steps by 20.
-        assertEquals(68.0, controller.args()["distance"]?.jsonPrimitive?.doubleOrNull)
+        assertEquals(116.0, controller.args()["distance"]?.jsonPrimitive?.doubleOrNull)
     }
 
     @Test
@@ -156,8 +156,8 @@ class EffectArgumentFieldsTest {
             release()
         }
         waitForIdle()
-        val distance = controller.args()["distance"]?.jsonPrimitive?.doubleOrNull ?: 48.0
-        assertTrue(distance > 48.0, "the drag raised the distance, was $distance")
+        val distance = controller.args()["distance"]?.jsonPrimitive?.doubleOrNull ?: 96.0
+        assertTrue(distance > 96.0, "the drag raised the distance, was $distance")
         assertEquals(undoDepth + 1, controller.store.undoHistoryLabels().size, "the whole drag is one undo step")
     }
 
@@ -231,7 +231,7 @@ class EffectArgumentFieldsTest {
         onNodeWithTag("ciacola-effect-arg-distance-modified-dot", useUnmergedTree = true).performClick()
         waitForIdle()
         assertTrue("distance" !in controller.args())
-        distanceInput().assertTextEquals("48")
+        distanceInput().assertTextEquals("96")
     }
 
     private fun assertNotNullDecl(id: String) =

@@ -61,7 +61,7 @@ object LayerEffects {
     ): LayerState {
         val p = progress.coerceIn(0f, 1f)
         val direction = args.direction8("direction", EffectDirection8.BottomToTop)
-        val distancePx = args.float("distance", 48f * context.density).coerceAtLeast(0f)
+        val distancePx = args.float("distance", 96f).coerceAtLeast(0f)
 
         if (context.reducedMotion) {
             return evaluateDissolve(kind, p, curve)
@@ -413,7 +413,7 @@ object LayerEffects {
         val p = progress.coerceIn(0f, 1f)
         if (context.reducedMotion) return evaluateDissolve(kind, p, curve)
 
-        val maxBlurPx = args.float("radius", 32f * context.density).coerceAtLeast(0f)
+        val maxBlurPx = args.float("radius", 64f).coerceAtLeast(0f)
         val effectiveCurve = curve ?: CurveV2.EaseOut
         val e = effectiveCurve.sample(p).coerceIn(0f, 1f)
 
