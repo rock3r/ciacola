@@ -8,6 +8,7 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -15,9 +16,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.ConnectorPayload
@@ -36,6 +39,7 @@ import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.StrokeSpec
 import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.effects.connectorHeadsOf
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.Test
@@ -82,10 +86,10 @@ class ConnectorSectionTest {
 
     private fun DeckDocumentStore.connector(id: String) = document.slides.single().nodes.first { it.id == id }.connector!!
 
-    private fun ComposeUiTest.show(c: DocumentElementInspectorController) {
+    private fun ComposeUiTest.show(c: DocumentElementInspectorController, height: Dp = 2400.dp) {
         setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
-                Box(Modifier.size(380.dp, 2400.dp)) { DocumentElementInspectorUi(controller = c, onCopyText = { true }) }
+                Box(Modifier.size(380.dp, height)) { DocumentElementInspectorUi(controller = c, onCopyText = { true }) }
             }
         }
         waitForIdle()
@@ -130,6 +134,76 @@ class ConnectorSectionTest {
         assertEquals("top", store.connector("link").fromAnchor)
         pick("ciacola-doc-connector-style", "Orthogonal")
         assertEquals("orthogonal", store.connector("link").style)
+    }
+
+    /** Selects both connectors and the text, after [differ] made the second connector different. */
+    private fun ComposeUiTest.showBoth(differ: DocumentElementInspectorController.() -> Unit = {}): DeckDocumentStore {
+        val (store, c) = setup()
+        c.differ()
+        c.selectNodes(setOf("link", "link2", "label"), primaryId = "link")
+        show(c, height = 700.dp) // Within the test window, so every row can be scrolled into reach.
+        return store
+    }
+
+    /** [tag] shows `Mixed`, and picking [item] gives both connectors [picked] in one undo step. */
+    private fun <T> ComposeUiTest.assertMixedThenPick(store: DeckDocumentStore, tag: String, item: String, picked: T, read: (ConnectorPayload) -> T) {
+        fun shown() = listOf("link", "link2").map { read(store.connector(it)) }
+        val before = shown()
+        val label = store.document.slides.single().nodes.first { it.id == "label" }
+        assertPickerShows(tag, "Mixed")
+        onNodeWithTag(tag, useUnmergedTree = true).performScrollTo()
+        pick(tag, item)
+        assertEquals(listOf(picked, picked), shown())
+        assertEquals(label, store.document.slides.single().nodes.first { it.id == "label" }, "the text is no connector")
+        runOnIdle { store.undo() }
+        assertEquals(before, shown(), "one undo step")
+    }
+
+    @Test
+    fun differentFromSidesShowMixedAndAPickReachesBoth() = runComposeUiTest {
+        assertMixedThenPick(showBoth(), "ciacola-doc-connector-from-anchor", "Bottom", "bottom") { it.fromAnchor }
+    }
+
+    @Test
+    fun differentToSidesShowMixedAndAPickReachesBoth() = runComposeUiTest {
+        assertMixedThenPick(showBoth(), "ciacola-doc-connector-to-anchor", "Bottom", "bottom") { it.toAnchor }
+    }
+
+    @Test
+    fun differentStylesShowMixedAndAPickReachesBoth() = runComposeUiTest {
+        val store = showBoth { setConnectorField(listOf("style"), JsonPrimitive("line"), "Edit connector style", nodeId = "link2") }
+        assertMixedThenPick(store, "ciacola-doc-connector-style", "Orthogonal", "orthogonal") { it.style }
+    }
+
+    @Test
+    fun differentStartHeadsShowMixedAndAPickReachesBoth() = runComposeUiTest {
+        val store = showBoth { setConnectorHead(start = true, HeadStyle.Filled, nodeEditTarget(listOf("link2"))) }
+        assertMixedThenPick(store, "ciacola-doc-connector-head-start", "Open", HeadStyle.Open) { connectorHeadsOf(it).start }
+    }
+
+    @Test
+    fun differentEndHeadsShowMixedAndAPickReachesBoth() = runComposeUiTest {
+        val store = showBoth { setConnectorHead(start = false, HeadStyle.None, nodeEditTarget(listOf("link2"))) }
+        assertMixedThenPick(store, "ciacola-doc-connector-head-end", "Open", HeadStyle.Open) { connectorHeadsOf(it).end }
+    }
+
+    @Test
+    fun differentStrokesShowMixedAndAPickReachesBoth() = runComposeUiTest {
+        val store = showBoth()
+        onNodeWithTag("ciacola-doc-connector-stroke-value-name", useUnmergedTree = true).assertTextEquals("Mixed")
+        press(onNodeWithTag("ciacola-doc-connector-stroke-token-dropdown", useUnmergedTree = true))
+        press(onNodeWithTag("ciacola-doc-connector-stroke-token-foreground", useUnmergedTree = true))
+        assertEquals(listOf("foreground", "foreground"), listOf("link", "link2").map { store.connector(it).stroke?.color })
+        runOnIdle { store.undo() }
+        assertEquals(listOf("accent", null), listOf("link", "link2").map { store.connector(it).stroke?.color }, "one undo step")
+    }
+
+    @Test
+    fun theWidthShowsWhenOnlyALaterConnectorHasAStroke() = runComposeUiTest {
+        val (_, c) = setup()
+        c.selectNodes(setOf("link", "link2"), primaryId = "link2")
+        show(c)
+        onNodeWithTag("ciacola-scrub-input-ciacola-doc-connector-width", useUnmergedTree = true).assertTextEquals("4")
     }
 
     @Test

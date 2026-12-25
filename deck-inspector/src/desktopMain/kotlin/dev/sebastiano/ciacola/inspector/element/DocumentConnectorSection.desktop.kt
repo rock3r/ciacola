@@ -98,12 +98,17 @@ private fun flatten(nodes: List<NodeSpec>): List<NodeSpec> = nodes.flatMap { lis
 /**
  * The **Connector** section (#154): the two elements it joins and the anchor on each, its style,
  * stroke, heads and gap. The ends belong to one connector, so they lock with several selected; the
- * rest applies to every selected connector. Studio draws the route from the style, so a banner says
- * the bends cannot be placed by hand.
+ * rest applies to every selected connector, and shows a value they do not share as mixed. Studio
+ * draws the route from the style, so a banner says the bends cannot be placed by hand.
  */
 @Composable
-internal fun DocumentConnectorSection(controller: DocumentElementInspectorController, node: NodeSpec) {
+internal fun DocumentConnectorSection(controller: DocumentElementInspectorController, node: NodeSpec, targets: List<EditTarget>) {
     val connector = node.connector ?: return
+    val connectors = targets.filter { it.resolved.connector != null }
+
+    /** What a picker shows: the value the selected connectors share, or `null` when they differ. */
+    fun shared(read: (ConnectorPayload) -> PickerValue): PickerValue? =
+        connectors.mapNotNull { it.resolved.connector?.let(read) }.distinctBy { it.label }.singleOrNull()
     val single = controller.selectedNodeIds.size <= 1
     val ends = flatten(controller.activeSlide()?.nodes.orEmpty()).filter { it.kind != NodeKind.Connector && it.id != node.id }
     InspectorSection(title = "Connector", testTag = "ciacola-doc-inspector-connector-section") {
@@ -150,7 +155,7 @@ internal fun DocumentConnectorSection(controller: DocumentElementInspectorContro
             ConnectorPicker(
                 label = if (from) "From side" else "To side",
                 tag = "ciacola-doc-connector-$end-anchor",
-                current = anchor(connector),
+                current = shared(::anchor),
                 options = ConnectorAnchors,
                 onPick = { value ->
                     val at = controller.choiceTarget(anchorValue(value).label) { node -> node.connector?.let { anchor(it).label } }
@@ -161,20 +166,20 @@ internal fun DocumentConnectorSection(controller: DocumentElementInspectorContro
         ConnectorPicker(
             label = "Style",
             tag = "ciacola-doc-connector-style",
-            current = styleValue(connector.style),
+            current = shared { styleValue(it.style) },
             options = ConnectorStyles,
             onPick = { value ->
                 val at = controller.choiceTarget(styleValue(value).label) { node -> node.connector?.let { styleValue(it.style).label } }
                 controller.setConnectorField(listOf("style"), value?.let(::JsonPrimitive) ?: JsonNull, "Edit connector style", at = at)
             },
         )
-        ConnectorStroke(controller, connector)
+        ConnectorStroke(controller, connectors)
         for (start in listOf(true, false)) {
             fun head(connector: ConnectorPayload) = connectorHeadsOf(connector).let { if (start) it.start else it.end }
             ConnectorPicker(
                 label = if (start) "Start" else "End",
                 tag = "ciacola-doc-connector-head-${if (start) "start" else "end"}",
-                current = PickerValue(head(connector).name),
+                current = shared { PickerValue(head(it).name) },
                 options = HeadStyle.entries.map { it to it.name },
                 onPick = { value ->
                     val at = controller.choiceTarget(value) { node -> node.connector?.let(::head) }
@@ -196,7 +201,7 @@ internal fun DocumentConnectorSection(controller: DocumentElementInspectorContro
                 write = { v -> buildJsonObject { put("connector", buildJsonObject { put("gap", roundToLength(v.coerceAtLeast(0.0))) }) } },
             )
         }
-        GridPropertyField(controller, gap, controller.editTargets().filter { it.resolved.connector != null })
+        GridPropertyField(controller, gap, connectors)
         InlineInformationBanner(
             text = "Studio draws the route from the style; its bends can't be placed by hand.",
             modifier = Modifier.fillMaxWidth().testTag("ciacola-doc-connector-route-notice"),
@@ -206,23 +211,24 @@ internal fun DocumentConnectorSection(controller: DocumentElementInspectorContro
 
 /**
  * A labelled picker whose [options] pair the stored value (`null` to leave it out) with its label.
- * The picker keeps one line; a [PickerValue.note] goes in a caption under the row.
+ * The picker keeps one line; a [PickerValue.note] goes in a caption under the row. Without a
+ * [current] value the selected connectors differ, and the picker reads `Mixed`.
  */
 @Composable
-private fun <T> ConnectorPicker(label: String, tag: String, current: PickerValue, options: List<Pair<T, String>>, onPick: (T) -> Unit) {
+private fun <T> ConnectorPicker(label: String, tag: String, current: PickerValue?, options: List<Pair<T, String>>, onPick: (T) -> Unit) {
     InspectorLabeledRow(label) {
         InspectorMenuComboBox(
-            labelContent = { Text(current.label, style = inspectorBodyStyle(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            labelContent = { Text(current?.label ?: MIXED_VALUE_PLACEHOLDER, style = inspectorBodyStyle(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
             enabled = LocalInspectorEnabled.current,
             modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag(tag),
             content = {
                 for ((value, text) in options) {
-                    selectableItem(selected = text == current.label, onClick = { onPick(value) }) { Text(text, style = inspectorBodyStyle()) }
+                    selectableItem(selected = text == current?.label, onClick = { onPick(value) }) { Text(text, style = inspectorBodyStyle()) }
                 }
             },
         )
     }
-    current.note?.let { note ->
+    current?.note?.let { note ->
         Text(
             note,
             style = inspectorCaptionStyle(),
@@ -299,13 +305,14 @@ private fun withConnectorHead(node: NodeSpec, start: Boolean, style: HeadStyle, 
         JsonMergePatch.nestedPatch(listOf("connector", "heads"), heads)
     }
 
-/** The line's colour, and its width once it has a stroke (a stroke needs a colour). */
+/** The lines' colour, and the width of those that have a stroke (a stroke needs a colour). */
 @Composable
-private fun ConnectorStroke(controller: DocumentElementInspectorController, connector: ConnectorPayload) {
-    val stroke = connector.stroke
+private fun ConnectorStroke(controller: DocumentElementInspectorController, connectors: List<EditTarget>) {
+    val colors = connectors.map { it.resolved.connector?.stroke?.color }.distinct()
     InspectorColorRow(
         label = "Stroke",
-        currentValue = stroke?.color,
+        currentValue = colors.singleOrNull(),
+        mixed = colors.size > 1,
         controller = controller,
         tagPrefix = "doc-connector-stroke",
         modified = false,
@@ -336,5 +343,6 @@ private fun ConnectorStroke(controller: DocumentElementInspectorController, conn
             reset = { c, label -> c.resetStrokeWidths(label, "connector") { it.connector?.stroke } },
         )
     }
-    if (stroke != null) GridPropertyField(controller, width, controller.editTargets().filter { it.resolved.connector?.stroke != null })
+    val stroked = connectors.filter { it.resolved.connector?.stroke != null }
+    if (stroked.isNotEmpty()) GridPropertyField(controller, width, stroked)
 }

@@ -179,7 +179,7 @@ private fun ElementInspectorContent(
                         DocumentShapeSection(controller = controller, node = node, targets = presentTargets)
                         DocumentCodeSection(controller = controller, node = node, targets = presentTargets)
                         DocumentImageSection(controller = controller, node = node, targets = presentTargets)
-                        DocumentConnectorSection(controller = controller, node = node)
+                        DocumentConnectorSection(controller = controller, node = node, targets = presentTargets)
                         DocumentFillStrokeSurfaceSection(controller = controller, node = node, targets = presentTargets)
                         if (node.text != null) {
                             DocumentTextSection(controller = controller, node = node, targets = presentTargets)
