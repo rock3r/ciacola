@@ -27,9 +27,7 @@ import kotlin.test.assertTrue
  */
 class VectorFrameSyntheticStyleTest {
 
-    private class Ink(val slant: Double, val sum: Long)
-
-    private class Endpoint(val name: String, val rest: Ink, val frame: Ink)
+    private class Endpoint(val name: String, val rest: TextInk, val frame: TextInk)
 
     @Test
     fun syntheticItalicKeepsItsSlantInVectorFrames() {
@@ -113,12 +111,12 @@ class VectorFrameSyntheticStyleTest {
             // Synthetic italic leans right from the baseline, so nothing crosses this edge leftwards.
             val left = (layout.getBoundingBox(PREFIX.length).left + PAD).toInt() - 1
 
-            fun render(block: DrawScope.() -> Unit): Ink {
+            fun render(block: DrawScope.() -> Unit): TextInk {
                 val rgba = MagicTextV2TestSupport.renderCanvasToRgba(w, h, density) {
                     drawContext.transform.translate(PAD.toFloat(), PAD.toFloat())
                     block()
                 }
-                return inkOf(rgba, w, h, left)
+                return TextInk.of(rgba, w, h, left)
             }
             return Endpoint(
                 name = name,
@@ -132,54 +130,10 @@ class VectorFrameSyntheticStyleTest {
         )
     }
 
-    /**
-     * The slant is how far the ink centre moves right per pixel up, from the bottom quarter of
-     * the ink rows to the top quarter. Upright "l" stems give about 0, a -1/4 skew about 0.25.
-     */
-    private fun inkOf(rgba: ByteArray, w: Int, h: Int, left: Int): Ink {
-        fun alpha(x: Int, y: Int) = rgba[(y * w + x) * 4 + 3].toInt() and 0xFF
-        var top = -1
-        var bottom = -1
-        var sum = 0L
-        for (y in 0 until h) {
-            var rowHasInk = false
-            for (x in left until w) {
-                val a = alpha(x, y)
-                sum += a
-                if (a >= ROW_INK) rowHasInk = true
-            }
-            if (rowHasInk) {
-                if (top < 0) top = y
-                bottom = y
-            }
-        }
-        check(top >= 0) { "No ink right of the prefix" }
-        val band = ((bottom - top + 1) / 4).coerceAtLeast(1)
-
-        fun centre(y0: Int, y1: Int): Pair<Double, Double> {
-            var sx = 0.0
-            var sy = 0.0
-            var total = 0.0
-            for (y in y0..y1) {
-                for (x in left until w) {
-                    val a = alpha(x, y).toDouble()
-                    sx += a * x
-                    sy += a * y
-                    total += a
-                }
-            }
-            return sx / total to sy / total
-        }
-        val (topX, topY) = centre(top, top + band - 1)
-        val (bottomX, bottomY) = centre(bottom - band + 1, bottom)
-        return Ink(slant = (topX - bottomX) / (bottomY - topY), sum = sum)
-    }
-
     private companion object {
         const val PREFIX = "Design "
         const val PAD = 32
         const val DURATION_MS = 800
-        const val ROW_INK = 32
 
         // Measured at density 2 over the same sweep: the synthetic italic at rest has a slant of
         // 0.248 to 0.250, and the vector frames stay within 0.006 of it on macOS and Linux.

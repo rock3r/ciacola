@@ -22,12 +22,13 @@ internal interface BoundedGlyphRuns : PieceGlyphRuns {
  * A scramble places every character of every animating piece each frame. Asking Skia for a
  * glyph's bounds and advance, and the paragraph for each character's cell, is a native call that
  * allocates; on a 300-word slide that is thousands of calls a frame. The answers depend only on
- * the face, size, rasterisation settings and glyph (or on the piece's layout), so they are cached.
+ * the face, size, rasterisation settings, synthetic style and glyph (or on the piece's layout), so
+ * they are cached.
  */
 internal object GlyphMetricsCache {
     private const val CAPACITY = 16_384
 
-    private data class Key(val faceId: Int, val sizeBits: Int, val raster: Int, val glyph: Short)
+    private data class Key(val faceId: Int, val sizeBits: Int, val settings: Int, val glyph: Short)
 
     private val lock = Any()
     private val metrics = object : LinkedHashMap<Key, FloatArray>(256, 0.75f, true) {
@@ -39,13 +40,23 @@ internal object GlyphMetricsCache {
 
     /**
      * [glyph]'s bounds (left, top, right, bottom) and advance in [typeface] at [sizePx], as a
-     * fresh [SkiaFont] configured with [raster] reports them. Do not modify the array.
+     * fresh [SkiaFont] configured with [raster] and [synthetic] reports them. Do not modify the array.
+     *
+     * Ask with [synthetic] for where the ink lands. Ask without it for advances and proportions: the
+     * synthetic style must not move or resize a glyph.
      */
-    fun metrics(typeface: SkiaTypeface, sizePx: Float, raster: AxisPiecePainter.Rasterization, glyph: Short): FloatArray {
-        val key = Key(typeface.uniqueId, sizePx.toRawBits(), rasterBits(raster), glyph)
+    fun metrics(
+        typeface: SkiaTypeface,
+        sizePx: Float,
+        raster: AxisPiecePainter.Rasterization,
+        glyph: Short,
+        synthetic: SyntheticStyle = SyntheticStyle.None,
+    ): FloatArray {
+        val key = Key(typeface.uniqueId, sizePx.toRawBits(), rasterBits(raster) or syntheticBits(synthetic), glyph)
         synchronized(lock) { metrics[key]?.let { return it } }
         val value = SkiaFont(typeface, sizePx).use { font ->
             AxisPiecePainter.configure(font, raster)
+            synthetic.applyTo(font)
             val glyphs = shortArrayOf(glyph)
             val b = font.getBounds(glyphs)[0]
             floatArrayOf(b.left, b.top, b.right, b.bottom, font.getWidths(glyphs)[0])
@@ -63,7 +74,17 @@ internal object GlyphMetricsCache {
             (raster.hinting.ordinal shl 4) or
             ((if (raster.subpixel) 1 else 0) shl 8) or
             ((if (raster.forceAutoHinting) 1 else 0) shl 9)
+
+    // The slant has one fixed angle, so a bit is enough to tell it apart.
+    private fun syntheticBits(synthetic: SyntheticStyle): Int =
+        ((if (synthetic.skewX != 0f) 1 else 0) shl 10) or ((if (synthetic.embolden) 1 else 0) shl 11)
 }
+
+/**
+ * A face that a scrambling piece draws with, and the [synthetic] style its glyphs need. Each face has
+ * its own: a family swapped in can have a real italic where the piece's own family has none.
+ */
+internal class StyledFace(val typeface: SkiaTypeface, val synthetic: SyntheticStyle)
 
 /**
  * Where a scrambling piece draws each of its glyphs this frame: [faces] index, glyph, font size,
@@ -71,7 +92,7 @@ internal object GlyphMetricsCache {
  * so filling and stroking draw the same glyphs, and [inkBounds] is known before anything draws.
  */
 internal class ScrambleGlyphPlacement(
-    private val faces: List<SkiaTypeface>,
+    private val faces: List<StyledFace>,
     private val raster: AxisPiecePainter.Rasterization,
     private val count: Int,
     private val faceIndex: IntArray,
@@ -91,8 +112,9 @@ internal class ScrambleGlyphPlacement(
                 paint.isAntiAlias = true
                 for (i in 0 until count) {
                     val f = faceIndex[i]
-                    val font = fonts[f] ?: SkiaFont(faces[f], sizes[i]).also {
+                    val font = fonts[f] ?: SkiaFont(faces[f].typeface, sizes[i]).also {
                         AxisPiecePainter.configure(it, raster)
+                        faces[f].synthetic.applyTo(it)
                         fonts[f] = it
                     }
                     font.size = sizes[i]
@@ -110,7 +132,7 @@ internal class ScrambleGlyphPlacement(
     }
 
     /** Collects placements in order; [build] returns `null` when nothing was placed. */
-    class Builder(private val faces: List<SkiaTypeface>, private val raster: AxisPiecePainter.Rasterization, capacity: Int) {
+    class Builder(private val faces: List<StyledFace>, private val raster: AxisPiecePainter.Rasterization, capacity: Int) {
         private var count = 0
         private val faceIndex = IntArray(capacity)
         private val glyphs = ShortArray(capacity)
@@ -133,12 +155,18 @@ internal class ScrambleGlyphPlacement(
             ys[count] = y
             colors[count] = argb
             count++
-            val m = GlyphMetricsCache.metrics(faces[face], sizePx, raster, glyph)
-            // A squeeze scales the outline horizontally about the glyph's origin.
+            val synthetic = faces[face].synthetic
+            val m = GlyphMetricsCache.metrics(faces[face].typeface, sizePx, raster, glyph, synthetic)
+            // A squeeze scales the outline horizontally about the glyph's origin. Skia slants after it
+            // squeezes, and adds the bold at its full width, so neither of them gets narrower.
             if (m[2] > m[0] && m[3] > m[1]) {
-                left = minOf(left, x + m[0] * squeeze)
+                val unsqueezed = 1f - squeeze
+                val slantAtTop = synthetic.skewX * m[1]
+                val slantAtBottom = synthetic.skewX * m[3]
+                val bold = if (synthetic.embolden) sizePx * MAX_EMBOLDEN_EM else 0f
+                left = minOf(left, x + m[0] * squeeze + unsqueezed * (minOf(slantAtTop, slantAtBottom) - bold))
                 top = minOf(top, y + m[1])
-                right = maxOf(right, x + m[2] * squeeze)
+                right = maxOf(right, x + m[2] * squeeze + unsqueezed * (maxOf(slantAtTop, slantAtBottom) + bold))
                 bottom = maxOf(bottom, y + m[3])
             }
         }
@@ -153,6 +181,11 @@ internal class ScrambleGlyphPlacement(
                 SkiaRect.makeLTRB(0f, 0f, 0f, 0f)
             }
             return ScrambleGlyphPlacement(faces, raster, count, faceIndex, glyphs, sizes, squeezes, xs, ys, colors, bounds)
+        }
+
+        private companion object {
+            /** The most that Skia's synthetic bold widens a glyph, as a share of the font size. */
+            const val MAX_EMBOLDEN_EM = 1f / 24f
         }
     }
 }

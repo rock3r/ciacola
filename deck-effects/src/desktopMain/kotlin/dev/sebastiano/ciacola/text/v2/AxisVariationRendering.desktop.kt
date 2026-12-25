@@ -257,6 +257,9 @@ internal object SingleFaceShaper {
  * (condensed when wider than it), so the line never reflows or overlaps while it decodes. Only plain single-style, left-to-right pieces qualify
  * (no shadow, brush, decoration or background); anything else keeps its normal paint and simply
  * does not animate its axes or scramble.
+ *
+ * A family without an italic or bold face gets the paragraph's [SyntheticStyle]. It is set only on
+ * the fonts that draw, after shaping and measuring, so it never moves a glyph.
  */
 internal object AxisPiecePainter {
 
@@ -291,10 +294,12 @@ internal object AxisPiecePainter {
         if (style.textDecoration != null && style.textDecoration != TextDecoration.None) return null
         if (style.baselineShift != null) return null
 
+        val weight = style.fontWeight ?: FontWeight.Normal
+        val fontStyle = style.fontStyle ?: FontStyle.Normal
         val rest = SkiaTypefaceCache.resolve(
             fontFamily = style.fontFamily,
-            weight = style.fontWeight ?: FontWeight.Normal,
-            style = style.fontStyle ?: FontStyle.Normal,
+            weight = weight,
+            style = fontStyle,
             fontResolver = fontResolver,
             fontFamilyResolver = layout.layoutInput.fontFamilyResolver,
         ) ?: return null
@@ -306,6 +311,7 @@ internal object AxisPiecePainter {
         // An offset that rounds to rest still draws here, with the rest face: switching to the
         // paragraph paint for a frame mid-animation shows as a twitch, however closely the two match.
         val varied = if (varies) AxisVariationCache.withOffsets(rest, offsets) ?: rest else rest
+        val synthetic = SyntheticStyle.of(rest, weight, fontStyle)
         val raster = rasterization(baseStyle)
 
         val pxPerSp = density.density * density.fontScale
@@ -327,18 +333,20 @@ internal object AxisPiecePainter {
             if (!ScrambleGlyphs.shapesOneToOne(raw, varied, sizePx, style.fontFeatureSettings, options)) return null
             // Resolve through the same path as the node's own face, so declared system families
             // (which have no bundled typeface) fall through to the Compose font resolver.
-            val swapFace: (String) -> SkiaTypeface? = { family ->
+            val swapFace: (String) -> StyledFace? = { family ->
                 fontResolver?.resolveFamily(family)?.let { resolved ->
+                    // Clamped as for text set in that family, which gets no synthetic bold either.
+                    val swapWeight = resolved.clampWeight(weight, fontStyle)
                     SkiaTypefaceCache.resolve(
                         fontFamily = resolved.fontFamily,
-                        weight = style.fontWeight ?: FontWeight.Normal,
-                        style = style.fontStyle ?: FontStyle.Normal,
+                        weight = swapWeight,
+                        style = fontStyle,
                         fontResolver = fontResolver,
                         fontFamilyResolver = layout.layoutInput.fontFamilyResolver,
-                    )
+                    )?.let { StyledFace(it, SyntheticStyle.of(it, swapWeight, fontStyle)) }
                 }
             }
-            return prepareScramble(piece, raw, scramble, varied, sizePx, raster, argb, baselineLocal, moved = varies, swapFace)
+            return prepareScramble(piece, raw, scramble, StyledFace(varied, synthetic), sizePx, raster, argb, baselineLocal, moved = varies, swapFace)
         }
 
         // Only plain pieces skip shaping. Explicit font features can reposition a lone glyph (for
@@ -369,6 +377,7 @@ internal object AxisPiecePainter {
                 SkiaFont(varied, sizePx).use { font ->
                     configure(font, raster)
                     val advance = font.getWidths(glyphs)[0]
+                    synthetic.applyTo(font)
                     val blob = TextBlob.makeFromPos(
                         glyphs,
                         arrayOf(Point((restAdvance - advance) / 2f, baselineLocal)),
@@ -388,6 +397,7 @@ internal object AxisPiecePainter {
             SkiaFont(varied, sizePx).use { font ->
                 configure(font, raster)
                 val line = SingleFaceShaper.shape(raw, font, options)
+                synthetic.applyTo(font)
                 val glyphs = line.glyphs
                 if (glyphs.isEmpty()) return@paint
                 val positions = line.positions
@@ -417,14 +427,15 @@ internal object AxisPiecePainter {
         piece: AdmittedPiece,
         raw: String,
         scramble: GlyphScramble,
-        typeface: SkiaTypeface,
+        ownFace: StyledFace,
         sizePx: Float,
         raster: Rasterization,
         argb: Int,
         baselineLocal: Float,
         moved: Boolean,
-        swapFace: (String) -> SkiaTypeface?,
+        swapFace: (String) -> StyledFace?,
     ): PieceGlyphRuns? {
+        val typeface = ownFace.typeface
         if (raw.any { it.isSurrogate() || it.isCombiningMark() }) return null
         val candidates = raw.indices.filter { !raw[it].isWhitespace() }
         val scrambled = scramble.scrambledCount(candidates.size)
@@ -444,13 +455,13 @@ internal object AxisPiecePainter {
             }
 
         // Face 0 is the piece's own; swapped families follow, each once.
-        val faces = ArrayList<SkiaTypeface>(1 + swapFaces.size)
-        faces += typeface
+        val faces = ArrayList<StyledFace>(1 + swapFaces.size)
+        faces += ownFace
         val swapIndex = IntArray(swapFaces.size) { k ->
             val face = swapFaces[k]
             when {
-                face == null || face === typeface -> 0
-                else -> faces.indexOfFirst { it === face }.takeIf { it >= 0 } ?: faces.size.also { faces += face }
+                face == null || face.typeface === typeface -> 0
+                else -> faces.indexOfFirst { it.typeface === face.typeface }.takeIf { it >= 0 } ?: faces.size.also { faces += face }
             }
         }
         val placed = ScrambleGlyphPlacement.Builder(faces, raster, raw.length)
@@ -463,7 +474,7 @@ internal object AxisPiecePainter {
             var glyph = if (isScrambled) {
                 substitutes.pickFitting(cell.width / sizePx) { scramble.substituteIndex(i, it) }
             } else {
-                faces[swapFace].getUTF32Glyph(c.code)
+                faces[swapFace].typeface.getUTF32Glyph(c.code)
             }
             var glyphFace = swapFace
             if (swapFace != 0 && glyph.toInt() == 0) {
@@ -481,7 +492,7 @@ internal object AxisPiecePainter {
                 // swapped glyph's ink height and ink bottom to the piece's own glyph for the same
                 // character.
                 val own = GlyphMetricsCache.metrics(typeface, sizePx, raster, typeface.getUTF32Glyph(c.code))
-                val swappedInk = GlyphMetricsCache.metrics(faces[glyphFace], sizePx, raster, glyph)
+                val swappedInk = GlyphMetricsCache.metrics(faces[glyphFace].typeface, sizePx, raster, glyph)
                 val ownHeight = own[3] - own[1]
                 val swappedHeight = swappedInk[3] - swappedInk[1]
                 if (ownHeight > 0f && swappedHeight > 0f) {
@@ -490,7 +501,7 @@ internal object AxisPiecePainter {
                     baselineY += own[3] - swappedInk[3] * scale
                 }
             }
-            val advance = GlyphMetricsCache.metrics(faces[glyphFace], glyphSize, raster, glyph)[4]
+            val advance = GlyphMetricsCache.metrics(faces[glyphFace].typeface, glyphSize, raster, glyph)[4]
             // A substitute wider than the cell it replaces (W, M, @ in place of an i, or a wider
             // family) is condensed to fit, so neighbours never overlap. Rounded down to a few
             // steps: each distinct scale is its own glyph cache entry, and a per-cell scale would
