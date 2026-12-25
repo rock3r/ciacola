@@ -1030,7 +1030,7 @@ object SegmentPlanner {
         else -> StaggerShaping.delayMs(stagger, ranks[nodeId] ?: 0, (ranks.values.maxOrNull() ?: 0) + 1)
     }
 
-    private fun isCodeWarpChange(setObj: JsonObject): Boolean {
+    internal fun isCodeWarpChange(setObj: JsonObject): Boolean {
         val codeObj = setObj["code"] as? JsonObject ?: return false
         return "value" in codeObj || "highlightLines" in codeObj
     }
