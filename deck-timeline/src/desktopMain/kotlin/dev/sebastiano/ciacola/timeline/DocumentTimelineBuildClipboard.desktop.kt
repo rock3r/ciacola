@@ -76,9 +76,8 @@ internal object DocumentTimelineBuildClipboard {
         if (copiedIndices.isEmpty()) return null
         val copiedStarts = starts.entries.mapNotNull { (beat, start) ->
             val build = node.builds[start.buildIndex]
-            // The planner ignores the delay of a build that starts after another one. The pasted build
-            // starts after nothing, so the delay would start to count.
-            if (!isEffect(build) || build.after != null) return@mapNotNull null
+            // A pasted build waits for nothing, so a start that the planner ignored would start to count.
+            if (!isEffect(build) || !start.counts) return@mapNotNull null
             CopiedStart(copiedIndices.indexOf(start.buildIndex), beat - build.beat) to start.delayMs
         }
         return CopiedBuilds(slideId, node.id, copiedIndices.map { node.builds[it] }, copiedStarts.toMap())
@@ -116,7 +115,7 @@ internal object DocumentTimelineBuildClipboard {
         // Remove the target's own effect builds the way deleting them does, so builds that waited
         // on them (`after: "box#in"`, here or on other nodes) are re-pointed instead of dangling.
         val original = target.builds
-        val ownStarts = ManualStarts.of(slide, target)
+        val ownStarts = ManualStarts.of(doc, slideId, target)
         var next = doc
         for (i in original.indices.reversed()) {
             if (isEffect(original[i])) next = DeckStructureEdits.deleteBuild(next, slideId, nodeId, i)
@@ -220,9 +219,8 @@ internal fun DocumentTimelineController.inspectedNode(): Pair<String, String>? {
 /** Copies the inspected node's builds; `false` when it has none. */
 internal fun DocumentTimelineController.copyBuildsOfInspectedNode(): Boolean {
     val (slideId, nodeId) = inspectedNode() ?: return false
-    val slide = store.document.slides.firstOrNull { it.id == slideId } ?: return false
-    val node = DocumentTimelineMutationSupport.findNodeIn(slide, nodeId) ?: return false
-    copiedBuilds = DocumentTimelineBuildClipboard.copy(slideId, node, ManualStarts.of(slide, node)) ?: return false
+    val node = DocumentTimelineMutationSupport.findNodeOnSlide(store.document, slideId, nodeId) ?: return false
+    copiedBuilds = DocumentTimelineBuildClipboard.copy(slideId, node, ManualStarts.of(store.document, slideId, node)) ?: return false
     return true
 }
 

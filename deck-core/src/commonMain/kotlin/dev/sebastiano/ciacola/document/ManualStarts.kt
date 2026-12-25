@@ -1,20 +1,29 @@
 package dev.sebastiano.ciacola.document
 
-/** A start that the author gave by hand, and the index of the build that it moves. */
-data class ManualStart(val buildIndex: Int, val delayMs: Int)
+/**
+ * A start that the author gave by hand, and the index of the build that it moves. The planner ignores it
+ * ([counts] is `false`) on a step where that build waits for another one.
+ */
+data class ManualStart(val buildIndex: Int, val delayMs: Int, val counts: Boolean)
 
 /**
  * The starts that the author gave an element by hand. A slide keeps them outside the element, one for
  * each build step (`beats[].stagger.manual`). Such a start moves the first build that plays on its step.
  */
 object ManualStarts {
-    /** The manual starts of [node] on [slide], by build step. One that moves no build is left out. */
-    fun of(slide: SlideSpec, node: NodeSpec): Map<Int, ManualStart> {
+    /** The manual starts of [node] on [slideId], by build step. One on a step without a build is left out. */
+    fun of(document: DeckDocument, slideId: String, node: NodeSpec): Map<Int, ManualStart> {
+        val slide = document.slides.firstOrNull { it.id == slideId } ?: return emptyMap()
         val result = HashMap<Int, ManualStart>()
         slide.beats.forEachIndexed { step, beat ->
             val delayMs = beat.stagger?.manual?.get(node.id)
             val buildIndex = if (delayMs != null) SegmentPlanner.firstPlannedBuildOn(node, step, slide.beats.lastIndex) else null
-            if (delayMs != null && buildIndex != null) result[step] = ManualStart(buildIndex, delayMs)
+            if (delayMs != null && buildIndex != null) {
+                // A build that waits for another element does so only on the steps where that one plays too.
+                val waits = SegmentPlanner.planSegment(document, slideId, step).tracks
+                    .any { it.nodeId == node.id && it.buildIndex == buildIndex && it.isSequenced }
+                result[step] = ManualStart(buildIndex, delayMs, counts = !waits)
+            }
         }
         return result
     }

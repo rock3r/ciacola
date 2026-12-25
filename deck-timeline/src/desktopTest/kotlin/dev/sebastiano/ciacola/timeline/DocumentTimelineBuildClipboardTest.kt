@@ -427,15 +427,16 @@ class DocumentTimelineBuildClipboardTest {
 
     @Test
     fun `a chart that builds in over several steps keeps the start of a later step`() {
-        val enter = Build.Enter(beat = 1, effect = "dissolve", by = DeliveryBy.Set, perBeat = true, durationMs = 300)
+        // It waits for `other` on step 1 only: `other` does nothing on step 2, so the start there counts.
+        val enter = Build.Enter(beat = 1, effect = "dissolve", by = DeliveryBy.Set, perBeat = true, after = "other", durationMs = 300)
         val bars = ChartPayload(type = ChartType.Bar, categories = listOf("A", "B", "C"), series = listOf(ChartSeries("x", listOf(1.0, 2.0, 3.0))))
-        val boxes = startsDoc(source = listOf(enter), steps = 5, starts = mapOf(2 to mapOf("source" to 350)))
+        val boxes = startsDoc(source = listOf(enter), steps = 5, starts = mapOf(1 to mapOf("source" to 800), 2 to mapOf("source" to 350)))
         val charts = boxes.copy(
             slides = boxes.slides.map { slide ->
                 slide.copy(nodes = slide.nodes.map { if (it.id == "source" || it.id == "target") it.copy(shape = null, chart = bars) else it })
             },
         )
-        assertEquals(350, charts.startOf("a", 2, "source"), "the chart still builds in on step 2")
+        assertEquals(listOf(300, 350), listOf(1, 2).map { charts.startOf("a", it, "source") })
         val pasted = pasteOnto(charts, "a", "target").document
         assertEquals(listOf(null, null, 350, null, null), pasted.handSetStarts("a").map { it["target"] })
     }

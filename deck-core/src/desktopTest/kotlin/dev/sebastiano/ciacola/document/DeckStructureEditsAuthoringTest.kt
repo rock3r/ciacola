@@ -790,5 +790,20 @@ class DeckStructureEditsAuthoringTest {
         assertEquals(0, doc.copyAndPaste("s1", "box").startOf("s1", 1, "box-copy"))
         // On the same slide it still starts after the same element.
         assertEquals(300, doc.copyAndPaste("s0", "box").startOf("s0", 1, "box-copy"))
+
+        // A chart that builds in over several steps waits for the other element on the first one only.
+        val bars = ChartPayload(type = ChartType.Bar, categories = listOf("A", "B"), series = listOf(ChartSeries("x", listOf(1.0, 2.0))))
+        val chart = NodeSpec(
+            id = "chart",
+            frame = FrameSpec(0.0, 0.0, 400.0, 400.0),
+            chart = bars,
+            builds = listOf(Build.Enter(beat = 1, effect = "dissolve", by = DeliveryBy.Set, perBeat = true, after = "first", durationMs = 300)),
+        )
+        val overSteps = twoSlides(listOf(shapeNode("first", listOf(enterOn(1))), chart), beats = 3, targetBeats = 3)
+            .withStarts(1, "chart" to 800)
+            .withStarts(2, "chart" to 350)
+        assertEquals(listOf(300, 350), listOf(1, 2).map { overSteps.startOf("s0", it, "chart") })
+        val pastedChart = overSteps.copyAndPaste("s1", "chart")
+        assertEquals(listOf(0, 350), listOf(1, 2).map { pastedChart.startOf("s1", it, "chart-copy") })
     }
 }
