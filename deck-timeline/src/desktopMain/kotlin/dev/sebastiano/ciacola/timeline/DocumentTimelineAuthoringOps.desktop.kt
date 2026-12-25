@@ -380,24 +380,11 @@ internal fun DocumentTimelineController.moveBuildImpl(
     nodeId: String,
     fromIndex: Int,
     toIndex: Int,
-    targetBeat: Int?,
 ): Boolean {
-    var resolvedIndex = toIndex
     val ok = applyDocumentMutation("Reorder animation", useActiveGesture = false) { doc ->
-        val (updated, idx) = DeckStructureEdits.moveBuildWithIndex(
-            document = doc,
-            slideId = slideId,
-            nodeId = nodeId,
-            fromIndex = fromIndex,
-            toIndex = toIndex,
-            targetBeat = targetBeat,
-        )
-        resolvedIndex = idx
-        updated
+        DeckStructureEdits.moveBuild(doc, slideId, nodeId, fromIndex, toIndex)
     }
-    if (ok) {
-        selectSlideBuildTrackImpl(slideId, nodeId, resolvedIndex, seekToBeatIfNeeded = targetBeat)
-    }
+    if (ok) selectSlideBuildTrackImpl(slideId, nodeId, toIndex)
     return ok
 }
 

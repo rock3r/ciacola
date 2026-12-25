@@ -247,10 +247,8 @@ object DeckStructureEdits {
     }
 
     /**
-     * Moves build [fromIndex] to [toIndex] on node [nodeId] in slide [slideId], optionally updating
-     * its `beat` to [targetBeat]. Reordering without [targetBeat] stays within the same beat; moves
-     * across beats keep `node.builds` ordered by `beat` and clear invalid `after` references. A build of
-     * the node that would wait for itself in the new order loses its `after`.
+     * Moves build [fromIndex] to [toIndex] on node [nodeId] in slide [slideId]. Both are on the same beat.
+     * A build of the node that would wait for itself in the new order loses its `after`.
      * Each build keeps the place where it ends, so its motion path follows ([MotionPathEnds]).
      */
     fun moveBuild(
@@ -259,20 +257,8 @@ object DeckStructureEdits {
         nodeId: String,
         fromIndex: Int,
         toIndex: Int,
-        targetBeat: Int? = null,
-    ): DeckDocument = moveBuildWithIndex(document, slideId, nodeId, fromIndex, toIndex, targetBeat).first
-
-    /** Variant of [moveBuild] returning `(updatedDocument, finalBuildIndex)`. */
-    fun moveBuildWithIndex(
-        document: DeckDocument,
-        slideId: String,
-        nodeId: String,
-        fromIndex: Int,
-        toIndex: Int,
-        targetBeat: Int? = null,
-    ): Pair<DeckDocument, Int> {
-        var finalIndex = toIndex
-        val updated = updateSlide(document, slideId) { slide ->
+    ): DeckDocument =
+        updateSlide(document, slideId) { slide ->
             val targetNode = findNode(slide.nodes, nodeId)
                 ?: error("Node '$nodeId' not found on slide '$slideId'.")
             require(fromIndex in targetNode.builds.indices) {
@@ -281,38 +267,14 @@ object DeckStructureEdits {
             require(toIndex in targetNode.builds.indices) {
                 "Target build index $toIndex out of bounds for node '$nodeId'."
             }
-            if (targetBeat != null) {
-                require(targetBeat in slide.beats.indices) {
-                    "Target beat $targetBeat out of bounds for slide '$slideId'."
-                }
+            require(targetNode.builds[toIndex].beat == targetNode.builds[fromIndex].beat) {
+                "Cannot move build across beats ($fromIndex -> $toIndex)."
             }
-            val orig = targetNode.builds[fromIndex]
-            val nextBeat = targetBeat ?: orig.beat
-            val beatChanged = nextBeat != orig.beat
-            if (!beatChanged) {
-                require(targetNode.builds[toIndex].beat == orig.beat) {
-                    "Cannot move build across beats ($fromIndex -> $toIndex) without specifying targetBeat."
-                }
-            }
-            if (fromIndex == toIndex && !beatChanged) {
-                finalIndex = fromIndex
-                return@updateSlide slide
-            }
+            if (fromIndex == toIndex) return@updateSlide slide
 
-            val moved = if (beatChanged) orig.withBeat(nextBeat).withAfter(null) else orig
-            val reordered = targetNode.builds.toMutableList()
-            reordered.removeAt(fromIndex)
-            val insertAt = if (!beatChanged) {
-                toIndex.coerceIn(0, reordered.size)
-            } else {
-                val minBeatIdx = reordered.indexOfFirst { it.beat >= nextBeat }.let { if (it < 0) reordered.size else it }
-                val maxBeatIdx = reordered.indexOfLast { it.beat <= nextBeat }.let { if (it < 0) 0 else it + 1 }
-                toIndex.coerceIn(minBeatIdx, maxBeatIdx)
-            }
-            reordered.add(insertAt, moved)
-            finalIndex = insertAt
             val originalIndices = targetNode.builds.indices.toMutableList()
-            originalIndices.add(insertAt, originalIndices.removeAt(fromIndex))
+            originalIndices.add(toIndex, originalIndices.removeAt(fromIndex))
+            val reordered = originalIndices.map { targetNode.builds[it] }
 
             // Clear any same-node `after` pointing to self or a later build on the same node/beat.
             val idToIndex = HashMap<String, Int>()
@@ -332,28 +294,17 @@ object DeckStructureEdits {
                 b
             }
 
-            val movedExactRef = orig.id?.let { "$nodeId#$it" }
             val newNodes = slide.nodes.map { root ->
                 rewriteNodeTree(root) { n ->
                     if (n.id == nodeId) {
                         MotionPathEnds.follow(n, n.copy(builds = sanitizedSelf)) { originalIndices[it] }
-                    } else if (beatChanged) {
-                        val cleanedOthers = n.builds.map { b ->
-                            val matchesOldBeat = b.beat == orig.beat &&
-                                ((movedExactRef != null && b.after == movedExactRef) || b.after == nodeId)
-                            if (matchesOldBeat) b.withAfter(null) else b
-                        }
-                        n.copy(builds = cleanedOthers)
                     } else {
                         n
                     }
                 }
             }
-            val movedSlide = slide.copy(nodes = newNodes)
-            if (beatChanged) movedSlide else BuildStartEdits.withoutNewLoops(slide, movedSlide, nodeId, originalIndices)
+            BuildStartEdits.withoutNewLoops(slide, slide.copy(nodes = newNodes), nodeId, originalIndices)
         }
-        return updated to finalIndex
-    }
 
     /**
      * Duplicates build [buildIndex] on node [nodeId] in slide [slideId] (clearing `id` and `after`,
