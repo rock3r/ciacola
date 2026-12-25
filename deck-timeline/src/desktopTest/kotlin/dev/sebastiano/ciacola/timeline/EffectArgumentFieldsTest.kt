@@ -8,9 +8,11 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
@@ -216,6 +218,45 @@ class EffectArgumentFieldsTest {
     fun `a zoom that already sets the scale at rest still shows it`() = runComposeUiTest {
         show(Build.Enter(beat = 1, effect = "zoom", durationMs = 300, args = mapOf("toScale" to JsonPrimitive(1.5))))
         assertScaleFields(start = "0.01", end = "1.5")
+    }
+
+    @Test
+    fun `an enter hides the arguments that only an emphasis plays`() = runComposeUiTest {
+        show(Build.Enter(beat = 1, effect = "focusPull", durationMs = 300))
+        onNodeWithTag("ciacola-scrub-input-effect-arg-radius", useUnmergedTree = true).assertExists()
+        for (name in listOf("restOpacity", "focusFrom", "focusTo", "focusWidth")) {
+            onNodeWithTag("ciacola-scrub-input-effect-arg-$name", useUnmergedTree = true).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun `an emphasis shows the arguments that only it plays`() = runComposeUiTest {
+        show(Build.Emphasis(beat = 1, effect = "focusPull", durationMs = 300))
+        onNodeWithTag("ciacola-scrub-input-effect-arg-focusWidth", useUnmergedTree = true).assertExists()
+    }
+
+    private fun ComposeUiTest.assertUnsetColor(name: String, color: String) {
+        onNodeWithTag("ciacola-track-tint-$name-swatch", useUnmergedTree = true).performScrollTo()
+            .assert(hasContentDescription(": $color", substring = true))
+    }
+
+    @Test
+    fun `an unset color shows the color that plays`() = runComposeUiTest {
+        show(Build.Emphasis(beat = 1, effect = "depthStack", durationMs = 300))
+        assertUnsetColor("nearColor", "accent")
+        assertUnsetColor("farColor", "#1A1426")
+    }
+
+    @Test
+    fun `the light color of a sheen can be set`() = runComposeUiTest {
+        val controller = show(Build.Emphasis(beat = 1, effect = "sheen", durationMs = 300))
+        assertUnsetColor("highlightColor", "#FFFFFF")
+        val field = onNodeWithTag("ciacola-track-tint-highlightColor-field", useUnmergedTree = true)
+        field.performClick()
+        field.performTextReplacement("#ff0000")
+        field.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals(JsonPrimitive("#FF0000"), controller.args()["highlightColor"])
     }
 
     @Test

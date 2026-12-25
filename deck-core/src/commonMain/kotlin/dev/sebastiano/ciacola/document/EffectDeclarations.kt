@@ -61,6 +61,8 @@ sealed interface ParamSpec<T> {
         override val name: String,
         override val label: String = name,
         override val defaultValue: Color,
+        /** The theme color that the effect uses when this is not set. `null` when it uses [defaultValue]. */
+        val themeToken: String? = null,
     ) : ParamSpec<Color> {
         override val group: String? get() = null
     }
@@ -339,6 +341,8 @@ data class BuildEffectDeclaration(
      */
     val defaultCurve: Curve? = null,
     val isEmphasis: Boolean = false,
+    /** Names of the [args] that only an emphasis build plays. An enter or exit build ignores them. */
+    val emphasisArgs: Set<String> = emptySet(),
     val pieceStartMs: ((index: Int, count: Int, stagger: Stagger?, args: Map<String, JsonElement>) -> Int)? = null,
 ) {
     /** [args] with the defaults that an exit build uses when [isExit] is set. */
