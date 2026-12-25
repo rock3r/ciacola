@@ -1078,8 +1078,7 @@ class DocumentTimelineController(
         nodeId: String,
         fromIndex: Int,
         toIndex: Int,
-        targetBeat: Int? = null,
-    ): Boolean = moveBuildImpl(slideId, nodeId, fromIndex, toIndex, targetBeat)
+    ): Boolean = moveBuildImpl(slideId, nodeId, fromIndex, toIndex)
 
     fun duplicateBuild(
         slideId: String,

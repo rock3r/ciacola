@@ -65,7 +65,7 @@ class DeckStructureEditsAuthoringTest {
     )
 
     @Test
-    fun addMoveAndDuplicateBuildWithUndoRedo() {
+    fun addAndDuplicateBuildWithUndoRedo() {
         val store = DeckDocumentStore(sampleDocument(), initialLoad = DeckLoadState.Loaded)
 
         // addBuild inserts in beat order (beat 1 goes between beat 0 and beat 2).
@@ -103,24 +103,12 @@ class DeckStructureEditsAuthoringTest {
         assertNull(buildsAfterDup[1].after)
         assertEquals("dissolve", (buildsAfterDup[1] as Build.Enter).effect)
 
-        // moveBuild reorders inside node.builds and updates beat cleanly (kept ordered by beat).
-        assertTrue(
-            store.edit("Move build") { doc ->
-                DeckStructureEdits.moveBuild(doc, "s0", "title", fromIndex = 1, toIndex = 2, targetBeat = 1)
-            },
-        )
-        val buildsAfterMove = store.document.slides[0].nodes.first { it.id == "title" }.builds
-        assertEquals(listOf(0, 1, 1, 2), buildsAfterMove.map { it.beat })
-
-        // Cross-beat move without targetBeat is rejected.
+        // A move to another beat is rejected.
         assertFailsWith<IllegalArgumentException> {
-            DeckStructureEdits.moveBuild(store.document, "s0", "title", fromIndex = 0, toIndex = 1, targetBeat = null)
+            DeckStructureEdits.moveBuild(store.document, "s0", "title", fromIndex = 1, toIndex = 2)
         }
 
         // Undo / Redo round-trip restores exact snapshots.
-        assertTrue(store.canUndo)
-        store.undo()
-        assertEquals(0, store.document.slides[0].nodes.first { it.id == "title" }.builds[1].beat)
         assertTrue(store.canUndo)
         store.undo()
         assertEquals(3, store.document.slides[0].nodes.first { it.id == "title" }.builds.size)
