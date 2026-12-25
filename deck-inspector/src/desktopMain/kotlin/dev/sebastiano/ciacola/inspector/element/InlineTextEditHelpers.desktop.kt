@@ -2,7 +2,6 @@ package dev.sebastiano.ciacola.inspector.element
 
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.text.TextRange
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckStructureEdits
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
@@ -30,7 +29,7 @@ internal fun rectOverlapArea(a: Rect, b: Rect): Float {
  * rather than transiently fusing `"i"` + `"item"` -> `"iitem"`.
  *
  * A deletion never joins an insertion next to it: as one replacement, the new text would take the
- * style of the deleted text on the stage, and another style once each step is saved on its own.
+ * style of the deleted text.
  */
 internal fun coalesceTextRangeEdits(edits: List<TextRangeEdit>): List<TextRangeEdit> {
     if (edits.isEmpty()) return emptyList()
@@ -272,44 +271,36 @@ fun DocumentElementInspectorController.saveInlineTextEdit() {
 }
 
 /**
- * Rolls back the stage preview and closes the editor, then writes each step between two states of
- * [history] as its own document edit. Each step replays only its own text edits and format edits
- * on the document the previous step left, so marks and manual fragment delays remap step by step.
+ * Rolls back the stage preview and closes the editor, then writes each state of [history] as its own
+ * document edit. Each one replays the whole session up to that state on the document from before the
+ * session, exactly as the stage preview did. So the saved deck is what the stage showed: marks,
+ * manual fragment delays, and a frame only as tall as the text of that state needs.
  */
 private fun DocumentElementInspectorController.commitInlineSteps(history: List<InPlaceTextSession.Snapshot>) {
     val id = inlineEditingNodeId ?: return
     val slideId = inlineStartSlideId
     val beat = inlineStartBeat
-    var previous = InPlaceTextSession.Snapshot(inlineOriginalText, TextRange.Zero, emptyList(), emptyList())
+    val original = inlineOriginalText
+    var edits = 0
+    var formats = 0
     cancelInlineTextEdit()
+    // Read before the document, so no change from outside can come between the two unseen. Such a change (a
+    // reload of the deck file) is kept: from then on, each step edits the deck as it is.
+    val externalChange = store.externalChangeRevision
+    val start = store.document
+    val noticesBefore = remapNotices
     for (state in history) {
-        val edits = state.edits.size
-        val formats = state.formats.size
-        if (edits < previous.edits.size || formats < previous.formats.size) continue // Not on this line of history.
-        if (edits == previous.edits.size && formats == previous.formats.size) continue
-        val steps = state.formats.subList(previous.formats.size, formats).map { it.copy(afterEdits = it.afterEdits - previous.edits.size) }
-        val typed = continuingEdits(previous, state.edits.subList(previous.edits.size, edits))
-        commitInlineEditsInternal(id, previous.text, state.text, slideId, beat, typed, formats = steps)
-        previous = state
+        if (state.edits.size < edits || state.formats.size < formats) continue // Not on this line of history.
+        if (state.edits.size == edits && state.formats.size == formats) continue
+        edits = state.edits.size
+        formats = state.formats.size
+        val notices = remapNotices
+        remapNotices = noticesBefore // This step reports the delays of the whole session so far.
+        val done = commitInlineEditsInternal(id, original, state.text, slideId, beat, state.edits, formats = state.formats) { current ->
+            if (store.externalChangeRevision == externalChange) start else current
+        }
+        if (!done) remapNotices = notices
     }
-}
-
-/**
- * The [edits] of the step after [before], ready to be saved on their own. The stage preview joins text
- * typed right after a replacement to that replacement ([coalesceTextRangeEdits]), so a mark over the
- * replaced words covers all of it. A step after a pause or a new line knows only its own edits, and
- * would leave its text outside the mark. So its first edit replaces the text it continues with the
- * same text plus its own, which keeps the mark as the stage showed it.
- */
-private fun continuingEdits(before: InPlaceTextSession.Snapshot, edits: List<TextRangeEdit>): List<TextRangeEdit> {
-    val next = edits.firstOrNull() ?: return edits
-    // The preview never joins edits across a format edit.
-    val sinceFormat = before.edits.drop(before.formats.lastOrNull()?.afterEdits ?: 0)
-    val last = coalesceTextRangeEdits(sinceFormat).lastOrNull() ?: return edits
-    val continues = last.removedLength > 0 && last.insertedText.isNotEmpty() &&
-        next.removedLength == 0 && next.start == last.start + last.insertedText.length
-    if (!continues) return edits
-    return listOf(TextRangeEdit(last.start, last.insertedText.length, last.insertedText + next.insertedText)) + edits.drop(1)
 }
 
 /**
