@@ -84,8 +84,8 @@ internal val BrowseGoogleFontsSheetSize = DpSize(560.dp, 640.dp)
  * flat list of families drawn in their own font. A row shows `In deck` when the deck already has
  * the family. The row under the pointer, or the one the arrow keys reach, shows `Pair…` (which opens
  * Pair Fonts with that family locked) and `Add` (which embeds it and, from a font picker, sets the
- * picker to it, in one undo step). `Enter` adds the active row. The first `Esc` clears the search;
- * the next closes the sheet.
+ * picker to it, in one undo step). `Enter` adds the active row, once the list shows the matches of
+ * the typed text. The first `Esc` clears the search; the next closes the sheet.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -99,6 +99,8 @@ internal fun BrowseGoogleFontsSheet(sheets: StudioFontSheets, request: FontSheet
     val filter = BrowseFontsFilter(query, category, variableOnly, multiAxis)
     val declared = DeckFontFamilyChoices.declaredFamilies(sheets.store.document.fonts)
     var rows by remember { mutableStateOf<List<BrowseFontsRow>?>(null) }
+    // The search that [rows] answers: until a new one is done, the list still shows the rows of the one before.
+    var rowsFilter by remember { mutableStateOf<BrowseFontsFilter?>(null) }
     var downloaded by remember { mutableStateOf(emptySet<String>()) }
     var work by remember { mutableStateOf<FontSheetWork>(FontSheetWork.Idle) }
     // The row that Try again adds: the active row can change while the message shows.
@@ -119,6 +121,7 @@ internal fun BrowseGoogleFontsSheet(sheets: StudioFontSheets, request: FontSheet
         // The first search loads the catalog, so it runs off the UI thread.
         val found = withContext(Dispatchers.Default) { BrowseFonts.search(sheets.pairing.catalog, filter, declared) }
         rows = found
+        rowsFilter = filter
         active = 0
         listState.scrollToItem(0)
         downloaded = withContext(Dispatchers.IO) {
@@ -159,7 +162,12 @@ internal fun BrowseGoogleFontsSheet(sheets: StudioFontSheets, request: FontSheet
             event.key == Key.DirectionDown -> { active = (active + 1).coerceAtMost(list.lastIndex.coerceAtLeast(0)); scope.launch { listState.animateScrollToItem((active - 2).coerceAtLeast(0)) }; true }
             event.key == Key.DirectionUp -> { active = (active - 1).coerceAtLeast(0); scope.launch { listState.animateScrollToItem((active - 2).coerceAtLeast(0)) }; true }
             event.key == Key.Escape && query.isNotEmpty() -> { searchState.textFieldState.clearText(); escapeLatch.latch(); true }
-            event.key.isEnterKey() -> { list.getOrNull(active)?.let(::add); true }
+            event.key.isEnterKey() -> {
+                // The typed text can be newer than this composition, so it is read from the field.
+                val typed = filter.copy(text = searchState.textFieldState.text.toString())
+                if (rowsFilter == typed) rows?.getOrNull(active)?.let(::add)
+                true
+            }
             else -> false
         }
     }

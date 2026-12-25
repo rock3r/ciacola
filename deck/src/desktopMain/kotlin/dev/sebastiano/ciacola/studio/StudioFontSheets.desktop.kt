@@ -86,6 +86,17 @@ class StudioFontSheets internal constructor(private val workspace: StudioWorkspa
         if (!workspace.themeSheetOpen) workspace.restoreStageFocusSettled()
     }
 
+    /**
+     * Closes the open sheet when another deck opens: the sheet belongs to the picker it came from. A
+     * download stops and changes neither deck. This runs during composition, so it only asks for the
+     * stage focus, which moves in the next frames.
+     */
+    internal fun closeForNewDeck() {
+        if (request == null) return
+        request = null
+        if (!workspace.themeSheetOpen) workspace.stageFocusRequests++
+    }
+
     /** The name of the theme the sheets edit: the one the Deck Theme dialog shows. */
     internal val themeName: String
         get() = workspace.themeController.activeThemeName
