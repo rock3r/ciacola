@@ -249,7 +249,8 @@ object DeckStructureEdits {
     /**
      * Moves build [fromIndex] to [toIndex] on node [nodeId] in slide [slideId], optionally updating
      * its `beat` to [targetBeat]. Reordering without [targetBeat] stays within the same beat; moves
-     * across beats keep `node.builds` ordered by `beat` and clear invalid `after` references.
+     * across beats keep `node.builds` ordered by `beat` and clear invalid `after` references. A build of
+     * the node that would wait for itself in the new order loses its `after`.
      * Each build keeps the place where it ends, so its motion path follows ([MotionPathEnds]).
      */
     fun moveBuild(
@@ -348,7 +349,8 @@ object DeckStructureEdits {
                     }
                 }
             }
-            slide.copy(nodes = newNodes)
+            val movedSlide = slide.copy(nodes = newNodes)
+            if (beatChanged) movedSlide else BuildStartEdits.withoutNewLoops(slide, movedSlide, nodeId, originalIndices)
         }
         return updated to finalIndex
     }
