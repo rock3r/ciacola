@@ -179,13 +179,9 @@ class TextOverflowFixTest {
             val store = DeckDocumentStore(deck(turned), initialLoad = DeckLoadState.Loaded)
             val issue = overflowIssues(store.document).single()
             val textHeight = tools.measurer.heightAt(turned.text!!.copy(layout = TextLayouts.BOX, verticalAlign = null), 700.0)
-            val shift = when (align) {
-                TextVerticalAligns.MIDDLE -> (170.0 - textHeight) / 2.0
-                TextVerticalAligns.BOTTOM -> 170.0 - textHeight
-                else -> 0.0
-            }
+            assertTrue(textHeight > 170.0, "the text does not fit, so the stage draws it from the top of the frame")
             // Where the text's top-left corner is drawn before the fix, and the box's after it.
-            val before = drawnAt(turned, 170.0, Offset(0f, shift.toFloat()))
+            val before = drawnAt(turned, 170.0, Offset.Zero)
 
             assertTrue(DocumentDeckLintController(store).fixIssue(issue, TextOverflowFixes.FIT_FRAME), "align $align")
 
@@ -227,12 +223,8 @@ class TextOverflowFixTest {
                 val store = DeckDocumentStore(deck(area), initialLoad = DeckLoadState.Loaded)
                 val issue = overflowIssues(store.document).single()
                 val textHeight = tools.measurer.heightAt(area.text!!.copy(layout = TextLayouts.BOX, verticalAlign = null), 700.0)
-                val shift = when (align) {
-                    TextVerticalAligns.MIDDLE -> (170.0 - textHeight) / 2.0
-                    TextVerticalAligns.BOTTOM -> 170.0 - textHeight
-                    else -> 0.0
-                }
-                val before = drawnAt(area, 170.0, Offset(0f, shift.toFloat()))
+                assertTrue(textHeight > 170.0, "the text does not fit, so the stage draws it from the top of the frame")
+                val before = drawnAt(area, 170.0, Offset.Zero)
 
                 assertTrue(DocumentDeckLintController(store).fixIssue(issue, TextOverflowFixes.FIT_FRAME), what)
 

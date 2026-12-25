@@ -52,7 +52,7 @@ internal fun NodeSpec.switchedToTextArea(renderedWidth: Double?, renderedHeight:
  * This node as a text box: the frame drops its height, so it hugs the text again. The text keeps
  * its place on the stage, also when the frame is turned or scaled: a bottom aligned area keeps its
  * bottom edge, and a middle aligned one its centre, using [textHeight], the height the text lays out
- * to at the frame's width.
+ * to at the frame's width. Text taller than the area is drawn from its top, so it keeps its top edge.
  */
 internal fun NodeSpec.switchedToTextBox(textHeight: Double?): NodeSpec {
     val text = text ?: return this
@@ -75,12 +75,12 @@ private fun NodeSpec.textBoxFrame(area: FrameSpec, verticalAlign: String?, textH
     val position = area.explicitPosition ?: return box
     val areaHeight = area.h ?: return box
     if (textHeight == null) return box
-    // How far down the text starts in the area, in the frame's own axes.
+    // How far down the text starts in the area, in the frame's own axes. Text taller than its area starts at the top.
     val shift = when (verticalAlign) {
         TextVerticalAligns.BOTTOM -> areaHeight - textHeight
         TextVerticalAligns.MIDDLE -> (areaHeight - textHeight) / 2.0
         else -> 0.0
-    }
+    }.coerceAtLeast(0.0)
     val moved = turnedBoxPosition(position, areaHeight, textHeight, shift) ?: Vec2(position.x, snapHalfUnit(position.y + shift))
     return box.copy(
         x = moved.x.takeUnless { area.x == null && it == position.x },
