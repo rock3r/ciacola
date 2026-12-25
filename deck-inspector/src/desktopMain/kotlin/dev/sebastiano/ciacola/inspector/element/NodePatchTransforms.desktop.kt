@@ -49,7 +49,7 @@ fun DocumentElementInspectorController.patchNodesTransform(
  * already shows) must not add a change to the build. The caller then keeps [node] as it is, so a
  * change that sets the same value as the base stays.
  */
-private fun showsTheSame(node: NodeSpec, edited: NodeSpec, beat: Int): Boolean {
+internal fun showsTheSame(node: NodeSpec, edited: NodeSpec, beat: Int): Boolean {
     fun shown(spec: NodeSpec) = JsonMergePatch.resolveNodeAtBeat(spec, beat).copy(builds = emptyList())
     return try {
         shown(edited) == shown(node)
@@ -99,26 +99,20 @@ internal fun DocumentElementInspectorController.setSurfaceFill(color: String?, u
 }
 
 /**
- * Resets the surface value [key] of every selected element that can have a surface, in one undo step:
+ * Resets the surface value [key] of each node in [nodeIds] that can have a surface, in one undo step:
  * on this build, or on every build with **All builds**.
  */
-internal fun DocumentElementInspectorController.resetSurfaceValue(label: String, key: String): Boolean {
-    val at = nodeEditTarget(targetsFor(null)) ?: return false
-    if (at.nodeIds.isEmpty()) return false
-    return applyMutation(label, useActiveGesture = false) { doc ->
-        val slide = doc.slides.firstOrNull { it.id == at.slideId }
-        at.nodeIds.fold(doc) { acc, id ->
-            val anchorBeats = slide?.let { JsonMergePatch.referencedNodeAnchorBeats(it, id) }.orEmpty()
-            DocumentThemeResolver.updateNodeInSlide(acc, at.slideId, id) { node ->
-                val path = node.surfaceKind?.let { listOf(it.payloadKey, "surface", key) }
-                when {
-                    path == null -> node
-                    at.allBuilds -> JsonMergePatch.applyToAllBeats(node, JsonMergePatch.nestedPatch(path, JsonNull), anchorBeats)
-                    else -> JsonMergePatch.resetAtBeat(node, at.beat, path, anchorBeats)
-                }
-            }
-        }
-    }
+internal fun DocumentElementInspectorController.resetSurfaceValue(
+    label: String,
+    key: String,
+    nodeIds: List<String> = targetsFor(null),
+): Boolean {
+    val nodes = activeSlide()?.nodes ?: return false
+    // Each kind stores its surface under its own key.
+    val keyPaths = nodeIds.mapNotNull { id ->
+        DocumentThemeResolver.findNode(nodes, id)?.surfaceKind?.let { id to listOf(it.payloadKey, "surface", key) }
+    }.toMap()
+    return resetValues(label, keyPaths)
 }
 
 /**

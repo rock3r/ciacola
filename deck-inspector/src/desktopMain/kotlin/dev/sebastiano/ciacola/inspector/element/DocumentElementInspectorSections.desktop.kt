@@ -591,7 +591,7 @@ internal fun DocumentFillStrokeSurfaceSection(
                             val edits = values.mapValues { (_, v) -> { s: StrokeSpec -> s.copy(width = v.coerceAtLeast(0.0)) } }
                             c.editShapeStrokes(label, edits, useActiveGesture = inGesture, at = at)
                         },
-                        reset = { c, label -> c.resetStrokeWidths(label, "shape") { it.shape?.stroke } },
+                        reset = { c, label, ids -> c.resetStrokeWidths(label, "shape", ids) { it.shape?.stroke } },
                     )
                 }
                 GridPropertyField(controller, widthProperty, shapeTargets)
@@ -656,7 +656,7 @@ private fun surfaceLengthProperty(
         read = { _, t -> read(surfaceOf(t.resolved)) },
         write = { v -> patch(firstKind, v) },
         writeFor = { _, v, t -> patch(t.resolved.surfaceKind, v) },
-        reset = { c, resetLabel -> c.resetSurfaceValue(resetLabel, key) },
+        reset = { c, resetLabel, ids -> c.resetSurfaceValue(resetLabel, key, ids) },
     )
 }
 
