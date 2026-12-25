@@ -129,10 +129,16 @@ internal object DeckStructureAuthoringEdits {
     ): DeckDocument {
         val slide = requireNotNull(document.slides.firstOrNull { it.id == slideId }) { "Slide '$slideId' not found." }
         val removed = if (removeReferences) idsRemovedWith(slide, nodeId) else setOf(nodeId)
+        val waits = BuildWaits(document, slideId)
+        /** What build [index] of [node], which waits for a removed element, waits for now: see [BuildWaits.remaining]. */
+        fun remainingAfter(node: NodeSpec, index: Int): String? =
+            waits.target(BuildWaits.Place(node.id, index))?.let { gone -> waits.remaining(node.id, gone) { it.nodeId in removed } }?.after
         fun filterTree(nodes: List<NodeSpec>): List<NodeSpec> = nodes.mapNotNull { n ->
             if (n.id in removed) return@mapNotNull null
             val cleanedBuilds = if (removeReferences) {
-                val unlinked = n.builds.map { b -> if (b.after?.substringBefore('#') in removed) b.withAfter(null) else b }
+                val unlinked = n.builds.mapIndexed { i, b ->
+                    if (b.after?.substringBefore('#') in removed) b.withAfter(remainingAfter(n, i)) else b
+                }
                 withoutLinksTo(unlinked) { it in removed }
             } else {
                 n.builds
@@ -144,7 +150,7 @@ internal object DeckStructureAuthoringEdits {
         val nodes = filterTree(slide.nodes)
         val goneIds = collectAllNodeIds(slide.nodes) - collectAllNodeIds(nodes)
         val deleted = DeckStructureEdits.updateSlide(document, slideId) { it.copy(nodes = nodes) }.withoutSettingsOf(slideId, goneIds)
-        // An element that waited for a deleted one keeps its place in the step: an old manual start must not move it.
+        // An element that waits for nothing now must not jump to an old manual start.
         return ManualStarts.withoutRevived(document, deleted, slideId)
     }
 

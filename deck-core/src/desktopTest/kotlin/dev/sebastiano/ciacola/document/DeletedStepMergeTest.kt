@@ -74,6 +74,35 @@ class DeletedStepMergeTest {
         assertEquals(0, SegmentPlanner.planSegment(merged, "s", beat = 1).tracks.first { it.nodeId == "a" }.startMs)
     }
 
+    @Test
+    fun `an animation of the first step keeps its start when the element it waits for gets one more there`() {
+        val fadeIn = enter(0)
+        val pulse = Build.Emphasis(beat = 0, effect = "pulse", durationMs = 200)
+        val change = Build.Change(beat = 0, set = buildJsonObject { put("opacity", 0.5) })
+        val exit = Build.Exit(beat = 1, effect = "dissolve", durationMs = 300)
+        val cases = listOf<Triple<List<Build>, Build, Int>>(
+            // The name means the last animation on the step, also when that is not an enter.
+            Triple(listOf(fadeIn, pulse), fadeIn.copy(after = "n"), 500),
+            // A change on the first step never plays, so nothing waits for it.
+            Triple(listOf(fadeIn, change), pulse.copy(after = "n"), 300),
+            Triple(listOf(change), fadeIn.copy(after = "n"), 0),
+        )
+        for ((onFirstStep, waiting, start) in cases) {
+            val doc = deck(listOf(BeatSpec(), BeatSpec()), box("n", *onFirstStep.toTypedArray(), exit), box("x", waiting))
+            fun DeckDocument.startOfX() = SegmentPlanner.planSegment(this, "s", beat = 0).tracks.single { it.nodeId == "x" }.startMs
+            assertEquals(start, doc.startOfX())
+            val merged = mapOf(
+                "delete the step" to DeckStructureEdits.deleteBeat(doc, "s", 1),
+                "with previous" to BuildStartEdits.setStart(doc, "s", "n", onFirstStep.size, BuildStart.WithPrevious),
+                "after previous" to BuildStartEdits.setStart(doc, "s", "n", onFirstStep.size, BuildStart.AfterPrevious),
+            )
+            for ((edit, result) in merged) {
+                assertEquals(1, result.slides.single().beats.size, edit)
+                assertEquals(start, result.startOfX(), "$edit, $onFirstStep")
+            }
+        }
+    }
+
     private fun loopDeck(vararg slides: SlideSpec, loops: Map<String, Int>) = DeckDocument(
         id = "loops",
         slides = slides.toList(),
