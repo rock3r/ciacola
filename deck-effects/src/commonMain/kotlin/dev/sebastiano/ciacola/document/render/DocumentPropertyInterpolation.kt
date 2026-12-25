@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.document.render
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp as lerpColor
+import dev.sebastiano.ciacola.document.LoupeCallout
 import dev.sebastiano.ciacola.document.LoupeGlass
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.Curve
@@ -181,11 +182,11 @@ internal fun interpolateDocumentNodeProperties(
             zoom = lerpOverride(fromLoupe.zoom, toLoupe.zoom, fromLoupe.resolvedZoom, toLoupe.resolvedZoom, td, liftToggles),
             size = lerpOverride(fromLoupe.size, toLoupe.size, fromLoupe.resolvedSize, toLoupe.resolvedSize, td, liftToggles),
             // Every other omitted field animates from (or to) the value it renders with.
-            diameter = lerpWithDefault(fromLoupe.diameter, toLoupe.diameter, LOUPE_DEFAULT_DIAMETER, td),
+            diameter = lerpWithDefault(fromLoupe.diameter, toLoupe.diameter, LoupeCallout.DEFAULT_DIAMETER, td),
             lift = lerpWithDefault(fromLoupe.lift, toLoupe.lift, 0.0, td),
             baseSize = lerpWithDefault(fromLoupe.baseSize, toLoupe.baseSize, LoupeGlass.DEFAULT_SIZE, td),
             maxZoom = lerpWithDefault(fromLoupe.maxZoom, toLoupe.maxZoom, LOUPE_DEFAULT_MAX_ZOOM, td),
-            cornerRadius = lerpWithDefault(fromLoupe.cornerRadius, toLoupe.cornerRadius, LOUPE_DEFAULT_CORNER_RADIUS, td),
+            cornerRadius = lerpWithDefault(fromLoupe.cornerRadius, toLoupe.cornerRadius, LoupeGlass.DEFAULT_CORNER_RADIUS, td),
             aspectRatio = lerpWithDefault(fromLoupe.aspectRatio, toLoupe.aspectRatio, LOUPE_DEFAULT_ASPECT_RATIO, td),
             // Without an anchor the lens is on its target's centre, and only the stage knows where that
             // is: it blends from there to the one anchor by this share.
@@ -610,9 +611,14 @@ private fun lerpDouble(a: Double, b: Double, t: Double): Double = a + (b - a) * 
 /**
  * Whether going from [from] to [to] needs a text morph between the two endpoint layouts. Payloads
  * that differ only in variable font axes keep the same glyphs, so they re-lay out at rest with
- * interpolated coordinates instead.
+ * interpolated coordinates instead. The surface behind the text blends by itself: it moves the glyphs
+ * only when its padding changes.
  */
-internal fun needsTextMorph(from: TextPayload, to: TextPayload): Boolean = from != to && from.copy(axes = to.axes) != to
+internal fun needsTextMorph(from: TextPayload, to: TextPayload): Boolean {
+    if (from == to) return false
+    val surface = if (from.surface?.padding == to.surface?.padding) to.surface else from.surface
+    return from.copy(axes = to.axes, morph = to.morph, surface = surface) != to
+}
 
 /**
  * The payload a travelling text node renders at rest: [to], with axes interpolated along the move
@@ -698,9 +704,7 @@ internal fun lerpWithDefault(a: Double?, b: Double?, default: Double, t: Double)
     if (a == null && b == null) null else lerpDouble(a ?: default, b ?: default, t)
 
 // Stock `LoupeStyle` values: what an omitted loupe field renders with.
-private const val LOUPE_DEFAULT_DIAMETER = 260.0
 private const val LOUPE_DEFAULT_MAX_ZOOM = 8.0
-private const val LOUPE_DEFAULT_CORNER_RADIUS = 28.0
 private const val LOUPE_DEFAULT_ASPECT_RATIO = 1.6
 
 // Stock LoupeStyle glass optics.
