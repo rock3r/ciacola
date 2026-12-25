@@ -152,7 +152,8 @@ internal fun DocumentMarkSection(controller: DocumentElementInspectorController,
 
 /**
  * Start and end of the marked characters. An end at the text's length is written as "to the end".
- * Both lock when [marks] are on different texts.
+ * With **All builds**, every step moves by the same number of characters ([setMarkEdge]). Both lock
+ * when [marks] are on different texts.
  */
 @Composable
 private fun MarkRange(controller: DocumentElementInspectorController, marks: List<SelectedMark>) {
@@ -170,7 +171,7 @@ private fun MarkRange(controller: DocumentElementInspectorController, marks: Lis
     InspectorNumberField(
         value = starts.first(),
         mixed = starts.distinct().size > 1,
-        onValueChange = { v, inGesture -> controller.setMarkField("start", JsonPrimitive(v.coerceIn(0, max)), inGesture, target) },
+        onValueChange = { v, inGesture -> controller.setMarkEdge(MarkEdge.Start, v, max, inGesture, target) },
         tag = "ciacola-mark-start",
         editTarget = target,
         label = "From",
@@ -184,10 +185,7 @@ private fun MarkRange(controller: DocumentElementInspectorController, marks: Lis
     InspectorNumberField(
         value = ends.first(),
         mixed = ends.distinct().size > 1,
-        onValueChange = { v, inGesture ->
-            val end = v.coerceIn(0, max)
-            controller.setMarkField("end", if (end >= max) null else JsonPrimitive(end), inGesture, target)
-        },
+        onValueChange = { v, inGesture -> controller.setMarkEdge(MarkEdge.End, v, max, inGesture, target) },
         tag = "ciacola-mark-end",
         editTarget = target,
         label = "To",

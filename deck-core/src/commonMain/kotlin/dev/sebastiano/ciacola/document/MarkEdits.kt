@@ -10,14 +10,18 @@ import kotlinx.serialization.json.JsonPrimitive
  */
 object MarkEdits {
 
+    /** Above this many pairs of words, two texts are compared as one edit, to keep typing fast. */
+    private const val MAX_WORD_PAIRS = 1_000_000L
+
     /**
      * Adds a [style] mark over `[start, end)` of text node [textNodeId] on [slideId], with a `draw`
      * enter build on [beat]. A highlighter goes just before the text's top-level element, so it
      * draws under the glyphs. When the text or one of its containers has a fill on any step, that
      * fill would cover it, so it goes just after the element and tints the glyphs. The other styles
      * go after the element, and after the highlighters of this text that follow it, so they draw over
-     * both. Returns the new document and the mark's id, or `null` when [textNodeId] is not a text
-     * node there.
+     * both. Where a later step changes the text, the mark gets a `change` build that keeps it on the
+     * same words ([followTextChanges]). Returns the new document and the mark's id, or `null` when
+     * [textNodeId] is not a text node there.
      */
     fun addMark(
         document: DeckDocument,
@@ -54,7 +58,29 @@ object MarkEdits {
             hasFillAround(slide.nodes[topIndex], textNodeId) -> topIndex + 1
             else -> topIndex
         }
-        return DeckStructureEdits.insertNode(document, slideId, mark, index) to id
+        return DeckStructureEdits.insertNode(document, slideId, followTextChanges(mark, textNode, beat.coerceAtLeast(0)), index) to id
+    }
+
+    /**
+     * The new [node], a mark over [textNode] as shown on [beat], with its range moved on each later step
+     * that changes the text. Each step moves the range from the step before it, as when the text is
+     * edited step by step after the mark was added. A text that comes back gets the range it had before,
+     * also when the marked words were gone in between. A mark over the whole text stays over all of it.
+     *
+     * The steps before [beat] get no change: the mark is not on the slide there.
+     */
+    private fun followTextChanges(node: NodeSpec, textNode: NodeSpec, beat: Int): NodeSpec {
+        var range = node.mark?.takeUnless { it.start == 0 && it.end == null } ?: return node
+        var text = plainTextAt(textNode, beat) ?: return node
+        val rangeByText = hashMapOf(text to range)
+        return changeBeats(textNode).filter { it > beat }.sorted().fold(node) { current, step ->
+            val next = plainTextAt(textNode, step) ?: return@fold current
+            val moved = rangeByText.getOrPut(next) { remapBetween(range, text, next) }
+            val same = moved.start == range.start && moved.end == range.end
+            text = next
+            range = moved
+            if (same) current else JsonMergePatch.applyEditAtBeat(current, step, rangePatch(moved))
+        }
     }
 
     /**
@@ -153,12 +179,74 @@ object MarkEdits {
     }
 
     /**
+     * [mark]'s range after its text changes from [oldText] to [newText], when only the two texts are
+     * known. Words that both texts have in the same order stay as they are, so a mark on them does
+     * not grow over text added before and after it. The text between two such words is one edit each.
+     */
+    private fun remapBetween(mark: MarkPayload, oldText: String, newText: String): MarkPayload {
+        if (oldText == newText) return mark
+        val same = sameWords(oldText, newText)
+        // From the end, so that an edit does not move the places of the edits that are still to come.
+        var range = mark
+        for (i in same.size downTo 0) {
+            val oldStart = if (i == 0) 0 else same[i - 1].first.last + 1
+            val newStart = if (i == 0) 0 else same[i - 1].second.last + 1
+            val oldEnd = if (i == same.size) oldText.length else same[i].first.first
+            val newEnd = if (i == same.size) newText.length else same[i].second.first
+            val edit = diff(oldText.substring(oldStart, oldEnd), newText.substring(newStart, newEnd)) ?: continue
+            range = remap(range, edit.copy(start = oldStart + edit.start))
+        }
+        return range
+    }
+
+    /** The most words that are in both texts in the same order, as their place in each text. */
+    private fun sameWords(oldText: String, newText: String): List<Pair<IntRange, IntRange>> {
+        val old = wordsOf(oldText)
+        val new = wordsOf(newText)
+        if (old.size.toLong() * new.size > MAX_WORD_PAIRS) return emptyList()
+        val oldWords = old.map(oldText::substring)
+        val newWords = new.map(newText::substring)
+        fun same(i: Int, j: Int) = oldWords[i] == newWords[j]
+        // common[i][j]: how many words the texts share from old word i and new word j on.
+        val common = Array(old.size + 1) { IntArray(new.size + 1) }
+        for (i in old.indices.reversed()) for (j in new.indices.reversed()) {
+            common[i][j] = if (same(i, j)) common[i + 1][j + 1] + 1 else maxOf(common[i + 1][j], common[i][j + 1])
+        }
+        val out = ArrayList<Pair<IntRange, IntRange>>()
+        var i = 0
+        var j = 0
+        while (i < old.size && j < new.size) {
+            when {
+                same(i, j) -> out += old[i++] to new[j++]
+                common[i + 1][j] >= common[i][j + 1] -> i++
+                else -> j++
+            }
+        }
+        return out
+    }
+
+    /** The place of each run of letters and digits in [text]. */
+    private fun wordsOf(text: String): List<IntRange> {
+        val out = ArrayList<IntRange>()
+        var start = -1
+        for (i in 0..text.length) {
+            val inWord = i < text.length && text[i].isLetterOrDigit()
+            if (inWord && start < 0) start = i
+            if (!inWord && start >= 0) {
+                out += start until i
+                start = -1
+            }
+        }
+        return out
+    }
+
+    /**
      * [after] with every mark anchored to [textNodeId] kept on the same characters after an edit of
      * that text. [before] is the slide before the edit. The text and each mark can change on any
      * step, so the range is worked out again on every step where either one changes. On a step
      * whose text did not change, the mark keeps its range. On a step whose text changed, the range
      * moves through that step's edit: [knownEdit] when it turns the old text into the new one,
-     * otherwise the edit inferred from the two texts. On a step where the mark is anchored to
+     * otherwise the edits inferred from the two texts ([remapBetween]). On a step where the mark is anchored to
      * another text, it keeps its range.
      */
     fun remapMarksForTextEdit(before: SlideSpec, after: SlideSpec, textNodeId: String, knownEdit: TextRangeEdit?): SlideSpec {
@@ -166,7 +254,6 @@ object MarkEdits {
         val textAfter = findNode(after.nodes, textNodeId) ?: return after
         if (textBefore == textAfter) return after
         val textBeats = changeBeats(textBefore) + changeBeats(textAfter) + 0
-        fun textAt(node: NodeSpec, beat: Int) = JsonMergePatch.resolveNodeAtBeat(node, beat).text?.value?.plainText
         var changed = false
         fun rewrite(node: NodeSpec): NodeSpec {
             val children = node.children
@@ -181,13 +268,13 @@ object MarkEdits {
             var current = withChildren
             for (beat in beats) {
                 val was = marks[beat] ?: continue
-                val old = textAt(textBefore, beat)
-                val new = textAt(textAfter, beat)
+                val old = plainTextAt(textBefore, beat)
+                val new = plainTextAt(textAfter, beat)
                 val want = if (was.anchor != textNodeId || old == null || new == null || old == new) {
                     was
                 } else {
-                    val edit = knownEdit?.takeIf { it.oldEnd <= old.length && it.applyTo(old) == new } ?: diff(old, new)
-                    if (edit == null) was else remap(was, edit)
+                    val edit = knownEdit?.takeIf { it.oldEnd <= old.length && it.applyTo(old) == new }
+                    if (edit != null) remap(was, edit) else remapBetween(was, old, new)
                 }
                 val now = JsonMergePatch.resolveNodeAtBeat(current, beat).mark ?: continue
                 if (now.start == want.start && now.end == want.end) continue
@@ -199,6 +286,8 @@ object MarkEdits {
         val nodes = after.nodes.map(::rewrite)
         return if (changed) after.copy(nodes = nodes) else after
     }
+
+    private fun plainTextAt(node: NodeSpec, beat: Int): String? = JsonMergePatch.resolveNodeAtBeat(node, beat).text?.value?.plainText
 
     private fun changeBeats(node: NodeSpec): Set<Int> = node.builds.filterIsInstance<Build.Change>().mapTo(HashSet()) { it.beat }
 
