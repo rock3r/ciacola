@@ -9,14 +9,28 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.Curve
+import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
+import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.Phases
 import dev.sebastiano.ciacola.document.SyncState
+import dev.sebastiano.ciacola.document.Timing
+import dev.sebastiano.ciacola.document.TransitionSpec
+import dev.sebastiano.ciacola.document.TransitionType
+import dev.sebastiano.ciacola.document.ZoomPayload
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
 import kotlin.test.assertTrue
@@ -73,6 +87,53 @@ class ReadOnlyAnimateInspectorTest {
         val enabled = enabledEditControls(controller)
         assertTrue(enabled.isEmpty(), "Enabled edit controls on a read-only deck: $enabled")
     }
+
+    /** Shows [deck] with [select]: [tag] shows [value], and is disabled only when the deck is read-only. */
+    private fun assertDisabledOnlyWhenReadOnly(tag: String, value: String, deck: DeckDocument, select: DocumentTimelineController.() -> Unit) {
+        for (readOnly in listOf(false, true)) runComposeUiTest {
+            val sync = if (readOnly) SyncState.ReadOnly("Read-only fixture") else SyncState.Saved
+            val controller = DocumentTimelineController(
+                store = DeckDocumentStore(deck, initialLoad = DeckLoadState.Loaded, initialSync = sync),
+                specimens = TimelineFixtures.specimens(),
+            )
+            controller.select()
+            setContent {
+                CiacolaJewelTheme(isDark = true) {
+                    Column(Modifier.size(380.dp, 2400.dp)) { DocumentTimelineRightInspector(controller = controller) }
+                }
+            }
+            waitForIdle()
+            val control = onNodeWithTag(tag, useUnmergedTree = true)
+            if (readOnly) control.assertIsNotEnabled() else control.assertIsEnabled()
+            control.assert(hasText(value) or hasAnyDescendant(hasText(value)))
+        }
+    }
+
+    @Test
+    fun `the curve of a phase is disabled only when read-only`() {
+        val deck = TimelineFixtures.deck().let { deck ->
+            val step = BeatSpec(phases = Phases(exit = Timing(curve = Curve.Linear)))
+            deck.copy(slides = listOf(deck.slides.first().copy(beats = listOf(BeatSpec(), step))) + deck.slides.drop(1))
+        }
+        assertDisabledOnlyWhenReadOnly("ciacola-beat-phase-exit-curve", "Linear", deck) { selectBeatHeader("s001", 1) }
+    }
+
+    /** The fixture deck, whose first slide zooms into the second one through a zoom node. */
+    private fun zoomDeck() = TimelineFixtures.deck().let { deck ->
+        val card = NodeSpec(id = "details", frame = FrameSpec(100.0, 300.0, 480.0, 270.0), zoom = ZoomPayload(target = "s002"))
+        val hub = deck.slides.first().let { it.copy(nodes = it.nodes + card, transition = TransitionSpec(type = TransitionType.Zoom, via = "details")) }
+        deck.copy(slides = listOf(hub) + deck.slides.drop(1))
+    }
+
+    @Test
+    fun `the node a zoom goes through is disabled only when read-only`() =
+        assertDisabledOnlyWhenReadOnly("ciacola-transition-zoom-via", "Details", zoomDeck()) { selectTransitionHeader("s001", "s002") }
+
+    @Test
+    fun `the return to the hub is disabled only when read-only`() =
+        assertDisabledOnlyWhenReadOnly("ciacola-transition-zoom-return", "Return to hub after this section", zoomDeck()) {
+            selectTransitionHeader("s001", "s002")
+        }
 }
 
 /**

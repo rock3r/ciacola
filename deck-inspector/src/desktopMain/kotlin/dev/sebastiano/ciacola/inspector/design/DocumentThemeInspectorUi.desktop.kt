@@ -25,6 +25,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
@@ -93,6 +94,7 @@ import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import dev.sebastiano.ciacola.ui.CompactSliderRow
 import dev.sebastiano.ciacola.ui.InspectorRow
 import dev.sebastiano.ciacola.ui.InspectorTokens
+import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorCaptionStyle
 import dev.sebastiano.ciacola.ui.RegisterPendingTextEdit
@@ -317,14 +319,16 @@ fun DocumentThemeInspectorUi(
                     .verticalScroll(scroll)
                     .padding(bottom = 32.dp, end = 8.dp),
             ) {
-                when (activeTab) {
-                    ThemeInspectorSectionTab.Colors -> {
-                        CodeSchemeEditorSection(controller, onPickCodeSchemeFile)
-                        ThemeColorsEditorSection(controller, themeSpec, resolvedColors)
+                CompositionLocalProvider(LocalInspectorEnabled provides writable) {
+                    when (activeTab) {
+                        ThemeInspectorSectionTab.Colors -> {
+                            CodeSchemeEditorSection(controller, onPickCodeSchemeFile)
+                            ThemeColorsEditorSection(controller, themeSpec, resolvedColors)
+                        }
+                        ThemeInspectorSectionTab.Typography -> ThemeTypographyEditorSection(controller, themeSpec)
+                        ThemeInspectorSectionTab.Motion -> ThemeMotionEditorSection(controller)
+                        ThemeInspectorSectionTab.Palettes -> ThemePalettesEditorSection(controller, paletteNames)
                     }
-                    ThemeInspectorSectionTab.Typography -> ThemeTypographyEditorSection(controller, themeSpec)
-                    ThemeInspectorSectionTab.Motion -> ThemeMotionEditorSection(controller)
-                    ThemeInspectorSectionTab.Palettes -> ThemePalettesEditorSection(controller, paletteNames)
                 }
             }
             if (showTopFade) {
@@ -441,6 +445,7 @@ private fun HexField(
 
     TextField(
         state = tfState,
+        enabled = LocalInspectorEnabled.current,
         readOnly = leaving,
         outline = if (invalid) Outline.Error else Outline.None,
         modifier = modifier
@@ -740,6 +745,7 @@ private fun ThemeMotionEditorSection(controller: DocumentThemeInspectorControlle
         InspectorRow(label = "Curve", modifier = Modifier.height(InspectorTokens.RowHeight), labelStyle = inspectorBodyStyle()) {
             InspectorMenuComboBox(
                 labelContent = { Text(themeCurveLabel(motion?.curve), style = inspectorBodyStyle(), modifier = Modifier.testTag("ciacola-doc-theme-motion-curve-label")) },
+                enabled = LocalInspectorEnabled.current,
                 modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag("ciacola-doc-theme-motion-curve"),
                 content = {
                     val current = motion?.curve
@@ -766,6 +772,7 @@ private fun ThemeMotionEditorSection(controller: DocumentThemeInspectorControlle
         InspectorRow(label = "Transition", modifier = Modifier.height(InspectorTokens.RowHeight), labelStyle = inspectorBodyStyle()) {
             InspectorMenuComboBox(
                 labelContent = { Text(transitionDisplayName(TransitionSpec(type = currentTransType)), style = inspectorBodyStyle()) },
+                enabled = LocalInspectorEnabled.current,
                 modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag("ciacola-doc-theme-motion-transition"),
                 content = {
                     for (t in TransitionType.entries) {
@@ -844,6 +851,7 @@ private fun ThemePalettesEditorSection(
             )
             OutlinedButton(
                 onClick = { controller.removePalette(activePaletteName) },
+                enabled = LocalInspectorEnabled.current,
                 modifier = Modifier.testTag("ciacola-doc-palette-remove"),
             ) { Text("Remove", style = inspectorBodyStyle()) }
         }
