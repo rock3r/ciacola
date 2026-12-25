@@ -604,11 +604,14 @@ object DocumentMotionEvaluator {
             resolveToNodeAfterBuild = resolveToNodeAfterBuild,
         )
 
+        val containerOpacity = (pair.fromContainerOpacity + (pair.toContainerOpacity - pair.fromContainerOpacity) * moveP)
+            .toFloat().coerceIn(0f, 1f)
+
         return EvaluatedTravellingNode(
             pair = pair,
             resolvedNode = interpNode,
             transform = interpTransform,
-            opacity = interpNode.opacity.toFloat().coerceIn(0f, 1f),
+            opacity = interpNode.opacity.toFloat().coerceIn(0f, 1f) * containerOpacity,
             moveProgress = moveP,
             exitAlpha = exitAlpha,
             enterAlpha = enterAlpha,
