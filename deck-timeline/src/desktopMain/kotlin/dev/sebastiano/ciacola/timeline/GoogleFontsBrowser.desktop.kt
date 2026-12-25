@@ -131,7 +131,8 @@ internal fun googleFontsProgressText(status: GoogleFontsBrowserStatus.Adding): S
  * Closing the popup first stops the download and removes any copied files. A failure stays in the
  * popup with Try again. With no network, families that need a download are disabled until it is back.
  *
- * Keys: typing filters, `↑`/`↓` move the active row, Enter picks it. The first Esc clears the
+ * Keys: typing filters, `↑`/`↓` move the active row, Enter picks it once the list
+ * shows the matches of the typed text. The first Esc clears the
  * search, the next closes the popup on its key-up (#513).
  */
 @Composable
@@ -145,6 +146,8 @@ internal fun GoogleFontsBrowserPopup(
     val searchState = rememberSearchTextFieldState(rememberTextFieldState())
     val query = searchState.textFieldState.text.toString()
     var results by remember { mutableStateOf<List<GoogleFontFamily>?>(null) }
+    // The search that [results] answers: until a new one is done, the list still shows the ones before.
+    var resultsQuery by remember { mutableStateOf<String?>(null) }
     var downloaded by remember { mutableStateOf(emptySet<String>()) }
     var status by remember { mutableStateOf<GoogleFontsBrowserStatus>(GoogleFontsBrowserStatus.Idle) }
     val failure = status as? GoogleFontsBrowserStatus.Failed
@@ -164,6 +167,7 @@ internal fun GoogleFontsBrowserPopup(
         // The first search loads the catalog, so it runs off the UI thread.
         val found = withContext(Dispatchers.Default) { source.search(query, declaredFamilies, GOOGLE_FONTS_RESULT_LIMIT) }
         results = found
+        resultsQuery = query
         activeIndex = 0
         listState.scrollToItem(0)
         downloaded = withContext(Dispatchers.IO) { found.filter { source.isDownloaded(it) }.map { it.slug }.toSet() }
@@ -237,7 +241,8 @@ internal fun GoogleFontsBrowserPopup(
                 true
             }
             ev.key.isEnterKey() -> {
-                families.getOrNull(activeIndex)?.let(::pick)
+                // The typed text can be newer than this composition, so it is read from the field.
+                if (resultsQuery == searchState.textFieldState.text.toString()) results?.getOrNull(activeIndex)?.let(::pick)
                 true
             }
             else -> false

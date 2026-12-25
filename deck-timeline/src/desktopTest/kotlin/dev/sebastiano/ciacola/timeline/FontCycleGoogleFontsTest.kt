@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
@@ -17,8 +18,10 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
@@ -287,6 +290,76 @@ class FontCycleGoogleFontsTest {
         tag("ciacola-track-font-cycle-0-google-family-lobster").performClick()
         waitUntil(timeoutMillis = 5_000) { controller.fonts() == "Lobster, Inter" }
         assertEquals("Change font family to “Lobster”", controller.store.undoLabel)
+    }
+
+    @Test
+    fun `Enter right after typing does not add a family of the search before`() = runComposeUiTest {
+        val source = FakeGoogleFonts().apply { gate = CountDownLatch(1) }
+        val controller = show("Inter", source)
+        openAddSearch()
+        val search = tag("ciacola-track-font-cycle-add-google-search")
+        // No frame passes between the two, so the list still shows the families of the empty search.
+        mainClock.autoAdvance = false
+        search.performTextInput("lob")
+        search.performKeyInput { pressKey(Key.Enter) }
+        mainClock.autoAdvance = true
+        waitForTagGone("ciacola-track-font-cycle-add-google-family-bitter")
+        tag("ciacola-track-font-cycle-add-google-progress").assertDoesNotExist()
+
+        search.performKeyInput { pressKey(Key.Enter) }
+        waitForTag("ciacola-track-font-cycle-add-google-progress")
+        source.gate?.countDown()
+        waitUntil(timeoutMillis = 5_000) { controller.store.canUndo }
+        assertEquals("Inter, Lobster", controller.fonts())
+    }
+
+    /** Picks Lobster in the Google Fonts search of the row at [index], and leaves it downloading. */
+    private fun ComposeUiTest.downloadForRow(index: Int) {
+        tag("ciacola-track-font-cycle-$index-family").performScrollTo().performClick()
+        waitForIdle()
+        tag("ciacola-track-font-cycle-$index-choice-google").performClick()
+        waitForTag("ciacola-track-font-cycle-$index-google-family-lobster")
+        tag("ciacola-track-font-cycle-$index-google-family-lobster").performClick()
+        waitForTag("ciacola-track-font-cycle-$index-google-progress")
+    }
+
+    private fun assertReplaces(fonts: String, row: Int, movedTo: String, expected: String) = runComposeUiTest {
+        val source = FakeGoogleFonts().apply { gate = CountDownLatch(1) }
+        val controller = show(fonts, source)
+        downloadForRow(row)
+        runOnIdle { controller.store.edit("Move") { deck(movedTo) } }
+        waitForIdle()
+        source.gate?.countDown()
+        waitUntil(timeoutMillis = 5_000) { controller.store.undoLabel == "Change font family to “Lobster”" || source.discarded.isNotEmpty() }
+        assertEquals(expected, controller.fonts())
+    }
+
+    @Test
+    fun `a family that downloads replaces the one it was picked for, wherever that moved`() =
+        assertReplaces("Comic Sans, Fraunces, Inter", row = 0, movedTo = "Fraunces, Comic Sans, Inter", expected = "Fraunces, Lobster, Inter")
+
+    /** The pickers never add a family twice, but a deck file can hold one twice. */
+    @Test
+    fun `a family that downloads replaces the right one of two equal families`() =
+        assertReplaces("Inter, Fraunces, Inter", row = 2, movedTo = "Comic Sans, Inter, Fraunces, Inter", expected = "Comic Sans, Inter, Fraunces, Lobster")
+
+    @Test
+    fun `a family that downloads changes nothing when the one it was picked for is gone`() = runComposeUiTest {
+        val source = FakeGoogleFonts().apply { gate = CountDownLatch(1) }
+        val controller = show("Comic Sans, Fraunces, Inter", source)
+        downloadForRow(0)
+        val without = deck("Fraunces, Inter")
+        runOnIdle { controller.store.edit("Remove") { without } }
+        waitForIdle()
+        source.gate?.countDown()
+        waitUntil(timeoutMillis = 5_000) { controller.store.undoLabel == "Change font family to “Lobster”" || source.discarded.isNotEmpty() }
+        assertEquals(without, controller.store.document)
+
+        // The family comes back with an undo: its search does not.
+        runOnIdle { controller.store.undo() }
+        waitForIdle()
+        assertEquals("Comic Sans, Fraunces, Inter", controller.fonts())
+        tag("ciacola-track-font-cycle-0-google-popup").assertDoesNotExist()
     }
 
     @Test

@@ -564,6 +564,7 @@ class StudioWorkspaceController(
         if (Snapshot.withoutReadObservation { store !== newStore }) {
             notice = null
             imageImportError = null
+            Snapshot.withoutReadObservation { fontSheets.closeForNewDeck() }
         }
         store = newStore
         timelineController = newTimelineController

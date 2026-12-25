@@ -89,6 +89,13 @@ internal object FontCycleEdits {
 
     private fun List<String>.holds(family: String): Boolean = any { DeckFontFamilyChoices.sameFamily(it, family) }
 
+    /** One family of a list: its name, and how many equal names come before it. It stays the same when the list changes around it. */
+    data class Entry(val family: String, val repeat: Int = 0)
+
+    /** The [Entry] of each of [families], in order. */
+    fun entriesOf(families: List<String>): List<Entry> =
+        families.mapIndexed { index, family -> Entry(family, repeat = families.take(index).count { it == family }) }
+
     /** The families of [families] other than the entry at [index]: a picker disables these. */
     fun others(families: List<String>, index: Int): List<String> = families.filterIndexed { i, _ -> i != index }
 
@@ -209,6 +216,7 @@ private fun FontCycleSection(
     val build = node.builds.getOrNull(ref.buildIndex) ?: return
     if (!FontCycleEdits.appliesTo(build)) return
     val families = FontCycleEdits.familiesOf(build)
+    val entries = FontCycleEdits.entriesOf(families)
     val declared by remember(controller) { derivedStateOf { DeckFontFamilyChoices.declaredFamilies(controller.store.document.fonts) } }
     val installed = rememberInstalledFontFamilies()
     val enabled = !controller.store.isReadOnly && LocalInspectorEnabled.current
@@ -217,8 +225,11 @@ private fun FontCycleSection(
     val listFocus = remember { FocusRequester() }
     val addFocus = remember { FocusRequester() }
     var openPicker by remember { mutableStateOf(-1) }
-    // The picker whose Google Fonts search is open: a row index, GOOGLE_ADD for Add font family, or null.
-    var googleTarget by remember { mutableStateOf<Int?>(null) }
+    // The picker whose Google Fonts search is open: a row's entry, GOOGLE_ADD for Add font family, or
+    // null. An entry and not a row index, because the list can change while a family downloads.
+    var googleTarget by remember { mutableStateOf<FontCycleEdits.Entry?>(null) }
+    // A search closes with its row, and stays closed when an undo brings the row back.
+    LaunchedEffect(families) { if (googleTarget != GOOGLE_ADD && googleTarget !in entries) googleTarget = null }
     val googleFonts = controller.googleFonts?.takeIf { enabled }
     // A focus move asked for by an edit, done after the edit's frame is applied.
     var pendingFocus by remember { mutableStateOf<FocusRequester?>(null) }
@@ -237,12 +248,12 @@ private fun FontCycleSection(
     }
 
     // Declares the downloaded family and puts it in the list in one edit, so one undo removes both.
-    fun addGoogleFamily(prepared: PreparedGoogleFontFamily, target: Int) {
+    fun addGoogleFamily(prepared: PreparedGoogleFontFamily, target: FontCycleEdits.Entry) {
         val family = prepared.family
         val label = if (target == GOOGLE_ADD) "Add font family “$family”" else "Change font family to “$family”"
         prepared.commit(controller.store, label) { d ->
             FontCycleEdits.updateFamilies(d, ref.slideId, ref.nodeId, ref.buildIndex) { current ->
-                if (target == GOOGLE_ADD) FontCycleEdits.add(current, family) else FontCycleEdits.replace(current, target, family)
+                if (target == GOOGLE_ADD) FontCycleEdits.add(current, family) else FontCycleEdits.replace(current, FontCycleEdits.entriesOf(current).indexOf(target), family)
             }
         }
         controller.refreshSnapshot()
@@ -250,13 +261,13 @@ private fun FontCycleSection(
     }
 
     @Composable
-    fun googlePopup(target: Int) {
+    fun googlePopup(target: FontCycleEdits.Entry, tagPrefix: String) {
         val source = googleFonts ?: return
         if (googleTarget != target) return
         GoogleFontsBrowserPopup(
             source = source,
             declaredFamilies = declared,
-            tagPrefix = if (target == GOOGLE_ADD) "ciacola-track-font-cycle-add-google" else "ciacola-track-font-cycle-$target-google",
+            tagPrefix = tagPrefix,
             onAdd = { addGoogleFamily(it, target) },
             onDismiss = {
                 googleTarget = null
@@ -308,28 +319,31 @@ private fun FontCycleSection(
                     .testTag("ciacola-track-font-cycle-list"),
             ) {
                 families.forEachIndexed { index, family ->
-                    FontCycleEntryRow(
-                        index = index,
-                        count = families.size,
-                        family = family,
-                        isDeclared = FontCycleEdits.isDeclared(family, declared),
-                        declared = declared,
-                        installed = installed,
-                        others = FontCycleEdits.others(families, index),
-                        enabled = enabled,
-                        roving = roving,
-                        ringColor = ringColor,
-                        pickerOpen = openPicker == index,
-                        onPickerOpenChange = { open -> openPicker = if (open) index else -1 },
-                        onChange = { picked, source ->
-                            openPicker = -1
-                            commit("Change font family to “$picked”", FontCycleEdits.replace(families, index, picked), picked, source)
-                        },
-                        onMove = { column, delta -> move(index, column, delta) },
-                        onRemove = { remove(index) },
-                        onBrowseGoogleFonts = googleFonts?.let { { openPicker = -1; googleTarget = index } },
-                        googlePopup = { googlePopup(index) },
-                    )
+                    // A row keeps its open search when the list changes around it.
+                    key(entries[index]) {
+                        FontCycleEntryRow(
+                            index = index,
+                            count = families.size,
+                            family = family,
+                            isDeclared = FontCycleEdits.isDeclared(family, declared),
+                            declared = declared,
+                            installed = installed,
+                            others = FontCycleEdits.others(families, index),
+                            enabled = enabled,
+                            roving = roving,
+                            ringColor = ringColor,
+                            pickerOpen = openPicker == index,
+                            onPickerOpenChange = { open -> openPicker = if (open) index else -1 },
+                            onChange = { picked, source ->
+                                openPicker = -1
+                                commit("Change font family to “$picked”", FontCycleEdits.replace(families, index, picked), picked, source)
+                            },
+                            onMove = { column, delta -> move(index, column, delta) },
+                            onRemove = { remove(index) },
+                            onBrowseGoogleFonts = googleFonts?.let { { openPicker = -1; googleTarget = entries[index] } },
+                            googlePopup = { googlePopup(entries[index], "ciacola-track-font-cycle-$index-google") },
+                        )
+                    }
                 }
             }
         }
@@ -362,7 +376,7 @@ private fun FontCycleSection(
                         )
                     },
                 )
-                googlePopup(GOOGLE_ADD)
+                googlePopup(GOOGLE_ADD, "ciacola-track-font-cycle-add-google")
             }
         }
         Text(
@@ -393,7 +407,7 @@ internal fun fontCycleCaption(families: List<String>, declared: List<String>): S
 }
 
 /** The [BuildFontCycleInspectorSection] target of a Google Fonts search opened from Add font family. */
-private const val GOOGLE_ADD = -1
+private val GOOGLE_ADD = FontCycleEdits.Entry("")
 
 /** The tallest a family picker grows before it scrolls: the installed group can hold hundreds of families. */
 private val FONT_PICKER_MAX_HEIGHT = 360.dp
