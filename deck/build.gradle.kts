@@ -69,6 +69,28 @@ tasks.named<Test>("desktopTest") {
         }
     }
     exclude("**/*SpectreTest.class")
+    // The tests read these files from the source tree, so a change to one of them alone must run the tests again.
+    val root = rootProject.layout.projectDirectory
+    inputs.files(root.file("docs/USER-GUIDE.md"))
+        .withPropertyName("userGuide").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(
+        listOf("aot-coverage", "charts", "glass-loupe", "motion-presets", "particles", "zoom-navigation")
+            .map { root.file("docs/decks/$it.deck.json") },
+        root.dir("docs/decks/glass-loupe.assets").asFileTree,
+    ).withPropertyName("exampleDecks").withPathSensitivity(PathSensitivity.RELATIVE)
+    // StudioModeChordTest searches the main Kotlin sources of every module, LegacyAuthoringRemovalTest those of the
+    // deck modules, and QaStudioWiringTest compares the app root with the QA one.
+    inputs.files(
+        rootProject.subprojects.map { module ->
+            module.layout.projectDirectory.dir("src").asFileTree.matching {
+                include("**/*.kt")
+                exclude("*Test/**")
+            }
+        },
+        layout.projectDirectory.dir("src/desktopTest/kotlin/dev/sebastiano/ciacola/qa").asFileTree.matching {
+            include("QaStudio*.kt")
+        },
+    ).withPropertyName("searchedSources").withPathSensitivity(PathSensitivity.RELATIVE)
     listOf("CIACOLA_RENDER_WS3_PNGS", "CIACOLA_VIDEO_EXPORT_JOB", "CIACOLA_VIDEO_EXPORT_OUT_DIR", "CIACOLA_VIDEO_EXPORT_SPANS_DIR").forEach { key ->
         providers.environmentVariable(key).orNull?.let { environment(key, it) }
     }

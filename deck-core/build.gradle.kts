@@ -56,9 +56,17 @@ compose.resources {
 val deckCoreDesktopTest = tasks.named<Test>("desktopTest")
 deckCoreDesktopTest.configure {
     exclude("**/jewelfirst/**")
-    // EffectTableDocsTest reads this document, so a change to it alone must run the tests again.
-    inputs.files(rootProject.layout.projectDirectory.file("docs/DECK-SCHEMA.md"))
+    // The tests read these files from the source tree, so a change to one of them alone must run the tests again.
+    val root = rootProject.layout.projectDirectory
+    inputs.files(root.file("docs/DECK-SCHEMA.md"))
         .withPropertyName("deckSchemaDocument").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(
+        listOf("docs/decks", "deck/src/desktopMain/resources/decks").map { decks ->
+            root.dir(decks).asFileTree.matching { include("*.deck.json") }
+        },
+    ).withPropertyName("shippedDecks").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir(root.dir("deck/src/desktopMain/resources/fonts"))
+        .withPropertyName("bundledFonts").withPathSensitivity(PathSensitivity.RELATIVE)
 }
 val jewelFirstCheck = tasks.register<Test>("jewelFirstCheck") {
     description = "Fails when Studio UI code uses a raw Compose API that has a Jewel equivalent."

@@ -18,3 +18,12 @@ kotlin {
         }
     }
 }
+
+// The tests read these files from the source tree, so a change to one of them alone must run the tests again.
+tasks.named<Test>("desktopTest") {
+    val root = rootProject.layout.projectDirectory
+    inputs.files(root.file("docs/decks/charts.deck.json"))
+        .withPropertyName("exampleDeck").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(root.file("deck/src/desktopMain/resources/fonts/Inter-Regular.ttf"))
+        .withPropertyName("bundledFont").withPathSensitivity(PathSensitivity.RELATIVE)
+}

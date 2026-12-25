@@ -25,10 +25,9 @@ kotlin {
 }
 
 tasks.named<Test>("desktopTest") {
-    systemProperty(
-        "ciacola.fonts.dir",
-        rootProject.file("deck/src/desktopMain/resources/fonts").absolutePath,
-    )
+    val bundledFonts = rootProject.file("deck/src/desktopMain/resources/fonts")
+    inputs.dir(bundledFonts).withPropertyName("bundledFonts").withPathSensitivity(PathSensitivity.RELATIVE)
+    systemProperty("ciacola.fonts.dir", bundledFonts.absolutePath)
     // Frame-budget benchmarks fail on their p95 budgets only on CI or with
     // -Pciacola.enforceFrameBudgets=true; elsewhere they report overruns without failing.
     providers.gradleProperty("ciacola.enforceFrameBudgets").orNull?.let {
