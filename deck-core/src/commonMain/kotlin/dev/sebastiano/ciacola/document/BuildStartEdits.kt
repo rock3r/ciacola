@@ -328,6 +328,43 @@ object BuildStartEdits {
         return if (index >= 0) nodeId to index else null
     }
 
+    /**
+     * [reordered], which is [before] with the builds of [nodeId] in another order, where each build of the
+     * node that now waits for itself loses its `after`. A loop that [before] has stays. [originalIndices]
+     * gives the index in [before] of each build.
+     */
+    internal fun withoutNewLoops(before: SlideSpec, reordered: SlideSpec, nodeId: String, originalIndices: List<Int>): SlideSpec {
+        val nodesBefore = allNodes(before)
+        return originalIndices.foldIndexed(reordered) { index, slide, originalIndex ->
+            if (!waitsForItself(allNodes(slide), nodeId, index) || waitsForItself(nodesBefore, nodeId, originalIndex)) {
+                return@foldIndexed slide
+            }
+            slide.copy(nodes = slide.nodes.map { root ->
+                rewrite(root) { node ->
+                    if (node.id != nodeId) node else node.copy(builds = node.builds.mapIndexed { i, b -> if (i == index) b.withAfter(null) else b })
+                }
+            })
+        }
+    }
+
+    /** Whether the `after` of [nodeId]'s build [index] leads back to that build. Builds of one node wait for the one before. */
+    private fun waitsForItself(nodes: Map<String, NodeSpec>, nodeId: String, index: Int): Boolean {
+        val beat = nodes.getValue(nodeId).builds[index].beat
+        fun waitedFor(id: String, i: Int) = nodes.getValue(id).builds[i].after?.let { resolveAfter(nodes, it, beat) }
+        val waiting = ArrayDeque(listOfNotNull(waitedFor(nodeId, index)))
+        val seen = HashSet<Pair<String, Int>>()
+        while (waiting.isNotEmpty()) {
+            val next = waiting.removeLast()
+            if (next == nodeId to index) return true
+            if (!seen.add(next)) continue
+            val (id, i) = next
+            waitedFor(id, i)?.let { waiting += it }
+            val previous = nodes.getValue(id).builds.subList(0, i).indexOfLast { it.beat == beat }
+            if (previous >= 0) waiting += id to previous
+        }
+        return false
+    }
+
     /** `node#id` (or `node` for its last build on the step) for [nodeId]'s build [index], with an id given if needed. */
     private fun afterRef(document: DeckDocument, slideId: String, nodeId: String, index: Int): Pair<DeckDocument, String> {
         val slide = document.slides.first { it.id == slideId }
