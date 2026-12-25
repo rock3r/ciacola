@@ -329,6 +329,8 @@ data class BuildEffectDeclaration(
     val supportsPieceDelivery: Boolean = false,
     val supportedDirections: Set<String> = emptySet(),
     val args: List<ParamSpec<*>> = emptyList(),
+    /** Defaults of number arguments that differ in an exit build, by name. [argsFor] applies them. */
+    val exitDefaults: Map<String, Float> = emptyMap(),
     val defaultDurationMs: Int = 500,
     /**
      * Explicit default curve for this effect, or `null` when the effect owns its own built-in
@@ -338,7 +340,15 @@ data class BuildEffectDeclaration(
     val defaultCurve: Curve? = null,
     val isEmphasis: Boolean = false,
     val pieceStartMs: ((index: Int, count: Int, stagger: Stagger?, args: Map<String, JsonElement>) -> Int)? = null,
-)
+) {
+    /** [args] with the defaults that an exit build uses when [isExit] is set. */
+    fun argsFor(isExit: Boolean): List<ParamSpec<*>> =
+        if (!isExit || exitDefaults.isEmpty()) {
+            args
+        } else {
+            args.map { spec -> exitDefaults[spec.name]?.let { (spec as? ParamSpec.FloatParam)?.copy(defaultValue = it) } ?: spec }
+        }
+}
 
 /**
  * True when this effect can carry a whole Magic Move unmatched object in or out
@@ -465,6 +475,7 @@ class BuildEffectRegistry(
                         ParamSpec.FloatParam("originY", label = "Origin Y", defaultValue = 0.5f, range = 0f..1f, step = 0.01f),
                         ParamSpec.FloatParam("fadeWindow", label = "Fade window", defaultValue = 1f, range = 0.01f..1f, step = 0.01f),
                     ),
+                    exitDefaults = mapOf("fromScale" to 1f, "toScale" to 0.01f),
                     defaultDurationMs = 500,
                 ),
                 BuildEffectDeclaration(
