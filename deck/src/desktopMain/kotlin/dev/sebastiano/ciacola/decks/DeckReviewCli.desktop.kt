@@ -122,7 +122,10 @@ internal object DeckReviewCli {
     private fun singleLine(value: String): String =
         value.replace(Regex("\\R+"), " ").trim()
 
-    /** One line per comment, enough for an agent to act without opening the file. */
+    /**
+     * One line per comment, enough for an agent to act without opening the file. Steps count from 0,
+     * as in the deck file and in the `--beat` and `--beats` flags.
+     */
     fun formatComment(comment: SlideReviewComment): String {
         val slide = comment.slideId?.takeIf { it.isNotBlank() }
             ?: comment.sceneTitle.takeIf { it.isNotBlank() }
@@ -132,7 +135,7 @@ internal object DeckReviewCli {
         return buildString {
             append(comment.id)
             append(" | slide=").append(slide)
-            append(" beat=").append(comment.frameIndex + 1)
+            append(" beatIndex=").append(comment.frameIndex)
             if (node != null) append(" node=").append(node)
             // A comment about several selected elements names all of them, primary first.
             val nodes = comment.allNodeIds
@@ -140,7 +143,7 @@ internal object DeckReviewCli {
             if (target != null) append(" | target=").append(singleLine(target.take(80)))
             comment.animation?.let { animation ->
                 append(" | animation=").append(animation.deckPath)
-                append(" startsOnBeat=").append(animation.beat + 1)
+                append(" startsOnBeatIndex=").append(animation.beat)
                 if (animation.summary.isNotBlank()) append(" (").append(singleLine(animation.summary)).append(")")
             }
             append(" | note=").append(singleLine(comment.note))

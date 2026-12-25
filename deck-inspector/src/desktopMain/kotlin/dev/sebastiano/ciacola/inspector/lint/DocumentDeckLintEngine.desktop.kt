@@ -370,6 +370,7 @@ class DocumentDeckLintEngine(
             val inputs = slideInputs(document, slideIndex, deckDir, assetsDir)
             val seenStyleHashes = HashSet<List<String>>()
             var recordedSlideSummary: CachedDeckWideSummary? = null
+            beatsAudited += slide.beats.size.coerceAtLeast(1)
 
             for (themeName in resolvedThemes) {
                 currentCoroutineContext().ensureActive()
@@ -405,7 +406,6 @@ class DocumentDeckLintEngine(
                 staticChecks += result.staticContrastChecks
                 pixelRenders += result.pixelContrastRenders
                 unknownCount += result.unknownContrastCount
-                beatsAudited += slide.beats.size.coerceAtLeast(1)
                 for (issue in result.issues) {
                     if (includeStructuralInsights || issue.source != DocumentLintSource.StructuralInsight) {
                         val rebased = if (issue.slideIndex == slideIndex) issue else issue.copy(slideIndex = slideIndex)
