@@ -66,7 +66,11 @@ internal fun DocumentTableSection(controller: DocumentElementInspectorController
     val columns = table.columnCount
     InspectorSection(title = "Table", testTag = "ciacola-doc-table-section") {
         Text(
-            "$rows ${if (rows == 1) "row" else "rows"} × $columns ${if (columns == 1) "column" else "columns"}",
+            if (tables.distinctBy { it.rows.size to it.columnCount }.size > 1) {
+                "Mixed sizes"
+            } else {
+                "$rows ${if (rows == 1) "row" else "rows"} × $columns ${if (columns == 1) "column" else "columns"}"
+            },
             style = inspectorBodyStyle(),
             color = inspectorSecondaryTextColor(),
             modifier = Modifier.height(InspectorTokens.RowHeight).testTag("ciacola-table-summary"),
