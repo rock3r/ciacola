@@ -8,6 +8,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.BeatSpec
@@ -29,11 +30,13 @@ import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 /**
  * "Deliver by" cuts an element into other pieces. The starts that the author gave the old pieces by hand
- * name pieces that are gone, or by chance a different piece, so they go.
+ * name pieces that are gone, or by chance a different piece, so they go. So do the starts of a chart on
+ * the steps where it no longer plays, also when another effect is what ends its delivery step by step.
  */
 @OptIn(ExperimentalTestApi::class)
 class DeliverByHandSetStartsTest {
@@ -101,8 +104,10 @@ class DeliverByHandSetStartsTest {
         assertEquals(before, controller.store.document)
     }
 
-    @Test
-    fun `a chart that built in over several steps enters once as an object`() = runComposeUiTest {
+    private fun starts(vararg starts: Pair<String, Int>) = BeatSpec(stagger = Stagger(manual = mapOf(*starts)))
+
+    /** `chart` builds in on steps 1, 2 and 3, with a hand-set start on the first two. `other` enters on step 2. */
+    private fun chartOverSteps(): DeckDocument {
         val enter = Build.Enter(beat = 1, effect = "dissolve", by = DeliveryBy.Set, perBeat = true, durationMs = 300)
         val chart = NodeSpec(
             id = "chart",
@@ -110,8 +115,12 @@ class DeliverByHandSetStartsTest {
             chart = ChartPayload(type = ChartType.Bar, categories = listOf("A", "B", "C"), series = listOf(ChartSeries("x", listOf(1.0, 2.0, 3.0)))),
             builds = listOf(enter),
         )
-        fun starts(vararg starts: Pair<String, Int>) = BeatSpec(stagger = Stagger(manual = mapOf(*starts)))
-        val before = deck(listOf(BeatSpec(), starts("chart" to 200), starts("chart" to 350, "other" to 90), BeatSpec()), chart, text("other", enter.copy(beat = 2, by = DeliveryBy.Whole, perBeat = false)))
+        return deck(listOf(BeatSpec(), starts("chart" to 200), starts("chart" to 350, "other" to 90), BeatSpec()), chart, text("other", enter.copy(beat = 2, by = DeliveryBy.Whole, perBeat = false)))
+    }
+
+    @Test
+    fun `a chart that built in over several steps enters once as an object`() = runComposeUiTest {
+        val before = chartOverSteps()
         fun DeckDocument.stepsOfChart() = (0..3).filter { step -> SegmentPlanner.planSegment(this, "s", step).tracks.any { it.nodeId == "chart" } }
         assertEquals(listOf(1, 2, 3), before.stepsOfChart())
 
@@ -124,5 +133,50 @@ class DeliverByHandSetStartsTest {
 
         controller.store.undo()
         assertEquals(before, controller.store.document)
+    }
+
+    @Test
+    fun `another effect keeps the starts of the steps where the chart still plays`() = runComposeUiTest {
+        val before = chartOverSteps()
+        val controller = inspectFirstAnimation(before, "chart")
+        fun click(tag: String) {
+            onNodeWithTag(tag, useUnmergedTree = true).performClick()
+            waitForIdle()
+        }
+        /** The starts on each step after [choose] picks something in the effect browser, which one Undo takes back. */
+        fun startsAfter(choose: () -> Unit): List<Map<String, Int>> {
+            click("ciacola-track-effect")
+            choose()
+            val after = controller.store.document
+            assertNotEquals(before.buildsOf("chart"), after.buildsOf("chart"))
+            controller.store.undo()
+            waitForIdle()
+            assertEquals(before, controller.store.document)
+            return after.slides.single().beats.map { it.stagger?.manual.orEmpty() }
+        }
+        fun pick(kind: String, effect: String) = startsAfter {
+            click("ciacola-effect-browser-group-$kind")
+            onNodeWithTag("ciacola-effect-browser-search", useUnmergedTree = true).performTextInput(effect)
+            waitForIdle()
+            click("ciacola-effect-browser-$kind-$effect")
+        }
+
+        val firstStepOnly = listOf(emptyMap(), mapOf("chart" to 200), mapOf("other" to 90), emptyMap())
+        assertEquals(
+            mapOf(
+                "an effect that splits the chart" to before.slides.single().beats.map { it.stagger?.manual.orEmpty() },
+                "an effect that keeps it whole" to firstStepOnly,
+                "an exit" to firstStepOnly,
+                "an emphasis" to firstStepOnly,
+                "a change" to firstStepOnly,
+            ),
+            mapOf(
+                "an effect that splits the chart" to pick("enter", "zoom"),
+                "an effect that keeps it whole" to pick("enter", "trace"),
+                "an exit" to pick("exit", "dissolve"),
+                "an emphasis" to pick("emphasis", "pulse"),
+                "a change" to startsAfter { click("ciacola-effect-browser-to-change") },
+            ),
+        )
     }
 }
