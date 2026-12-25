@@ -3,6 +3,9 @@ package dev.sebastiano.ciacola.document.render
 import dev.bnorm.storyboard.AdvanceDirection
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.BackwardNavigation
+import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.ContainerPayload
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.FrameSpec
@@ -12,6 +15,7 @@ import dev.sebastiano.ciacola.document.ParticlesPayload
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.Vec2
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -73,6 +77,58 @@ class ParticlesReturnToSlideTest {
             h.settle(4)
             h.advanceToRest(AdvanceDirection.Backward)
             assertTrue(h.simMs() < 300.0, "back on the slide, the particles are at ${h.simMs()} ms")
+        }
+    }
+
+    /** The slide with a second step, and its particles changed by [change]. */
+    private fun twoSteps(change: (NodeSpec) -> NodeSpec): DeckDocument {
+        val slide = doc.slides.first()
+        return doc.copy(slides = listOf(slide.copy(beats = listOf(BeatSpec(), BeatSpec()), nodes = slide.nodes.map(change))))
+    }
+
+    /** How long the particles have run since they appeared. */
+    private fun DocumentStageHarness.localMs(): Double = onUiThread {
+        val runtime = assertNotNull(session.retainedOrNull<ParticleRuntimeHolder>(particleRuntimeKey("a", "fountain"))?.runtime)
+        runtime.appearance.localMs(runtime.clock, runtime.clock.simMs)
+    }
+
+    private val enter = Build.Enter(beat = 1, effect = "dissolve", durationMs = 400)
+
+    private fun assertRunsAgainOnTheStep(document: DeckDocument, navigation: BackwardNavigation) {
+        DocumentStageHarness(document, backwardNavigation = navigation).use { h ->
+            h.advanceToRest(AdvanceDirection.Forward)
+            h.settle(20)
+            val firstTime = h.localMs()
+            assertTrue(firstTime > 300.0, "$navigation: the particles run on the step: $firstTime ms")
+            h.settle(200, stepNanos = 16_000_000L)
+            h.advanceToRest(AdvanceDirection.Backward)
+            h.settle(10)
+            h.advanceToRest(AdvanceDirection.Forward)
+            h.settle(20)
+            assertEquals(firstTime, h.localMs(), 100.0, "$navigation: the second time is like the first")
+        }
+    }
+
+    @Test
+    fun `particles that enter on a step run again after stepping back`() {
+        for (navigation in BackwardNavigation.entries) assertRunsAgainOnTheStep(twoSteps { it.copy(builds = listOf(enter)) }, navigation)
+    }
+
+    @Test
+    fun `particles in a stack that enters on a step run again after stepping back`() {
+        val document = twoSteps { NodeSpec(id = "stack", frame = it.frame, stack = ContainerPayload(children = listOf(it)), builds = listOf(enter)) }
+        for (navigation in BackwardNavigation.entries) assertRunsAgainOnTheStep(document, navigation)
+    }
+
+    @Test
+    fun `stepping back to before an exit starts the beat over`() {
+        val document = twoSteps { it.copy(builds = listOf(Build.Exit(beat = 1, effect = "dissolve", durationMs = 400))) }
+        DocumentStageHarness(document, backwardNavigation = BackwardNavigation.Instant).use { h ->
+            h.restForASecond()
+            h.advanceToRest(AdvanceDirection.Forward)
+            h.settle(4)
+            h.advanceToRest(AdvanceDirection.Backward)
+            assertTrue(h.simMs() < 300.0, "back before the exit, the particles are at ${h.simMs()} ms")
         }
     }
 }

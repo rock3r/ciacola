@@ -25,6 +25,7 @@ import dev.bnorm.storyboard.easel.LocalExportFps
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.CurveEvaluator
+import dev.sebastiano.ciacola.document.DocSegment
 import dev.sebastiano.ciacola.document.MotionChannelMath
 import dev.sebastiano.ciacola.document.MotionChannelSpec
 import dev.sebastiano.ciacola.document.NodeSpec
@@ -407,6 +408,11 @@ private fun ParticlesCanvas(
             if (SimulationSegments.of(clockProvider(), slide.id, lastBeat) == null) runtime.clock.leaveStage()
         }
     }
+    // The clock moves only when the system draws, and a hidden one does not draw. So it does not see a step
+    // where the system rests hidden, before its enter or after its exit, and would take the next step for a
+    // rewind of the last one it saw. After such a step the system arrives again too.
+    val restsHidden = ctx.structuralClock.segment is DocSegment.Rest && (ctx.isHiddenSubtree || !isNodePresent(ctx, rawNode))
+    SideEffect { if (restsHidden) runtime.clock.leaveStage() }
     val layerAlphaProvider = LocalParticlesLayerAlpha.current
     val layerPaint = remember { Paint() }
     Canvas(canvasModifier) {
