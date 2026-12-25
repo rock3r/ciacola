@@ -286,18 +286,7 @@ object SegmentPlanner {
         val moveDur = resolveCurveDurationMs(moveCurve, movePhaseTiming?.durationMs, defaultDuration)
         // `trackStart` already includes `transition.delayMs + phases.move.delayMs`, so slot
         // schedules evaluated relative to `trackStart` must not add `phases.move.delayMs` twice.
-        val relativeParentPhases = phases?.let { p ->
-            val mDelay = p.move?.delayMs ?: 0
-            if (mDelay == 0) {
-                p
-            } else {
-                p.copy(
-                    exit = p.exit?.let { it.copy(delayMs = ((it.delayMs ?: 0) - mDelay).coerceAtLeast(0)) },
-                    move = p.move?.copy(delayMs = 0),
-                    enter = p.enter?.let { it.copy(delayMs = ((it.delayMs ?: 0) - mDelay).coerceAtLeast(0)) },
-                )
-            }
-        }
+        val relativeParentPhases = phases?.relativeToMove()
         for (pair in matchResult.pairs) {
             val st = staggerDelayFor(pair.nodeId, moveRanks, stagger)
             val trackStart = moveBaseDelay + st
@@ -606,7 +595,7 @@ object SegmentPlanner {
                 }
 
                 // Text change produces a PieceSchedule including mandatory `@size` slot.
-                if (node.kind == NodeKind.Text && isTextValueOrStyleChange(build.set)) {
+                if (node.kind == NodeKind.Text && isTextMorphChange(node, build, task.buildIndex)) {
                     val beforeNode = JsonMergePatch.resolveNodeBeforeBuild(node, task.buildIndex)
                     val afterNode = JsonMergePatch.resolveNodeAfterBuild(node, task.buildIndex)
                     val fromText = beforeNode.text?.value?.plainText.orEmpty()
@@ -616,7 +605,7 @@ object SegmentPlanner {
                         fromText = fromText,
                         toText = toText,
                         morph = morphSpec,
-                        parentPhases = beatPhases,
+                        parentPhases = beatPhases?.forTextChange(isSequenced),
                         fallbackCurve = curve,
                         fallbackDurationMs = requestedDurationMs,
                     )
@@ -1052,8 +1041,11 @@ object SegmentPlanner {
         else -> Curve.EaseInOut
     }
 
-    private fun isTextValueOrStyleChange(setObj: JsonObject): Boolean {
-        val textObj = setObj["text"] as? JsonObject ?: return false
-        return "value" in textObj || "size" in textObj || "color" in textObj || "weight" in textObj
+    private fun isTextMorphChange(node: NodeSpec, build: Build.Change, buildIndex: Int): Boolean {
+        val textObj = build.set["text"] as? JsonObject ?: return false
+        if ("value" in textObj || "size" in textObj || "color" in textObj || "weight" in textObj) return true
+        val before = JsonMergePatch.resolveNodeBeforeBuild(node, buildIndex).text ?: return false
+        val after = JsonMergePatch.resolveNodeAfterBuild(node, buildIndex).text ?: return false
+        return needsTextMorph(before, after)
     }
 }

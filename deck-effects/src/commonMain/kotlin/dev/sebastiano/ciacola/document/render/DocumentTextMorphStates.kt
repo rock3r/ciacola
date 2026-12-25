@@ -7,6 +7,7 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.TextMorphSpec
 import dev.sebastiano.ciacola.document.TrackPlan
 import dev.sebastiano.ciacola.document.autofitFrameHeight
+import dev.sebastiano.ciacola.document.needsTextMorph
 import kotlin.math.roundToInt
 
 /** The [TextFitFrame] of this node, or `null` when its text does not shrink to fit. */
