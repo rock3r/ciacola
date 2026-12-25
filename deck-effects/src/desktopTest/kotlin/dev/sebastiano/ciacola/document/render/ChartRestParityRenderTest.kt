@@ -46,7 +46,7 @@ class ChartRestParityRenderTest {
         Scenario("reversed perBeat enter", listOf(build("enter", 1, "series", extra = """$perBeat, "stagger": { "reverse": true }""")), 5),
     )
 
-    private fun document(scenario: Scenario): DeckDocument = assertIs<DeckDecodeResult.Success>(
+    private fun document(scenario: Scenario, slideBefore: Boolean = false, otherEnters: Boolean = false): DeckDocument = assertIs<DeckDecodeResult.Success>(
         DeckDocumentCodec.decode(
             """
             {
@@ -54,7 +54,7 @@ class ChartRestParityRenderTest {
               "stage": { "width": 480, "height": 270 },
               "themes": { "t": { "colors": { "background": "#000000", "foreground": "#000000" } } },
               "defaultTheme": "t",
-              "slides": [{
+              "slides": [${if (slideBefore) """{ "id": "before", "beats": [{}], "nodes": [] }, """ else ""}{
                 "id": "s", "beats": [${List(scenario.beats) { "{}" }.joinToString(", ")}],
                 "nodes": [{
                   "id": "c", "frame": { "x": 0, "y": 0, "w": 480, "h": 270 },
@@ -63,6 +63,9 @@ class ChartRestParityRenderTest {
                     "series": [{ "name": "r", "values": [10, 10] }, { "name": "g", "values": [20, 20] }, { "name": "b", "values": [20, 20] }]
                   },
                   "builds": [${scenario.builds.joinToString(", ")}]
+                }, {
+                  "id": "other", "frame": { "x": 0, "y": 0, "w": 100, "h": 40 }, "text": { "value": "Black on black" },
+                  "builds": [${if (otherEnters) build("enter", 0, effect = "dissolve") else ""}]
                 }]
               }]
             }
@@ -94,6 +97,32 @@ class ChartRestParityRenderTest {
         DocumentStageHarness(document(scenarios.first())).use { h ->
             val (r, g, b) = h.jumpAndSettle(Storyboard.Index(0, 1)).rgb()
             assertTrue(r > 0 && g > 0 && b > 0, "every series is back at rest on beat 1: $r, $g, $b")
+        }
+    }
+
+    @Test
+    fun `a chart enters the first step with the change that a deleted step left there`() {
+        val mismatches = mutableListOf<String>()
+        for (by in listOf(null, "series")) {
+            val scenario = Scenario("enter and change on the first step", listOf(build("enter", 0, by, effect = "dissolve"), change(0, 20)), beats = 1)
+            // Only a slide after another one has an entrance to play.
+            DocumentStageHarness(document(scenario, slideBefore = true)).use { h ->
+                val end = h.seekSegment(h.entranceFromStateIndex(1), 0.9999f).rgb()
+                val rest = h.jumpAndSettle(Storyboard.Index(1, 0)).rgb()
+                assertTrue(rest.first > 0, "the chart shows at rest")
+                if (!near(end, rest)) mismatches += "by $by: the entrance ends on $end, the step rests on $rest"
+            }
+        }
+        assertTrue(mismatches.isEmpty(), mismatches.joinToString("\n"))
+    }
+
+    @Test
+    fun `a chart with a change on the first step keeps it while another element enters`() {
+        val scenario = Scenario("change on the first step", listOf(change(0, 20)), beats = 1)
+        DocumentStageHarness(document(scenario, slideBefore = true, otherEnters = true)).use { h ->
+            val during = h.seekSegment(h.entranceFromStateIndex(1), 0.5f).rgb()
+            val rest = h.jumpAndSettle(Storyboard.Index(1, 0)).rgb()
+            assertTrue(rest.first > 0 && near(during, rest), "during the entrance $during, at rest $rest")
         }
     }
 

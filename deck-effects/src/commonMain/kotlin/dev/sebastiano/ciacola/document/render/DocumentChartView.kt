@@ -112,7 +112,8 @@ private fun evaluateChartPhase(
     fun chartAfter(index: Int) = runCatching { ctx.resolveNodeAfterBuild(rawNode, index).chart }.getOrNull()
     fun progressOf(track: TrackPlan) = if (ctx.reducedMotion) 1f else track.progressAt(t).coerceIn(0f, 1f)
 
-    var before: ChartPayload = chartAt(beat - 1) ?: resolved
+    // A change on the first step does not play: the slide already arrives with it.
+    var before: ChartPayload = chartAt((beat - 1).coerceAtLeast(0)) ?: resolved
     for ((index, build) in rawNode.builds.withIndex()) {
         val kind = when {
             build is Build.Enter -> TrackKind.Enter
