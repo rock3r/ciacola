@@ -212,8 +212,9 @@ internal fun DocumentSpecimenPayloadView(
         val mountedIds = remember(payload.ref, ctx.slide.id, nodeId, entry.loops) {
             entry.loops.map { it.loopId(payload.ref, ctx.slide.id, nodeId) }
         }
-        remember(ctx.session, mountedIds) {
-            mountedIds.forEach { ctx.session.onLoopMounted(it) }
+        val stillSegment = if (ctx.isAnimatedMount) null else ctx.structuralClock.segment
+        remember(ctx.session, mountedIds, stillSegment) {
+            mountedIds.forEach { ctx.session.onLoopMounted(it, stillSegment) }
             object : RememberObserver {
                 override fun onRemembered() = Unit
                 override fun onForgotten() {
