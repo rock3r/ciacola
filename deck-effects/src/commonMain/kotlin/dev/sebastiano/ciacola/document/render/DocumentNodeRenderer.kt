@@ -576,11 +576,12 @@ internal fun DocumentNodeItem(
         ?: settledNode.specimen?.ref
         ?: settledNode.id
     // A mark covers its anchored text, not a frame of its own.
+    val markPlace = remember(rawNode.id) { MarkBoxPlace() }
     val markModifier = if (settledNode.kind == NodeKind.Mark) {
         val settledMark = settledNode.mark!!
         val markPayload: () -> MarkPayload = if (desc.hasBeatChangeBuild) ({ evalProvider().resolvedNode.mark ?: settledMark }) else ({ settledMark })
         val lookHolder = remember(rawNode.id) { arrayOfNulls<Pair<MarkPayload, MarkLook>>(1) }
-        modifier.markBox(markPayload, frameTick = { ctx.clockProvider() }) {
+        modifier.markBox(markPayload, markPlace, frameTick = { ctx.clockProvider() }) {
             val p = markPayload()
             lookHolder[0]?.takeIf { it.first == p }?.second ?: MarkLook(p, ctx.colorResolver).also { lookHolder[0] = p to it }
         }
@@ -876,7 +877,7 @@ internal fun DocumentNodeItem(
                 } else {
                     null
                 }
-                ProvideTextGlyphSink(rawNode.id, ctx.slide, reportLayoutForEditing = true, anchorIds = ctx.markAnchorIds) {
+                ProvideTextGlyphSink(rawNode.id, ctx.slide, reportLayoutForEditing = true, anchorIds = ctx.markAnchorIds, motion = motion.readWithEffects) {
                 CompositionLocalProvider(LocalLookaheadTextMetricsHolder provides textMetricsHolder) {
                     DocumentTextPayloadView(
                         renderState = renderStateLambda,
@@ -1028,6 +1029,7 @@ internal fun DocumentNodeItem(
                     pathTrimProvider = if (desc.canHavePathTrim) ({ evalProvider().pathTrim }) else null,
                     payloadProvider = if (desc.hasBeatChangeBuild) ({ evalProvider().resolvedNode.mark ?: settledMark }) else null,
                     frameTick = { ctx.clockProvider() },
+                    place = markPlace,
                     frameProvider = markFrame?.let { holder -> { holder[0] } },
                 )
             }

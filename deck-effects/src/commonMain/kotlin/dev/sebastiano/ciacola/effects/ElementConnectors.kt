@@ -259,6 +259,7 @@ class StageAnchorRegistry {
         var layout: TextLayoutResult?,
         var coords: LayoutCoordinates?,
         var lastBoundsInRoot: Rect = Rect.Zero,
+        var motion: (() -> Unit)? = null,
     )
 
     private val glyphs = HashMap<String, GlyphRecord>()
@@ -275,12 +276,17 @@ class StageAnchorRegistry {
         glyphVersions[elementId] = (glyphVersions[elementId] ?: 0) + 1
     }
 
-    /** Records where the text of [elementId] is placed: the origin of its layout. */
-    fun recordGlyphCoords(elementId: String, coords: LayoutCoordinates?, owner: Any) {
+    /**
+     * Records where the text of [elementId] is placed: the origin of its layout. [motion] reads the
+     * state that moves the text by graphics layers alone, with its own build effects and those of its
+     * containers. Such a move places nothing again, so [glyphsOf] reads that state too.
+     */
+    fun recordGlyphCoords(elementId: String, coords: LayoutCoordinates?, owner: Any, motion: (() -> Unit)? = null) {
         if (coords == null || !coords.isAttached) return
         val bounds = runCatching { coords.boundsInRoot() }.getOrDefault(Rect.Zero)
         val existing = glyphs[elementId]
-        if (existing == null) glyphs[elementId] = GlyphRecord(owner, null, coords, bounds) else {
+        if (existing == null) glyphs[elementId] = GlyphRecord(owner, null, coords, bounds, motion) else {
+            existing.motion = motion
             if (existing.owner === owner && existing.coords === coords && existing.lastBoundsInRoot == bounds) return
             existing.owner = owner
             existing.coords = coords
@@ -297,10 +303,14 @@ class StageAnchorRegistry {
         }
     }
 
-    /** The text layout of [elementId] and where it is placed, or `null` when it is not on stage. */
+    /**
+     * The text layout of [elementId] and where it is placed, or `null` when it is not on stage.
+     * Subscribes the calling layout or draw to every move of the text, so do not call it while composing.
+     */
     fun glyphsOf(elementId: String): Pair<TextLayoutResult, LayoutCoordinates>? {
         glyphVersions[elementId]
         val record = glyphs[elementId] ?: return null
+        record.motion?.invoke()
         val layout = record.layout ?: return null
         val coords = record.coords?.takeIf { it.isAttached } ?: return null
         return layout to coords

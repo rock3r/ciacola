@@ -314,7 +314,7 @@ Common layout/transform properties on `NodeSpec`:
     - A worked example (a bar chart that grows in and then updates, a line chart and a pie) lives in [`docs/decks/charts.deck.json`](decks/charts.deck.json).
 12. **`mark` (`MarkPayload`)**: a highlighter, underline, strike or box drawn on a range of characters of a `text` node on the same slide. `{ "anchor": "body", "start": 26, "end": 65 }`
     - A mark is its own node with its own builds, so each mark can draw in and out on its own beat. It has no `frame`: it draws over the lines of its anchored text, one band per wrapped line, from the renderer's glyph bounds. It follows the text when the text moves, scales or takes part in a Magic Move. When the text itself changes during a build or a Magic Move (its words, size or style morph), the mark hides until the text rests, then draws on the new glyphs. Deleting the text deletes its marks, unless a `change` build moves the mark to another text. Duplicating, copying or renaming the text keeps each mark on its own text.
-    - Node order sets the layering. Put a highlighter before its text to draw it under the glyphs; put an underline, strike or box after the text to draw it over them.
+    - Node order sets the layering. Put a highlighter before its text to draw it under the glyphs; put an underline, strike or box after the text to draw it over them. When the text or a container around it has a `surface` fill, that fill covers a highlighter that comes before it, so put the highlighter after the top-level element. It then tints the glyphs.
     - Fields, all optional except `anchor`:
 
       | Field | Default | Meaning |
