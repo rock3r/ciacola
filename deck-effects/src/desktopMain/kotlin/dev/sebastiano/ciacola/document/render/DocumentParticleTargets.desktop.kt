@@ -83,15 +83,9 @@ internal fun placedTextLayout(textNode: NodeSpec, ctx: DocumentNodeRenderContext
         // An explicit width is also the layout's minimum on stage, which places aligned lines.
         minWidthPx = if (frame?.w != null) ceil(maxWidth).toInt() else 0,
     )
-    val align = payload.textAreaVerticalAlignment()
-    val frameHeight = frame?.h
-    val alignedY = if (align == null || frameHeight == null) {
-        0
-    } else {
-        val space = (frameHeight - (padding?.top ?: 0.0) - (padding?.bottom ?: 0.0)).roundToInt().coerceAtLeast(0)
-        // Text taller than its frame starts at the top, as on stage.
-        align.align(layout.size.height.coerceAtMost(space), space)
-    }
+    val alignedY = frame?.h?.let { height ->
+        payload.textAreaTop(layout.size.height, (height - (padding?.top ?: 0.0) - (padding?.bottom ?: 0.0)).roundToInt())
+    } ?: 0
     return PlacedTextLayout(layout, left = padding?.left ?: 0.0, top = (padding?.top ?: 0.0) + alignedY)
 }
 

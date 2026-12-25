@@ -66,6 +66,15 @@ class TextLayoutRenderTest {
     }
 
     @Test
+    fun `text taller than its frame starts at the frame top whatever its alignment`() {
+        val lines = RichTextValue.Plain(List(6) { "Ow" }.joinToString("\n"))
+        val top = render(white().copy(value = lines)).inkRows(0)!!
+        assertTrue(top.last > FRAME_H.toInt() - 40, "control: the text fills the frame, was $top")
+        assertEquals(top, render(white(TextVerticalAligns.MIDDLE).copy(value = lines)).inkRows(0)!!)
+        assertEquals(top, render(white(TextVerticalAligns.BOTTOM).copy(value = lines)).inkRows(0)!!)
+    }
+
+    @Test
     fun `a text area surface fills the frame while its text sits at the bottom`() {
         val surface = SurfaceSpec(fill = Fill.Solid("#0000FF"))
         val frame = render(white(TextVerticalAligns.BOTTOM).copy(surface = surface))
