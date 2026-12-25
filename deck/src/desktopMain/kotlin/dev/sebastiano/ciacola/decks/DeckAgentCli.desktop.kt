@@ -736,6 +736,9 @@ object DeckAgentCli {
         }
         unmatchedBeatsNote(options.beatFilter, selectedIndices0.map { nonSkipped[it] })?.let(System.err::println)
         Files.createDirectories(outDir)
+        val manifestPath = outDir.resolve("manifest.json")
+        // An earlier render's manifest would describe a mix of old and new pictures if this one stops halfway.
+        Files.deleteIfExists(manifestPath)
         val storyboard = buildHeadlessStoryboard(
             entry = resolved.entry,
             source = resolved.source,
@@ -866,7 +869,6 @@ object DeckAgentCli {
             slides = manifestSlides,
             byKey = byKey,
         )
-        val manifestPath = outDir.resolve("manifest.json")
         Files.writeString(manifestPath, prettyJson.encodeToString(manifest) + "\n", StandardCharsets.UTF_8)
         println("Rendered ${byKey.size} PNG(s) for '${doc.id}' (${options.size.width}x${options.size.height}) -> $manifestPath")
         olderRendersNote(outDir, manifestSlides)?.let(System.err::println)

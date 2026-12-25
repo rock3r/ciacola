@@ -454,7 +454,7 @@ tasks.register<JavaExec>("verifyRewrite") {
 }
 
 tasks.register<JavaExec>("insightsIgnoreList") {
-    description = "Lists Insights suppressions in <deckId>.insights-ignores.json (use -Pciacola.deck=<id|path> [-Pciacola.direction=backward])."
+    description = "Lists Insights suppressions in <deckId>.insights-ignores.json (use -Pciacola.deck=<id|path>)."
     group = "verification"
     javaLauncher.set(jbr25)
     mainClass.set("dev.sebastiano.ciacola.decks.DeckAgentCli")
@@ -520,7 +520,7 @@ tasks.register<JavaExec>("insightsIgnoreRestore") {
 }
 
 tasks.register<JavaExec>("renderSlides") {
-    description = "Headlessly renders deterministic PNG slide stills and manifest.json (use -Pciacola.deck=<id|path> [-Pciacola.direction=backward])."
+    description = "Headlessly renders deterministic PNG slide stills and manifest.json (use -Pciacola.deck=<id|path>)."
     group = "verification"
     javaLauncher.set(jbr25)
     mainClass.set("dev.sebastiano.ciacola.decks.DeckAgentCli")
