@@ -389,13 +389,11 @@ private fun ApplicationScope.CiacolaStudioApplication(
     }
     DisposableEffect(lintController) { onDispose { lintController.close() } }
 
-    val latestReducedMotion by rememberUpdatedState(effectiveReducedMotion)
     val timelineController = remember(store, activeDeck.id) {
         DocumentTimelineController(
             store = store,
             specimens = activeSpecimens,
             themeNameProvider = { themeController.activeThemeName.ifBlank { store.document.defaultTheme } },
-            reducedMotionProvider = { latestReducedMotion },
         )
     }
     HotReloadSpecimensSyncEffect(
@@ -442,7 +440,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
     // Studio's window-global commands, bound in every window that serves them (#329).
     val studioCommandKeys = remember(studioWorkspace) { Modifier.studioCommandBindings(studioWorkspace) }
     val insightsController = dev.sebastiano.ciacola.studio.rememberStudioInsightsController(lintController, studioWorkspace)
-    LaunchedEffect(timelineController, effectiveReducedMotion, resolvedThemeName, studioWorkspace.isTimelineBackgroundSyncPaused) {
+    LaunchedEffect(timelineController, resolvedThemeName, studioWorkspace.isTimelineBackgroundSyncPaused) {
         if (!studioWorkspace.isTimelineBackgroundSyncPaused) timelineController.refreshSnapshot()
     }
 
@@ -514,6 +512,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         appScope = appScope,
         paused = studioWorkspace.isTimelineBackgroundSyncPaused,
         pendingSlideJump = studioWorkspace.pendingSlideJump,
+        reducedMotion = effectiveReducedMotion,
     )
 
     // Presentation warm-up: draws every beat and transition in the background while the deck is open

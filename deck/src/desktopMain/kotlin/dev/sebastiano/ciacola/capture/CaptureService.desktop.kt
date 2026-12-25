@@ -57,7 +57,6 @@ class CaptureService(
         val documentTimeline = DocumentTimelinePlannerCache().buildSnapshot(
             document = doc,
             themeName = themeName,
-            reducedMotion = false,
             specimens = resolved.entry.specimens,
         )
         val timeline = CaptureTimeline(documentTimeline.snapshot)

@@ -42,6 +42,7 @@ import dev.sebastiano.ciacola.buildFoundationTestStoryboard
 import dev.sebastiano.ciacola.createLoadedTestDeckStore
 import dev.sebastiano.ciacola.decks.AllDocumentDecks
 import dev.sebastiano.ciacola.document.RenderSession
+import dev.sebastiano.ciacola.document.SegmentPlanner
 import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
 import dev.sebastiano.ciacola.document.render.rememberDocumentStoryboard
 import dev.sebastiano.ciacola.effects.DeckWarpCodeCard
@@ -51,7 +52,7 @@ import dev.sebastiano.ciacola.effects.keynoteFadeMove
 import dev.sebastiano.ciacola.effects.keynoteFromDarkness
 import dev.sebastiano.ciacola.effects.keynotePop
 import dev.sebastiano.ciacola.effects.keynoteWipe
-import dev.sebastiano.ciacola.indexFoundationTimelineSnapshot
+import dev.sebastiano.ciacola.loadFoundationTestDocument
 import dev.sebastiano.ciacola.theme.LocalReducedMotion
 import dev.sebastiano.ciacola.theme.REDUCED_MOTION_FADE_DURATION_MS
 import dev.sebastiano.ciacola.theme.ReducedMotionMode
@@ -322,7 +323,7 @@ class ReducedMotionTest {
 
     @OptIn(ExperimentalComposeUiApi::class)
     @Test
-    fun offscreenSceneAndAnalyticalTimelineObserveReducedMotion() {
+    fun offscreenSceneAndStagePlanObserveReducedMotion() {
         var observedReduced = false
         val probeDecorator = ContentDecorator { content ->
             observedReduced = LocalReducedMotion.current
@@ -351,12 +352,13 @@ class ReducedMotionTest {
         }
         assertTrue(observedReduced, "Offscreen ImageComposeScene must observe LocalReducedMotion == true")
 
-        val fullSnapshot = indexFoundationTimelineSnapshot(reducedMotion = false)
-        val reducedSnapshot = indexFoundationTimelineSnapshot(reducedMotion = true)
-        assertTrue(
-            reducedSnapshot.totalDurationMs < fullSnapshot.totalDurationMs,
-            "Analytical timeline planning must shorten reduced-motion segments (${reducedSnapshot.totalDurationMs}ms vs ${fullSnapshot.totalDurationMs}ms)",
-        )
+        val document = loadFoundationTestDocument()
+        fun playedMs(reducedMotion: Boolean) = document.slides.sumOf { slide ->
+            slide.beats.indices.sumOf { SegmentPlanner.planSegment(document, slide.id, it, reducedMotion = reducedMotion).segmentMs }
+        }
+        val fullMs = playedMs(reducedMotion = false)
+        val reducedMs = playedMs(reducedMotion = true)
+        assertTrue(reducedMs < fullMs, "Reduced motion must shorten the steps on stage ($reducedMs ms vs $fullMs ms)")
     }
 
     private fun pixelsMatch(

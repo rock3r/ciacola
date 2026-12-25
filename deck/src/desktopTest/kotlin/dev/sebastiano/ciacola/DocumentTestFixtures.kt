@@ -59,23 +59,19 @@ fun buildFoundationTestStoryboard(
 fun indexFoundationDocumentTimeline(
     document: DeckDocument = loadFoundationTestDocument(),
     themeName: String = "dark",
-    reducedMotion: Boolean = false,
     specimens: DeckSpecimenRegistry = AllDocumentDecks.foundation.specimens,
 ): DocumentTimelineSnapshot = DocumentTimelinePlannerCache().buildSnapshot(
     document = document,
     themeName = themeName,
-    reducedMotion = reducedMotion,
     specimens = specimens,
 )
 
 fun indexFoundationTimelineSnapshot(
     document: DeckDocument = loadFoundationTestDocument(),
     themeName: String = "dark",
-    reducedMotion: Boolean = false,
 ): DeckTimelineSnapshot = indexFoundationDocumentTimeline(
     document = document,
     themeName = themeName,
-    reducedMotion = reducedMotion,
 ).snapshot
 
 fun loadAllTestDeckRegistrations(): List<Pair<DocumentDeckRegistration, DeckDocument>> =

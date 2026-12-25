@@ -80,6 +80,7 @@ internal fun TimelineAnimaticSyncEffects(
     appScope: CoroutineScope,
     paused: Boolean = false,
     pendingSlideJump: PendingSlideJump? = null,
+    reducedMotion: Boolean = false,
 ) {
     val pendingScrubRequest = remember(animatic) { MutableStateFlow<TimelineScrubRequest?>(null) }
     var scrubSeq by remember(animatic) { mutableStateOf(0L) }
@@ -98,6 +99,7 @@ internal fun TimelineAnimaticSyncEffects(
     val stageMatch = remember(animatic) { arrayOfNulls<StageMatch>(1) }
     val composedLength = remember(animatic) { ComposedSegmentLength() }
     val latestPaused by rememberUpdatedState(paused)
+    val latestReducedMotion by rememberUpdatedState(reducedMotion)
 
     fun cancelPlayback(resetPlaying: Boolean = true) {
         val prev = playbackJob
@@ -262,7 +264,7 @@ internal fun TimelineAnimaticSyncEffects(
     // runs once per segment, also while paused, so the length is the one from before any later edit.
     LaunchedEffect(animatic, timelineController) {
         snapshotFlow { animatic.activeFromStateIndex to animatic.activeToStateIndex }.collect { (from, to) ->
-            composedLength.record(timelineController.snapshot.snapshot, from, to)
+            composedLength.record(timelineController.snapshot.snapshot, from, to, latestReducedMotion)
         }
     }
     LaunchedEffect(animatic, timelineController, paused) {
@@ -290,6 +292,7 @@ internal fun TimelineAnimaticSyncEffects(
             }
             val (stateIdx, frac) = snap.stateFractionForTimeMs(req.timeMs)
             val dragging = timelineController.isScrubbingRuler
+            val motion = latestReducedMotion
             val prev = ScrubStepEndpoint.fromActiveAnimatic(animatic)
             val next = ScrubStepEndpoint.fromStateIndex(animatic, stateIdx, frac)
             val decision = scrubStepPolicy(
@@ -298,7 +301,7 @@ internal fun TimelineAnimaticSyncEffects(
                 dragging = dragging,
                 forceRebuild = req.forceRebuild ||
                     (!dragging && needsCleanSettleRebuild) ||
-                    composedLength.isOutdated(snap, stateIdx, frac),
+                    composedLength.isOutdated(snap, stateIdx, frac, motion),
             )
             val expected = normalizedSeekTarget(animatic, stateIdx, frac)
             if (!decision.inPlace) {
@@ -313,7 +316,7 @@ internal fun TimelineAnimaticSyncEffects(
                 // The seek suspends across frames, and a reload can clamp the playhead meanwhile. Pair the
                 // snapshot with the time this seek mapped through it, not with the playhead now.
                 stageMatch[0] = StageMatch(snap, req.timeMs)
-                composedLength.record(snap, animatic.activeFromStateIndex, animatic.activeToStateIndex)
+                composedLength.record(snap, animatic.activeFromStateIndex, animatic.activeToStateIndex, motion)
                 val activeFrac = animatic.activeFraction
                 lastAppliedAnimaticPos = animatic.activeFromStateIndex to activeFrac
                 val actual = animatic.activeFromStateIndex to animatic.activeToStateIndex
@@ -428,6 +431,24 @@ internal fun TimelineAnimaticSyncEffects(
                 }
             }
     }
+    // The timeline always shows full motion, but the stage plays shorter steps with reduced motion.
+    // Compose keeps the length a step had when the stage entered it, so a stage parked inside a step
+    // must enter it again when the setting changes. A seek that is under way does that itself.
+    LaunchedEffect(animatic, timelineController, paused, reducedMotion) {
+        if (paused) return@LaunchedEffect
+        snapshotFlow { hasPendingScrubRequest || isApplyingScrub }.first { !it }
+        if (!animatic.isParkedBetweenFrames) return@LaunchedEffect
+        if (!composedLength.isFromOtherMotion(animatic.activeFromStateIndex, animatic.activeFraction, reducedMotion)) return@LaunchedEffect
+        scrubSeq += 1L
+        hasPendingScrubRequest = true
+        timelineController.isTimelineSeekInFlight = true
+        pendingScrubRequest.value = TimelineScrubRequest(
+            seq = scrubSeq,
+            timeMs = timelineController.playheadMs,
+            snapshot = timelineController.snapshot.snapshot,
+            forceRebuild = true,
+        )
+    }
     // A re-planned timeline (a reload from disk, or an edit to build timing) can retime the segment
     // the stage is parked in. The stage keeps its segment fraction, so without this it would show a
     // different moment than the playhead: for example a build that has already entered while the
@@ -468,7 +489,7 @@ internal fun TimelineAnimaticSyncEffects(
             val (stateIdx, frac) = snap.stateFractionForTimeMs(remappedMs)
             // The same fraction of a segment that changed length still needs the seek: it rebuilds the scene.
             val atFraction = animatic.activeFromStateIndex == stateIdx && abs(animatic.activeFraction - frac) <= 1e-3f
-            if (atFraction && !composedLength.isOutdated(snap, stateIdx, frac)) return@collect
+            if (atFraction && !composedLength.isOutdated(snap, stateIdx, frac, latestReducedMotion)) return@collect
             scrubSeq += 1L
             hasPendingScrubRequest = true
             timelineController.isTimelineSeekInFlight = true

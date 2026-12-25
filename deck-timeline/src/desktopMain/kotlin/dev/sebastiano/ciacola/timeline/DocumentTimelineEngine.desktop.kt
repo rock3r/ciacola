@@ -105,7 +105,6 @@ class DocumentTimelinePlannerCache {
         val palette: SlidePaletteSpec?,
         val stage: StageSize,
         val fonts: List<DeckFontDeclaration>,
-        val reducedMotion: Boolean,
         val specimens: DeckSpecimenRegistry,
         val effects: BuildEffectRegistry,
         val beatPlans: List<SegmentPlan>,
@@ -122,7 +121,6 @@ class DocumentTimelinePlannerCache {
         val theme: DeckThemeSpec?,
         val stage: StageSize,
         val fonts: List<DeckFontDeclaration>,
-        val reducedMotion: Boolean,
         val specimens: DeckSpecimenRegistry,
         val effects: BuildEffectRegistry,
         val plan: SegmentPlan,
@@ -146,21 +144,23 @@ class DocumentTimelinePlannerCache {
 
     /**
      * Builds (or incrementally updates) the analytical [DocumentTimelineSnapshot] for [document].
+     *
+     * Always plans full motion, also when the stage plays with reduced motion: the inspector shows and
+     * edits these times, and an edit must start from what the deck stores. The stage follows the
+     * timeline by fractions of a step, so its shorter steps still line up.
      */
     fun buildSnapshot(
         document: DeckDocument,
         themeName: String? = document.defaultTheme,
-        reducedMotion: Boolean = false,
         specimens: DeckSpecimenRegistry = DeckSpecimenRegistry.Empty,
         effects: BuildEffectRegistry = BuildEffectRegistry.Standard,
     ): DocumentTimelineSnapshot {
-        return buildDrawnSnapshot(withReturnSlideElements(document), themeName, reducedMotion, specimens, effects)
+        return buildDrawnSnapshot(withReturnSlideElements(document), themeName, specimens, effects)
     }
 
     private fun buildDrawnSnapshot(
         document: DeckDocument,
         themeName: String?,
-        reducedMotion: Boolean,
         specimens: DeckSpecimenRegistry,
         effects: BuildEffectRegistry,
     ): DocumentTimelineSnapshot {
@@ -184,7 +184,6 @@ class DocumentTimelinePlannerCache {
                 sameRefOrValue(existing.palette, palette) &&
                 existing.stage == document.stage &&
                 sameRefOrValue(existing.fonts, document.fonts) &&
-                existing.reducedMotion == reducedMotion &&
                 existing.specimens === specimens &&
                 existing.effects === effects
 
@@ -197,7 +196,6 @@ class DocumentTimelinePlannerCache {
                         document = document,
                         slideId = slide.id,
                         beat = beatIdx,
-                        reducedMotion = reducedMotion,
                         specimens = specimens,
                         effects = effects,
                         themeName = themeName,
@@ -217,7 +215,6 @@ class DocumentTimelinePlannerCache {
                     palette = palette,
                     stage = document.stage,
                     fonts = document.fonts,
-                    reducedMotion = reducedMotion,
                     specimens = specimens,
                     effects = effects,
                     beatPlans = beatPlans,
@@ -250,7 +247,6 @@ class DocumentTimelinePlannerCache {
                 sameRefOrValue(existing.theme, activeTheme) &&
                 existing.stage == document.stage &&
                 sameRefOrValue(existing.fonts, document.fonts) &&
-                existing.reducedMotion == reducedMotion &&
                 existing.specimens === specimens &&
                 existing.effects === effects
 
@@ -262,7 +258,6 @@ class DocumentTimelinePlannerCache {
                     document = document,
                     fromSlideId = fromSlide.id,
                     toSlideId = toSlide.id,
-                    reducedMotion = reducedMotion,
                     specimens = specimens,
                     effects = effects,
                     themeName = themeName,
@@ -290,7 +285,6 @@ class DocumentTimelinePlannerCache {
                     theme = activeTheme,
                     stage = document.stage,
                     fonts = document.fonts,
-                    reducedMotion = reducedMotion,
                     specimens = specimens,
                     effects = effects,
                     plan = plan,

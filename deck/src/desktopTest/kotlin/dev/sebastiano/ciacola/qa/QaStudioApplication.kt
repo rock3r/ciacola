@@ -230,7 +230,6 @@ internal fun ApplicationScope.QaStudioApplication(options: QaStudioLaunchOptions
                     store = store,
                     specimens = activeSpecimens,
                     themeNameProvider = { themeController.activeThemeName },
-                    reducedMotionProvider = { reducedMotion },
                 )
             }.also(controllerRef::set)
             // As in the app: effect and transition pickers draw previews with the real renderer.
@@ -388,6 +387,7 @@ internal fun ApplicationScope.QaStudioApplication(options: QaStudioLaunchOptions
                 appScope = appScope,
                 paused = studioWorkspace.isTimelineBackgroundSyncPaused,
                 pendingSlideJump = studioWorkspace.pendingSlideJump,
+                reducedMotion = reducedMotion,
             )
 
             var presenterWinHolder by remember { mutableStateOf<PresenterWindow?>(null) }
