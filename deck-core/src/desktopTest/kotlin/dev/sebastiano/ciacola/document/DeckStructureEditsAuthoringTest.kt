@@ -671,4 +671,124 @@ class DeckStructureEditsAuthoringTest {
         assertEquals(SpecimenTrackOverride(beat = 1, delayMs = 50), tracks["late"])
         assertEquals(SpecimenTrackOverride(durationMs = 200), tracks["default"], "a track without its own step keeps the declared one")
     }
+
+    private fun enterOn(beat: Int, after: String? = null) = Build.Enter(beat = beat, effect = "dissolve", after = after, durationMs = 300)
+
+    /** This document with [starts] as the manual delays on build step [beat] of `s0`. */
+    private fun DeckDocument.withStarts(beat: Int, vararg starts: Pair<String, Int>) = DeckStructureEdits.updateSlide(this, "s0") { slide ->
+        slide.copy(beats = slide.beats.mapIndexed { index, spec -> if (index == beat) spec.copy(stagger = Stagger(manual = mapOf(*starts))) else spec })
+    }
+
+    /** When the first animation of [nodeId] starts on [beat], as the planner has it. */
+    private fun DeckDocument.startOf(slideId: String, beat: Int, nodeId: String): Int =
+        SegmentPlanner.planSegment(this, slideId, beat).tracks.first { it.nodeId == nodeId }.startMs
+
+    /** Copies [ids] of `s0` and pastes them on [slideId], as the clipboard does. */
+    private fun DeckDocument.copyAndPaste(slideId: String, vararg ids: String): DeckDocument = DeckStructureEdits.insertCopiedNodes(
+        document = this,
+        slideId = slideId,
+        nodes = slides[0].nodes.filter { it.id in ids },
+        sourceSlideId = "s0",
+        settings = DeckStructureEdits.copiedNodeSettings(this, "s0", ids.toList()),
+    ).first
+
+    @Test
+    fun duplicatesStartWhenTheirOriginalsDo() {
+        val group = NodeSpec(
+            id = "group",
+            frame = FrameSpec(0.0, 0.0, 400.0, 400.0),
+            stack = ContainerPayload(children = listOf(textNode("child", listOf(enterOn(1))))),
+            builds = listOf(enterOn(1)),
+        )
+        val pulse = Build.Emphasis(beat = 2, effect = "pulse", durationMs = 200)
+        val doc = twoSlides(listOf(shapeNode("box#1", listOf(enterOn(1), pulse)), group, shapeNode("other", listOf(enterOn(1)))), beats = 3)
+            .withStarts(1, "box#1" to 800, "group" to 300, "child" to 500, "other" to 90)
+            .withStarts(2, "box#1" to 250)
+        val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
+        val before = store.document
+        assertTrue(store.edit("Duplicate") { DeckStructureEdits.duplicateNodes(it, "s0", listOf("box#1", "group")).first })
+        val copy = store.document
+        for ((id, start) in listOf("box#1" to 800, "group" to 300, "child" to 500)) {
+            assertEquals(start, copy.startOf("s0", 1, id), id)
+            assertEquals(start, copy.startOf("s0", 1, "$id-copy"), "the copy of $id")
+        }
+        assertEquals(250, copy.startOf("s0", 2, "box#1-copy"))
+        assertEquals(90, copy.startOf("s0", 1, "other"))
+
+        // A child duplicated on its own, inside its container.
+        val (child, ids) = DeckStructureEdits.duplicateNodes(doc, "s0", listOf("child"))
+        assertEquals(listOf("child-copy"), ids)
+        assertEquals(500, child.startOf("s0", 1, "child-copy"))
+
+        store.undo()
+        assertEquals(before, store.document)
+    }
+
+    @Test
+    fun copiesKeepTheSettingsOfTheirOwnLoops() {
+        val late = LoopConfigSpec(start = LoopStartSpec(after = LoopStartAnchor.Beat, beat = 2, delayMs = 40))
+        // The slide `s0` has the name of a specimen, whose loop all slides share. `a/b` is not inside `a`.
+        val periods = mapOf("s0/a/time" to 4000L, "s0/a/b/time" to 7000L, "s0/time" to 9000L, "s1/a/time" to 100L)
+        val doc = twoSlides(listOf(shapeNode("a"), shapeNode("a/b")), beats = 3, targetBeats = 2)
+            .copy(loopPeriodsMs = periods, loopConfigs = mapOf("s0/a/time" to late))
+
+        val (duplicated, _) = DeckStructureEdits.duplicateNodes(doc, "s0", listOf("a"))
+        assertEquals(periods + ("s0/a-copy/time" to 4000L), duplicated.loopPeriodsMs)
+        assertEquals(mapOf("s0/a/time" to late, "s0/a-copy/time" to late), duplicated.loopConfigs)
+
+        val pasted = doc.copyAndPaste("s1", "a")
+        assertEquals(periods + ("s1/a-copy/time" to 4000L), pasted.loopPeriodsMs)
+        assertEquals(1, pasted.loopConfigs.getValue("s1/a-copy/time").start?.beat, "the slide has no third step")
+        assertEquals(40L, pasted.loopConfigs.getValue("s1/a-copy/time").start?.delayMs)
+
+        val both = doc.copyAndPaste("s1", "a", "a/b")
+        assertEquals(7000L, both.loopPeriodsMs["s1/a/b-copy/time"])
+    }
+
+    @Test
+    fun copyingAnElementWithoutSettingsOfItsOwnAddsNone() {
+        val doc = twoSlides(listOf(shapeNode("box", listOf(enterOn(1))), shapeNode("other", listOf(enterOn(1)))), beats = 2, targetBeats = 2)
+            .withStarts(1, "other" to 90)
+            .copy(loopPeriodsMs = mapOf("s0/other/time" to 4000L))
+        val (duplicated, _) = DeckStructureEdits.duplicateNodes(doc, "s0", listOf("box"))
+        for (after in listOf(duplicated, doc.copyAndPaste("s0", "box"), doc.copyAndPaste("s1", "box"))) {
+            assertEquals(doc.slides.map { it.beats }, after.slides.map { it.beats })
+            assertEquals(doc.loopPeriodsMs, after.loopPeriodsMs)
+            assertEquals(doc.loopConfigs, after.loopConfigs)
+        }
+    }
+
+    @Test
+    fun aPastedStartFollowsItsAnimationToTheLastStep() {
+        val pulse = Build.Emphasis(beat = 3, effect = "pulse", durationMs = 200)
+        fun doc(vararg builds: Build, targetBeats: Int) = twoSlides(listOf(shapeNode("box", builds.toList())), beats = 4, targetBeats = targetBeats)
+        fun DeckDocument.pastedStarts() = copyAndPaste("s1", "box").slides[1].beats.map { it.stagger }
+
+        val two = doc(enterOn(2), pulse, targetBeats = 2).withStarts(2, "box" to 800).withStarts(3, "box" to 500)
+        assertEquals(listOf(null, Stagger(manual = mapOf("box-copy" to 800))), two.pastedStarts(), "the first animation keeps its start")
+        assertEquals(800, two.copyAndPaste("s1", "box").startOf("s1", 1, "box-copy"))
+
+        // The second animation starts when the first one ends, so its own start says nothing about the first.
+        val onlySecond = doc(enterOn(2), pulse, targetBeats = 2).withStarts(3, "box" to 500)
+        assertEquals(listOf(null, null), onlySecond.pastedStarts())
+
+        // On a slide with one step the pulse goes, and its start with it.
+        val gone = doc(pulse, targetBeats = 1).withStarts(3, "box" to 500)
+        assertEquals(listOf<Stagger?>(null), gone.pastedStarts())
+
+        // With room for every step, each start stays where it was.
+        val same = doc(enterOn(2), pulse, targetBeats = 4).withStarts(2, "box" to 800).withStarts(3, "box" to 500)
+        assertEquals(listOf(null, null, 800, 500), same.pastedStarts().map { it?.manual?.get("box-copy") })
+    }
+
+    @Test
+    fun aStartThatDidNotCountDoesNotCountInTheCopy() {
+        val doc = twoSlides(listOf(shapeNode("first", listOf(enterOn(1))), shapeNode("box", listOf(enterOn(1, after = "first")))), beats = 2, targetBeats = 2)
+            .withStarts(1, "box" to 800)
+        assertEquals(300, doc.startOf("s0", 1, "box"), "it starts after the other element")
+        // On another slide the copy starts after nothing.
+        assertEquals(0, doc.copyAndPaste("s1", "box").startOf("s1", 1, "box-copy"))
+        // On the same slide it still starts after the same element.
+        assertEquals(300, doc.copyAndPaste("s0", "box").startOf("s0", 1, "box-copy"))
+    }
 }

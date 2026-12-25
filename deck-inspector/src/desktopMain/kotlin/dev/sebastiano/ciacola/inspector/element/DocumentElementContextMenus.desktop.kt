@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.inspector.element
 import androidx.compose.foundation.ContextMenuItem
 import androidx.compose.ui.geometry.Offset
 import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.CopiedNodeSettings
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckStructureEdits
 import dev.sebastiano.ciacola.document.FrameSpec
@@ -38,6 +39,8 @@ internal object DocumentElementAuthoringOps {
         val nodes: List<NodeSpec>,
         /** The measured boxes of [nodes], see [drawnFrameOf]. */
         val drawnFrames: Map<String, FrameSpec> = emptyMap(),
+        /** What the slide kept for [nodes] when they were copied. A cut removes it from the slide. */
+        val settings: CopiedNodeSettings = CopiedNodeSettings.None,
         val pasteCountsBySlideId: Map<String, Int> = emptyMap(),
         /** Whether the nodes were cut: their first paste on the same slide is still the same elements. */
         val isCut: Boolean = false,
@@ -261,6 +264,7 @@ internal object DocumentElementAuthoringOps {
                 sourceSlideId = slide.id,
                 nodes = copied,
                 drawnFrames = drawnFramesOf(controller, slide, copied.map { it.id }),
+                settings = DeckStructureEdits.copiedNodeSettings(controller.store.document, slide.id, targetSet),
                 pasteCountsBySlideId = emptyMap(),
             )
         }
@@ -325,6 +329,7 @@ internal object DocumentElementAuthoringOps {
                 keepReservedIds = clipboard.isCut && sameSlide && prevCount == 0,
                 targetBeat = controller.activeBeat,
                 drawnFrames = clipboard.drawnFrames,
+                settings = clipboard.settings,
             )
             createdIds = ids
             updated

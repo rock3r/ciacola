@@ -443,6 +443,7 @@ object DeckStructureEdits {
      * Duplicates every node in [nodeIds] on [slideId] in one edit, returning `(updatedDoc, newNodeIds)`.
      * The new ids are none of [reservedIds] (see [insertNode]). [drawnFrames] has the place, in its parent,
      * of each node that its parent places by `align`: its copy needs a position of its own to be offset.
+     * The copies get the manual starts and the loop settings of their originals.
      */
     fun duplicateNodes(
         document: DeckDocument,
@@ -498,7 +499,8 @@ object DeckStructureEdits {
      * The new ids are none of [reservedIds] (see [insertNode]). With [keepReservedIds], for elements that
      * were cut, a node can still get its own reserved id back. The group is centred as it is on build step
      * [targetBeat]. [drawnFrames] has the measured size of the copied nodes, by their old id, and the
-     * place of those that have no position of their own (see [duplicateNodes]).
+     * place of those that have no position of their own (see [duplicateNodes]). [settings] are what the
+     * source slide kept for the nodes when they were copied (see [copiedNodeSettings]).
      */
     fun insertCopiedNodes(
         document: DeckDocument,
@@ -512,9 +514,19 @@ object DeckStructureEdits {
         keepReservedIds: Boolean = false,
         targetBeat: Int = 0,
         drawnFrames: Map<String, FrameSpec> = emptyMap(),
+        settings: CopiedNodeSettings = CopiedNodeSettings.None,
     ): Pair<DeckDocument, List<String>> = DeckStructureAuthoringEdits.insertCopiedNodes(
         document, slideId, nodes, offsetX, offsetY, targetStagePoint, sourceSlideId, reservedIds, keepReservedIds, targetBeat, drawnFrames,
+        settings,
     )
+
+    /**
+     * What [document] keeps for [nodeIds] on [slideId], and for the elements inside them, outside the
+     * elements themselves: their manual starts and the settings of their own loops. A clipboard reads
+     * this when it copies, because deleting the elements removes these settings.
+     */
+    fun copiedNodeSettings(document: DeckDocument, slideId: String, nodeIds: Collection<String>): CopiedNodeSettings =
+        CopiedNodeSettings.of(document, slideId, nodeIds.toSet())
 
     /**
      * Inserts a clean new slide after [afterSlideId] (or at the end when `null`), returning

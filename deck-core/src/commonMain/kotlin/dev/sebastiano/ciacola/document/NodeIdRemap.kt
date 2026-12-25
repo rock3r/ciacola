@@ -21,6 +21,37 @@ internal fun ParticlesPayload.remapNodeIds(idMap: Map<String, String>): Particle
 internal fun Stagger.remapNodeIds(idMap: Map<String, String>): Stagger =
     if (manual.keys.none { it in idMap }) this else copy(manual = manual.mapKeys { (key, _) -> idMap[key] ?: key })
 
+/** This stagger with the `manual` delays of the copied elements also under the ids of their copies. */
+internal fun Stagger.withCopiedDelays(idMap: Map<String, String>): Stagger =
+    if (manual.keys.none { it in idMap }) {
+        this
+    } else {
+        copy(manual = manual + manual.mapNotNull { (key, delay) -> idMap[key]?.let { it to delay } })
+    }
+
+/** This beat with [delays] added to its manual stagger delays. */
+internal fun BeatSpec.withManualDelays(delays: Map<String, Int>): BeatSpec {
+    if (delays.isEmpty()) return this
+    val base = stagger ?: Stagger()
+    return copy(stagger = base.copy(manual = base.manual + delays))
+}
+
+/**
+ * The entries of this `loopPeriodsMs` or `loopConfigs` map that belong to elements on [fromSlideId], under
+ * their keys on [toSlideId]. [copyId] gives the new id of an element, or `null` to leave its loops out.
+ *
+ * Such a key is `slide/element/name` ([LoopHandle.loopId]). A key with two parts, `specimen/name`, is a
+ * loop that all slides share, and a slide can have the name of a specimen.
+ */
+internal fun <T> Map<String, T>.copiedLoops(fromSlideId: String, toSlideId: String, copyId: (String) -> String?): Map<String, T> =
+    entries.mapNotNull { (key, value) ->
+        if (!key.startsWith("$fromSlideId/")) return@mapNotNull null
+        val rest = key.removePrefix("$fromSlideId/")
+        val nameAt = rest.lastIndexOf('/')
+        if (nameAt < 0) return@mapNotNull null
+        copyId(rest.substring(0, nameAt))?.let { "$toSlideId/$it${rest.substring(nameAt)}" to value }
+    }.toMap()
+
 /** This beat without the manual stagger delays of [nodeIds]; a stagger with nothing left goes too. */
 internal fun BeatSpec.withoutManualDelays(nodeIds: Set<String>): BeatSpec =
     if (stagger == null || stagger.manual.keys.none { it in nodeIds }) this else copy(stagger = stagger.without(nodeIds))

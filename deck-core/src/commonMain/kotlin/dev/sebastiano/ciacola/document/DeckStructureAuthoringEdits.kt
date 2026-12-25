@@ -157,6 +157,7 @@ internal object DeckStructureAuthoringEdits {
         if (nodeIds.isEmpty()) return document to emptyList()
         val targetSet = nodeIds.toSet()
         val createdIds = ArrayList<String>(nodeIds.size)
+        var copyIds: Map<String, String> = emptyMap()
         val updated = DeckStructureEdits.updateSlide(document, slideId) { slide ->
             val usedIds = collectAllNodeIds(slide.nodes).toMutableSet()
             val combinedIdMap = HashMap<String, String>()
@@ -204,9 +205,18 @@ internal object DeckStructureAuthoringEdits {
             val rawWithDuplicates = insertRawDuplicates(slide.nodes)
             if (copiedRootIds.isEmpty()) error("None of nodes $nodeIds found on slide '$slideId'.")
             val nextNodes = sanitizeCopies(rawWithDuplicates)
-            slide.copy(nodes = nextNodes)
+            val nextIds = collectAllNodeIds(nextNodes)
+            copyIds = combinedIdMap.filterValues { it in nextIds }
+            slide.copy(
+                nodes = nextNodes,
+                beats = slide.beats.map { beat -> beat.copy(stagger = beat.stagger?.withCopiedDelays(copyIds)) },
+            )
         }
-        return updated to createdIds
+        val withLoops = updated.copy(
+            loopPeriodsMs = updated.loopPeriodsMs + updated.loopPeriodsMs.copiedLoops(slideId, slideId) { copyIds[it] },
+            loopConfigs = updated.loopConfigs + updated.loopConfigs.copiedLoops(slideId, slideId) { copyIds[it] },
+        )
+        return withLoops to createdIds
     }
 
     fun insertNode(
@@ -286,9 +296,12 @@ internal object DeckStructureAuthoringEdits {
         keepReservedIds: Boolean,
         targetBeat: Int,
         drawnFrames: Map<String, FrameSpec>,
+        settings: CopiedNodeSettings,
     ): Pair<DeckDocument, List<String>> {
         if (nodes.isEmpty()) return document to emptyList()
         val createdIds = ArrayList<String>(nodes.size)
+        var copyIds: Map<String, String> = emptyMap()
+        var lastStep = 0
         val updated = DeckStructureEdits.updateSlide(document, slideId) { slide ->
             val usedIds = collectAllNodeIds(slide.nodes).toMutableSet()
             val maxBeat = slide.beats.lastIndex.coerceAtLeast(0)
@@ -333,9 +346,16 @@ internal object DeckStructureAuthoringEdits {
                 if (sanitized != null) createdIds += sanitized.id
                 sanitized
             }
-            slide.copy(nodes = slide.nodes + pasted)
+            val pastedIds = collectAllNodeIds(pasted)
+            copyIds = combinedIdMap.filterValues { it in pastedIds }
+            lastStep = maxBeat
+            val starts = settings.startsByStep(nodes, pasted, copyIds, maxBeat)
+            slide.copy(
+                nodes = slide.nodes + pasted,
+                beats = slide.beats.mapIndexed { step, beat -> beat.withManualDelays(starts[step].orEmpty()) },
+            )
         }
-        return updated to createdIds
+        return settings.addLoopsTo(updated, slideId, copyIds, lastStep) to createdIds
     }
 
     fun insertSlide(
@@ -627,19 +647,7 @@ internal object DeckStructureAuthoringEdits {
      * A late build-out also goes when the element builds in on the last step: it would never show.
      */
     private fun clampBuildsToBeatRange(node: NodeSpec, maxBeat: Int): NodeSpec {
-        val entersOnLastStep = node.builds.any { it is Build.Enter && it.beat >= maxBeat }
-        val clampedBuilds = node.builds.mapNotNull { b ->
-            val clampedBeat = b.beat.coerceIn(0, maxBeat)
-            if (clampedBeat == b.beat) {
-                b
-            } else if (clampedBeat == 0 && b !is Build.Enter && b !is Build.Playback && b !is Build.Sim) {
-                null
-            } else if (b is Build.Exit && entersOnLastStep) {
-                null
-            } else {
-                b.withBeat(clampedBeat).withAfter(null)
-            }
-        }
+        val clampedBuilds = node.builds.mapNotNull { clampedBuild(node, it, maxBeat) }
         // A track on a step the slide does not have is a load error, which would refuse the whole paste.
         val specimen = node.specimen?.let { s ->
             s.copy(tracks = s.tracks.mapValues { (_, track) -> track.copy(beat = track.beat?.coerceIn(0, maxBeat)) })
@@ -647,6 +655,17 @@ internal object DeckStructureAuthoringEdits {
         return node.copy(builds = clampedBuilds, specimen = specimen).withChildren(
             node.children.map { clampBuildsToBeatRange(it, maxBeat) },
         )
+    }
+
+    /** [build] of [node] as [clampBuildsToBeatRange] keeps it, or `null` when it goes. */
+    internal fun clampedBuild(node: NodeSpec, build: Build, maxBeat: Int): Build? {
+        val clampedBeat = build.beat.coerceIn(0, maxBeat)
+        return when {
+            clampedBeat == build.beat -> build
+            clampedBeat == 0 && build !is Build.Enter && build !is Build.Playback && build !is Build.Sim -> null
+            build is Build.Exit && node.builds.any { it is Build.Enter && it.beat >= maxBeat } -> null
+            else -> build.withBeat(clampedBeat).withAfter(null)
+        }
     }
 
     /**
