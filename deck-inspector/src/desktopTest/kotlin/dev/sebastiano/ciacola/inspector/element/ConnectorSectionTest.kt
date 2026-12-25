@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.inspector.element
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -13,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
@@ -178,13 +180,93 @@ class ConnectorSectionTest {
 
     @Test
     fun differentStrokesShowMixedAndAPickReachesBoth() = runComposeUiTest {
-        val store = showBoth()
+        val store = showBoth { setConnectorStrokeColor("#FF0000", nodeEditTarget(listOf("link2"))) }
         onNodeWithTag("ciacola-doc-connector-stroke-value-name", useUnmergedTree = true).assertTextEquals("Mixed")
         press(onNodeWithTag("ciacola-doc-connector-stroke-token-dropdown", useUnmergedTree = true))
         press(onNodeWithTag("ciacola-doc-connector-stroke-token-foreground", useUnmergedTree = true))
         assertEquals(listOf("foreground", "foreground"), listOf("link", "link2").map { store.connector(it).stroke?.color })
         runOnIdle { store.undo() }
-        assertEquals(listOf("accent", null), listOf("link", "link2").map { store.connector(it).stroke?.color }, "one undo step")
+        assertEquals(listOf("accent", "#FF0000"), listOf("link", "link2").map { store.connector(it).stroke?.color }, "one undo step")
+    }
+
+    private fun ComposeUiTest.pickForeground() {
+        press(onNodeWithTag("ciacola-doc-connector-stroke-token-dropdown", useUnmergedTree = true))
+        press(onNodeWithTag("ciacola-doc-connector-stroke-token-foreground", useUnmergedTree = true))
+    }
+
+    @Test
+    fun aColourOnTheDefaultLineKeepsItsWidth() = runComposeUiTest {
+        val (store, c) = setup()
+        c.selectNodes(setOf("link", "link2"), primaryId = "link")
+        show(c)
+        // Only "link" stores a stroke, but both draw the accent colour.
+        onNodeWithTag("ciacola-doc-connector-stroke-value-name", useUnmergedTree = true).assertTextEquals("Accent")
+        pickForeground()
+        val foreground = StrokeSpec(color = "foreground", width = 4.0)
+        assertEquals(listOf(foreground, foreground), listOf("link", "link2").map { store.connector(it).stroke })
+        runOnIdle { store.undo() }
+        assertEquals(listOf(StrokeSpec(color = "accent", width = 4.0), null), listOf("link", "link2").map { store.connector(it).stroke }, "one undo step")
+    }
+
+    @Test
+    fun aColourDragOnTheDefaultLineKeepsItsWidthInOneUndoStep() = runComposeUiTest {
+        val (store, c) = setup()
+        c.selectNode("link2")
+        show(c, height = 1400.dp)
+        press(onNodeWithTag("ciacola-doc-connector-stroke-token-dropdown", useUnmergedTree = true))
+        val canvas = onNodeWithTag("ciacola-doc-connector-stroke-sv-canvas", useUnmergedTree = true)
+        canvas.performMouseInput {
+            moveTo(center)
+            press()
+        }
+        waitForIdle()
+        for ((x, y) in listOf(1.2f to -0.2f, 1.2f to 1.2f)) {
+            canvas.performMouseInput { moveTo(Offset(width * x, height * y)) }
+            waitForIdle()
+            assertEquals(4.0, store.connector("link2").stroke?.width)
+        }
+        canvas.performMouseInput { release() }
+        waitForIdle()
+        assertEquals(StrokeSpec(color = "#000000", width = 4.0), store.connector("link2").stroke)
+        runOnIdle { store.undo() }
+        assertEquals(null, store.connector("link2").stroke, "one undo step")
+    }
+
+    @Test
+    fun aColourForThisBuildKeepsTheWidthAndTheOtherBuild() = runComposeUiTest {
+        val (store, c) = buildsSetup()
+        c.editAllBuilds = false
+        show(c)
+        pickForeground()
+        assertEquals(null, store.connector("link2").stroke)
+        assertEquals(StrokeSpec(color = "foreground", width = 4.0), store.connector("link2", 1).stroke)
+    }
+
+    @Test
+    fun aColourForAllBuildsKeepsTheWidthOfEachBuild() = runComposeUiTest {
+        val (store, c) = buildsSetup()
+        c.editAllBuilds = false
+        c.setConnectorStrokeColor("#FF0000", c.nodeEditTarget(listOf("link2")))
+        c.setConnectorWidths("Edit connector width", mapOf("link2" to 9.0))
+        c.editAllBuilds = true
+        show(c)
+        pickForeground()
+        assertEquals(StrokeSpec(color = "foreground", width = 4.0), store.connector("link2").stroke)
+        assertEquals(StrokeSpec(color = "foreground", width = 9.0), store.connector("link2", 1).stroke)
+    }
+
+    @Test
+    fun aColourOnTheFirstBuildLeavesTheStrokeOfALaterBuild() = runComposeUiTest {
+        val (store, c) = buildsSetup()
+        c.editAllBuilds = false
+        // A deck can store a colour alone, which draws 1 px wide.
+        c.setConnectorField(listOf("stroke", "color"), JsonPrimitive("#FF0000"), "Edit connector stroke")
+        c.selectLocation("s1", 0)
+        c.selectNode("link2")
+        show(c)
+        pickForeground()
+        assertEquals(StrokeSpec(color = "foreground", width = 4.0), store.connector("link2").stroke)
+        assertEquals(StrokeSpec(color = "#FF0000", width = 1.0), store.connector("link2", 1).stroke, "the later build looks the same")
     }
 
     @Test
