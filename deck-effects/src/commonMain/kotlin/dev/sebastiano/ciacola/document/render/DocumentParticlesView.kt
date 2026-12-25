@@ -279,8 +279,8 @@ internal fun containsParticles(node: NodeSpec): Boolean =
 
 /**
  * Fades the content by [alpha] in a layer without bounds, so content drawn outside the node frame
- * (particles) stays visible. Use it with the node's own graphics layer alpha kept at 1. Inside the
- * frame the result is the same as a graphics layer alpha: both draw the content into one layer and
+ * (particles) stays visible. Use it with the node's own graphics layer alpha kept at 1 while the
+ * node shows. Inside the frame the result is the same as a graphics layer alpha: both draw the content into one layer and
  * blend it once, so overlapping children still fade as a group. Does nothing when [enabled] is false.
  */
 internal fun Modifier.unboundedFade(enabled: Boolean, alpha: () -> Float): Modifier {

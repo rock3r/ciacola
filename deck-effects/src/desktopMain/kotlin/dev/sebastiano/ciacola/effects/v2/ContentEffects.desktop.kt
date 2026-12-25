@@ -112,7 +112,9 @@ fun Modifier.applyLayerState(
         }
         .graphicsLayer {
             val state = stateProvider()
-            alpha = if (fadeUnbounded) 1f else state.alpha.coerceIn(0f, 1f)
+            // A hidden node draws nothing either way. Its layer says so too, because the PDF text layer
+            // and the slide checks read the layers' alpha to leave out text that is not on screen.
+            alpha = if (fadeUnbounded && state.alpha > 0f) 1f else state.alpha.coerceIn(0f, 1f)
             translationX = state.translationX
             translationY = state.translationY
             scaleX = state.scaleX
