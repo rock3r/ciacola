@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
@@ -245,7 +246,7 @@ private class ChartVisibility(private val rawNode: NodeSpec, private val ctx: Do
 
 /** The compose-charts spec for this payload, or `null` when there is nothing to plot. */
 internal fun ChartPayload.toChartSpec(): ChartSpec? {
-    if (series.isEmpty()) return null
+    if (series.isEmpty() || categories.isEmpty()) return null
     val n = categories.size
     fun values(v: List<Double>) = List(n) { i -> v.getOrNull(i)?.takeIf { it.isFinite() } ?: Double.NaN }
     return when (type) {
@@ -253,7 +254,6 @@ internal fun ChartPayload.toChartSpec(): ChartSpec? {
             slices = categories.mapIndexed { i, label -> Slice(label, series.first().values.getOrNull(i)?.takeIf { it.isFinite() && it > 0.0 } ?: 0.0) },
         )
         else -> {
-            if (n == 0) return null
             val s = series.map { Series(it.name, values(it.values)) }
             val mark = when (type) {
                 ChartType.Bar -> BarMark(s, BarLayout.Grouped)
@@ -341,14 +341,17 @@ internal fun DocumentChartPayloadView(
         is ChartPhase.Piecewise -> phase.chart
         ChartPhase.Hidden -> payload
     }
-    val stylePayload = when (phase) {
-        is ChartPhase.Whole -> phase.styleChart
-        is ChartPhase.Piecewise -> phase.chart
-        ChartPhase.Hidden -> payload
-    }
     val to = remember(shown) { shown.toChartSpec() }
     val fromPayload = (phase as? ChartPhase.Whole)?.from
     val from = remember(fromPayload) { fromPayload?.toChartSpec() }
+    // A change from or to an empty chart has only one chart to draw: it fades, in its own style.
+    val leaves = to == null && from != null
+    val arrives = to != null && from == null && fromPayload != null
+    val stylePayload = when {
+        leaves -> fromPayload ?: shown
+        phase is ChartPhase.Whole && !arrives -> phase.styleChart
+        else -> shown
+    }
     val colors = ctx.theme.colors
     // The defaults go through the resolver, so a slide palette replaces them, as it does the background.
     val ink = remember(ctx.colorResolver, colors) { ctx.colorResolver.resolveToken("ink") ?: colors.foreground }
@@ -365,7 +368,7 @@ internal fun DocumentChartPayloadView(
         val labelSize = stylePayload.labelSize?.takeIf { it > 0.0 } ?: DEFAULT_CHART_LABEL_SIZE
         deckChartStyle(ink, surface, palette, labelSize, density)
     }
-    if (to == null) return
+    val spec = to ?: from ?: return
     if (phase is ChartPhase.Hidden) return
     if (phase is ChartPhase.Piecewise) {
         val pieces = phase.pieces
@@ -375,7 +378,7 @@ internal fun DocumentChartPayloadView(
             { key: String -> pieces.progressOfKey(key, ctx.clockProvider().t) }
         }
         ChartPiecesFrame(
-            spec = to,
+            spec = spec,
             pieceOf = pieceOf,
             progressOf = progressOf,
             arrival = pieces.arrival,
@@ -395,12 +398,17 @@ internal fun DocumentChartPayloadView(
     }
     val mask = whole.mask
     val visible = remember(mask) { mask?.let { m -> { node: Node -> m.progressOf(node) > 0f } } }
+    val fade = when {
+        leaves -> Modifier.graphicsLayer { alpha = 1f - progressLambda() }
+        arrives -> Modifier.graphicsLayer { alpha = progressLambda() }
+        else -> Modifier
+    }
     ChartFrame(
-        spec = to,
-        progress = progressLambda,
-        from = from,
+        spec = spec,
+        progress = if (leaves) { { 1f } } else progressLambda,
+        from = if (leaves) null else from,
         style = style,
         visible = visible,
-        modifier = modifier.testTag("doc-chart-${rawNode.id}"),
+        modifier = modifier.testTag("doc-chart-${rawNode.id}").then(fade),
     )
 }
