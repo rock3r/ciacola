@@ -24,7 +24,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -86,7 +85,8 @@ val LocalQuickSlideJumpDrawsInline = staticCompositionLocalOf { false }
  * by number (`1..N`) or by a fuzzy title query.
  *
  * The window that composes this owns the dialog, so it opens over that window, on its screen. `Esc`
- * ([StudioActions.Cancel]) cancels it, `Enter` jumps, and the arrow keys move through the results.
+ * ([StudioActions.Cancel]) cancels it, `Enter` jumps, and the arrow keys move through the results,
+ * from the current slide on. `Enter` on the current slide in the full list only closes the dialog.
  * While it is open the owner window gets no input. When it closes, the owner gets the keyboard back.
  */
 @Composable
@@ -144,8 +144,8 @@ internal fun QuickSlideJumpContent(
     val allEntries by remember(controller) { derivedStateOf { controller.slideJumpEntries() } }
     val inputState = rememberTextFieldState(initialText = "")
     var validationError by remember { mutableStateOf<String?>(null) }
-    var highlightedIndex by remember { mutableIntStateOf(0) }
-    var highlightTouched by remember { mutableStateOf(false) }
+    // The result picked with the arrow keys, or null before that.
+    var pickedIndex by remember { mutableStateOf<Int?>(null) }
     val listState = rememberLazyListState()
     val focusRequester = remember { FocusRequester() }
     var cancelFocused by remember { mutableStateOf(false) }
@@ -153,6 +153,10 @@ internal fun QuickSlideJumpContent(
     val query = inputState.text.toString().trim()
     var previousQuery by remember { mutableStateOf(query) }
     val matches = remember(query, allEntries) { filterJumpEntries(query, allEntries) }
+
+    /** Without a picked result: the current slide in the full list, or the first match of a query. */
+    fun highlightedIndex(): Int = pickedIndex
+        ?: if (query.isEmpty()) matches.indexOfFirst { (slide, _) -> slide == controller.currentSceneIndex + 1 }.coerceAtLeast(0) else 0
 
     LaunchedEffect(Unit) {
         runCatching { focusRequester.requestFocus() }
@@ -164,11 +168,11 @@ internal fun QuickSlideJumpContent(
             if (validationError != null) {
                 validationError = null
             }
-            highlightedIndex = 0
-            highlightTouched = false
+            pickedIndex = null
         }
     }
 
+    val highlightedIndex = highlightedIndex()
     LaunchedEffect(highlightedIndex, matches.size) {
         if (highlightedIndex in matches.indices) {
             val layoutInfo = listState.layoutInfo
@@ -185,7 +189,7 @@ internal fun QuickSlideJumpContent(
 
     fun submitJump() {
         val numeric = query.toIntOrNull()
-        if (numeric != null && !highlightTouched) {
+        if (numeric != null && pickedIndex == null) {
             if (numeric in 1..slideCount) {
                 controller.jumpToSlide(navigationScope, numeric)
                 return
@@ -195,10 +199,11 @@ internal fun QuickSlideJumpContent(
                 return
             }
         }
-        val target = if (query.isEmpty() && !highlightTouched) {
-            controller.currentSceneIndex + 1
-        } else {
-            matches.getOrNull(highlightedIndex.coerceIn(0, (matches.size - 1).coerceAtLeast(0)))?.first
+        val target = matches.getOrNull(highlightedIndex().coerceIn(0, (matches.size - 1).coerceAtLeast(0)))?.first
+        // Already there: a jump would go back to the slide's first Build Step.
+        if (query.isEmpty() && target == controller.currentSceneIndex + 1) {
+            onDismiss()
+            return
         }
         if (target == null || target !in 1..slideCount) {
             validationError = "No matching slides"
@@ -221,16 +226,14 @@ internal fun QuickSlideJumpContent(
                     when (ev.key.toMainKeyboardKey()) {
                         Key.DirectionDown -> {
                             if (matches.isNotEmpty()) {
-                                highlightedIndex = (highlightedIndex + 1).coerceAtMost(matches.lastIndex)
-                                highlightTouched = true
+                                pickedIndex = (highlightedIndex() + 1).coerceAtMost(matches.lastIndex)
                             }
                             true
                         }
 
                         Key.DirectionUp -> {
                             if (matches.isNotEmpty()) {
-                                highlightedIndex = (highlightedIndex - 1).coerceAtLeast(0)
-                                highlightTouched = true
+                                pickedIndex = (highlightedIndex() - 1).coerceAtLeast(0)
                             }
                             true
                         }

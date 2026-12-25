@@ -624,7 +624,7 @@ class PresenterWindowAndStageAidsTest {
         onNodeWithTag("ciacola-presenter-jump-dialog").assertDoesNotExist()
         assertEquals(Storyboard.Index(0, 0), animatic.currentIndex, "Cmd+G title jump must land on matching slide")
 
-        // Empty-query arrow navigation on existing deck: currently at Slide 1; jump to Slide 4 first via Cmd+G, then Cmd+G + Down + Enter -> Slide 2!
+        // Empty-query arrow navigation on existing deck: currently at Slide 1; jump to Slide 4 first via Cmd+G, then Cmd+G + Down + Enter -> Slide 5!
         onRoot().performKeyInput {
             keyDown(PrimaryModifierKey)
             pressKey(Key.G)
@@ -651,7 +651,7 @@ class PresenterWindowAndStageAidsTest {
         waitForIdle()
         mainClock.advanceTimeBy(200)
         waitForIdle()
-        assertEquals(Storyboard.Index(1, 0), animatic.currentIndex, "Arrow navigation with empty query must submit highlighted result (#2), not stay on slide #4")
+        assertEquals(Storyboard.Index(4, 0), animatic.currentIndex, "Arrow navigation with empty query must start at the current slide (#4)")
 
         // Clicking an active curtain resumes the stage without leaking clicks underneath.
         onRoot().performKeyInput { pressKey(Key.B) }

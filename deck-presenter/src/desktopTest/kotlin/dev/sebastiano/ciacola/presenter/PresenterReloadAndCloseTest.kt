@@ -286,6 +286,29 @@ class PresenterReloadAndCloseTest {
     }
 
     @Test
+    fun theJumpDialogStartsAtTheCurrentSlide() = runComposeUiTest {
+        showStageAndPresenter(slide("a"), slide("b", beats = 3), slide("c"))
+        fun pressInTheJumpDialog(keys: List<Key>) {
+            runOnIdle { controller.openJumpDialog(JumpDialogHost.Presenter) }
+            settle()
+            onNodeWithTag("ciacola-presenter-jump-input").performKeyInput { keys.forEach { pressKey(it) } }
+            settle()
+            assertFalse(controller.jumpDialogOpen, "Enter closes the dialog")
+        }
+        runOnIdle { scope.launch { animatic.jumpTo(Storyboard.Index(1, 2)) } }
+        settle()
+
+        pressInTheJumpDialog(listOf(Key.Enter))
+        assertEquals(Storyboard.Index(1, 2), animatic.currentIndex, "Enter on the current slide keeps its Build Step")
+        pressInTheJumpDialog(listOf(Key.DirectionDown, Key.DirectionUp, Key.Enter))
+        assertEquals(Storyboard.Index(1, 2), animatic.currentIndex, "back on the current slide")
+        pressInTheJumpDialog(listOf(Key.DirectionDown, Key.Enter))
+        assertEquals(Storyboard.Index(2, 0), animatic.currentIndex, "the slide after the current one")
+        pressInTheJumpDialog(listOf(Key.DirectionUp, Key.DirectionUp, Key.Enter))
+        assertEquals(Storyboard.Index(0, 0), animatic.currentIndex, "two slides up")
+    }
+
+    @Test
     fun enterOnTheCancelButtonOfTheJumpDialogLeavesTheStageAlone() = runComposeUiTest {
         showStageAndPresenter(slide("a", beats = 2), slide("b"))
         runOnIdle { scope.launch { animatic.jumpTo(Storyboard.Index(0, 1)) } }
