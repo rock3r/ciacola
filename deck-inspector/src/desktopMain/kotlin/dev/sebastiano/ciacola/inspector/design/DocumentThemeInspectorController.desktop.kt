@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.structuralEqualityPolicy
 import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
 import dev.sebastiano.ciacola.core.fonts.FontAxisCatalog
+import dev.sebastiano.ciacola.core.paths.existingDeckAssetsFolder
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.DeckDecodeResult
 import dev.sebastiano.ciacola.document.DeckDocument
@@ -139,6 +140,9 @@ class DocumentThemeInspectorController(
 
     /** The folder that holds the `.deck.json`, where copied themes put their font files; `null` when there is none. */
     var deckDir: () -> Path? = { null }
+
+    /** The deck's assets folder in [deckDir], or `null` when it has none yet. A renamed deck's folder is not named after its id. */
+    var assetsDir: () -> Path? = { null }
 
     /** Opens the Pair Fonts and Browse Google Fonts sheets from the Type tab's Font picker, or `null` to hide them. */
     var fontSheets: FontSheetLauncher? by mutableStateOf(null)
@@ -616,7 +620,7 @@ class DocumentThemeInspectorController(
     /**
      * Copies `themes` (and optionally `palettes`) from [sourceDocument] into this deck as ONE
      * undoable edit on [DeckDocumentStore], with the fonts that the themes name ([CopiedThemeFonts]).
-     * [sourceDir] is the folder of the source deck, where its font files are.
+     * [sourceDir] is the assets folder of the source deck, or its folder when it has none.
      */
     fun copyThemesFromDocument(
         sourceDocument: DeckDocument,
@@ -628,7 +632,7 @@ class DocumentThemeInspectorController(
             lastCopyStatus = "Source deck '${sourceDocument.id}' contains no themes to copy."
             return false
         }
-        val copiedFonts = CopiedThemeFonts(sourceDocument, sourceDir, store.document, deckDir()).prepare()
+        val copiedFonts = CopiedThemeFonts(sourceDocument, sourceDir, store.document, deckDir(), assetsDir()).prepare()
         val ok = applyMutation("Copy themes", useActiveGesture = false) { doc ->
             val nextFonts = copiedFonts.addTo(doc.fonts)
             val copiedThemes = sourceDocument.themes.mapValues { (_, theme) -> copiedFonts.respell(theme, nextFonts) }
@@ -684,7 +688,8 @@ class DocumentThemeInspectorController(
                     sourceDocument = decoded.document,
                     includePalettes = includePalettes,
                     replaceExisting = replaceExisting,
-                    sourceDir = deckPath.toAbsolutePath().normalize().parent,
+                    sourceDir = existingDeckAssetsFolder(deckPath, decoded.document.id)
+                        ?: deckPath.toAbsolutePath().normalize().parent,
                 )
                 if (copied) Result.success(decoded.document.themes.size)
                 else Result.failure(IllegalStateException(lastCopyStatus ?: "No themes copied."))

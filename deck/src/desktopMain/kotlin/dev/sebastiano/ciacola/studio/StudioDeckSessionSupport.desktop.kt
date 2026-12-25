@@ -246,9 +246,8 @@ fun saveSpeakerNote(store: DeckDocumentStore, slideId: String, beatIndex: Int, n
     }
 }
 
-/** Returns the directory containing [source] for resolving relative deck fonts, or `null` for bundled resources. */
-internal fun resolveDeckFontsDir(source: DeckSource): String? =
-    (source as? DeckSource.File)?.file?.toAbsolutePath()?.normalize()?.parent?.toString()
+/** The folder the fonts of [source] load from, the same one as its images, or `null` for bundled resources. */
+internal fun resolveDeckFontsDir(source: DeckSource): String? = resolveDeckAssetsRootDir(source, fallbackResourceDir = null)
 
 /**
  * Returns the asset root directory for [source]: for file-backed decks, uses the sibling

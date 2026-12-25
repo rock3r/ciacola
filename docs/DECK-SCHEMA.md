@@ -24,7 +24,7 @@ This document is the authoritative schema reference for `<deckId>.deck.json` fil
 | Field | Type | Default | Notes |
 |---|---|---|---|
 | `format` | `Int` | `1` | Must be `1`. Newer format versions open read-only. |
-| `id` | `String` | required | Deck identifier; matches `<deckId>.deck.json` and `<deckId>.assets/`. |
+| `id` | `String` | required | Deck identifier; matches `<deckId>.deck.json` and `<deckId>.assets/`. A renamed deck file keeps its id. Images and fonts then use `<file name>.assets/` when it exists, and `<deckId>.assets/` when it does not. |
 | `title` | `String` | `""` | Human-readable deck title shown in Studio App Bar & Presenter View. |
 | `stage` | `StageSize` | `{"width":1920,"height":1080}` | Logical stage coordinate space in pixels. |
 | `themes` | `Map<String, DeckThemeSpec>` | `{}` | Named themes (typically `"dark"` and `"light"`). |
@@ -79,8 +79,9 @@ talk.assets/fonts/Display-Regular.ttf
 ```
 
 Studio and the CLI (`render-slides`, PDF and video export, and the lint backdrop renderer) look up
-`src` in this order: the app's bundled fonts, `<deckId>.assets/`, the deck folder, and then the
-same two places under `-Dciacola.decks.dir`. The folder name uses the deck `id`. A `src` that
+`src` in this order: the app's bundled fonts, `<file name>.assets/`, `<deckId>.assets/`, the deck
+folder, and then the last two places under `-Dciacola.decks.dir`. The file name is the deck file's
+name without `.deck.json`. It differs from the deck `id` only after a rename. A `src` that
 contains `..` is rejected, so a deck cannot read a file outside these folders. If no file is found,
 text falls back to the default family, and lint reports a `FONT_FILE_NOT_FOUND` warning that names
 the `src` and the deck folder.

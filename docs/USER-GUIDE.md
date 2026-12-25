@@ -460,7 +460,7 @@ scripts/ciacola-cli font-embed --deck=talk --display=Fraunces --body="Source Ser
   `--register` defaults to `balanced`. `--variable-only` and `--exclude` limit the suggestions;
   they never remove a locked font. `--limit` sets the number of kits (default 5).
 - `font-embed` copies the unmodified `.ttf` files and the license file of each family into
-  `<deckId>.assets/fonts/<slug>/`, adds the faces to the deck's `fonts`, and writes the deck in
+  `fonts/<slug>/` in the deck's assets folder, adds the faces to the deck's `fonts`, and writes the deck in
   canonical form. If that folder holds other files, it uses `<slug>-<revision>/`. With
   `--apply-theme`, Display sets `hero`, `title` and `heading`; Body sets `subheading`, `body`,
   `bodyEmphasis`, `callout`, `cardTitle`, `cardBody` and `caption`; Code sets `code`,

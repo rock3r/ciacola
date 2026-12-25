@@ -54,6 +54,19 @@ class MissingFontFileLintTest {
     }
 
     @Test
+    fun lintFindsTheFontsOfARenamedDeckInItsOwnFolder() {
+        val renamed = deckDir.resolve("talk-2026.assets")
+        renamed.resolve("fonts").createDirectories().resolve("Present.ttf").writeBytes(byteArrayOf(0, 1, 0, 0))
+
+        val report = runBlocking {
+            DocumentDeckLintEngine().use { it.lintFullDeck(deck(), deckDir = deckDir, assetsDir = renamed) }
+        }
+        val issue = report.issues.filter { it.code == "FONT_FILE_NOT_FOUND" }.distinctBy { it.detail }.single()
+        assertTrue("fonts/Missing-Regular.ttf" in issue.detail, issue.detail)
+        assertTrue(renamed.toString() in issue.detail, "names the folder that was searched: ${issue.detail}")
+    }
+
+    @Test
     fun aDeckThatIsNotAFileIsNotChecked() {
         assertTrue(missingFontFileIssues(deck(), deckDir = null).isEmpty())
     }

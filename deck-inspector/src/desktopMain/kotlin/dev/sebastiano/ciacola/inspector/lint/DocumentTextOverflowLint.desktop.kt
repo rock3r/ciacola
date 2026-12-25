@@ -16,7 +16,7 @@ import java.nio.file.Path
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
-/** The text measurer and fitter of one theme, fonts and deck folder (see [DocumentTextOverflowLint.sharedTextFitTools]). */
+/** The text measurer and fitter of one theme, fonts and font folder (see [DocumentTextOverflowLint.sharedTextFitTools]). */
 internal class TextFitTools(val measurer: DocumentTextHeightMeasurer, val fitter: DocumentTextFitter)
 
 /**
@@ -33,12 +33,12 @@ internal class DocumentTextOverflowLint(
     private val slide: SlideSpec,
     private val slideIndex: Int,
     private val themeName: String,
-    private val deckDir: Path?,
+    private val fontsDir: Path?,
 ) {
     private val reported = HashSet<String>()
 
     // Looked up on first use, so a slide without fixed-height text pays nothing.
-    private val tools: TextFitTools by lazy { sharedTextFitTools(document, themeName, deckDir) }
+    private val tools: TextFitTools by lazy { sharedTextFitTools(document, themeName, fontsDir) }
     private val measurer: DocumentTextHeightMeasurer get() = tools.measurer
 
     /** The issue for [entry] at [beat], or `null` when its text fits or the node was already reported. */
@@ -76,27 +76,27 @@ internal class DocumentTextOverflowLint(
     companion object {
         const val CODE: String = "TEXT_EXCEEDS_FRAME"
 
-        private data class MeasurerKey(val themes: Any, val themeName: String, val fonts: Any, val deckDir: Path?)
+        private data class MeasurerKey(val themes: Any, val themeName: String, val fonts: Any, val fontsDir: Path?)
 
         private const val MAX_MEASURERS = 8
         private const val MAX_HEIGHTS = 4_096
         private val measurers = LinkedHashMap<MeasurerKey, TextFitTools>()
 
         /**
-         * One measurer and one fitter per theme, fonts and deck folder, shared by every slide, every
+         * One measurer and one fitter per theme, fonts and font folder, shared by every slide, every
          * check and the quick fixes, so a full-deck check builds the font resolver once. The measurer
          * keeps the heights it measured. Each is locked while it measures, because a text measurer is
          * not safe to share between threads.
          */
         @OptIn(InternalComposeUiApi::class)
-        internal fun sharedTextFitTools(document: DeckDocument, themeName: String, deckDir: Path?): TextFitTools {
-            val key = MeasurerKey(document.themes, themeName, document.fonts, deckDir)
+        internal fun sharedTextFitTools(document: DeckDocument, themeName: String, fontsDir: Path?): TextFitTools {
+            val key = MeasurerKey(document.themes, themeName, document.fonts, fontsDir)
             synchronized(measurers) {
                 measurers[key]?.let { return it }
                 // A headless check (the agent CLI) may run before any window starts Compose's text engine.
                 registerSkikoComposeImplementation()
                 val themed = document.copy(defaultTheme = themeName)
-                val fonts = createDocumentFontResolver(themed, deckDir?.toString())
+                val fonts = createDocumentFontResolver(themed, fontsDir?.toString())
                 val raw = documentTextHeightMeasurer(themed, fonts)
                 val heights = HashMap<Pair<TextPayload, Double>, Double>()
                 val shared = DocumentTextHeightMeasurer { payload, width ->

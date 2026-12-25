@@ -33,9 +33,10 @@ internal fun DocumentDeckLintEngine.staticDeckIssues(
     document: DeckDocument,
     assetExists: ((String) -> Boolean)?,
     deckDir: Path?,
+    assetsDir: Path?,
     onlySlideId: String? = null,
 ): List<DocumentIssue> =
-    DeckDocumentCodec.validate(document, specimens, effects, assetExists) + deckFontIssues(document, deckDir) +
+    DeckDocumentCodec.validate(document, specimens, effects, assetExists) + deckFontIssues(document, deckDir, assetsDir) +
         shaderDrawIssues(document, specimens, shaderDrawProbe, onlySlideId)
 
 /** Tells whether an SkSL shader that compiles as SkSL draws on the GPU backend that Studio uses. */

@@ -16,11 +16,21 @@ import java.util.UUID
 import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.deleteRecursively
 
-/** The deck that fonts are embedded into: the folder that holds `<deckId>.deck.json`, and the deck id. */
-data class GoogleFontsDeckLocation(val deckDir: Path, val deckId: String) {
-    /** `<deckDir>/<deckId>.assets`, where a declared `src` such as `fonts/bitter/Bitter[wght].ttf` resolves. */
+/**
+ * The deck that fonts are embedded into: the folder that holds the `.deck.json`, the deck id, and the
+ * assets folder in [deckDir] that the deck already has, if any. A renamed deck's folder is not named
+ * after its id.
+ */
+data class GoogleFontsDeckLocation(val deckDir: Path, val deckId: String, val existingAssetsDir: Path? = null) {
+    internal val assetsDirName: String
+        get() = existingAssetsDir?.fileName?.toString() ?: "${GoogleFontsPathGuard.requireDeckId(deckId)}.assets"
+
+    /**
+     * The deck's assets folder, or `<deckDir>/<deckId>.assets` when it has none yet. A declared `src`
+     * such as `fonts/bitter/Bitter[wght].ttf` resolves there.
+     */
     val assetsDir: Path
-        get() = deckDir.resolve("${GoogleFontsPathGuard.requireDeckId(deckId)}.assets")
+        get() = deckDir.resolve(assetsDirName)
 }
 
 /** One family in the deck's assets folder: its folder and the declarations built from its font files. */
@@ -151,7 +161,7 @@ class GoogleFontEmbedder(private val cache: GoogleFontsCache) {
     private fun install(cached: CachedGoogleFont, location: GoogleFontsDeckLocation): Install {
         val slug = GoogleFontsPathGuard.requireSlug(cached.family.slug)
         val deckDir = createDirectories(location.deckDir)
-        val assets = GoogleFontsPathGuard.resolveInside(deckDir, "${GoogleFontsPathGuard.requireDeckId(location.deckId)}.assets")
+        val assets = GoogleFontsPathGuard.resolveInside(deckDir, location.assetsDirName)
         val fontsRoot = GoogleFontsPathGuard.resolveInside(createDirectories(assets), FONTS_DIR_NAME)
         createDirectories(fontsRoot)
         val wanted = cached.manifest.fonts + cached.manifest.license

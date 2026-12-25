@@ -283,7 +283,7 @@ internal fun lintFixPatch(
     issue: DocumentLintIssue,
     document: DeckDocument,
     fixId: String = DEFAULT_LINT_FIX,
-    deckDir: Path? = null,
+    fontsDir: Path? = null,
 ): JsonObject? {
     val nodeId = issue.nodeId ?: return null
     val slide = document.slides.firstOrNull { it.id == issue.slideId } ?: return null
@@ -294,7 +294,7 @@ internal fun lintFixPatch(
     if (issue.code == DocumentTextOverflowLint.CODE) {
         if (fixId !in issue.fixes) return null
         val themeName = issue.themeName ?: DocumentThemeResolver.resolveActiveThemeName(document)
-        val tools = DocumentTextOverflowLint.sharedTextFitTools(document, themeName, deckDir)
+        val tools = DocumentTextOverflowLint.sharedTextFitTools(document, themeName, fontsDir)
         return TextOverflowFixes.patch(fixId, node, tools.measurer, tools.fitter)
     }
     if (fixId != DEFAULT_LINT_FIX) return null

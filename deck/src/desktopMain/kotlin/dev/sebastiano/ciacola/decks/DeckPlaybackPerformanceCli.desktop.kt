@@ -34,6 +34,7 @@ import dev.sebastiano.ciacola.inspector.lint.DocumentDeckPlaybackInsights
 import dev.sebastiano.ciacola.inspector.lint.DocumentLintIssue
 import dev.sebastiano.ciacola.inspector.lint.PlaybackFrameBudgetSampler
 import dev.sebastiano.ciacola.inspector.lint.PlaybackFrameBudgetThresholds
+import dev.sebastiano.ciacola.studio.resolveDeckFontsDir
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import java.nio.file.Path
 import kotlinx.coroutines.CoroutineScope
@@ -185,10 +186,7 @@ internal object DeckPlaybackPerformanceCli {
         for (clip in DocumentDeckPlaybackInsights.animatedClipPayloads(preparedDoc)) {
             preloadDocumentClip(document.id, clip.src, assetsRootDir, clip.maxPixels)
         }
-        val fontsDir = when (source) {
-            is DeckSource.File -> source.file.toAbsolutePath().normalize().parent?.toString()
-            is DeckSource.Resource -> decksDir?.toString()
-        }
+        val fontsDir = resolveDeckFontsDir(source) ?: decksDir?.toString()
         val config = DocumentRenderConfig(
             themeName = themeName,
             specimens = entry.specimens,
