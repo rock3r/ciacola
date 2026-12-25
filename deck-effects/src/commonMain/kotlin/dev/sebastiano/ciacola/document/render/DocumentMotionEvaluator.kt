@@ -80,6 +80,7 @@ data class EvaluatedNodeFrame(
     val shapeReferenceSize: Size? = null,
     val isOnStage: Boolean = true, // On stage by the timeline (see isNodeOnStage); opacity plays no part.
     val placementBlend: PlacementBlend? = null,
+    val surfaceAlpha: Float = 1f, // Fade of the node's own surface while a build plays by pieces (see pieceSurfaceAlpha).
 )
 
 /** Evaluated travelling state for a matched cross-slide `magicMove` node in the root overlay. */
@@ -187,6 +188,7 @@ object DocumentMotionEvaluator {
         var pathTrim: PathTrimState? = null
         val childDeliveries = LinkedHashMap<String, ChildDeliveryOverride>()
         var textBuildState: DocumentTextRenderState.Build? = null
+        var surfaceAlpha = 1f
 
         val activeBuildsWithIndex: List<Pair<Int, Build>> = if (activeBuildBeat != null) {
             rawNode.builds.withIndex()
@@ -382,6 +384,7 @@ object DocumentMotionEvaluator {
             val pathPick = BuildSlotPick<PathTrimState>(buildClock.t)
             val contentPick = BuildSlotPick<ContentEffectInvocation>(buildClock.t)
             val childPicks = BuildSlotPicks<String, ChildDeliveryOverride>(buildClock.t)
+            val surfacePick = BuildSlotPick<Float>(buildClock.t)
             for ((bIdx, build) in activeBuildsWithIndex + heldBuilds) {
                 when (build) {
                     is Build.Enter -> {
@@ -407,6 +410,7 @@ object DocumentMotionEvaluator {
                             onContentEffect = { contentPick.offer(it, track) },
                             onTextBuild = { textPick.offer(it, track) },
                             onChildDelivery = { childId, override -> childPicks.offer(childId, override, track) },
+                            onSurfaceAlpha = { surfacePick.offer(it, track) },
                         )
                     }
                     is Build.Exit -> {
@@ -432,6 +436,7 @@ object DocumentMotionEvaluator {
                             onContentEffect = { contentPick.offer(it, track) },
                             onTextBuild = { textPick.offer(it, track) },
                             onChildDelivery = { childId, override -> childPicks.offer(childId, override, track) },
+                            onSurfaceAlpha = { surfacePick.offer(it, track) },
                         )
                     }
                     is Build.Emphasis -> {
@@ -456,6 +461,7 @@ object DocumentMotionEvaluator {
                             onContentEffect = { contentPick.offer(it, track) },
                             onTextBuild = { textPick.offer(it, track) },
                             onChildDelivery = { childId, override -> childPicks.offer(childId, override, track) },
+                            onSurfaceAlpha = { surfacePick.offer(it, track) },
                         )
                     }
                     is Build.Change, is Build.Playback, is Build.Sim -> Unit
@@ -465,6 +471,8 @@ object DocumentMotionEvaluator {
             pathPick.value?.let { pathTrim = it }
             contentPick.value?.let { contentEffect = it }
             childPicks.forEach { childId, override -> childDeliveries[childId] = override }
+            // A morph draws the text in place of its build by pieces, so the surface is whole too.
+            if (textMorphState == null) surfacePick.value?.let { surfaceAlpha = it }
         }
 
         // If node was hidden before and has no active enter, force hidden.
@@ -527,6 +535,7 @@ object DocumentMotionEvaluator {
             shapeReferenceSize = shapeRefSize,
             isOnStage = onStage,
             placementBlend = placementBlend,
+            surfaceAlpha = surfaceAlpha,
         )
     }
 
@@ -831,6 +840,7 @@ object DocumentMotionEvaluator {
         onContentEffect: (ContentEffectInvocation) -> Unit,
         onTextBuild: (DocumentTextRenderState.Build) -> Unit,
         onChildDelivery: (String, ChildDeliveryOverride) -> Unit,
+        onSurfaceAlpha: (Float) -> Unit,
     ) {
         if (track == null) return
         val args = buildEffectArgs(rawArgs, direction, colorResolver, channels).withThemeTint(effectId, colorResolver)
@@ -862,6 +872,7 @@ object DocumentMotionEvaluator {
                 effectId == BuildEffects.KEYBOARD && by == DeliveryBy.Whole -> DeliveryBy.Character
                 else -> by
             }
+            onSurfaceAlpha(pieceSurfaceAlpha(kind, effectId, track, clock.t, reducedMotion))
             onTextBuild(
                 DocumentTextRenderState.Build(
                     payload = resolvedNode.text!!,
@@ -887,6 +898,7 @@ object DocumentMotionEvaluator {
 
         // Container child-by-child staggered delivery (`by: child`)
         if (by == DeliveryBy.Child && rawNode.children.isNotEmpty() && track.pieces != null) {
+            onSurfaceAlpha(pieceSurfaceAlpha(kind, effectId, track, clock.t, reducedMotion))
             val schedule = track.pieces
             for ((childIndex, child) in rawNode.children.withIndex()) {
                 val slot = schedule?.slot(child.id)

@@ -91,6 +91,7 @@ actual fun DocumentTextPayloadView(
     verticalAlign: Alignment.Vertical?,
     autofitHeight: Double?,
     autofitHeightProvider: (() -> Double?)?,
+    surfaceAlphaProvider: (() -> Float)?,
 ) {
     val fontResolver = fontResolverHandle as? DeckFontResolver
     val activeThemeSpec = resolveActiveThemeSpec(document, colorResolver.themeSpec?.preset)
@@ -173,7 +174,9 @@ actual fun DocumentTextPayloadView(
     }
 
     if (surface != null || surfaceProvider != null) {
-        val imageFill = if (surfaceProvider == null) surface?.fill as? Fill.Image else null
+        // Only the deferred chrome can fade, so a surface that follows a build by pieces uses it as well.
+        val liveSurface = surfaceProvider ?: surfaceAlphaProvider?.let { { surface } }
+        val imageFill = if (liveSurface == null) surface?.fill as? Fill.Image else null
         val padMod = if (surfaceProvider != null) {
             Modifier.deferredPadding(density) { surfaceProvider()?.padding }
         } else {
@@ -184,15 +187,16 @@ actual fun DocumentTextPayloadView(
         } else {
             { fittedRenderState() !is DocumentTextRenderState.Morph }
         }
-        val chromeMod = if (surfaceProvider != null) {
+        val chromeMod = if (liveSurface != null) {
             modifier.applyDocumentSurfaceChrome(
-                surfaceProvider = surfaceProvider,
+                surfaceProvider = liveSurface,
                 fallbackSurface = surface,
                 colorResolver = colorResolver,
                 density = density,
                 clipToShapeProvider = clipProvider ?: { true },
                 deckId = deckId,
                 assetsRootDir = assetsRootDir,
+                surfaceAlphaProvider = surfaceAlphaProvider,
             )
         } else {
             modifier.applyDocumentSurfaceChrome(

@@ -36,6 +36,8 @@ internal data class StructuralNodeDescriptor(
     val nodeCanDeliverChildren: Boolean,
     val settledMaxWidthPx: Int,
     val settledHasNodeTransform: Boolean,
+    /** An enter or exit by pieces plays on this segment, so the node's surface fades with them. */
+    val surfaceFollowsPieces: Boolean = false,
 )
 
 private fun isContentTierBuild(build: Build): Boolean {
@@ -148,6 +150,9 @@ internal fun rememberStructuralNodeDescriptors(
                     (hasRestingLoop && rawChild.builds.any { it is Build.Emphasis && it.beat == settledBeat && it.repeat == BuildRepeat.Loop && isChildDeliveryBuild(it) })
                 )
 
+            val surfaceFollowsPieces = !beatCtx.isRestingOnSlide && activeBeat != null &&
+                rawChild.builds.any { it.beat == activeBeat && playsSurfaceByPieces(rawChild, it) }
+
             val settledHasNodeTransform = (settledNode.offset?.x ?: 0.0) != 0.0 ||
                 (settledNode.offset?.y ?: 0.0) != 0.0 ||
                 settledNode.rotation != 0.0 ||
@@ -169,6 +174,7 @@ internal fun rememberStructuralNodeDescriptors(
                 nodeCanDeliverChildren = nodeCanDeliverChildren,
                 settledMaxWidthPx = resolveStackChildMaxWidthPx(settledNode, stageWidthPx),
                 settledHasNodeTransform = settledHasNodeTransform,
+                surfaceFollowsPieces = surfaceFollowsPieces,
             )
         }
     }

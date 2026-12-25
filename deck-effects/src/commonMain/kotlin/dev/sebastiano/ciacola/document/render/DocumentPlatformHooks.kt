@@ -222,6 +222,8 @@ expect fun DocumentTextPayloadView(
      * turns the area into a box, refits the text while it plays.
      */
     autofitHeightProvider: (() -> Double?)? = null,
+    /** Fades what [surface] paints, read while drawing, for a text that a build plays by pieces. */
+    surfaceAlphaProvider: (() -> Float)? = null,
 )
 
 /**
