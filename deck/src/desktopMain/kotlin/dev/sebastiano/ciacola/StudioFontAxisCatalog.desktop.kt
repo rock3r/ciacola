@@ -52,8 +52,8 @@ internal fun WireStudioFontAxisCatalog(
     remember(store, timeline) {
         timeline.googleFonts = DeckGoogleFontsPickerSource(location = { deckFile?.googleFontsLocation(store.document.id) })
     }
-    element.textHeightMeasurer = rememberDocumentTextHeightMeasurer(store.document, fontsDir)
-    element.textBaselineMeasurer = rememberDocumentTextBaselineMeasurer(store.document, fontsDir)
+    element.textHeightMeasurer = rememberDocumentTextHeightMeasurer(store.document, fontsDir, theme.activeThemeName)
+    element.textBaselineMeasurer = rememberDocumentTextBaselineMeasurer(store.document, fontsDir, theme.activeThemeName)
     // The Pair Fonts and Browse Google Fonts sheets (#39), opened from the Theme Type and Design Text font pickers.
     fontSheets.deckDir = deckDir
     fontSheets.fontsDir = fontsDir
