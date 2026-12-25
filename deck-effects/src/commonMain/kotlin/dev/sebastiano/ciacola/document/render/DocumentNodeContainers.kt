@@ -496,20 +496,6 @@ internal fun loupeGlassEmergence(effect: ContentEffectInvocation?): GlassLoupeEm
     )
 }
 
-
-internal fun parseBoxAlignment(value: String?): Alignment = when (value?.lowercase()) {
-    "topstart", "topleft" -> Alignment.TopStart
-    "topcenter", "top" -> Alignment.TopCenter
-    "topend", "topright" -> Alignment.TopEnd
-    "centerstart", "centerleft", "left", "start" -> Alignment.CenterStart
-    "center" -> Alignment.Center
-    "centerend", "centerright", "right", "end" -> Alignment.CenterEnd
-    "bottomstart", "bottomleft" -> Alignment.BottomStart
-    "bottomcenter", "bottom" -> Alignment.BottomCenter
-    "bottomend", "bottomright" -> Alignment.BottomEnd
-    else -> Alignment.TopStart
-}
-
 internal fun parseHorizontalAlignment(value: String?): Alignment.Horizontal = when (value?.lowercase()) {
     "center" -> Alignment.CenterHorizontally
     "end", "right" -> Alignment.End

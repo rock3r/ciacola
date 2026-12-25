@@ -36,6 +36,7 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.isWidthlessTextBox
 import dev.sebastiano.ciacola.document.layoutFrameHeight
+import dev.sebastiano.ciacola.document.parseBoxAlignment
 import dev.sebastiano.ciacola.effects.loupeClipBoundary
 import dev.sebastiano.ciacola.inspector.LocalStageParentElementId
 import kotlin.math.roundToInt

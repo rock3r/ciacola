@@ -1,6 +1,10 @@
 package dev.sebastiano.ciacola.document
 
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -148,6 +152,7 @@ internal object DeckStructureAuthoringEdits {
         offsetX: Double,
         offsetY: Double,
         reservedIds: Set<String> = emptySet(),
+        drawnFrames: Map<String, FrameSpec> = emptyMap(),
     ): Pair<DeckDocument, List<String>> {
         if (nodeIds.isEmpty()) return document to emptyList()
         val targetSet = nodeIds.toSet()
@@ -157,18 +162,24 @@ internal object DeckStructureAuthoringEdits {
             val combinedIdMap = HashMap<String, String>()
             val copiedRootIds = HashSet<String>()
 
-            fun insertRawDuplicates(nodes: List<NodeSpec>): List<NodeSpec> {
+            // In a container whose layout a later step changes, an aligned element moves with it: its copy stays aligned too.
+            fun insertRawDuplicates(nodes: List<NodeSpec>, containerChanges: Boolean? = null): List<NodeSpec> {
                 val out = ArrayList<NodeSpec>(nodes.size + nodeIds.size)
                 for (n in nodes) {
                     if (n.id in targetSet) {
                         out += n
-                        val (cloned, idMap) = cloneNodeSubtree(n, usedIds, reservedIds)
+                        // Without a drawn position a row or a column places it, and its copy too.
+                        val hasPosition = n.frame.explicitPosition != null
+                        val staysAligned = !hasPosition && containerChanges == true
+                        val byOffset = (staysAligned || losesPosition(n)) && (hasPosition || drawnFrames[n.id]?.x != null)
+                        val placed = if (staysAligned) n else placedAsDrawn(n, drawnFrames)
+                        val shifted = shiftCopy(placed, offsetX, offsetY, byOffset)
+                        val (cloned, idMap) = cloneNodeSubtree(shifted, usedIds, reservedIds)
                         combinedIdMap.putAll(idMap)
-                        val offset = offsetNodeFrame(cloned, offsetX, offsetY)
-                        copiedRootIds += offset.id
-                        out += offset
+                        copiedRootIds += cloned.id
+                        out += cloned
                     } else {
-                        out += n.withChildren(insertRawDuplicates(n.children))
+                        out += n.withChildren(insertRawDuplicates(n.children, containerChanges ?: changesSize(n)))
                     }
                 }
                 return out
@@ -273,13 +284,21 @@ internal object DeckStructureAuthoringEdits {
         sourceSlideId: String,
         reservedIds: Set<String>,
         keepReservedIds: Boolean,
+        targetBeat: Int,
+        drawnFrames: Map<String, FrameSpec>,
     ): Pair<DeckDocument, List<String>> {
         if (nodes.isEmpty()) return document to emptyList()
         val createdIds = ArrayList<String>(nodes.size)
         val updated = DeckStructureEdits.updateSlide(document, slideId) { slide ->
             val usedIds = collectAllNodeIds(slide.nodes).toMutableSet()
+            val maxBeat = slide.beats.lastIndex.coerceAtLeast(0)
+            val placedNodes = nodes.map { placedAsDrawn(it, drawnFrames) }
             val (dx, dy) = if (targetStagePoint != null) {
-                val framed = nodes.mapNotNull { it.frame }
+                // An element can move on a later step: the author points at where it is on this one.
+                val framed = placedNodes.mapNotNull { node ->
+                    val shown = JsonMergePatch.resolveNodeAtBeat(clampBuildsToBeatRange(node, maxBeat), targetBeat)
+                    pastedFrame(shown, drawnFrames[node.id], document.stage)
+                }
                 if (framed.isNotEmpty()) {
                     val minX = framed.minOf { it.x ?: 0.0 }
                     val minY = framed.minOf { it.y ?: 0.0 }
@@ -295,15 +314,16 @@ internal object DeckStructureAuthoringEdits {
                 offsetX to offsetY
             }
             val combinedIdMap = HashMap<String, String>()
-            val clonedRaw = nodes.map { original ->
-                val (cloned, map) = cloneNodeSubtree(original, usedIds, reservedIds, keepReservedIds)
+            // A paste that moves nothing, onto another slide, leaves an aligned element aligned.
+            val clonedRaw = (if (dx == 0.0 && dy == 0.0) nodes else placedNodes).map { original ->
+                val hasPosition = original.frame.explicitPosition != null
+                val byOffset = if (hasPosition) losesPosition(original) else original.id in drawnFrames
+                val (cloned, map) = cloneNodeSubtree(shiftCopy(original, dx, dy, byOffset), usedIds, reservedIds, keepReservedIds)
                 combinedIdMap.putAll(map)
                 cloned
             }
-            val maxBeat = slide.beats.lastIndex.coerceAtLeast(0)
             val pasted = clonedRaw.mapNotNull { cloned ->
-                val shifted = offsetNodeFrame(cloned, dx, dy)
-                val clampedBuilds = clampBuildsToBeatRange(shifted, maxBeat)
+                val clampedBuilds = clampBuildsToBeatRange(cloned, maxBeat)
                 val sanitized = sanitizeClonedBuilds(
                     clampedBuilds,
                     combinedIdMap,
@@ -455,6 +475,115 @@ internal object DeckStructureAuthoringEdits {
         }
         return clone(node) to idMap
     }
+
+    /**
+     * [node] with the box it is drawn in, when its parent places it by its `align`. Without a size of its
+     * own, an element at a position gets less room than an aligned one, so its text could wrap differently.
+     */
+    private fun placedAsDrawn(node: NodeSpec, drawnFrames: Map<String, FrameSpec>): NodeSpec {
+        val drawn = drawnFrames[node.id]
+        if (drawn?.x == null || drawn.y == null || node.frame.explicitPosition != null || losesPosition(node)) return node
+        val frame = node.frame ?: FrameSpec()
+        // A text box follows its text.
+        val keepsWidth = !node.isWidthlessTextBox
+        val keepsHeight = keepsWidth && node.text?.isTextBox != true
+        return node.copy(
+            frame = frame.copy(
+                x = drawn.x,
+                y = drawn.y,
+                w = frame.w ?: drawn.w.takeIf { keepsWidth },
+                h = frame.h ?: drawn.h.takeIf { keepsHeight },
+            ),
+        )
+    }
+
+    /**
+     * Whether a position does not place [node] on every step: a later step changes the `align` that places it
+     * or the size that is aligned, or takes its position away. A position alone would then stop a move, or
+     * would not last. An aligned row or column can also be cut at a position, see [hugsAlignedContent].
+     */
+    private fun losesPosition(node: NodeSpec): Boolean {
+        val isAligned = node.frame.explicitPosition == null
+        if (hugsAlignedContent(node)) return true
+        if (isAligned && changesSize(node, withContent = !fillsRoom(node))) return true
+        return node.builds.any { build ->
+            val set = (build as? Build.Change)?.set ?: return@any false
+            val frame = set["frame"]
+            val removesPosition = frame is JsonNull || (frame as? JsonObject)?.let { it["x"] is JsonNull || it["y"] is JsonNull } == true
+            removesPosition || (isAligned && "align" in set)
+        }
+    }
+
+    /**
+     * Whether [node] is an aligned row or column that is as high as its content. At a position it could only
+     * be as high as the room below that position, so its content could be cut.
+     */
+    private fun hugsAlignedContent(node: NodeSpec): Boolean =
+        node.frame.explicitPosition == null && node.frame?.h == null && node.children.isNotEmpty() && !fillsRoom(node)
+
+    /** A stack and a loupe fill the room they get, whatever is in them. */
+    private fun fillsRoom(node: NodeSpec): Boolean = node.stack != null || node.loupe != null
+
+    /**
+     * Where a pasted node is drawn on the slide, as [shown] on one step. Its `align` counts on the [stage],
+     * because a paste always goes on the slide itself. [drawn] has its measured size.
+     */
+    private fun pastedFrame(shown: NodeSpec, drawn: FrameSpec?, stage: StageSize): FrameSpec? {
+        val width = shown.frame?.w ?: drawn?.w
+        val height = shown.layoutFrameHeight ?: drawn?.h ?: shown.frame?.h
+        val position = shown.frame.explicitPosition
+        if (position == null && drawn == null) return shown.frame?.copy(w = width, h = height)
+        val place = position ?: parseBoxAlignment(shown.align)
+            .align(IntSize.Zero, IntSize((stage.width - (width ?: 0.0)).roundToInt(), (stage.height - (height ?: 0.0)).roundToInt()), LayoutDirection.Ltr)
+            .let { Vec2(it.x.toDouble(), it.y.toDouble()) }
+        return FrameSpec(x = place.x + (shown.offset?.x ?: 0.0), y = place.y + (shown.offset?.y ?: 0.0), w = width, h = height)
+    }
+
+    /**
+     * [node], which is copied, moved by ([dx], [dy]) on every step. [byOffset] moves it with its `offset`, which
+     * works whatever places it. Otherwise its position moves.
+     */
+    private fun shiftCopy(node: NodeSpec, dx: Double, dy: Double, byOffset: Boolean): NodeSpec {
+        if (!byOffset) return offsetNodeFrame(node, dx, dy)
+        if (dx == 0.0 && dy == 0.0) return node
+        fun shifted(offset: JsonObject): JsonObject = JsonObject(
+            offset.mapValues { (key, value) ->
+                val by = when (key) {
+                    "x" -> dx
+                    "y" -> dy
+                    else -> null
+                }
+                val number = (value as? JsonPrimitive)?.doubleOrNull
+                if (by != null && number != null) JsonPrimitive(snapToHalf(number + by)) else value
+            },
+        )
+        return node.copy(
+            offset = Vec2(snapToHalf((node.offset?.x ?: 0.0) + dx), snapToHalf((node.offset?.y ?: 0.0) + dy)),
+            builds = node.builds.map { build ->
+                val offset = (build as? Build.Change)?.set?.get("offset") ?: return@map build
+                val moved = when (offset) {
+                    is JsonObject -> shifted(offset)
+                    // A step that takes the offset away would put the copy where the original is.
+                    is JsonNull -> JsonObject(mapOf("x" to JsonPrimitive(snapToHalf(dx)), "y" to JsonPrimitive(snapToHalf(dy))))
+                    else -> return@map build
+                }
+                build.copy(set = JsonObject(build.set + ("offset" to moved)))
+            },
+        )
+    }
+
+    /** Whether a later step can give [node] another size, by its frame or, [withContent], by what is in it. */
+    private fun changesSize(node: NodeSpec, withContent: Boolean = true): Boolean =
+        node.builds.any { it is Build.Change && ("frame" in it.set || (withContent && changesContentSize(node, it))) } ||
+            (withContent && node.children.any { changesSize(it) })
+
+    /** Whether [change] sets more of the content of [node] than what leaves its size alone, such as a text colour. */
+    private fun changesContentSize(node: NodeSpec, change: Build.Change): Boolean {
+        val patch = change.set[node.kind?.payloadKey ?: return false] ?: return false
+        return (patch as? JsonObject)?.keys?.all { it in SIZE_NEUTRAL_KEYS } != true
+    }
+
+    private val SIZE_NEUTRAL_KEYS = setOf("color", "verticalAlign", "morph")
 
     internal fun offsetNodeFrame(node: NodeSpec, dx: Double, dy: Double): NodeSpec {
         if (dx == 0.0 && dy == 0.0) return node

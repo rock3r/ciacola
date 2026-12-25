@@ -12,6 +12,7 @@ import dev.sebastiano.ciacola.document.LoupeBitmapSampling
 import dev.sebastiano.ciacola.document.LoupePayload
 import dev.sebastiano.ciacola.document.LoupeShapes
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.parseBoxAlignment
 import dev.sebastiano.ciacola.effects.GlassLoupeBitmapSampling
 import dev.sebastiano.ciacola.effects.GlassLoupeEmergence
 import dev.sebastiano.ciacola.effects.GlassLoupeShape
