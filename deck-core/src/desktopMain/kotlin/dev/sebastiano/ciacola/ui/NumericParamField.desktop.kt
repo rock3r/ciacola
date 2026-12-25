@@ -108,6 +108,7 @@ internal fun NumericParamRow(
     tag: String,
     editTarget: Any?,
     textInputModifier: Modifier,
+    mixed: Boolean,
 ) {
     val format = numericParamFormat(spec) ?: return
     val value = when (spec) {
@@ -117,6 +118,7 @@ internal fun NumericParamRow(
     }
     InspectorNumberField(
         value = value,
+        mixed = mixed,
         onValueChange = { v, inGesture ->
             when (spec) {
                 is ParamSpec.FloatParam -> editor.setFloat(spec, v.toFloat(), inGesture)

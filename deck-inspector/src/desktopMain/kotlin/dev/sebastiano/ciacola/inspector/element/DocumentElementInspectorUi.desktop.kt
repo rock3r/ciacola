@@ -149,7 +149,7 @@ private fun ElementInspectorContent(
                         if (absentTargets.isNotEmpty()) AbsentNodesBanner(controller, absentTargets)
                         val specimenDecl = node.specimen?.ref?.let(controller.specimens::find)
                         if (node.specimen != null && specimenDecl != null) {
-                            DocumentSpecimenParamsSection(controller = controller, node = node, declaration = specimenDecl)
+                            DocumentSpecimenParamsSection(controller = controller, node = node, targets = presentTargets, declaration = specimenDecl)
                         }
                         if (node.loupe != null) {
                             DocumentLoupeSection(controller = controller, node = node, targets = presentTargets)
