@@ -35,8 +35,9 @@ class NestedMagicMoveTest {
         repeat = if (copies > 0) RepeatSpec(count = copies, step = Vec2(200.0, 0.0)) else null,
     )
 
-    private fun group(id: String, vararg children: NodeSpec) = NodeSpec(
+    private fun group(id: String, vararg children: NodeSpec, opacity: Double = 1.0) = NodeSpec(
         id = id,
+        opacity = opacity,
         frame = FrameSpec(0.0, 0.0, 1000.0, 500.0),
         stack = ContainerPayload(children = children.toList()),
     )
@@ -114,6 +115,32 @@ class NestedMagicMoveTest {
         assertTrue(mid.redAt(400) > 200, "the square is halfway (red ${mid.redAt(400)})")
         assertTrue(mid.redAt(100) < 20, "no second square stays at the start (red ${mid.redAt(100)})")
     }
+
+    @Test
+    fun `a child that travels out of a translucent container starts at the opacity it had there`() {
+        val from = listOf(group("g", square("hero-a", match = "hero"), opacity = 0.4))
+        val to = listOf(square("hero-b", x = 700.0, match = "hero"))
+        assertNear(107, frameAt(0.02f, from, to).redAt(112), "just after the start")
+        assertNear(178, frameAt(0.5f, from, to).redAt(400), "halfway")
+        assertNear(251, frameAt(0.98f, from, to).redAt(688), "just before the end")
+    }
+
+    @Test
+    fun `a child that travels into translucent containers ends at the opacity it has there`() {
+        val from = listOf(square("hero-a", match = "hero"))
+        val to = listOf(group("outer", group("inner", square("hero-b", x = 700.0, match = "hero"), opacity = 0.5), opacity = 0.8))
+        assertNear(251, frameAt(0.02f, from, to).redAt(112), "just after the start")
+        assertNear(107, frameAt(0.98f, from, to).redAt(688), "just before the end")
+    }
+
+    @Test
+    fun `a child of a translucent container that travels too keeps its opacity`() {
+        val nodes = listOf(group("g", square("s"), opacity = 0.4))
+        assertNear(102, frameAt(0.5f, nodes, nodes).redAt(100), "halfway")
+    }
+
+    private fun assertNear(expected: Int, actual: Int, moment: String) =
+        assertTrue(actual in expected - 6..expected + 6, "$moment the square should have red $expected, not $actual")
 
     @Test
     fun `a leaving child fades even when a travelling node of the new slide has its id`() {

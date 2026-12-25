@@ -172,6 +172,12 @@ data class MatchedPair(
      * destination id. All other children leave or arrive (see [TravellingChildPairing]).
      */
     val childFromIds: Map<String, String> = emptyMap(),
+    /**
+     * The opacity that the containers around the node give it on each slide. The travelling node is
+     * drawn outside them, so it has to bring their opacity along, as [fromAffine] brings their place.
+     */
+    val fromContainerOpacity: Double = 1.0,
+    val toContainerOpacity: Double = 1.0,
 )
 
 @Immutable
@@ -456,6 +462,8 @@ object CrossSlideGeometry {
                                             firstFromIdByKey = fromIdByKey,
                                             usedFromIds = usedFromIds,
                                         ),
+                                        fromContainerOpacity = fromEntry.containerOpacity,
+                                        toContainerOpacity = toEntry.containerOpacity,
                                     )
                                     matchedIds += id
                                     isMatchedHere = true
@@ -648,6 +656,8 @@ object CrossSlideGeometry {
         val resolved: NodeSpec,
         val parentNode: NodeSpec?,
         val nearestLoupeId: String?,
+        /** The opacity of all containers around the node, multiplied. */
+        val containerOpacity: Double,
     )
 
     /** The beat [matchCrossSlidePairs] reads [slide] at: its last beat when left, beat 0 when entered. */
@@ -663,7 +673,7 @@ object CrossSlideGeometry {
         isStartEndpoint: Boolean,
     ): LinkedHashMap<String, EndpointNodeEntry> {
         val map = LinkedHashMap<String, EndpointNodeEntry>()
-        fun visit(list: List<NodeSpec>, parentNode: NodeSpec?, nearestLoupeId: String?) {
+        fun visit(list: List<NodeSpec>, parentNode: NodeSpec?, nearestLoupeId: String?, containerOpacity: Double) {
             for (raw in list) {
                 val present = if (isStartEndpoint) {
                     // During Cross(A, B), nodes on B with a beat-0 enter build are still hidden.
@@ -673,13 +683,18 @@ object CrossSlideGeometry {
                 }
                 if (present) {
                     val resolved = JsonMergePatch.resolveNodeAtBeat(raw, beat)
-                    map[raw.id] = EndpointNodeEntry(raw, resolved, parentNode, nearestLoupeId)
+                    map[raw.id] = EndpointNodeEntry(raw, resolved, parentNode, nearestLoupeId, containerOpacity)
                     val childLoupeId = if (resolved.kind == NodeKind.Loupe) resolved.id else nearestLoupeId
-                    visit(raw.children, parentNode = resolved, nearestLoupeId = childLoupeId)
+                    visit(
+                        raw.children,
+                        parentNode = resolved,
+                        nearestLoupeId = childLoupeId,
+                        containerOpacity = containerOpacity * resolved.opacity.coerceIn(0.0, 1.0),
+                    )
                 }
             }
         }
-        visit(nodes, parentNode = null, nearestLoupeId = null)
+        visit(nodes, parentNode = null, nearestLoupeId = null, containerOpacity = 1.0)
         return map
     }
 
