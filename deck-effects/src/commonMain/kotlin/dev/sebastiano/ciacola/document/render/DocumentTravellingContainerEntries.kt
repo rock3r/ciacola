@@ -18,15 +18,19 @@ import dev.sebastiano.ciacola.document.DeckClock
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.PaddingSpec
+import dev.sebastiano.ciacola.document.PieceSchedule
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SegmentPlan
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.TextMorphSpec
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TrackPlan
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TravellingChildPairing
 import dev.sebastiano.ciacola.document.isWidthlessTextBox
 import dev.sebastiano.ciacola.document.layoutFrameHeight
+import dev.sebastiano.ciacola.document.needsTextMorph
+import dev.sebastiano.ciacola.document.nestedTextMorphSchedule
 import kotlin.math.roundToInt
 
 internal sealed interface TravellingChildEntry {
@@ -446,8 +450,9 @@ internal fun RenderTravellingChildEntry(
                     val lookaheadStore = ctx.lookaheadStore
                     val fromSlideId = fromSlide.id
                     val toSlideId = ctx.slide.id
+                    val nestedSchedule = remember(entry, moveTrack, transitionSpec) { nestedTextSchedule(entry, moveTrack, transitionSpec) }
                     val lazyTextRenderState: () -> DocumentTextRenderState = remember(
-                        ev, lookaheadStore, fromSlideId, toSlideId, entry, moveTrack, transitionSpec, toSlideTransition, ctx,
+                        ev, lookaheadStore, fromSlideId, toSlideId, entry, moveTrack, nestedSchedule, transitionSpec, toSlideTransition, ctx,
                     ) {
                         {
                             val eval = ev()
@@ -470,6 +475,7 @@ internal fun RenderTravellingChildEntry(
                                 transitionSpec = transitionSpec,
                                 toSlideTransition = toSlideTransition,
                                 isDescendant = true,
+                                nestedSchedule = nestedSchedule,
                                 fromEndpointLayoutWidthPx = fromGeo?.measuredTextLayoutWidthPx,
                                 toEndpointLayoutWidthPx = toGeo?.measuredTextLayoutWidthPx,
                                 colorResolver = ctx.colorResolver,
@@ -671,4 +677,13 @@ internal fun RenderTravellingChildEntry(
             )
         }
     }
+}
+
+/** When the words of a paired text fade and move, inside the move of its container ([moveTrack]). */
+private fun nestedTextSchedule(entry: TravellingChildEntry.Matched, moveTrack: TrackPlan?, transitionSpec: TransitionSpec): PieceSchedule? {
+    val from = entry.fromNode.text
+    val to = entry.toNode.text
+    if (moveTrack == null || from == null || to == null || !needsTextMorph(from, to)) return null
+    val morph = transitionSpec.text[entry.toNode.id] ?: to.morph ?: from.morph ?: TextMorphSpec()
+    return nestedTextMorphSchedule(from, to, morph, moveTrack.curve, moveTrack.durationMs.coerceAtLeast(1))
 }
