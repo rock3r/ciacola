@@ -517,7 +517,8 @@ object DeckStructureEdits {
     /**
      * Inserts a clean new slide after [afterSlideId] (or at the end when `null`), returning
      * `(updatedDoc, newSlideId)`. The new id is none of [reservedIds], such as the ids of deleted
-     * slides that something outside the deck still names.
+     * slides that something outside the deck still names. A new slide at the end of a section takes over
+     * the zoom out to the hub (see [SectionZoomOuts]).
      */
     fun insertSlide(
         document: DeckDocument,
