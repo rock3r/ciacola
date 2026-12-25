@@ -102,7 +102,8 @@ internal fun isKeyPatchedAtBeat(base: NodeSpec, beat: Int, keyPath: List<String>
         build is Build.Change && build.beat == beat && jsonPathValue(build.set, keyPath).let { it != null && it !is JsonNull }
     }
 
-private fun jsonPathValue(obj: JsonObject, keyPath: List<String>): JsonElement? {
+/** The value at [keyPath] in [obj], or `null` when a key is not there. */
+internal fun jsonPathValue(obj: JsonObject, keyPath: List<String>): JsonElement? {
     var cursor: JsonElement = obj
     for (key in keyPath) {
         cursor = (cursor as? JsonObject)?.get(key) ?: return null
@@ -133,6 +134,10 @@ internal class GridProperty(
     val format: InspectorNumberFormat = InspectorNumberFormat.Length,
     /** Values a typed entry may take; anything outside is flagged instead of clamped. */
     val range: ClosedFloatingPointRange<Double> = -1e6..1e6,
+    /**
+     * Whether the element's own value can be reset. `false` for a property without a default: Reset then
+     * only removes what the changes of later builds set, and never touches the element's own value.
+     */
     val resetAtBase: Boolean = true,
     val defaultValue: Double? = null,
     /** Shown instead of "Mixed" when no target has a value (for example "Auto"); `null` keeps "Mixed". */
@@ -156,10 +161,10 @@ internal class GridProperty(
      */
     val apply: ((DocumentElementInspectorController, String, Map<String, Double>, Boolean, NodeEditTarget?) -> Boolean)? = null,
     /**
-     * Resets the property on the selected nodes (with the undo label), in place of removing [keyPath],
-     * for a property that some builds or nodes can't reset alone. One undo step.
+     * Resets the property on the nodes with the given ids (after the undo label), in place of removing
+     * [keyPath], for a property that some builds or nodes can't reset alone. One undo step.
      */
-    val reset: ((DocumentElementInspectorController, String) -> Boolean)? = null,
+    val reset: ((DocumentElementInspectorController, String, List<String>) -> Boolean)? = null,
 )
 
 internal fun GridProperty.patchFor(
@@ -329,9 +334,8 @@ internal class GridPropertyEditor(
     }
 
     fun reset() {
-        val label = "Reset ${property.label}"
-        property.reset?.let { it(controller, label); return }
-        controller.resetPropertyAtCurrentBeat(label, property.keyPath)
+        // Read from the document: leaving the field can save a typed entry just before this.
+        property.resetOn(controller, targets.map { it.latest(controller) })
     }
 
     fun isModified(): Boolean = property.isModified(controller, targets)
@@ -347,7 +351,7 @@ internal fun GridProperty.isModified(controller: DocumentElementInspectorControl
     val beat = controller.activeBeat
     return targets.any { t ->
         if (beat > 0) {
-            isKeyPatchedAtBeat(t.base, beat, keyPathFor?.invoke(t) ?: keyPath)
+            isKeyPatchedAtBeat(t.base, beat, keyPathOn(t))
         } else {
             val default = defaultValue ?: return@any false
             val v = read(controller, t) ?: return@any false
@@ -408,7 +412,7 @@ internal fun GridPropertyField(
     val shown by remember(controller, property, targets, enabled) {
         derivedStateOf(structuralEqualityPolicy()) {
             val effectiveEnabled = enabled && !controller.store.isReadOnly
-            val canReset = effectiveEnabled && (controller.activeBeat > 0 || property.resetAtBase)
+            val canReset = effectiveEnabled && property.canReset(controller, targets)
             GridFieldShown(
                 value = property.sharedValue(controller, targets),
                 placeholder = property.placeholder(controller, targets),

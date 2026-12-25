@@ -268,16 +268,17 @@ private fun withStrokeColor(node: NodeSpec, color: String, at: NodeEditTarget, a
 }
 
 /**
- * Resets the stroke width of the selected nodes to the default, in one undo step: on this build, or on
+ * Resets the stroke width of the nodes [nodeIds] to the default, in one undo step: on this build, or on
  * every build with **All builds**. The colour, cap and dash stay. [strokeOf] reads the stroke that
  * [payloadKey] stores. A build without a stroke is left alone, because a stroke needs a colour.
  */
 internal fun DocumentElementInspectorController.resetStrokeWidths(
     label: String,
     payloadKey: String,
+    nodeIds: List<String> = targetsFor(null),
     strokeOf: (NodeSpec) -> StrokeSpec?,
 ): Boolean {
-    val at = nodeEditTarget(targetsFor(null)) ?: return false
+    val at = nodeEditTarget(nodeIds) ?: return false
     if (at.nodeIds.isEmpty()) return false
     return applyMutation(label, useActiveGesture = false) { doc ->
         val slide = doc.slides.firstOrNull { it.id == at.slideId }
@@ -304,7 +305,7 @@ private fun withDefaultStrokeWidth(
         val stroke = strokeOf(JsonMergePatch.resolveNodeAtBeat(node, at.beat)) ?: return node
         if (isDefault(stroke) && !isKeyPatchedAtBeat(node, at.beat, widthPath)) return node
         val editable = if (at.beat == 0) withFirstStrokeInBase(node, payloadKey, strokeOf, anchorBeats) else node
-        return JsonMergePatch.applyEditAtBeat(editable, at.beat, noWidth, anchorBeats)
+        return resetOnBuild(editable, at.beat, widthPath, anchorBeats)
     }
     val editable = withFirstStrokeInBase(node, payloadKey, strokeOf, anchorBeats)
     // A stroke on every build: no build has to set a width any more.
@@ -439,12 +440,9 @@ internal fun DocumentShapeSection(controller: DocumentElementInspectorController
                     defaultValue = 0.0,
                     read = { _, t -> t.resolved.shape?.cornerRadius ?: 0.0 },
                     write = { v -> buildJsonObject { put("shape", buildJsonObject { put("cornerRadius", roundToLength(v.coerceAtLeast(0.0))) }) } },
-                    // The other shapes keep their radius: they can become rectangles again.
-                    reset = { c, label ->
-                        c.resetPropertyAtCurrentBeat(label, listOf("shape", "cornerRadius"), nodeIds = c.shapeTargetIds { it.geometry == ShapeGeometry.Rect })
-                    },
                 )
             }
+            // The other shapes keep their radius: they can become rectangles again.
             GridPropertyField(controller, radius, rectangles)
         }
         val withEnds = shapes.filter { it.hasEnds }

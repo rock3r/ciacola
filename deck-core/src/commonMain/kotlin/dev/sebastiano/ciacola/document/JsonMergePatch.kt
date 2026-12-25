@@ -678,6 +678,27 @@ object JsonMergePatch {
         return applyEditAtBeat(node, beat, nullPatch, preservedAnchorBeats)
     }
 
+    /**
+     * Removes [keyPath] from every `change` build of [node] on [beat], and leaves the base node as it is.
+     * Changes left empty go as in [applyToAllBeats].
+     */
+    fun removeFromChanges(
+        node: NodeSpec,
+        keyPath: List<String>,
+        beat: Int,
+        preservedAnchorBeats: Set<Int> = emptySet(),
+    ): NodeSpec {
+        val patch = nestedPatch(keyPath, JsonNull)
+        val builds = stripAndPruneChangeBuilds(
+            builds = node.builds,
+            patch = patch,
+            onlyBeat = beat,
+            preservedAnchorBeats = preservedAnchorBeats,
+            mergedBaseJson = strictJson.encodeToJsonElement(NodeSpec.serializer(), node).jsonObject,
+        )
+        return withPathEnds(node, node.copy(builds = builds), patch, turns = true)
+    }
+
     /** Builds a nested [JsonObject] setting [keyPath] to [leafValue]. */
     fun nestedPatch(keyPath: List<String>, leafValue: JsonElement): JsonObject {
         require(keyPath.isNotEmpty()) { "keyPath must not be empty." }

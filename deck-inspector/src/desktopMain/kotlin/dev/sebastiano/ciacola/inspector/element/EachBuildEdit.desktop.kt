@@ -44,7 +44,7 @@ internal fun editBuilds(
 }
 
 /** The index of each `change` build on a step after [beat], in the order they play. */
-private fun NodeSpec.changesAfter(beat: Int): List<Int> =
+internal fun NodeSpec.changesAfter(beat: Int): List<Int> =
     builds.indices.filter { builds[it] is Build.Change && builds[it].beat > beat }.sortedBy { builds[it].beat }
 
 /** Writes [patch] to the `change` build at [index], which is on a later step than the first. */

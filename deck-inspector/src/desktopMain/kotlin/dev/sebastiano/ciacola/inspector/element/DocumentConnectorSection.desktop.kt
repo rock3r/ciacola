@@ -388,7 +388,7 @@ private fun ConnectorStroke(controller: DocumentElementInspectorController, conn
             },
             // Only on the builds that have a stroke: a width alone, without a colour, is no stroke.
             apply = { c, label, values, inGesture, at -> c.setConnectorWidths(label, values, inGesture, at) },
-            reset = { c, label -> c.resetStrokeWidths(label, "connector") { it.connector?.stroke } },
+            reset = { c, label, ids -> c.resetStrokeWidths(label, "connector", ids) { it.connector?.stroke } },
         )
     }
     val stroked = connectors.filter { it.resolved.connector?.stroke != null }

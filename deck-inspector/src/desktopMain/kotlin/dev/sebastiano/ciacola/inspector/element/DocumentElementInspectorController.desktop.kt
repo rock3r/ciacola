@@ -466,32 +466,13 @@ class DocumentElementInspectorController(
         }
     }
 
+    /** Resets [keyPath] on [nodeIds], [nodeId] or the selected nodes: see [resetValues]. */
     fun resetPropertyAtCurrentBeat(
         label: String,
         keyPath: List<String>,
         nodeId: String? = null,
         nodeIds: List<String>? = null,
-    ): Boolean {
-        val ids = nodeIds ?: targetsFor(nodeId)
-        if (ids.isEmpty()) return false
-        val slideId = activeSlide()?.id ?: return false
-        val beat = activeBeat
-        // `All builds` resets the property everywhere (base + every build), like every other edit.
-        val allBuilds = editAllBuilds && beat > 0
-        return applyMutation(label, useActiveGesture = false) { doc ->
-            val slide = doc.slides.firstOrNull { it.id == slideId }
-            ids.fold(doc) { acc, id ->
-                val anchorBeats = slide?.let { JsonMergePatch.referencedNodeAnchorBeats(it, id) }.orEmpty()
-                DocumentThemeResolver.updateNodeInSlide(acc, slideId, id) { node ->
-                    when {
-                        !isPatchCompatible(node, keyPath.take(1)) -> node
-                        allBuilds -> JsonMergePatch.applyToAllBeats(node, JsonMergePatch.nestedPatch(keyPath, JsonNull), anchorBeats)
-                        else -> JsonMergePatch.resetAtBeat(node, beat, keyPath, anchorBeats)
-                    }
-                }.let { growFrameAfterTextEdit(acc, it, slideId, id, beat, allBuilds, keyPath.takeIf { it.first() == "text" }.orEmpty()) }
-            }
-        }
-    }
+    ): Boolean = resetValues(label, (nodeIds ?: targetsFor(nodeId)).associateWith { keyPath })
 
     private fun applyScoped(
         label: String,
