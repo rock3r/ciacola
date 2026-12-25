@@ -138,6 +138,12 @@ class OverviewVisibility(initiallyVisible: Boolean = false) {
     var escapePressHeld: Boolean by mutableStateOf(false)
         internal set
 
+    /**
+     * Whether the user picked the grid (`true`) or the strip in the deck with this title, or `null`
+     * before a pick. It is kept here because the overview forgets its own state when it closes.
+     */
+    internal var pickedGridMode: Pair<String?, Boolean>? by mutableStateOf(null)
+
     /** The drag that moves a card of the grid to another place. */
     internal val cardDrag = OverviewCardDrag()
 

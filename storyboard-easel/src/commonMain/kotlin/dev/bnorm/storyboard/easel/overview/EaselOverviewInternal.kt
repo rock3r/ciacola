@@ -263,7 +263,9 @@ internal fun EaselOverviewInternal(
     // An edit builds the storyboard again, so what the user chose here is kept by the deck's title.
     val deckTitle = animatic.storyboard.title
     // Every deck gets the same toolbar; only the starting mode depends on its size.
-    var isGridMode by remember(deckTitle) { mutableStateOf(slideCount > OVERVIEW_LARGE_DECK_THRESHOLD) }
+    val startsInGridMode = remember(deckTitle) { slideCount > OVERVIEW_LARGE_DECK_THRESHOLD }
+    val modeOwner = visibility ?: remember { OverviewVisibility() }
+    val isGridMode = modeOwner.pickedGridMode?.takeIf { (title) -> title == deckTitle }?.second ?: startsInGridMode
     var quickJumpOpen by remember(deckTitle) { mutableStateOf(false) }
     var quickJumpQuery by remember(deckTitle) { mutableStateOf("") }
     // The result chosen with the arrow keys; null until one is, and again after each edit of the query.
@@ -389,7 +391,7 @@ internal fun EaselOverviewInternal(
         OverviewChromeBar(
             slideBadgeText = formatOverviewStatus(currentIndex.sceneIndex, slideCount, currentIndex.frameIndex, beatCount),
             isGridMode = isGridMode,
-            onSelectGridMode = { grid -> isGridMode = grid },
+            onSelectGridMode = { grid -> modeOwner.pickedGridMode = deckTitle to grid },
             onFocusSlides = {
                 if (!quickJumpOpen) {
                     runCatching { overviewFocusRequester.requestFocus() }
