@@ -381,9 +381,11 @@ scripts/ciacola-cli lint --deck=foundation --playback-check --playback-backend=g
 # Verify that rewritten slide copy preserves technical rules and caveats
 scripts/ciacola-cli verify-rewrite --before=@before.txt --after=@after.txt --json
 
-# Manage <deckId>.insights-ignores.json suppressions headlessly
+# Manage <deckId>.insights-ignores.json suppressions headlessly.
+# --slide and --node take ids, not numbers. insights-ignore-add refuses an id that the deck does not have.
+# If the deck file cannot be read, it saves the ignore and warns that it did not check the ids.
 scripts/ciacola-cli insights-ignore-list --deck=foundation --json
-scripts/ciacola-cli insights-ignore-add --deck=foundation --rule=EMOJI_AS_ICON --scope=slide --slide=s06
+scripts/ciacola-cli insights-ignore-add --deck=foundation --rule=EMOJI_AS_ICON --scope=slide --slide=highlighted-code
 
 # Render PNG stills + manifest.json headlessly
 scripts/ciacola-cli render-slides --deck=foundation --out=build/stills

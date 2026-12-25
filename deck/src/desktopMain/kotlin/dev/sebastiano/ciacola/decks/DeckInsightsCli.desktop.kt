@@ -4,6 +4,7 @@ import dev.sebastiano.ciacola.core.paths.CiacolaAppPaths
 import dev.sebastiano.ciacola.discoverEntries
 import dev.sebastiano.ciacola.document.BuildEffectRegistry
 import dev.sebastiano.ciacola.document.DeckDecodeResult
+import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentCodec
 import dev.sebastiano.ciacola.document.DeckMigrations
 import dev.sebastiano.ciacola.forExternalFile
@@ -247,6 +248,18 @@ internal object DeckInsightsCli {
         val target = runCatching { resolveIgnoreSidecarTarget(deckArg, dirArg) }.getOrElse { err ->
             return emitIgnoreError(jsonOutput, err.message ?: "Failed to resolve deck ignore sidecar.")
         }
+        target.document?.let { unknownIgnoreTarget(it, entry) }?.let { problem ->
+            return emitIgnoreError(jsonOutput, problem)
+        }
+        // Without the deck, the ids of a slide or element ignore are saved as given.
+        val warning = "The deck could not be read, so the slide and element ids were not checked."
+            .takeIf { target.document == null && entry.slideId != null && !target.store.isReadOnly }
+        val stored = (target.store.loadWithResult() as? InsightsIgnoreDecodeResult.Loaded)?.document?.canonicalized()
+        val same = stored?.ignores?.firstOrNull { it.ignoresSameAs(entry) }
+        // Adding it again without a note keeps the note it has.
+        if (stored != null && same != null && (entry.note == null || entry.note == same.note)) {
+            return emitAlreadyIgnored(target, stored, same, warning, jsonOutput)
+        }
         var before: InsightsIgnoreDocument? = null
         val updateResult = target.store.update { current ->
             before = current
@@ -258,8 +271,40 @@ internal object DeckInsightsCli {
             before = before,
             updateResult = updateResult,
             entry = entry,
+            changesNote = same != null,
+            warning = warning,
             jsonOutput = jsonOutput,
         )
+    }
+
+    /** Whether both entries hide the same findings, whatever their notes say. */
+    private fun InsightsIgnoreEntry.ignoresSameAs(other: InsightsIgnoreEntry): Boolean =
+        copy(note = null) == other.copy(note = null)
+
+    private fun emitAlreadyIgnored(
+        target: ResolvedIgnoreTarget,
+        document: InsightsIgnoreDocument,
+        entry: InsightsIgnoreEntry,
+        warning: String?,
+        jsonOutput: Boolean,
+    ): Int {
+        if (jsonOutput) {
+            val report = InsightsIgnoreMutationCliJsonReport(
+                action = "add",
+                deckId = target.deckId,
+                sidecarFile = target.sidecarLabel,
+                changed = false,
+                count = document.ignores.size,
+                entry = entry,
+                ignores = document.ignores,
+                warning = warning,
+            )
+            println(prettyJson.encodeToString(report))
+        } else {
+            println("Already ignored: '${entry.rule}' (${entry.scope.name.lowercase()}) in ${target.sidecarLabel}")
+            warning?.let { println("Warning: $it") }
+        }
+        return EXIT_OK
     }
 
     fun runInsightsIgnoreRestore(
@@ -339,6 +384,8 @@ internal object DeckInsightsCli {
         before: InsightsIgnoreDocument?,
         updateResult: InsightsIgnoreUpdateResult,
         entry: InsightsIgnoreEntry,
+        changesNote: Boolean,
+        warning: String?,
         jsonOutput: Boolean,
     ): Int = when (updateResult) {
         is InsightsIgnoreUpdateResult.Updated -> {
@@ -351,13 +398,19 @@ internal object DeckInsightsCli {
                     count = updateResult.document.ignores.size,
                     entry = entry,
                     ignores = updateResult.document.ignores,
+                    warning = warning,
                 )
                 println(prettyJson.encodeToString(report))
             } else {
+                val ignore = "'${entry.rule}' (${entry.scope.name.lowercase()})"
                 println(
-                    "Added ignore '${entry.rule}' (${entry.scope.name.lowercase()}) to ${target.sidecarLabel} " +
-                        "(${updateResult.document.ignores.size} total)",
+                    if (changesNote) {
+                        "Already ignored: $ignore in ${target.sidecarLabel}. Changed its note."
+                    } else {
+                        "Added ignore $ignore to ${target.sidecarLabel} (${updateResult.document.ignores.size} total)"
+                    },
                 )
+                warning?.let { println("Warning: $it") }
             }
             EXIT_OK
         }
@@ -380,6 +433,8 @@ internal object DeckInsightsCli {
         val deckId: String,
         val sidecarLabel: String,
         val store: InsightsIgnoreStore,
+        /** The deck itself; `null` when it cannot be read, or when it is a bundled deck, whose ignores are read-only. */
+        val document: DeckDocument?,
     )
 
     private fun resolveIgnoreSidecarTarget(deckArg: String, dirArg: String?): ResolvedIgnoreTarget {
@@ -405,23 +460,21 @@ internal object DeckInsightsCli {
             is DeckSource.File -> InsightsIgnoreStore.sidecarPathForDeckFile(s.file).toString()
             is DeckSource.Resource -> "classpath:${InsightsIgnoreStore.sidecarResourcePathForDeckResource(s.resourcePath)}"
         }
-        val resolvedDeckId = when (source) {
-            is DeckSource.File -> {
-                val rawText = Files.readString(source.file, StandardCharsets.UTF_8)
-                val dec = DeckDocumentCodec.decode(
-                    rawText = rawText,
+        val document = (source as? DeckSource.File)?.let { file ->
+            runCatching {
+                DeckDocumentCodec.decode(
+                    rawText = Files.readString(file.file, StandardCharsets.UTF_8),
                     specimens = entry.specimens,
                     effects = BuildEffectRegistry.Standard,
                     migrations = DeckMigrations.Default,
                 )
-                (dec as? DeckDecodeResult.Success)?.document?.id ?: entry.id
-            }
-            is DeckSource.Resource -> entry.id
-        }
+            }.getOrNull() as? DeckDecodeResult.Success
+        }?.document
         return ResolvedIgnoreTarget(
-            deckId = resolvedDeckId,
+            deckId = document?.id ?: entry.id,
             sidecarLabel = label,
             store = store,
+            document = document,
         )
     }
 
@@ -514,6 +567,7 @@ internal data class InsightsIgnoreMutationCliJsonReport(
     val count: Int,
     val entry: InsightsIgnoreEntry,
     val ignores: List<InsightsIgnoreEntry>,
+    val warning: String? = null,
 )
 
 @Serializable

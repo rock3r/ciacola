@@ -280,6 +280,8 @@ internal fun printAgentCliUsage(out: PrintStream) {
                                  only --slide set, else deck)
           --slide=<slideId>      Target slide ID (optional context for --verify-rewrite or ignore)
           --node=<nodeId>        Target node ID (for --insights-ignore-add / --insights-ignore-restore)
+                                 --insights-ignore-add refuses a slide or node ID that the deck does
+                                 not have (a slide number is not an ID). It does not check --rule.
           --note=<text>          Optional rationale note stored in <deckId>.insights-ignores.json
           --delete-when-empty    Delete sidecar file when --insights-ignore-restore empties it
           --timeout=<30m|45s|ms> Deadline for --review-wait (default: 30m)
