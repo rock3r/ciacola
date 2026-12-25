@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
@@ -15,6 +16,7 @@ import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
+import dev.sebastiano.ciacola.document.WipeShape
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -65,6 +67,20 @@ class TransitionPaneTest {
         assertEquals("accent", controller.store.document.slides[0].transition?.color)
         runOnIdle { controller.updateTransitionColor("a", null) }
         assertEquals(null, controller.store.document.slides[0].transition?.color, "Black clears it back to the default")
+    }
+
+    @Test
+    fun `Wipe offers a direction only for the shapes that use it`() = runComposeUiTest {
+        val controller = show(TransitionType.Wipe)
+        runOnIdle { controller.updateTransitionDirection("a", "up") }
+        for (shape in WipeShape.entries) {
+            runOnIdle { controller.updateTransitionWipeShape("a", shape, count = null) }
+            waitForIdle()
+            val rows = onAllNodesWithTag("ciacola-transition-direction-dropdown", useUnmergedTree = true).fetchSemanticsNodes().size
+            val usesDirection = shape == WipeShape.Edge || shape == WipeShape.Bars
+            assertEquals(if (usesDirection) 1 else 0, rows, "Direction rows for $shape")
+            assertEquals("up", controller.store.document.slides[0].transition?.direction, "$shape keeps the direction for later")
+        }
     }
 
     @Test

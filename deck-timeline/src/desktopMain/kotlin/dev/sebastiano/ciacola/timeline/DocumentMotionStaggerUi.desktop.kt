@@ -201,10 +201,14 @@ fun DocumentMotionStaggerInspector(
                 TransitionType.Push,
                 TransitionType.Slide,
                 TransitionType.Reveal,
-                TransitionType.Wipe,
                 TransitionType.Flip,
                 TransitionType.Cube,
-                -> listOf("left" to "Left", "right" to "Right", "up" to "Up", "down" to "Down")
+                -> SIDE_DIRECTION_OPTIONS
+                TransitionType.Wipe -> when (transition.shape ?: WipeShape.Edge) {
+                    WipeShape.Edge, WipeShape.Bars -> SIDE_DIRECTION_OPTIONS
+                    // These grow from the centre, so a direction changes nothing.
+                    WipeShape.Circle, WipeShape.Diamond, WipeShape.Plus -> emptyList()
+                }
                 TransitionType.Iris, TransitionType.Scale, TransitionType.Zoom -> listOf("in" to "In", "out" to "Out")
                 TransitionType.Split -> SPLIT_DIRECTION_OPTIONS
                 else -> emptyList()
@@ -648,6 +652,8 @@ internal fun DocumentTimelineController.updateTransitionFadeUnmatched(fromSlideI
     applyDocumentMutation(if (fade) "Fade unmatched objects" else "Cut unmatched objects", useActiveGesture = false) { doc ->
         DocumentTimelineMutationSupport.updateSlideTransition(doc, activeThemeName, fromSlideId) { tr -> tr.copy(fadeUnmatched = fade) }
     }
+
+private val SIDE_DIRECTION_OPTIONS = listOf("left" to "Left", "right" to "Right", "up" to "Up", "down" to "Down")
 
 /** `wipe` mask shape dropdown, plus the bar count for `bars`. */
 @Composable
