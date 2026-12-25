@@ -399,6 +399,24 @@ class DeckFontCliTest {
     }
 
     @Test
+    fun `embed into a renamed deck uses the assets folder that has its images`() {
+        val transport = fakeTransportFor("Fraunces")
+        DeckFontCli.embedderFactory = { c ->
+            GoogleFontEmbedder(GoogleFontsCache(GoogleFontsSource(transport, GoogleFontEmbedder.revisionOf(c)), temp.resolve("cache")))
+        }
+        val deck = writeDeck().let { Files.move(it, it.resolveSibling("talk-2026.deck.json")) }
+        val assets = Files.createDirectories(deck.resolveSibling("talk-2026.assets"))
+
+        val report = runJson("--font-embed", "--deck=$deck", "--display=Fraunces", "--apply-theme")
+
+        assertEquals(assets.toAbsolutePath().normalize().toString(), report["assetsDir"]?.jsonPrimitive?.content)
+        val document = assertNotNull((DeckDocumentCodec.decode(Files.readString(deck)) as? DeckDecodeResult.Success)?.document)
+        val src = assertNotNull(document.fonts.single().src)
+        assertTrue(Files.isRegularFile(assets.resolve(src)), "$src must be in $assets")
+        assertFalse(Files.exists(deck.resolveSibling("talk.assets")), "no second assets folder appears")
+    }
+
+    @Test
     fun `embed refuses an unknown family before it downloads`() {
         val transport = fakeTransportFor("Fraunces")
         DeckFontCli.embedderFactory = { c ->

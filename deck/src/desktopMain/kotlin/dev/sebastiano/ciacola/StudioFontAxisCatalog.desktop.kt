@@ -5,8 +5,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import dev.sebastiano.ciacola.core.fonts.google.DeckGoogleFontsPickerSource
-import dev.sebastiano.ciacola.core.fonts.google.GoogleFontsDeckLocation
 import dev.sebastiano.ciacola.decks.DeckSource
+import dev.sebastiano.ciacola.decks.googleFontsLocation
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.render.rememberDocumentTextBaselineMeasurer
 import dev.sebastiano.ciacola.document.render.rememberDocumentTextHeightMeasurer
@@ -17,6 +17,7 @@ import dev.sebastiano.ciacola.inspector.element.documentFontAxisCatalog
 import dev.sebastiano.ciacola.studio.StudioFontSheets
 import dev.sebastiano.ciacola.studio.resolveDeckFontsDir
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
+import java.nio.file.Path
 
 /**
  * Gives the Design, Theme and Animate inspectors one font axis catalog backed by the renderer's
@@ -36,18 +37,21 @@ internal fun WireStudioFontAxisCatalog(
     fontSheets: StudioFontSheets,
     assetsRootDir: String?,
 ) {
+    val deckFile by rememberUpdatedState(deckSource as? DeckSource.File)
     val deckDir by rememberUpdatedState((deckSource as? DeckSource.File)?.file?.toAbsolutePath()?.normalize()?.parent)
-    val catalog = remember(store) { documentFontAxisCatalog({ store.document }, { deckDir }) }
+    val fontsDir by rememberUpdatedState(resolveDeckFontsDir(deckSource))
+    val fontsPath = remember(store) { { fontsDir?.let { Path.of(it) } } }
+    val catalog = remember(store) { documentFontAxisCatalog({ store.document }, fontsPath) }
     element.fontAxisCatalog = catalog
     theme.fontAxisCatalog = catalog
-    theme.deckFontFaces = remember(store) { documentDeckFontFaces({ store.document }, { deckDir }) }
+    theme.deckFontFaces = remember(store) { documentDeckFontFaces({ store.document }, fontsPath) }
     // Copy themes from another deck puts the themes' font files next to this deck.
     theme.deckDir = remember(store) { { deckDir } }
+    theme.assetsDir = remember(store) { { deckFile?.assetsDir } }
     timeline.fontAxisCatalog = catalog
     remember(store, timeline) {
-        timeline.googleFonts = DeckGoogleFontsPickerSource(location = { deckDir?.let { GoogleFontsDeckLocation(it, store.document.id) } })
+        timeline.googleFonts = DeckGoogleFontsPickerSource(location = { deckFile?.googleFontsLocation(store.document.id) })
     }
-    val fontsDir = remember(deckSource) { resolveDeckFontsDir(deckSource) }
     element.textHeightMeasurer = rememberDocumentTextHeightMeasurer(store.document, fontsDir)
     element.textBaselineMeasurer = rememberDocumentTextBaselineMeasurer(store.document, fontsDir)
     // The Pair Fonts and Browse Google Fonts sheets (#39), opened from the Theme Type and Design Text font pickers.

@@ -112,6 +112,23 @@ class DeckAssetsFontResolutionTest {
         assertTrue(resolver.resolveFamily("Embedded Face")?.faces.isNullOrEmpty())
     }
 
+    /** A renamed deck passes its own assets folder; fonts that are still in the folder of its id load too. */
+    @Test
+    fun aRenamedDeckSearchesItsOwnFolderThenTheFolderOfItsId() {
+        val src = "fonts/embedded/Embedded.ttf"
+        val document = doc("talk", src)
+        val ownFolder = File(deckDir, "talk-2026.assets").apply { mkdirs() }.absolutePath
+
+        embed("other.assets/$src")
+        assertNull(documentFontFile(document, ownFolder, src), "another deck's folder is not searched")
+
+        val byId = embed("talk.assets/$src")
+        assertEquals(byId.canonicalFile, documentFontFile(document, ownFolder, src)?.canonicalFile)
+
+        val own = embed("talk-2026.assets/$src")
+        assertEquals(own.canonicalFile, documentFontFile(document, ownFolder, src)?.canonicalFile)
+    }
+
     @Test
     fun srcThatLeavesTheDeckFoldersIsRejected() {
         val outside = Files.createTempDirectory("ciacola-outside-fonts").toFile()

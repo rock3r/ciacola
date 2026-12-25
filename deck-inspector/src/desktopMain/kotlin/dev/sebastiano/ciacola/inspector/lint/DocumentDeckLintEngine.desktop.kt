@@ -159,7 +159,7 @@ class DocumentDeckLintEngine(
         var dedupCount = 0
 
         val assetExistsFn = buildAssetExistsFn(document.id, deckDir, assetsDir)
-        val staticIssues = staticDeckIssues(document, assetExistsFn, deckDir, onlySlideId = slide.id)
+        val staticIssues = staticDeckIssues(document, assetExistsFn, deckDir, assetsDir, onlySlideId = slide.id)
         for (docIssue in staticIssues) {
             // Deck-wide findings (an undeclared theme font) affect every slide, so a slide check lists them too.
             if (docIssue.slideIndexIn(document) == slideIndex || docIssue.isDeckWide()) {
@@ -328,7 +328,7 @@ class DocumentDeckLintEngine(
 
         // 1. Document-wide static validation (fast pure check).
         val assetExistsFn = buildAssetExistsFn(document.id, deckDir, assetsDir)
-        val validationIssues = staticDeckIssues(document, assetExistsFn, deckDir)
+        val validationIssues = staticDeckIssues(document, assetExistsFn, deckDir, assetsDir)
         for (docIssue in validationIssues) {
             val mapped = mapDocumentIssue(docIssue, document, defaultSlideIndex = 0)
             allIssues.putIfAbsent(mapped.id, mapped)
@@ -727,7 +727,7 @@ class DocumentDeckLintEngine(
 
         var restingLaidOut: List<LaidOutNode> = emptyList()
         val restingBeatIndex = (beatCount - 1).coerceAtLeast(0)
-        val textOverflow = DocumentTextOverflowLint(document, slide, slideIndex, themeName, deckDir)
+        val textOverflow = DocumentTextOverflowLint(document, slide, slideIndex, themeName, lintFontsDir(deckDir, assetsDir))
 
         for (beat in 0 until beatCount) {
             currentCoroutineContext().ensureActive()

@@ -2,8 +2,10 @@ package dev.sebastiano.ciacola.decks
 
 import androidx.compose.runtime.Immutable
 import dev.sebastiano.ciacola.DeckEntry
+import dev.sebastiano.ciacola.core.fonts.google.GoogleFontsDeckLocation
 import dev.sebastiano.ciacola.core.paths.CiacolaAppPaths
 import dev.sebastiano.ciacola.core.paths.effectiveRecoveryDir
+import dev.sebastiano.ciacola.core.paths.existingDeckAssetsFolder
 import dev.sebastiano.ciacola.document.DeckDecodeResult
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentCodec
@@ -53,26 +55,14 @@ fun resolveDeckSource(
     val externalPathRaw = entry.externalFilePath?.trim()?.takeIf { it.isNotEmpty() }
     if (externalPathRaw != null) {
         val normalized = Path.of(externalPathRaw).toAbsolutePath().normalize()
-        val fileName = normalized.fileName?.toString().orEmpty()
-        val stem = if (fileName.endsWith(".deck.json")) {
-            fileName.removeSuffix(".deck.json")
-        } else {
-            fileName.substringBeforeLast('.', fileName)
-        }
-        val siblingAssets = normalized.resolveSibling("$stem.assets")
-            .takeIf { Files.isDirectory(it) }
-            ?: normalized.resolveSibling("${entry.id}.assets")
-                .takeIf { Files.isDirectory(it) }
-        return DeckSource.File(file = normalized, assetsDir = siblingAssets)
+        return DeckSource.File(file = normalized, assetsDir = existingDeckAssetsFolder(normalized, entry.id))
     }
     val rawDir = decksDirProperty?.trim()?.takeIf { it.isNotEmpty() }
     if (rawDir != null) {
         val candidate = runCatching { Path.of(rawDir).resolve("${entry.id}.deck.json") }.getOrNull()
         if (candidate != null && Files.isRegularFile(candidate) && Files.isWritable(candidate)) {
             val normalized = candidate.toAbsolutePath().normalize()
-            val siblingAssets = normalized.resolveSibling("${entry.id}.assets")
-                .takeIf { Files.isDirectory(it) }
-            return DeckSource.File(file = normalized, assetsDir = siblingAssets)
+            return DeckSource.File(file = normalized, assetsDir = existingDeckAssetsFolder(normalized, entry.id))
         }
     }
     return DeckSource.Resource(
@@ -80,6 +70,10 @@ fun resolveDeckSource(
         assetsResourceDir = entry.assetsResourceDir,
     )
 }
+
+/** Where Google fonts are added to the deck [deckId] in this file: the assets folder that its images use. */
+internal fun DeckSource.File.googleFontsLocation(deckId: String): GoogleFontsDeckLocation =
+    GoogleFontsDeckLocation(file.toAbsolutePath().normalize().parent, deckId, assetsDir)
 
 /**
  * Resolves the configured decks directory from `-Dciacola.decks.dir`, or the repository's default

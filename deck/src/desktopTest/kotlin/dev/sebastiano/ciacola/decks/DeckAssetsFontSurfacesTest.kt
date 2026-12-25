@@ -85,8 +85,18 @@ class DeckAssetsFontSurfacesTest {
     }
 
     @Test
-    fun renderSlidesDrawsTheEmbeddedFace() {
+    fun renderSlidesDrawsTheEmbeddedFace() = assertRenderSlidesDrawsTheEmbeddedFace(writeDecks())
+
+    /** The file and its folder get another name, and the id in the file stays `embedded`. */
+    @Test
+    fun renderSlidesDrawsTheEmbeddedFaceOfARenamedDeck() {
         val decks = writeDecks()
+        Files.move(dir.resolve("embedded.assets"), dir.resolve("embedded-2026.assets"))
+        val renamed = Files.move(decks.getValue("embedded"), dir.resolve("embedded-2026.deck.json"))
+        assertRenderSlidesDrawsTheEmbeddedFace(decks + ("embedded" to renamed))
+    }
+
+    private fun assertRenderSlidesDrawsTheEmbeddedFace(decks: Map<String, Path>) {
         val pixels = decks.mapValues { (id, deck) ->
             val out = dir.resolve("render-$id")
             val exit = DeckAgentCli.runCli(arrayOf("--render-slides", "--deck=$deck", "--size=960x540", "--out=$out"))

@@ -229,8 +229,10 @@ actual fun rememberDocumentFontResolverHandle(
  * A declared `src` such as `fonts/bitter/Bitter[wght].ttf` resolves, in order, inside
  * `<fontsDir>/<deckId>.assets/`, inside [fontsDir] itself, the same two places under
  * `-Dciacola.decks.dir`, and then on the classpath. A `src` never resolves outside those roots.
- * [fontsDir] is the folder that holds the `.deck.json`, so Studio, the headless CLI, the linter
- * and every export load the same files. A preview can add [extraFontDirs], searched after those
+ * [fontsDir] is the deck's own assets folder, or the folder that holds the `.deck.json` when the
+ * deck has none, so Studio, the headless CLI, the linter and every export load the same files. The
+ * assets folder of a renamed deck is not `<deckId>.assets/`: it is searched first, and then
+ * `<deckId>.assets/` and the folder that holds both. A preview can add [extraFontDirs], searched after those
  * places and before the classpath, such as the app's Google Fonts cache.
  */
 fun createDocumentFontResolver(
@@ -253,7 +255,12 @@ fun documentFontDirectories(deckId: String, fontsDir: String?): List<File> = bui
         if (deckId.isNotBlank()) add(File(dir, "$deckId.assets"))
         add(dir)
     }
-    if (!fontsDir.isNullOrBlank()) addRoot(File(fontsDir))
+    if (!fontsDir.isNullOrBlank()) {
+        val root = File(fontsDir)
+        addRoot(root)
+        // An assets folder: the deck folder is its parent, as for images (see DocumentAssetLoader).
+        if (root.name.endsWith(".assets")) root.parentFile?.let(::addRoot)
+    }
     val decksProp = System.getProperty("ciacola.decks.dir")
     if (!decksProp.isNullOrBlank()) addRoot(File(decksProp))
 }.distinctBy { it.absolutePath }

@@ -466,8 +466,7 @@ internal object DeckFontCli {
         }
 
         val deckFile = source.file
-        // Fonts load from the folder named after the id in the deck, which a renamed file still has.
-        val location = GoogleFontsDeckLocation(deckFile.parent, document.id)
+        val location = source.googleFontsLocation(document.id)
         val roles = if (options.applyTheme) roleFamilies.mapValues { it.value.family } else emptyMap()
 
         val prepared = embedderFactory(catalog).prepare(location, families) { progress ->

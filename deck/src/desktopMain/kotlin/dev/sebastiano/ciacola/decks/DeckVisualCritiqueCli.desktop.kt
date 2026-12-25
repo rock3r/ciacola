@@ -18,6 +18,7 @@ import dev.sebastiano.ciacola.inspector.visual.SlideStillRendererFactory
 import dev.sebastiano.ciacola.inspector.visual.VisualCaptureRequest
 import dev.sebastiano.ciacola.inspector.visual.VisualCaptureStore
 import dev.sebastiano.ciacola.inspector.visual.critique.VisualCritiqueEvaluator
+import dev.sebastiano.ciacola.studio.resolveDeckFontsDir
 import java.nio.file.Path
 
 /**
@@ -60,10 +61,7 @@ internal object DeckVisualCritiqueCli {
             is DeckSource.File -> (source.assetsDir ?: source.file.toAbsolutePath().normalize().parent)?.toString()
             is DeckSource.Resource -> entry.assetsResourceDir
         }
-        val fontsDir = when (source) {
-            is DeckSource.File -> source.file.toAbsolutePath().normalize().parent?.toString()
-            is DeckSource.Resource -> decksDir?.toString()
-        }
+        val fontsDir = resolveDeckFontsDir(source) ?: decksDir?.toString()
         val deckFile = (source as? DeckSource.File)?.file
         val deckDir = deckFile?.parent ?: decksDir
         val assetsDir = (source as? DeckSource.File)?.assetsDir

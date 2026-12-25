@@ -22,12 +22,16 @@ import java.nio.file.Path
  * family that [target] declares is left alone. A family that cannot be added whole, with its files
  * and its fallback, is not added at all: [notCopied] names it. Undo leaves the copied files in
  * place, so redo finds them.
+ *
+ * [sourceDir] is where the source deck's fonts load from. [targetDir] is the folder of the target
+ * deck, and [targetAssetsDir] is its assets folder, if it has one.
  */
 internal class CopiedThemeFonts(
     private val source: DeckDocument,
     private val sourceDir: Path?,
     private val target: DeckDocument,
     private val targetDir: Path?,
+    private val targetAssetsDir: Path? = null,
 ) {
     private val added = mutableListOf<DeckFontDeclaration>()
     private val created = mutableListOf<Path>()
@@ -109,7 +113,7 @@ internal class CopiedThemeFonts(
         val file = documentFontFile(source, sourceDir?.toString(), src)?.toPath() ?: return null
         return try {
             targetPaths(src).firstOrNull { candidate ->
-                val present = documentFontFile(target, targetDir?.toString(), candidate)?.toPath()
+                val present = documentFontFile(target, (targetAssetsDir ?: targetDir)?.toString(), candidate)?.toPath()
                 when {
                     present != null -> Files.mismatch(present, file) == -1L
                     // A font of the deck whose file is missing must not start to draw with this one.
@@ -138,7 +142,7 @@ internal class CopiedThemeFonts(
 
     /** Copies [file], and the license next to it, to [src] in the target deck's assets folder. */
     private fun copyIntoDeck(file: Path, src: String): Boolean {
-        val location = GoogleFontsDeckLocation(targetDir ?: throw IOException("The deck has no folder."), target.id)
+        val location = GoogleFontsDeckLocation(targetDir ?: throw IOException("The deck has no folder."), target.id, targetAssetsDir)
         val copy = GoogleFontsPathGuard.resolveInside(location.deckDir, location.assetsDir.fileName.toString(), *src.split('/').toTypedArray())
         Files.createDirectories(copy.parent)
         copyNew(file, copy)

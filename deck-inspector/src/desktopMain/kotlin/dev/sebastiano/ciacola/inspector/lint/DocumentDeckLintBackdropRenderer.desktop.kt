@@ -86,6 +86,9 @@ private val digestJson = Json { encodeDefaults = true }
 /** The folder that checks load a deck's images from. */
 internal fun lintAssetsRootDir(deckDir: Path?, assetsDir: Path?): String? = (assetsDir ?: deckDir)?.toAbsolutePath()?.toString()
 
+/** The folder that checks load a deck's fonts from, or `null` for a deck that is not a file on disk. */
+internal fun lintFontsDir(deckDir: Path?, assetsDir: Path?): Path? = deckDir?.let { assetsDir ?: it }
+
 internal class DocumentDeckLintBackdropRenderer(
     private val specimens: DeckSpecimenRegistry,
     renderCacheMaxBytes: Long = 0L,
@@ -200,7 +203,7 @@ internal class DocumentDeckLintBackdropRenderer(
         val zoomed = document.zoomedSlides(slide).filter { it.id != slide.id }.map { it.copy(skipped = true, reprise = null) }
         val backdropDoc = document.copy(slides = listOf(backdropSlide) + zoomed)
         val assetsRootDir = lintAssetsRootDir(deckDir, assetsDir)
-        val fontsDir = deckDir?.toAbsolutePath()?.toString()
+        val fontsDir = lintFontsDir(deckDir, assetsDir)?.toAbsolutePath()?.toString()
         val renderConfig = DocumentRenderConfig(
             themeName = themeName,
             specimens = specimens,

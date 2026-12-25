@@ -40,6 +40,7 @@ import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreScope
 import dev.sebastiano.ciacola.inspector.insights.InsightsLevel
 import dev.sebastiano.ciacola.review.ReviewCommentStatus
 import dev.sebastiano.ciacola.sim.PlayheadSlideTiming
+import dev.sebastiano.ciacola.studio.resolveDeckFontsDir
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
@@ -1022,10 +1023,7 @@ object DeckAgentCli {
             is DeckSource.File -> (source.assetsDir ?: source.file.toAbsolutePath().normalize().parent)?.toString()
             is DeckSource.Resource -> entry.assetsResourceDir
         }
-        val fontsDir = when (source) {
-            is DeckSource.File -> source.file.toAbsolutePath().normalize().parent?.toString()
-            is DeckSource.Resource -> decksDir?.toString()
-        }
+        val fontsDir = resolveDeckFontsDir(source) ?: decksDir?.toString()
         val session = if (forVideo) {
             RenderSession.forVideo(document, loopActivationOriginMillis = loopOriginMillis, playheadSlideTiming = playheadSlideTiming)
         } else {

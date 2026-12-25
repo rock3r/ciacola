@@ -280,6 +280,24 @@ class ThemeEditingTest {
     }
 
     @Test
+    fun `an embedded font is copied between the folders of two renamed decks`() {
+        writeAcme("theirs", "other-2026", "acme")
+        val deckFile = root.resolve("theirs/other-2026.deck.json")
+        deckFile.writeText(CanonicalJson.print(source("Acme", fonts = listOf(acme))))
+        val mine = root.resolve("mine/mine-2026.assets").createDirectories()
+        val store = store(deck().copy(fonts = BundledFontCatalog.Inter))
+        val controller = DocumentThemeInspectorController(store).apply {
+            deckDir = { root.resolve("mine") }
+            assetsDir = { mine }
+        }
+
+        assertTrue(controller.copyThemesFromDeckFile(deckFile).isSuccess, controller.lastCopyStatus)
+        assertEquals(BundledFontCatalog.Inter + acme, store.document.fonts)
+        assertEquals("acme", mine.resolve("fonts/acme/Acme.ttf").readText())
+        assertFalse(Files.exists(root.resolve("mine/d.assets")), "no second assets folder appears")
+    }
+
+    @Test
     fun `an embedded font never replaces a different file`() {
         writeAcme("theirs", "other", "theirs")
         val ownFile = writeAcme("mine", "d", "mine")
