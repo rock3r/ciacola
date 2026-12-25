@@ -26,6 +26,7 @@ import dev.sebastiano.ciacola.document.TrackPlan
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.isWidthlessTextBox
 import dev.sebastiano.ciacola.document.layoutFrameHeight
+import dev.sebastiano.ciacola.document.parseBoxAlignment
 import dev.sebastiano.ciacola.effects.loupeClipBoundary
 import dev.sebastiano.ciacola.inspector.LocalEffectiveBackgroundColor
 import kotlin.math.roundToInt

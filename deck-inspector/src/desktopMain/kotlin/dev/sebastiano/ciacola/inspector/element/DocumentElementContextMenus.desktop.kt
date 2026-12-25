@@ -36,6 +36,8 @@ internal object DocumentElementAuthoringOps {
         val documentId: String,
         val sourceSlideId: String,
         val nodes: List<NodeSpec>,
+        /** The measured boxes of [nodes], see [drawnFrameOf]. */
+        val drawnFrames: Map<String, FrameSpec> = emptyMap(),
         val pasteCountsBySlideId: Map<String, Int> = emptyMap(),
         /** Whether the nodes were cut: their first paste on the same slide is still the same elements. */
         val isCut: Boolean = false,
@@ -197,6 +199,31 @@ internal object DocumentElementAuthoringOps {
     }
 
     /**
+     * The box of [nodeId] in its container, as the stage draws it on the active step. Without `x` and `y`
+     * when the node has a position of its own, or when its container is a row or a column. `null` for a
+     * connector or a mark, which other elements place.
+     */
+    private fun drawnFrameOf(controller: DocumentElementInspectorController, slide: SlideSpec, nodeId: String): FrameSpec? {
+        if (controller.stageBoundsProvider?.invoke(nodeId) == null) return null
+        val chain = DocumentElementArrangeOps.findAncestorChain(slide.nodes, nodeId) ?: return null
+        val node = JsonMergePatch.resolveNodeAtBeat(chain.last(), controller.activeBeat)
+        if (node.connector != null || node.mark != null) return null
+        val box = controller.alignedBoxInContainer(chain)
+            ?: DocumentElementArrangeOps.nodeFrameBounds(controller, nodeId)?.translate(-DocumentElementArrangeOps.parentContentStageOrigin(controller, nodeId))
+            ?: return null
+        val aligned = node.frame.explicitPosition == null && !DocumentElementArrangeOps.isFlowChild(slide, nodeId)
+        return FrameSpec(
+            x = box.left.toDouble().takeIf { aligned },
+            y = box.top.toDouble().takeIf { aligned },
+            w = box.width.toDouble(),
+            h = box.height.toDouble(),
+        )
+    }
+
+    private fun drawnFramesOf(controller: DocumentElementInspectorController, slide: SlideSpec, nodeIds: Collection<String>): Map<String, FrameSpec> =
+        nodeIds.mapNotNull { id -> drawnFrameOf(controller, slide, id)?.let { id to it } }.toMap()
+
+    /**
      * A command calls this once it knows that it can run, before it reads the document. The typed value
      * then goes into a copy, and is an undo step of its own before the command's.
      *
@@ -233,6 +260,7 @@ internal object DocumentElementAuthoringOps {
                 documentId = controller.store.document.id,
                 sourceSlideId = slide.id,
                 nodes = copied,
+                drawnFrames = drawnFramesOf(controller, slide, copied.map { it.id }),
                 pasteCountsBySlideId = emptyMap(),
             )
         }
@@ -295,6 +323,8 @@ internal object DocumentElementAuthoringOps {
                 sourceSlideId = clipboard.sourceSlideId,
                 reservedIds = reservedIds,
                 keepReservedIds = clipboard.isCut && sameSlide && prevCount == 0,
+                targetBeat = controller.activeBeat,
+                drawnFrames = clipboard.drawnFrames,
             )
             createdIds = ids
             updated
@@ -341,6 +371,7 @@ internal object DocumentElementAuthoringOps {
         val targetIds = saveTypedValues(controller, idsBeforeSave)
         var createdIds: List<String> = emptyList()
         val reservedIds = reservedIds(controller, slide.id)
+        val drawnFrames = controller.activeSlide()?.let { drawnFramesOf(controller, it, targetIds) }.orEmpty()
         val label = if (targetIds.size == 1) "Duplicate ${controller.displayNameOf(targetIds.first())}" else "Duplicate ${targetIds.size} elements"
         val ok = controller.applyMutation(label, useActiveGesture = false) { doc ->
             val (updated, ids) = DeckStructureEdits.duplicateNodes(
@@ -350,6 +381,7 @@ internal object DocumentElementAuthoringOps {
                 offsetX = 24.0,
                 offsetY = 24.0,
                 reservedIds = reservedIds,
+                drawnFrames = drawnFrames,
             )
             createdIds = ids
             updated

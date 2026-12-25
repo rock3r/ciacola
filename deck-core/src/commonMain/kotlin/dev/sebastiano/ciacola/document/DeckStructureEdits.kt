@@ -441,7 +441,8 @@ object DeckStructureEdits {
 
     /**
      * Duplicates every node in [nodeIds] on [slideId] in one edit, returning `(updatedDoc, newNodeIds)`.
-     * The new ids are none of [reservedIds] (see [insertNode]).
+     * The new ids are none of [reservedIds] (see [insertNode]). [drawnFrames] has the place, in its parent,
+     * of each node that its parent places by `align`: its copy needs a position of its own to be offset.
      */
     fun duplicateNodes(
         document: DeckDocument,
@@ -450,8 +451,9 @@ object DeckStructureEdits {
         offsetX: Double = 24.0,
         offsetY: Double = 24.0,
         reservedIds: Set<String> = emptySet(),
+        drawnFrames: Map<String, FrameSpec> = emptyMap(),
     ): Pair<DeckDocument, List<String>> =
-        DeckStructureAuthoringEdits.duplicateNodes(document, slideId, nodeIds, offsetX, offsetY, reservedIds)
+        DeckStructureAuthoringEdits.duplicateNodes(document, slideId, nodeIds, offsetX, offsetY, reservedIds, drawnFrames)
 
     /**
      * Inserts a new default element of [kind] on [slideId], centered around `(centerX, centerY)`
@@ -494,7 +496,9 @@ object DeckStructureEdits {
      * `(offsetX, offsetY)` (or centering the group at [targetStagePoint] when provided). [sourceSlideId]
      * is the slide they were copied from. On another slide, their builds start only after each other.
      * The new ids are none of [reservedIds] (see [insertNode]). With [keepReservedIds], for elements that
-     * were cut, a node can still get its own reserved id back.
+     * were cut, a node can still get its own reserved id back. The group is centred as it is on build step
+     * [targetBeat]. [drawnFrames] has the measured size of the copied nodes, by their old id, and the
+     * place of those that have no position of their own (see [duplicateNodes]).
      */
     fun insertCopiedNodes(
         document: DeckDocument,
@@ -506,8 +510,10 @@ object DeckStructureEdits {
         sourceSlideId: String = slideId,
         reservedIds: Set<String> = emptySet(),
         keepReservedIds: Boolean = false,
+        targetBeat: Int = 0,
+        drawnFrames: Map<String, FrameSpec> = emptyMap(),
     ): Pair<DeckDocument, List<String>> = DeckStructureAuthoringEdits.insertCopiedNodes(
-        document, slideId, nodes, offsetX, offsetY, targetStagePoint, sourceSlideId, reservedIds, keepReservedIds,
+        document, slideId, nodes, offsetX, offsetY, targetStagePoint, sourceSlideId, reservedIds, keepReservedIds, targetBeat, drawnFrames,
     )
 
     /**
