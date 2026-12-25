@@ -26,20 +26,25 @@ import androidx.compose.ui.layout.onPlaced
  * rendered at the zoomed size.
  */
 @Stable
-internal class GlassLensBackdrop(val layer: GraphicsLayer) {
+internal class GlassLensBackdrop(
+    val layer: GraphicsLayer,
+    /** One colour all over at every moment, as while one solid background fades into another. */
+    val isSolid: Boolean = false,
+) {
     var coordinates: LayoutCoordinates? by mutableStateOf(null)
 }
 
 /**
- * What a [GlassLoupeStage] shows behind its content. `null` when the background is one solid colour:
- * the lens then fills itself with [effectiveBackgroundColor].
+ * What a [GlassLoupeStage] shows behind its content. `null` when the background is one solid colour
+ * that does not change: the lens then fills itself with [effectiveBackgroundColor]. A
+ * [MagnifierLoupeStage] uses it only when it is [GlassLensBackdrop.isSolid].
  */
 internal val LocalGlassLensBackdrop = compositionLocalOf<GlassLensBackdrop?> { null }
 
 @Composable
-internal fun rememberGlassLensBackdrop(): GlassLensBackdrop {
+internal fun rememberGlassLensBackdrop(isSolid: Boolean = false): GlassLensBackdrop {
     val layer = rememberGraphicsLayer()
-    return remember(layer) { GlassLensBackdrop(layer) }
+    return remember(layer, isSolid) { GlassLensBackdrop(layer, isSolid) }
 }
 
 /** Draws the content as usual and records it in [backdrop], when there is one. */

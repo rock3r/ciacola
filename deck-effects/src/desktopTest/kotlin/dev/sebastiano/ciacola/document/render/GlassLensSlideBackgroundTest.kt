@@ -173,6 +173,48 @@ class GlassLensSlideBackgroundTest {
     }
 
     @Test
+    fun `a lens fades from one solid background to the other with the slide`() {
+        val move = TransitionSpec(type = TransitionType.MagicMove, durationMs = 400, curve = Curve.Linear)
+        val from = Fill.Solid("#FF0000")
+        val to = Fill.Solid("#0000FF")
+        val callout = loupe().let { node -> node.copy(loupe = node.loupe!!.copy(mode = LoupeModes.CALLOUT, align = "center")) }
+        for ((mode, lens) in listOf("glass" to loupe(), "callout" to callout)) {
+            val deck = deck(slide(from, lens).copy(id = "a", transition = move), slide(to, lens).copy(id = "b"))
+            DocumentStageHarness(deck).use { h ->
+                h.settle(6)
+                for (progress in listOf(0.1f, 0.5f, 0.9f)) {
+                    val frame = h.seekSegment(h.crossFromStateIndex(0), progress)
+                    assertWhite(frame, 327, 160, "$mode at $progress: the target is magnified")
+                    val slide = frame.pixelRgba(20, 20)
+                    assertNear(slide, frame.pixelRgba(320, 225), "$mode at $progress: below the target")
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `a callout near the edge of the slide fades with it all over`() {
+        val move = TransitionSpec(type = TransitionType.MagicMove, durationMs = 400, curve = Curve.Linear)
+        // The lens is wider than its loupe, which is 50 px from the right edge, so it sticks out to the left.
+        val lens = loupe(frame = FrameSpec(590.0, 130.0, 50.0, 60.0), target = FrameSpec(5.0, 5.0, 4.0, 4.0)).let { node ->
+            node.copy(loupe = node.loupe!!.copy(mode = LoupeModes.CALLOUT, diameter = 120.0))
+        }
+        val deck = deck(
+            slide(Fill.Solid("#FF0000"), lens).copy(id = "a", transition = move),
+            slide(Fill.Solid("#0000FF"), lens).copy(id = "b"),
+        )
+        DocumentStageHarness(deck).use { h ->
+            h.settle(6)
+            val frame = h.seekSegment(h.crossFromStateIndex(0), 0.1f)
+            val slide = frame.pixelRgba(20, 20)
+            // The lens is centred on (603, 160): these are inside it, away from the magnified target.
+            for ((x, y) in listOf(570 to 185, 625 to 130, 625 to 185, 635 to 160)) {
+                assertNear(slide, frame.pixelRgba(x, y), "in the lens at ($x, $y)")
+            }
+        }
+    }
+
+    @Test
     fun `a solid background fills the lens with its colour`() {
         val frame = render(slide(Fill.Solid("#204060"), loupe()))
         assertWhite(frame, 335, 160, "the target is magnified")
