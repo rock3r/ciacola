@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.inspector.lint
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.geometry.Offset
+import dev.sebastiano.ciacola.document.DeckDisplayNames
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeDrawTransform
@@ -152,7 +153,8 @@ private val RATIO_IN_TITLE = Regex("""\(([0-9]+(?:\.[0-9]+)?):1\)""")
 private val REQUIRED_RATIO = Regex("""WCAG ([0-9]+(?:\.[0-9]+)?):1""")
 private val QUOTED_IDS = Regex("""'([^']+)'""")
 private val OVERLAP_PERCENT = Regex("""overlap by ([0-9]+)%""")
-private val FONT_SP = Regex("""\(([0-9]+)sp\) is below ([0-9]+)sp""")
+private val HIDDEN_BUILD = Regex("""The (\w+) build of .* its container '(.+)' is not on the slide""")
+private val FONT_SP = Regex("""\(([0-9]+(?:\.[0-9]+)?)sp\) is below ([0-9]+)sp""")
 
 private fun trimRatio(raw: String): String = raw.toDoubleOrNull()?.let {
     val one = Math.round(it * 10) / 10.0
@@ -188,11 +190,19 @@ fun plainLintSentence(issue: DocumentLintIssue, document: DeckDocument? = null):
         }
         "TINY_STAGE_TEXT" -> {
             val m = FONT_SP.find(issue.detail)
-            if (m != null) "$name is too small to read from the room (${m.groupValues[1]}sp, needs ${m.groupValues[2]}sp)."
-            else "$name is too small to read from the room."
+            val subject = if (issue.detail.startsWith(TINY_PART_PREFIX)) "Part of $name" else name
+            val scaled = if (issue.detail.removeSuffix(".").endsWith(TINY_SCALED_SUFFIX)) TINY_SCALED_SUFFIX else ""
+            if (m != null) "$subject is too small to read from the room (${m.groupValues[1]}sp$scaled, needs ${m.groupValues[2]}sp)."
+            else "$subject is too small to read from the room."
         }
         "CODE_NATURAL_SIZE_EXCEEDS_BOX" -> "The code in $name doesn\u2019t fit inside its box."
         DocumentTextOverflowLint.CODE -> "The text in $name doesn\u2019t fit inside its frame."
+        "BUILD_CONTAINER_NOT_ON_SLIDE" -> {
+            val (kind, containerId) = HIDDEN_BUILD.find(issue.detail)?.destructured ?: return "An animation of $name doesn\u2019t show."
+            val container = quoted(lintNodeName(document, issue.slideId, containerId))
+            "The ${kind.replaceFirstChar { it.uppercaseChar() }} animation of $name on ${DeckDisplayNames.beatDisplayName(issue.beatIndex)} " +
+                "doesn\u2019t show: $container, which contains it, isn\u2019t on the slide then."
+        }
         "TODO_VIDEO" -> "$name is still a video placeholder; replace it with a live specimen."
         else -> {
             val isDirectInsight = issue.source == DocumentLintSource.StructuralInsight ||

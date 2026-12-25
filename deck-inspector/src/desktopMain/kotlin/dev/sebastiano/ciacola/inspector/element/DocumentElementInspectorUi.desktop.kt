@@ -32,7 +32,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.ui.DesktopClipboard
 import dev.sebastiano.ciacola.ui.InspectorHeader
@@ -229,7 +228,8 @@ private data class ElementInspectorRootModel(
 
 private fun DocumentElementInspectorController.elementInspectorRootModel(): ElementInspectorRootModel {
     val targets = editTargets()
-    val present = targets.filter { JsonMergePatch.isNodePresentAtBeat(it.base, activeBeat) }
+    val presentIds = DocumentElementArrangeOps.presentTargetIds(this).toSet()
+    val present = targets.filter { it.id in presentIds }
     return ElementInspectorRootModel(
         selectedNodeId = selectedResolvedNode()?.id,
         presentTargets = present,

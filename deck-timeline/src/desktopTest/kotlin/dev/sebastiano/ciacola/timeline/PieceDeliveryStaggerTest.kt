@@ -164,9 +164,9 @@ class PieceDeliveryStaggerTest {
     @Test
     fun `order and reverse edit the build's stagger`() = runComposeUiTest {
         val controller = showProse()
-        onNodeWithTag("ciacola-delivery-order-${StaggerOrder.TopToBottom.name}", useUnmergedTree = true).performScrollTo().performClick()
+        onNodeWithTag("ciacola-delivery-order-${StaggerOrder.ReadingOrder.name}", useUnmergedTree = true).performScrollTo().performClick()
         waitForIdle()
-        assertEquals(StaggerOrder.TopToBottom, controller.prose().stagger?.order)
+        assertEquals(StaggerOrder.ReadingOrder, controller.prose().stagger?.order)
         onNodeWithTag("ciacola-delivery-stagger-reverse", useUnmergedTree = true).performScrollTo().performClick()
         waitForIdle()
         assertEquals(true, controller.prose().stagger?.reverse)

@@ -784,7 +784,7 @@ class DocumentDeckLintEngine(
                     when (val decision = DocumentDeckLintLayout.evaluateStaticContrast(entry, laidOut, slide, document, themeSpec, fonts)) {
                         is StaticContrastDecision.Eligible -> {
                             staticChecks++
-                            checkTinyText(slide, slideIndex, beat, entry, decision.fontSizeUnits, issues)
+                            checkTinyText(slide, slideIndex, beat, entry, decision.fontSizeUnits, document, themeSpec, issues)
                             if (decision.ratio < decision.requiredRatio) {
                                 issues += lowContrastIssue(
                                     slide = slide,
@@ -802,7 +802,7 @@ class DocumentDeckLintEngine(
                         }
 
                         is StaticContrastDecision.RequiresPixelRender -> {
-                            checkTinyText(slide, slideIndex, beat, entry, decision.fontSizeUnits, issues)
+                            checkTinyText(slide, slideIndex, beat, entry, decision.fontSizeUnits, document, themeSpec, issues)
                             pendingPixelEntries += entry to decision
                         }
 

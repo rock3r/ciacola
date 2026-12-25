@@ -69,7 +69,7 @@ private fun DocumentElementInspectorController.editNodesForReset(
         keyPaths.entries.fold(doc) { acc, (id, keyPath) ->
             val anchorBeats = slide?.let { JsonMergePatch.referencedNodeAnchorBeats(it, id) }.orEmpty()
             val edited = DocumentThemeResolver.updateNodeInSlide(acc, at.slideId, id) { edit(it, at, keyPath, anchorBeats) }
-            growFrameAfterTextEdit(acc, edited, at.slideId, id, at.beat, at.allBuilds, keyPath.takeIf { it.first() == "text" }.orEmpty())
+            growFrameAfterTextEdit(acc, edited, at.slideId, id, at.beat, at.allBuilds, JsonMergePatch.nestedPatch(keyPath, JsonNull))
         }
     }
 }

@@ -61,6 +61,7 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SurfaceSpec
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.explicitPosition
+import dev.sebastiano.ciacola.document.hasSameEndsAs
 import dev.sebastiano.ciacola.document.isWidthlessTextBox
 import dev.sebastiano.ciacola.document.layoutFrameHeight
 import dev.sebastiano.ciacola.document.parseBoxAlignment
@@ -168,15 +169,31 @@ internal data class DocumentNodeRenderContext(
  * recompose when `Transition.playTimeNanos` advances.
  */
 
-/** [payload] with endpoints renamed through [DocumentNodeRenderContext.connectorEndpointRemap]. */
+/**
+ * [payload] with endpoints renamed through [DocumentNodeRenderContext.connectorEndpointRemap]. While a
+ * Magic Move changes the ends, the old ones carry the ids of the slide it leaves, so they are renamed
+ * through [DocumentNodeRenderContext.outgoingConnectorEndpointRemap].
+ */
 internal fun DocumentNodeRenderContext.connectorPayload(
     payload: ConnectorPayload,
     remap: Map<String, String> = connectorEndpointRemap,
 ): ConnectorPayload {
-    if (remap.isEmpty()) return payload
-    val from = remap[payload.from] ?: payload.from
-    val to = remap[payload.to] ?: payload.to
-    return if (from == payload.from && to == payload.to) payload else payload.copy(from = from, to = to)
+    val blend = payload.endsBlend
+    if (blend != null && (outgoingConnectorEndpointRemap.isNotEmpty() || connectorEndpointRemap.isNotEmpty())) {
+        val from = blend.from.withEndsRenamed(outgoingConnectorEndpointRemap)
+        val to = blend.to.withEndsRenamed(connectorEndpointRemap)
+        // The same elements under other ids: the ends stay on them, with nothing to blend.
+        if (from.hasSameEndsAs(to)) return payload.copy(from = to.from, to = to.to, endsBlend = null)
+        return payload.withEndsRenamed(remap).copy(endsBlend = blend.copy(from = from, to = to))
+    }
+    return payload.withEndsRenamed(remap)
+}
+
+private fun ConnectorPayload.withEndsRenamed(remap: Map<String, String>): ConnectorPayload {
+    if (remap.isEmpty()) return this
+    val newFrom = remap[from] ?: from
+    val newTo = remap[to] ?: to
+    return if (newFrom == from && newTo == to) this else copy(from = newFrom, to = newTo)
 }
 
 /** Node kinds whose composition reads the playback segment only through [segmentStableLeafContext]. */

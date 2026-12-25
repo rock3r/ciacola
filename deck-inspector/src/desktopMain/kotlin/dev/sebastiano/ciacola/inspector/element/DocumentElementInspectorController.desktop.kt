@@ -227,11 +227,6 @@ class DocumentElementInspectorController(
 
     fun selectedResolvedNode(): NodeSpec? = selectedBaseNode()?.let { JsonMergePatch.resolveNodeAtBeat(it, activeBeat) }
 
-    fun isSelectedNodePresentOnBeat(): Boolean {
-        val base = selectedBaseNode() ?: return false
-        return JsonMergePatch.isNodePresentAtBeat(base, activeBeat)
-    }
-
     fun selectedSpecimenDeclaration(): SpecimenDeclaration? {
         val ref = selectedResolvedNode()?.specimen?.ref ?: return null
         return specimens.find(ref)
@@ -351,7 +346,7 @@ class DocumentElementInspectorController(
     fun commitLiveTextEdit() = if (liveTextOwner == LiveTextOwner.Inspector) commitGesture() else Unit
 
     /** Any edit but the stage editor's own preview first saves the open stage session, as its own undo step. */
-    private fun yieldStageSession() = if (!writingStagePreview && inlineEditingNodeId != null) saveInlineTextEdit() else Unit
+    internal fun yieldStageSession() = if (!writingStagePreview && inlineEditingNodeId != null) saveInlineTextEdit() else Unit
 
     fun cancelLiveTextEdit(): Boolean = liveTextEdit != null && cancelGesture()
 
@@ -468,7 +463,7 @@ class DocumentElementInspectorController(
                 val anchorBeats = slide?.let { JsonMergePatch.referencedNodeAnchorBeats(it, id) }.orEmpty()
                 DocumentThemeResolver.updateNodeInSlide(acc, slideId, id) { node ->
                     if (isPatchCompatible(node, patch.keys)) JsonMergePatch.applyToAllBeats(node, patch, anchorBeats) else node
-                }.let { growFrameAfterTextEdit(acc, it, slideId, id, 0, true, (patch["text"] as? JsonObject)?.keys.orEmpty()) }
+                }.let { growFrameAfterTextEdit(acc, it, slideId, id, 0, true, patch) }
             }
         }
     }

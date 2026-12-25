@@ -334,10 +334,10 @@ internal fun StageTextFormatToolbar(
             },
             TextToolbarPicker.Font to {
                 val declared = DeckFontFamilyChoices.declaredFamilies(doc.fonts)
-                val single = values.fonts.singleOrNull()
+                val single = values.ownFonts.singleOrNull()
                 val choices = DeckFontFamilyChoices.choices(declared, values.fonts.filterNotNull())
                 ToolbarMenu(state, TextToolbarPicker.Font, ::closePicker, "font") {
-                    selectableItem(selected = values.fonts == listOf(null), onClick = { pick(TextFormat.Font(null)) }) {
+                    selectableItem(selected = values.ownFonts == listOf(null), onClick = { pick(TextFormat.Font(null)) }) {
                         Text(THEME_FONT, style = inspectorBodyStyle(), modifier = Modifier.testTag("ciacola-text-toolbar-font-choice-default"))
                     }
                     if (choices.isNotEmpty()) separator()
@@ -352,13 +352,13 @@ internal fun StageTextFormatToolbar(
                 val single = values.sizes.singleOrNull()
                 val sizes = (TEXT_TOOLBAR_SIZES + listOfNotNull(single)).distinct().sorted()
                 ToolbarMenu(state, TextToolbarPicker.Size, ::closePicker, "size") {
-                    selectableItem(selected = false, onClick = { pick(TextFormat.Size(null)) }) {
+                    selectableItem(selected = values.ownSizes == listOf(null), onClick = { pick(TextFormat.Size(null)) }) {
                         Text(STYLE_SIZE, style = inspectorBodyStyle(), modifier = Modifier.testTag("ciacola-text-toolbar-size-choice-default"))
                     }
                     separator()
                     for (s in sizes) {
                         val label = textSizeLabel(s)
-                        selectableItem(selected = single == s, onClick = { pick(TextFormat.Size(s)) }) {
+                        selectableItem(selected = values.ownSizes == listOf(s), onClick = { pick(TextFormat.Size(s)) }) {
                             Text(label, style = inspectorBodyStyle(), modifier = Modifier.testTag("ciacola-text-toolbar-size-choice-$label"))
                         }
                     }

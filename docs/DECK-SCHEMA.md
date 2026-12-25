@@ -244,7 +244,7 @@ Common layout/transform properties on `NodeSpec`:
 5. **`connector` (`ConnectorPayload`)**:
    - `from`, `to`: target node IDs on the same slide
    - `fromAnchor`, `toAnchor`: optional side, `"auto"` (default: the facing edges), `"top"`, `"bottom"`, `"left"`, `"right"` or `"center"`. Also read: `"start"` / `"end"` for left / right, and the older `"topCenter"`, `"bottomCenter"`, `"leftCenter"`, `"rightCenter"`.
-   - `style`: optional route, `"arrow"` (default), `"line"`, `"curvedArrow"`, `"orthogonal"` or `"treeEdge"`. Also read: the older `"straight"` (line), `"elbow"` (orthogonal) and `"curved"` (curvedArrow).
+   - `style`: optional route, `"arrow"` (default), `"line"`, `"curvedArrow"`, `"orthogonal"` or `"treeEdge"`. Also read: the older `"straight"` (line), `"elbow"` (orthogonal) and `"curved"` (curvedArrow). An orthogonal line between two equal sides, such as `"top"` and `"top"`, bends outside both elements.
    - Names are case-insensitive. Any other side or style is drawn as its default, and the deck lint reports it (`CONNECTOR_UNKNOWN_NAME`).
    - `stroke` (default: the `accent` colour, 4 px), `heads`, `gap`
 6. **`specimen` (`SpecimenPayload`)**:
@@ -357,6 +357,7 @@ Common layout/transform properties on `NodeSpec`:
 
 Discriminated by `"kind"`:
 - `"enter"`: reveals the node at `beat` using `effect`, optional `direction`, `args`, `channels` (motion presets, see §5.1), `by` (`"whole"|"child"|"paragraph"|"word"|"character"`, for charts `"series"|"set"|"elementInSeries"|"elementInSet"`, or for tables `"row"|"column"|"cell"`, see §5.0), `stagger`, `perBeat` (charts and tables: one piece per beat), `after`, `delayMs`, `durationMs`, `curve`.
+  - `after` names what a build waits for on its beat: `"node"` (that node's last build on the beat) or `"node#buildId"`. Without `after`, a build starts with its beat, unless an earlier build of its node plays there. Two builds that wait for the same build start together, each after its own `delayMs`. **With previous** in Studio writes this: the build gets the wait of the build before it. **After previous** names the build before it.
 - `"exit"`: hides/exits the node at `beat` (same timing/effect fields as `"enter"`). A node's builds on one beat run in list order, each after the one before it, so an `exit` followed by an `enter` on the same beat hides the node and brings it back (and an `enter` followed by an `exit` leaves it hidden).
 - `"emphasis"`: in-place emphasis at `beat` (e.g. `"jiggle"`), with the same fields as `"enter"` plus:
   - `repeat`: a whole number of iterations (default `1`), or `"loop"` to keep playing while the beat is held. With `by` delivery each piece repeats on its own after its stagger offset, so the track lasts its stagger span plus every iteration. Lint: `BUILD_REPEAT_INVALID` (below 1); any other value fails to load.
@@ -382,6 +383,8 @@ Discriminated by `"kind"`:
   - `"strength"`: tween field `target`'s strength to `value` over `tweenMs` (default `0`, a switch) along `ease` (a curve, default linear), starting from wherever the strength is at that moment.
   - `"release"`: let go of the held bodies of body `target` (every held body without one), or break the constraint whose `id` is `target`. With `staggerMs`, pieces are released one at a time in order, `staggerMs` apart, so a title can fall letter by letter.
   - Sim builds take no `effect`, `after`, `durationMs` or `curve`, and add no time to the beat's segment (a `strength` tween keeps running into the rest). Lint: `SIM_ON_NON_DYNAMIC_NODE` (on a node that is not `particles`), `SIM_MISSING_TARGET`, `SIM_UNKNOWN_TARGET`, `SIM_BAD_RANGE` (a burst without a positive `count`, a `strength` build without `value`, or a negative `delayMs`, `tweenMs` or `staggerMs`), and warnings `SIM_TARGET_IGNORED` / `SIM_COUNT_IGNORED` / `SIM_TWEEN_IGNORED` / `SIM_STAGGER_IGNORED` / `SIM_NOTHING_HELD` / `SIM_RELEASE_CONFLICT` (an earlier `release` already lets go of the same bodies) / `SIM_OUTLASTS_STILL` (a tween or staggered release still running at the beat's `stillMs`, so stills, PDF and jumps catch it half done; raise the system's `stillMs` or shorten the build).
+
+Lint warning `BUILD_CONTAINER_NOT_ON_SLIDE`: an `enter`, `exit` or `emphasis` build plays on a beat for which a `stack`, `row` or `column` around the node is not on the slide, because the container enters later or has already left. Nothing of the build shows. A container with its own `enter` or `exit` on that beat is visible for part of it, so there is no warning. A `loupe` never hides its children. `change` builds are not checked.
 
 ### Animated images
 
@@ -594,7 +597,7 @@ way, at `…/set/repeat`, and such a `change` counts as a `repeat` for
   - In a text morph a leaving `>` and an arriving `->` would both be `->#0`. The arriving piece keeps `->#0` and the leaving one gets a zero before its number: `->#00`. A key with that zero always means a leaving piece.
   - `reverse` flips the rank order before the distribution and curve apply, the same way on enter, exit and emphasis builds and for every `order`. With `linear` the last piece starts first; `fromCenter` and `fromEdges` are symmetric, so they look the same reversed; `random` mirrors its seeded offsets (deterministic for a given `seed`). `manual` entries are not reversed. Without `ms` or `totalMs` every piece starts together and `reverse` changes nothing (lint warning `STAGGER_REVERSE_NO_SPREAD`), except on `keyboard`, which spaces its own keystrokes.
   - `keyboard` exits already run backwards (they backspace from the end); `reverse: true` on a `keyboard` exit removes characters from the start instead.
-  - Orders inside a build: text pieces (`paragraph`, `word`, `character`) follow logical text order for `document` and `readingOrder`, and line order for `topToBottom` (pieces on one line share a rank); `leftToRight` is a lint error inside text. `by: "child"` ranks children by their stage geometry for `topToBottom`, `leftToRight` and `readingOrder` (8-unit tie groups, as between nodes), and by list order for `document`.
+  - Orders inside a build: text pieces (`paragraph`, `word`, `character`) follow logical text order for `document` and `readingOrder`, and line order for `topToBottom` (pieces on one line share a rank); `leftToRight` is a lint error inside text. A line ends only at a line break in the text (`\n`), not where the text wraps: without a line break, `topToBottom` starts all pieces together. `by: "child"` ranks children by their stage geometry for `topToBottom`, `leftToRight` and `readingOrder` (8-unit tie groups, as between nodes), and by list order for `document`.
 - `Timing`: `{ "delayMs": 0, "durationMs": 350, "curve": ... }`
 
 ### `Curve`

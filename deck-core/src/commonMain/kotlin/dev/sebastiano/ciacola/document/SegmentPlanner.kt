@@ -415,6 +415,12 @@ object SegmentPlanner {
         build.beat == beat || perBeatStep(node, index, build, beat, lastBeat, BuildEffectRegistry.Standard) != null
     }
 
+    /** The beats that the build of [node] at [buildIndex] plays on: its own, and the later ones of a `perBeat` delivery. */
+    internal fun beatsOfBuild(node: NodeSpec, buildIndex: Int, lastBeat: Int, effects: BuildEffectRegistry): List<Int> {
+        val build = node.builds[buildIndex]
+        return (0..lastBeat).filter { it == build.beat || perBeatStep(node, buildIndex, build, it, lastBeat, effects) != null }
+    }
+
     /**
      * The index of the first build of [node] that [planSegment] puts on the timeline of [beat], or `null`
      * when there is none. A manual delay of the node on that beat moves this build only: the others start

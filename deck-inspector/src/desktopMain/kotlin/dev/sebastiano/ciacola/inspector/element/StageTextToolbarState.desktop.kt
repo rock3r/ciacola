@@ -254,7 +254,7 @@ internal object StageTextFormatOps {
         val id = controller.selectedNodeIds.singleOrNull() ?: return null
         val slide = controller.chromeSlide() ?: return null
         val base = DocumentThemeResolver.findNode(slide.nodes, id) ?: return null
-        if (!JsonMergePatch.isNodePresentAtBeat(base, controller.activeBeat)) return null
+        if (!DocumentElementArrangeOps.isPresentOnBeat(slide, id, controller.activeBeat)) return null
         return id.takeIf { JsonMergePatch.resolveNodeAtBeat(base, controller.activeBeat).text != null }
     }
 
@@ -331,6 +331,7 @@ internal val TextFormat.label: String
 /**
  * What the toolbar shows for the text it formats: the state of each on/off format, and every
  * distinct colour, size and font over the range (more than one value is a mixed selection).
+ * [ownSizes] and [ownFonts] are what the text sets itself, `null` where it takes its style's.
  */
 internal data class TextToolbarValues(
     val bold: FormatState,
@@ -341,6 +342,8 @@ internal data class TextToolbarValues(
     val colors: List<String?>,
     val sizes: List<Double>,
     val fonts: List<String?>,
+    val ownSizes: List<Double?>,
+    val ownFonts: List<String?>,
 ) {
     fun stateOf(toggle: TextFormatToggle): FormatState = when (toggle) {
         TextFormatToggle.Bold -> bold
@@ -384,6 +387,8 @@ internal data class TextToolbarValues(
                 }
                 return RichTextFormatEdits.stateOf(payload, start, end, toggle, role)
             }
+            val ownSizes = values(TextFormat.Size::class.java, { (it as TextFormat.Size).value ?: payload.size }) { it.size ?: payload.size }
+            val ownFonts = values(TextFormat.Font::class.java, { (it as TextFormat.Font).value ?: payload.font }) { it.font ?: payload.font }
             return TextToolbarValues(
                 bold = state(TextFormatToggle.Bold),
                 italic = state(TextFormatToggle.Italic),
@@ -391,8 +396,10 @@ internal data class TextToolbarValues(
                 strike = state(TextFormatToggle.Strike),
                 style = payload.style,
                 colors = values(TextFormat.Color::class.java, { (it as TextFormat.Color).value ?: blockColor }) { it.color ?: blockColor },
-                sizes = values(TextFormat.Size::class.java, { (it as TextFormat.Size).value ?: blockSize }) { it.size ?: blockSize },
-                fonts = values(TextFormat.Font::class.java, { (it as TextFormat.Font).value ?: blockFont }) { it.font ?: blockFont },
+                sizes = ownSizes.map { it ?: blockSize }.distinct(),
+                fonts = ownFonts.map { it ?: blockFont }.distinct(),
+                ownSizes = ownSizes,
+                ownFonts = ownFonts,
             )
         }
     }

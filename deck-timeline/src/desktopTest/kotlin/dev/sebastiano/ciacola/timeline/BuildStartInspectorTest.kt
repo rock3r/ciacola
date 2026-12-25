@@ -14,11 +14,16 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.BuildStart
 import dev.sebastiano.ciacola.document.BuildStartEdits
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.SegmentPlanner
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /** The Effect section's Start row and the Timing section's Delay field (#147). */
 @OptIn(ExperimentalTestApi::class)
@@ -30,8 +35,8 @@ class BuildStartInspectorTest {
         .filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
         .single { it.slideId == "s001" && it.nodeId == nodeId }
 
-    private fun ComposeUiTest.showAside(): DocumentTimelineController {
-        val controller = TimelineFixtures.controller()
+    private fun ComposeUiTest.showAside(document: DeckDocument = TimelineFixtures.deck()): DocumentTimelineController {
+        val controller = TimelineFixtures.controller(document)
         controller.updatePresentedLocation("s001", sceneIndex = 0, beatIndex = 1)
         controller.selectTrack(controller.buildTrack("s1:aside").trackId)
         setKeymapContent {
@@ -67,6 +72,32 @@ class BuildStartInspectorTest {
         onNodeWithTag("ciacola-track-start-afterprevious", useUnmergedTree = true).performClick()
         waitForIdle()
         assertEquals("s1:prose", controller.slide().nodes.first { it.id == "s1:aside" }.builds.single().after)
+    }
+
+    @Test
+    fun `a build that starts apart from the one before it has no start selected, and with previous fixes it`() = runComposeUiTest {
+        // prose plays its enter and then a pulse. aside comes behind the pulse, but starts with the step.
+        val deck = TimelineFixtures.deck().let { doc ->
+            doc.copy(
+                slides = doc.slides.map { slide ->
+                    slide.copy(
+                        nodes = slide.nodes.map { node ->
+                            val pulse = Build.Emphasis(beat = 1, effect = "pulse", durationMs = 200)
+                            if (node.id == "s1:prose") node.copy(builds = node.builds + pulse) else node
+                        },
+                    )
+                },
+            )
+        }
+        val controller = showAside(deck)
+        fun tracks() = SegmentPlanner.planSegment(controller.store.document, "s001", 1).tracks
+        assertNull(BuildStartEdits.startOf(controller.slide(), "s1:aside", 0))
+        assertTrue(TimelineGroupBarEdit.takesStartDelta(deck, controller.buildTrack("s1:aside")), "a group drag still moves it")
+
+        onNodeWithTag("ciacola-track-start-withprevious", useUnmergedTree = true).performClick()
+        waitForIdle()
+        assertEquals(BuildStart.WithPrevious, BuildStartEdits.startOf(controller.slide(), "s1:aside", 0))
+        assertEquals(tracks().last { it.nodeId == "s1:prose" }.startMs, tracks().single { it.nodeId == "s1:aside" }.startMs)
     }
 
     @Test

@@ -31,6 +31,9 @@ internal fun pasteNoticeText(copied: List<NodeSpec>, pasted: List<NodeSpec>): St
     return "${what.replaceFirstChar { it.uppercase() }} not pasted: $whose $missing not on this slide."
 }
 
+/** What the stage says about a paste on a slide that shows another slide's elements. */
+internal const val HUB_PASTE_NOTICE = "Nothing pasted: this slide shows the elements of its hub."
+
 private const val CONNECTOR = "connector"
 
 private fun linkedNames(nodes: List<NodeSpec>): List<String> = nodes.flatMap { node ->
