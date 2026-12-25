@@ -237,6 +237,17 @@ fun TextPayload.textAreaVerticalAlignment(): Alignment.Vertical? = when {
     else -> null
 }
 
+/**
+ * How far below the top of its [space] a text area draws its text, [textHeight] tall: 0 for the top.
+ * Both heights leave out the surface padding, or both include it. Text taller than its space starts at
+ * the top, whatever its alignment, because the stage never lays text out taller than its frame.
+ */
+fun TextPayload.textAreaTop(textHeight: Int, space: Int): Int {
+    val align = textAreaVerticalAlignment() ?: return 0
+    val room = space.coerceAtLeast(0)
+    return align.align(textHeight.coerceAtMost(room), room)
+}
+
 /** The bias of a text's vertical placement in its frame: -1 at the top, 0 in the middle, 1 at the bottom. */
 internal fun TextPayload?.textAreaVerticalBias(): Float = when {
     this == null || isTextBox -> -1f

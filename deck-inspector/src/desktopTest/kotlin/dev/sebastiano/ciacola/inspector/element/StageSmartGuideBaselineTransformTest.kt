@@ -12,10 +12,13 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.ScaleValue
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.TextLayouts
 import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.document.TextVerticalAligns
 import dev.sebastiano.ciacola.document.Vec2
 import dev.sebastiano.ciacola.document.render.DocumentTextBaselineMeasurer
 import dev.sebastiano.ciacola.document.render.DocumentTextBaselines
+import dev.sebastiano.ciacola.document.render.DocumentTextHeightMeasurer
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -52,6 +55,8 @@ class StageSmartGuideBaselineTransformTest {
                 val size = payload.size ?: return@DocumentTextBaselineMeasurer null
                 DocumentTextBaselines(first = size, last = size)
             }
+            // One line, as tall as its font size.
+            textHeightMeasurer = DocumentTextHeightMeasurer { payload, _ -> payload.size ?: 0.0 }
         }
     }
 
@@ -83,6 +88,74 @@ class StageSmartGuideBaselineTransformTest {
         assertEquals(340f, result.bounds.top, 0.01f)
         val guide = result.guides.alignment.single { it.kind == AlignmentGuideKind.Baseline }
         assertEquals(370f, guide.position, 0.01f)
+    }
+
+    /** A text of [size] units in a frame 80 units tall. */
+    private fun aligned(verticalAlign: String?, size: Double = 40.0) = NodeSpec(
+        id = "aligned",
+        frame = FrameSpec(x = 100.0, y = 100.0, w = 200.0, h = 80.0),
+        text = TextPayload(value = RichTextValue.Plain("Aligned"), size = size, verticalAlign = verticalAlign),
+    )
+
+    private fun baselineOf(node: NodeSpec, inspector: DocumentElementInspectorController = controller(node)): Float? =
+        textBaselineOffsets(inspector, node, Rect(100f, 100f, 300f, 180f))?.also { assertEquals(it.first, it.last) }?.first
+
+    @Test
+    fun middleAndBottomTextSnapByTheBaselinesTheStageDraws() {
+        // 40 of the 80 units are free: the middle moves the text down by 20 and the bottom by 40.
+        assertEquals(40f, baselineOf(aligned(null)))
+        assertEquals(40f, baselineOf(aligned(TextVerticalAligns.TOP)))
+        assertEquals(60f, baselineOf(aligned(TextVerticalAligns.MIDDLE)))
+        assertEquals(80f, baselineOf(aligned(TextVerticalAligns.BOTTOM)))
+
+        val bottom = aligned(TextVerticalAligns.BOTTOM)
+        assertEquals(BaselineOffsets(180f, 180f), stageTextBaselines(controller(bottom), bottom, frameRect(bottom)))
+    }
+
+    @Test
+    fun scaleAndOffsetApplyAfterTheVerticalAlignment() {
+        val middle = aligned(TextVerticalAligns.MIDDLE).copy(scale = ScaleValue.Uniform(0.5), origin = Vec2(0.0, 0.0), offset = Vec2(0.0, 10.0))
+        // (40 + 20) * 0.5 + 10.
+        assertEquals(40f, baselineOf(middle))
+    }
+
+    @Test
+    fun textTallerThanItsFrameStartsAtTheTopWhateverItsAlignment() {
+        for (align in listOf(null, TextVerticalAligns.MIDDLE, TextVerticalAligns.BOTTOM)) {
+            assertEquals(100f, baselineOf(aligned(align, size = 100.0)), "$align")
+        }
+    }
+
+    @Test
+    fun aTextBoxOrAFrameWithoutAHeightIgnoresTheVerticalAlignment() {
+        val bottom = aligned(TextVerticalAligns.BOTTOM)
+        assertEquals(40f, baselineOf(bottom.copy(text = bottom.text!!.copy(layout = TextLayouts.BOX))))
+        assertEquals(40f, baselineOf(bottom.copy(frame = bottom.frame!!.copy(h = null))))
+    }
+
+    @Test
+    fun textThatShrinksToFitSnapsByItsFittedSizeOrNotAtAll() {
+        fun shrinking(align: String?) = aligned(align, size = 100.0).let { it.copy(text = it.text!!.copy(autofit = true)) }
+        val top = shrinking(null)
+        assertNull(baselineOf(top), "the fitted size is not known")
+
+        fun fittingController(node: NodeSpec) = controller(node).apply {
+            val plain = textBaselineMeasurer!!
+            textBaselineMeasurer = object : DocumentTextBaselineMeasurer by plain {
+                override fun fitted(payload: TextPayload, frameWidth: Double, frameHeight: Double) = payload.copy(size = 30.0)
+            }
+        }
+        assertEquals(30f, baselineOf(top, fittingController(top)))
+        val bottom = shrinking(TextVerticalAligns.BOTTOM)
+        assertEquals(80f, baselineOf(bottom, fittingController(bottom)))
+    }
+
+    @Test
+    fun alignedTextWithoutAKnownHeightHasNoBaseline() {
+        val bottom = aligned(TextVerticalAligns.BOTTOM)
+        assertNull(baselineOf(bottom, controller(bottom).apply { textHeightMeasurer = null }))
+        val top = aligned(null)
+        assertEquals(40f, baselineOf(top, controller(top).apply { textHeightMeasurer = null }), "top text needs no height")
     }
 
     @Test

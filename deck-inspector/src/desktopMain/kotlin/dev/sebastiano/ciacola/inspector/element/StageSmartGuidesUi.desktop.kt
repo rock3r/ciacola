@@ -29,6 +29,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.document.autofitFrameHeight
+import dev.sebastiano.ciacola.document.render.DocumentTextBaselineMeasurer
+import dev.sebastiano.ciacola.document.render.DocumentTextBaselines
+import dev.sebastiano.ciacola.document.render.DocumentTextHeightMeasurer
+import dev.sebastiano.ciacola.document.render.textAreaTop
+import dev.sebastiano.ciacola.document.render.textAreaVerticalAlignment
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -137,7 +144,7 @@ internal fun textBaselineOffsets(controller: DocumentElementInspectorController,
     val explicitWidth = node.frame?.w
     val frameWidth = explicitWidth ?: bounds.width.toDouble()
     if (frameWidth <= 0.0) return null
-    val measured = runCatching { measurer.baselinesAt(payload, frameWidth) }.getOrNull() ?: return null
+    val measured = runCatching { alignedBaselines(measurer, controller.textHeightMeasurer, node, payload, frameWidth) }.getOrNull() ?: return null
     if (explicitWidth != null) {
         return BaselineOffsets(
             first = renderedBaselineOffset(measured.first, bounds.height.toDouble(), node).toFloat(),
@@ -146,6 +153,27 @@ internal fun textBaselineOffsets(controller: DocumentElementInspectorController,
     }
     val scale = (bounds.width / frameWidth.toFloat()).takeIf { it.isFinite() && it > 0f } ?: 1f
     return BaselineOffsets(first = measured.first.toFloat() * scale, last = measured.last.toFloat() * scale)
+}
+
+/**
+ * The baselines of [payload] in the untransformed frame of [node], [frameWidth] wide, where the stage draws them: at
+ * the size a text that shrinks to fit is drawn at, and moved down in a text area aligned to the middle or the bottom.
+ * `null` when the fitted size or the text height is not known. A text box, or a frame without a height, needs neither.
+ */
+private fun alignedBaselines(
+    measurer: DocumentTextBaselineMeasurer,
+    heights: DocumentTextHeightMeasurer?,
+    node: NodeSpec,
+    payload: TextPayload,
+    frameWidth: Double,
+): DocumentTextBaselines? {
+    val drawn = node.autofitFrameHeight?.let { measurer.fitted(payload, frameWidth, it) ?: return null } ?: payload
+    val measured = measurer.baselinesAt(drawn, frameWidth) ?: return null
+    val frameHeight = node.frame?.h ?: return measured
+    if (drawn.textAreaVerticalAlignment() == null) return measured
+    val textHeight = heights?.heightAt(drawn, frameWidth) ?: return null
+    val top = drawn.textAreaTop(textHeight.roundToInt(), frameHeight.roundToInt())
+    return DocumentTextBaselines(first = measured.first + top, last = measured.last + top)
 }
 
 /**

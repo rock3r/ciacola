@@ -67,6 +67,15 @@ class TextAutofitTest {
     }
 
     @Test
+    fun `the baseline measurer gives the fitted text that the stage draws`() = runComposeUiTest {
+        setContent {}
+        val baselines = documentTextBaselineMeasurer(doc, fontResolverHandle = null)
+        val fitter = documentTextFitter(doc, fontResolverHandle = null)
+        assertEquals(fitter.fit(long, 400.0, 240.0), baselines.fitted(long, 400.0, 240.0))
+        assertSame(long, baselines.fitted(long, 400.0, 4000.0), "text that fits keeps its size")
+    }
+
+    @Test
     fun `the fit measures with the theme the text renders with, not the default theme`() = runComposeUiTest {
         setContent {}
         val twoThemes = doc.copy(
