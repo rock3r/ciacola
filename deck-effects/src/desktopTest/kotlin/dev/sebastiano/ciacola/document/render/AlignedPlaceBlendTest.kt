@@ -4,6 +4,7 @@ import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckStructureEdits
 import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.NodeSpec
@@ -16,7 +17,7 @@ import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 
-/** An element that a step moves from or to a place that its alignment gives travels there. It does not jump. */
+/** An element that a step moves travels there, also from or to a place that its alignment gives. It does not jump. */
 class AlignedPlaceBlendTest {
 
     private val size = FrameSpec(w = 100.0, h = 100.0)
@@ -84,5 +85,14 @@ class AlignedPlaceBlendTest {
     fun `an element with a position still moves in a straight line`() {
         val node = square(size.copy(x = 200.0, y = 100.0), align = "center", change = """{"frame":{"x":0,"y":0}}""")
         assertPlaces(listOf(160 to 80, 100 to 50, 40 to 20), places(node, 0.2f, 0.5f, 0.8f))
+    }
+
+    @Test
+    fun `a copy of a move along a path stays where the move ends`() {
+        val node = square(size.copy(x = 20.0, y = 40.0), align = null, change = """{"frame":{"x":220,"y":40}}""", path = "M 0 0 L 200 0")
+        val slide = SlideSpec(id = "a", beats = listOf(BeatSpec(), BeatSpec()), nodes = listOf(node))
+        val copied = DeckStructureEdits.duplicateBuild(DeckDocument(id = "copy", slides = listOf(slide)), "a", "s", 0).slides.single().nodes.single()
+        // The copy plays in the second half of the step.
+        assertPlaces(listOf(120 to 40, 220 to 40, 220 to 40, 220 to 40), places(copied, 0.25f, 0.6f, 0.75f, 0.95f))
     }
 }

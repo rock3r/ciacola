@@ -190,4 +190,107 @@ class MotionPathEndsTest {
         assertEquals(90.0, endRotation(deleted, 0), 0.01)
         assertEquals(emptyList(), pathIssues(deleted))
     }
+
+    /** [node] with a copy of its build at [index], and the index of the copy. */
+    private fun duplicated(node: NodeSpec, index: Int, targetBeat: Int? = null): Pair<NodeSpec, Int> =
+        DeckStructureEdits.duplicateBuildWithIndex(deck(node), "s0", "car", index, targetBeat).let { (doc, copy) -> doc.node() to copy }
+
+    @Test
+    fun `a copy of a move on the same or a later step starts and ends where the original ends`() {
+        for (targetBeat in listOf(null, 2)) {
+            val (node, copy) = duplicated(car(), 0, targetBeat)
+            assertEquals(1, copy)
+            assertEquals(car().change(), node.builds[0], "the original stays as it was")
+            assertEquals(car().change().set, (node.builds[1] as Build.Change).set)
+            assertEquals("M 0 0 C 100 0 0 -100 0 0", (node.builds[1] as Build.Change).path, "target step: $targetBeat")
+            assertEquals(emptyList(), pathIssues(node), "target step: $targetBeat")
+        }
+    }
+
+    @Test
+    fun `a copy placed after another move starts where that move ends`() {
+        val (node, copy) = duplicated(twoMoves("M 0 0 L 200 0", secondBeat = 2), 0, targetBeat = 2)
+        assertEquals(2, copy)
+        assertEquals(MotionPath.Point(-200.0, -200.0), pathEnd(node, 2))
+        assertEquals(curve, (node.builds[1] as Build.Change).path)
+        assertEquals(emptyList(), pathIssues(node))
+    }
+
+    @Test
+    fun `a copy placed before other moves leaves no jump in the paths that follow`() {
+        // The copy already goes to (500, 300) on step 1, so the original on step 2 has no way to go.
+        val (node, copy) = duplicated(twoMoves("M 0 0 L 200 0", secondBeat = 2), 1, targetBeat = 1)
+        assertEquals(1, copy)
+        assertEquals(MotionPath.Point(200.0, 200.0), pathEnd(node, 1))
+        assertEquals(MotionPath.Point(0.0, 0.0), pathEnd(node, 2))
+        assertEquals(emptyList(), pathIssues(node))
+        // A second path right after the original on the same step still starts where the original ended.
+        val (sameStep, _) = duplicated(twoMoves("M 0 0 L 200 0", secondBeat = 1), 0)
+        assertEquals(MotionPath.Point(0.0, 0.0), pathEnd(sameStep, 1))
+        assertEquals(curve, (sameStep.builds[2] as Build.Change).path)
+        assertEquals(emptyList(), pathIssues(sameStep))
+    }
+
+    @Test
+    fun `a copy that starts where the original starts keeps the text of its path`() {
+        val back = Build.Change(beat = 1, set = frame(100.0, 100.0))
+        val node = car().let { it.copy(builds = listOf(it.change().copy(path = "M0,0 C100,0 200,100 200,200"), back)) }
+        val (copied, copy) = duplicated(node, 0, targetBeat = 2)
+        assertEquals("M0,0 C100,0 200,100 200,200", (copied.builds[copy] as Build.Change).path)
+    }
+
+    /** Moves along a straight line at 45 degrees on step 1, turned to the line by [offset]. */
+    private fun straightAlignedCar(offset: Double?) = car().copy(
+        builds = listOf(
+            Build.Change(
+                beat = 1,
+                set = JsonObject(frame(300.0, 300.0) + rotation(if (offset == null) 0.0 else 45.0 + offset)),
+                path = "M 0 0 L 200 200",
+                alignToPath = true,
+                alignOffset = offset,
+            ),
+        ),
+    ).also { assertEquals(emptyList(), pathIssues(it)) }
+
+    @Test
+    fun `a copy of a straight aligned move does not turn the element`() {
+        for (offset in listOf(null, 0.0, 90.0)) {
+            val original = straightAlignedCar(offset)
+            val (node, copy) = duplicated(original, 0)
+            assertEquals("M 0 0 L 0 0", (node.builds[copy] as Build.Change).path)
+            assertEquals(endRotation(original, 0), endRotation(node, copy), 0.01, "offset: $offset")
+            assertEquals(emptyList(), pathIssues(node), "offset: $offset")
+        }
+    }
+
+    @Test
+    fun `a copy of a curved aligned move aims its end along its own path`() {
+        // The copy starts at 90 degrees. Its path goes round a loop that turns left by 270 degrees.
+        val (node, copy) = duplicated(car(alignToPath = true), 0)
+        assertEquals(-180.0, endRotation(node, copy), 0.01)
+        assertEquals(emptyList(), pathIssues(node))
+    }
+
+    @Test
+    fun `an aligned path without length keeps the rotation that a copy before it ends with`() {
+        for (offset in listOf(null, 0.0, 90.0)) {
+            val curved = car(alignToPath = true)
+            // Step 2 stays where the curved move ends, at 90 degrees.
+            val still = Build.Change(
+                beat = 2,
+                set = JsonObject(curved.change().set.filterKeys { it == "frame" } + rotation(90.0)),
+                path = "M 0 0 L 0 0",
+                alignToPath = true,
+                alignOffset = offset,
+            )
+            val original = curved.copy(builds = curved.builds + still)
+            assertEquals(emptyList(), pathIssues(original), "offset: $offset")
+
+            val (node, copy) = duplicated(original, 0)
+            assertEquals(1, copy)
+            assertEquals(-180.0, endRotation(node, 1), 0.01)
+            assertEquals(-180.0, endRotation(node, 2), 0.01, "offset: $offset")
+            assertEquals(emptyList(), pathIssues(node), "offset: $offset")
+        }
+    }
 }
