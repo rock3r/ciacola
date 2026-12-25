@@ -7,6 +7,7 @@ import dev.sebastiano.ciacola.document.SlotPhase
 import dev.sebastiano.ciacola.document.Stagger
 import dev.sebastiano.ciacola.document.StaggerOrder
 import dev.sebastiano.ciacola.document.TransitionType
+import dev.sebastiano.ciacola.document.withType
 import dev.sebastiano.ciacola.timeline.DocumentTimelineMutationSupport.pruneIfDefault
 
 internal fun DocumentTimelineController.updateBeatStaggerImpl(
