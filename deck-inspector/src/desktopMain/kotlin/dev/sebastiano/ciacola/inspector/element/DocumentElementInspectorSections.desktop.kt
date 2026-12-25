@@ -787,10 +787,12 @@ internal fun DocumentNumberControl(
     modified: Boolean = false,
     editTarget: Any? = null,
     mixed: Boolean = false,
+    placeholder: String = MIXED_VALUE_PLACEHOLDER,
 ) {
     InspectorNumberField(
         value = value,
         mixed = mixed,
+        placeholder = placeholder,
         onValueChange = onChanged,
         tag = "ciacola-$tagPrefix",
         modifier = Modifier.fillMaxWidth(),

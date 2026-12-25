@@ -167,6 +167,26 @@ class LoupeSelectionTest {
     }
 
     @Test
+    fun aGlassWithoutALiftShowsNoLiftAndStartsFromItsOwnZoom() = runComposeUiTest {
+        val store = show(lens("glass", "glass"))
+        onNodeWithTag("ciacola-scrub-placeholder-ciacola-loupe-lift", useUnmergedTree = true).assertTextEquals("Not set")
+        assertEquals(2.0, store.loupe("glass").resolvedZoom)
+
+        val input = onNodeWithTag("ciacola-scrub-input-ciacola-loupe-lift", useUnmergedTree = true)
+        input.performScrollTo()
+        input.performClick()
+        input.performKeyInput { pressKey(Key.DirectionUp) }
+        waitForIdle()
+        assertEquals(2.0, store.loupe("glass").resolvedZoom, 0.05, "one step up from the zoom of the lens")
+    }
+
+    @Test
+    fun aGlassWithALiftAndOneWithoutShowAMixedLift() = runComposeUiTest {
+        show(lens("set", "glass") { copy(lift = 0.0) }, lens("unset", "glass") { copy(zoom = 1.0) })
+        assertMixedNumber("lift")
+    }
+
+    @Test
     fun theDiameterChangesOnlyTheCallout() {
         val callout = lens("callout", "callout") { copy(diameter = 100.0) }
         val glass = lens("glass", "glass")
