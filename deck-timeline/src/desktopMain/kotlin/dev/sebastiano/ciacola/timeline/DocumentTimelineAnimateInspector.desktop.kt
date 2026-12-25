@@ -361,6 +361,10 @@ private fun ElementBuildsList(
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         val focusRingColor = rememberAccessibleFocusRingColor()
+        // The menu stays with its animation when the list changes, and closes when it is gone.
+        var openMenu by remember(slideId, nodeId) { mutableStateOf<OpenMenuBuild?>(null) }
+        val openMenuIndex = openMenu?.index()
+        SideEffect { if (openMenuIndex == null) openMenu = null }
         for ((idx, row) in rows.withIndex()) {
             val isSelected = idx == activeBuildIndex
             val rowInteraction = remember(slideId, nodeId, idx) { MutableInteractionSource() }
@@ -385,7 +389,13 @@ private fun ElementBuildsList(
             val matchingTrackId = row.trackId
             val canMoveUp = row.canMoveUp
             val canMoveDown = row.canMoveDown
-            var rowMenuOpen by remember(slideId, nodeId, idx) { mutableStateOf(false) }
+            val rowMenuOpen = idx == openMenuIndex
+            /** Closes the menu and runs [action] on its animation, where it is now. */
+            fun fromMenu(action: (Int) -> Unit) {
+                val index = openMenu?.index()
+                openMenu = null
+                index?.let(action)
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -440,14 +450,14 @@ private fun ElementBuildsList(
                             key = AllIconsKeys.General.Ellipsis,
                             contentDescription = "Animation actions",
                             enabled = !readOnly,
-                            onClick = { rowMenuOpen = !rowMenuOpen },
+                            onClick = { openMenu = if (rowMenuOpen) null else OpenMenuBuild(controller, slideId, nodeId, idx) },
                             modifier = Modifier.size(24.dp).testTag("ciacola-animate-build-row-menu-$idx").clipDisabledFilter(),
                         )
                     }
                     if (rowMenuOpen) {
                         PopupMenu(
                             onDismissRequest = {
-                                rowMenuOpen = false
+                                openMenu = null
                                 true
                             },
                             horizontalAlignment = Alignment.End,
@@ -457,33 +467,21 @@ private fun ElementBuildsList(
                             selectableItem(
                                 selected = false,
                                 enabled = canMoveUp,
-                                onClick = {
-                                    rowMenuOpen = false
-                                    controller.moveBuild(slideId, nodeId, idx, idx - 1)
-                                },
+                                onClick = { fromMenu { controller.moveBuild(slideId, nodeId, it, it - 1) } },
                             ) { Text("Move Up", style = studioLabelStyle()) }
                             selectableItem(
                                 selected = false,
                                 enabled = canMoveDown,
-                                onClick = {
-                                    rowMenuOpen = false
-                                    controller.moveBuild(slideId, nodeId, idx, idx + 1)
-                                },
+                                onClick = { fromMenu { controller.moveBuild(slideId, nodeId, it, it + 1) } },
                             ) { Text("Move Down", style = studioLabelStyle()) }
                             selectableItem(
                                 selected = false,
-                                onClick = {
-                                    rowMenuOpen = false
-                                    controller.duplicateBuild(slideId, nodeId, idx)
-                                },
+                                onClick = { fromMenu { controller.duplicateBuild(slideId, nodeId, it) } },
                             ) { Text("Duplicate", style = studioLabelStyle()) }
                             separator()
                             selectableItem(
                                 selected = false,
-                                onClick = {
-                                    rowMenuOpen = false
-                                    controller.deleteBuild(slideId, nodeId, idx)
-                                },
+                                onClick = { fromMenu { controller.deleteBuild(slideId, nodeId, it) } },
                             ) { Text("Delete", style = studioLabelStyle()) }
                         }
                     }

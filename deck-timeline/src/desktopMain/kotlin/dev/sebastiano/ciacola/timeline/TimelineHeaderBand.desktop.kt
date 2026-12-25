@@ -780,6 +780,7 @@ internal fun TimelineHeaderBand(
             val tickCoords = remember(info.slideId, info.beatIndex) { arrayOfNulls<LayoutCoordinates>(1) }
             // Keyed: ticks are composed in a culled loop, so a positional state could move to another tick.
             val tickMenu = remember(info.slideId, info.beatIndex) { ContextMenuState() }
+            val stepsUnchanged = rememberBuildStepsUnchanged(controller, tickMenu, info.slideId)
             Box(
                 Modifier.offset { IntOffset((x() - tickHalfPx).roundToInt(), 0) }.width(BEAT_TICK_HIT_WIDTH).height(segmentsHeight)
                     .onPlaced { tickCoords[0] = it },
@@ -788,6 +789,8 @@ internal fun TimelineHeaderBand(
                 state = tickMenu,
                 entries = {
                     val anchor = tickCoords[0]?.timelineMenuAnchor(windowToken)
+                    // An empty menu closes: with a step added or removed, it could act on another step.
+                    if (!stepsUnchanged()) return@CiacolaContextMenuArea emptyList()
                     beatTickMenuEntries(controller, info.slideId, info.beatIndex, askAgent, info.sceneIndex, anchor)
                 },
             ) {
