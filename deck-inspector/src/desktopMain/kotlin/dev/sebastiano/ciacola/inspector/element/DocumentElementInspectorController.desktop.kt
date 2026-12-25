@@ -374,6 +374,7 @@ class DocumentElementInspectorController(
         if (inlineEditingNodeId != null) return // The stage session stays open with its text.
         commitLiveTextEdit()
         onUndoRequest?.let { return it() }
+        if (dragPreviewNodeId != null) return cancelStageDragPreview() // Only the move goes away.
         cancelGesture()
         val undone = store.document
         store.undo()
@@ -381,7 +382,7 @@ class DocumentElementInspectorController(
     }
 
     fun performRedo() {
-        if (inlineEditingNodeId != null) return
+        if (inlineEditingNodeId != null || dragPreviewNodeId != null) return // A stage move ends first.
         commitLiveTextEdit()
         onRedoRequest?.let { return it() }
         cancelGesture()

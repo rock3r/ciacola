@@ -262,6 +262,11 @@ internal fun StudioWorkspaceController.cancelAnyActiveGestureImpl(): Boolean {
     // A pointer drag (a slider, a curve handle, a numeric field's label scrub) stops first, so the
     // rest of it cannot edit again outside the gesture that rolls back below.
     var cancelled = EditDrags.cancel()
+    // A stage move writes nothing until release, so no transaction below stands for it.
+    if (elementController.dragPreviewNodeId != null) {
+        elementController.cancelStageDragPreview()
+        cancelled = true
+    }
     if (timelineController.hasActiveGesture) {
         cancelled = timelineController.cancelActiveGesture() || cancelled
     }
@@ -306,6 +311,9 @@ internal fun StudioWorkspaceController.undoImpl(): Boolean {
 
 internal fun StudioWorkspaceController.redoImpl(): Boolean {
     if (elementController.inlineEditingNodeId != null) return false
+    // Redo waits for a stage move to end, as it does for a handle drag, whose open transaction leaves
+    // nothing to redo. The move would otherwise land on the slide and Build Step that Redo shows.
+    if (elementController.dragPreviewNodeId != null) return false
     // A field's typed text is saved first, as leaving the field would save it. That ends the redo
     // history, so Redo then does nothing, as ⇧⌘Z in the field does nothing to the document.
     pendingTextEdits.flushAll()
