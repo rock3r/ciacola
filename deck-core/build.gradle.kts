@@ -54,7 +54,12 @@ compose.resources {
 // live in src/desktopTest/.../jewelfirst/JewelFirstRules.kt and the baseline in config/. The test reads
 // sources from other modules, so they are declared as inputs to keep up-to-date checks honest.
 val deckCoreDesktopTest = tasks.named<Test>("desktopTest")
-deckCoreDesktopTest.configure { exclude("**/jewelfirst/**") }
+deckCoreDesktopTest.configure {
+    exclude("**/jewelfirst/**")
+    // EffectTableDocsTest reads this document, so a change to it alone must run the tests again.
+    inputs.files(rootProject.layout.projectDirectory.file("docs/DECK-SCHEMA.md"))
+        .withPropertyName("deckSchemaDocument").withPathSensitivity(PathSensitivity.RELATIVE)
+}
 val jewelFirstCheck = tasks.register<Test>("jewelFirstCheck") {
     description = "Fails when Studio UI code uses a raw Compose API that has a Jewel equivalent."
     group = "verification"
