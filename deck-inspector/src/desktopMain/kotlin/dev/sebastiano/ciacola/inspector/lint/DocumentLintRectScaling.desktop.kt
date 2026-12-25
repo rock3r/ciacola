@@ -5,6 +5,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import dev.sebastiano.ciacola.document.NodeSpec
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.sin
 
 /** A container whose own `scale` or `rotation` also moves its children, and its box before both. */
@@ -26,6 +27,25 @@ internal fun LaidOutNode.drawnBounds(): Rect = drawnBox { it.rotation % 360.0 !=
  * angle, the drawn box is mostly empty, so only quarter turns count there.
  */
 internal fun LaidOutNode.overlapBounds(): Rect = drawnBox { it.rotation % 360.0 != 0.0 && it.rotation % 90.0 == 0.0 }
+
+/**
+ * How much taller or shorter than its font size this node's text is drawn, with its own scale and those
+ * of its containers. With unequal scales the height of the letters counts, as it does for a font size:
+ * text squeezed to half its width is still as tall. A turned container can swap the two directions, so
+ * this follows an upright line through each transform, from the inside out.
+ */
+internal fun LaidOutNode.drawnTextScale(): Double {
+    var x = 0.0
+    var y = 1.0
+    for (drawn in listOf(node) + containers.asReversed().map { it.node }) {
+        val scaledX = x * (drawn.scale?.scaleX ?: 1.0)
+        val scaledY = y * (drawn.scale?.scaleY ?: 1.0)
+        val radians = Math.toRadians(drawn.rotation)
+        x = scaledX * cos(radians) - scaledY * sin(radians)
+        y = scaledX * sin(radians) + scaledY * cos(radians)
+    }
+    return hypot(x, y)
+}
 
 private val NodeSpec.isScaled: Boolean
     get() = scale?.let { it.scaleX != 1.0 || it.scaleY != 1.0 } ?: false
