@@ -21,7 +21,7 @@ data class LoupePayload(
     val mode: String? = null,
     /** Glass only: [LoupeShapes.CIRCLE] (default) or [LoupeShapes.ROUNDED_RECT]. */
     val shape: String? = null,
-    /** Glass only: corner radius of a `roundedRect` lens, in slide units. */
+    /** Glass only: corner radius of a `roundedRect` lens, in slide units. Default [LoupeGlass.DEFAULT_CORNER_RADIUS]. */
     val cornerRadius: Double? = null,
     /** Glass only: lens width (the diameter of a circle), in slide units. */
     val size: Double? = null,
@@ -69,6 +69,12 @@ data class LoupePayload(
         }
 }
 
+/** Callout-loupe defaults. */
+object LoupeCallout {
+    /** Diameter of a lens that sets none, in slide units. */
+    const val DEFAULT_DIAMETER: Double = 520.0
+}
+
 /**
  * Glass-loupe defaults and the lift model.
  *
@@ -83,6 +89,9 @@ object LoupeGlass {
     const val DEFAULT_ZOOM: Double = 2.0
     const val DEFAULT_MAX_ZOOM: Double = 8.0
     const val DEFAULT_SIZE: Double = 260.0
+
+    /** Corner radius of a `roundedRect` lens that sets none, in slide units. */
+    const val DEFAULT_CORNER_RADIUS: Double = 56.0
     const val LIFT_SIZE_GAIN: Double = 0.5
 
     /** Enter effect: the lens rises out of the slide like a bulge of liquid glass. */

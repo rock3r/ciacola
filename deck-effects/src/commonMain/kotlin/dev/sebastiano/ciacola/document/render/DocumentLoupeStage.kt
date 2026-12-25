@@ -9,6 +9,8 @@ import androidx.compose.ui.platform.LocalDensity
 import dev.bnorm.storyboard.layout.decorated.DecorationScope
 import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.LoupeBitmapSampling
+import dev.sebastiano.ciacola.document.LoupeCallout
+import dev.sebastiano.ciacola.document.LoupeGlass
 import dev.sebastiano.ciacola.document.LoupePayload
 import dev.sebastiano.ciacola.document.LoupeShapes
 import dev.sebastiano.ciacola.document.NodeSpec
@@ -85,11 +87,11 @@ internal fun DocumentLoupeStage(
             progress = progress,
             modifier = modifier,
             loupeAlignment = parseBoxAlignment(loupe.align ?: "centerEnd"),
-            loupeDiameter = loupe.diameter?.toStageDp(density) ?: style.diameter,
+            loupeDiameter = (loupe.diameter ?: LoupeCallout.DEFAULT_DIAMETER).toStageDp(density),
             zoom = loupe.resolvedZoom.toFloat(),
             lensBackgroundColor = lensBg,
             zoomProvider = if (loupeProvider != null) ({ loupeProvider().resolvedZoom.toFloat() }) else null,
-            loupeDiameterProvider = if (loupeProvider != null) ({ loupeProvider().diameter?.toStageDp(density) ?: style.diameter }) else null,
+            loupeDiameterProvider = if (loupeProvider != null) ({ (loupeProvider().diameter ?: LoupeCallout.DEFAULT_DIAMETER).toStageDp(density) }) else null,
             loupeAlignmentProvider = if (loupeProvider != null) ({ parseBoxAlignment(loupeProvider().align ?: "centerEnd") }) else null,
             lensBackgroundColorProvider = lensBgProvider,
             targetMotion = targetMotion,
@@ -111,7 +113,7 @@ internal fun DocumentLoupeStage(
     val staticLensWidth = loupe.resolvedSize.toStageDp(density)
     val staticShape = if (loupe.shape == LoupeShapes.ROUNDED_RECT) GlassLoupeShape.RoundedRect else GlassLoupeShape.Circle
     val staticAspectRatio = loupe.aspectRatio?.toFloat() ?: style.glassAspectRatio
-    val staticCornerRadius = loupe.cornerRadius?.toStageDp(density) ?: style.glassCornerRadius
+    val staticCornerRadius = (loupe.cornerRadius ?: LoupeGlass.DEFAULT_CORNER_RADIUS).toStageDp(density)
     val staticMaxZoom = loupe.resolvedMaxZoom.toFloat()
     GlassLoupeStage(
         targetKey = loupe.target,
@@ -151,7 +153,7 @@ internal fun DocumentLoupeStage(
             null
         },
         aspectRatioProvider = if (loupeProvider != null) ({ loupeProvider().aspectRatio?.toFloat() ?: style.glassAspectRatio }) else null,
-        cornerRadiusProvider = if (loupeProvider != null) ({ loupeProvider().cornerRadius?.toStageDp(density) ?: style.glassCornerRadius }) else null,
+        cornerRadiusProvider = if (loupeProvider != null) ({ (loupeProvider().cornerRadius ?: LoupeGlass.DEFAULT_CORNER_RADIUS).toStageDp(density) }) else null,
         maxZoomProvider = if (loupeProvider != null) ({ loupeProvider().resolvedMaxZoom.toFloat() }) else null,
         lensBackgroundColorProvider = lensBgProvider,
         targetMotion = targetMotion,

@@ -43,6 +43,7 @@ import dev.sebastiano.ciacola.ui.inspectorSecondaryTextColor
 import kotlin.math.roundToInt
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.LoupeBitmapSampling
+import dev.sebastiano.ciacola.document.LoupeCallout
 import dev.sebastiano.ciacola.document.LoupeGlass
 import dev.sebastiano.ciacola.document.LoupeModes
 import dev.sebastiano.ciacola.document.LoupePayload
@@ -239,7 +240,7 @@ internal fun DocumentLoupeSection(controller: DocumentElementInspectorController
     InspectorSection(title = "Loupe", testTag = "ciacola-doc-loupe-section") {
         choice("Mode", "mode", LoupeModes.ALL.toList(), all) { it.mode ?: LoupeModes.CALLOUT }
         choice("Shape", "shape", LoupeShapes.ALL.toList(), glass) { it.shape ?: LoupeShapes.CIRCLE }
-        number("cornerRadius", "Corners", rounded, 0f..200f, 1f, InspectorNumberFormat.Length) { it.cornerRadius ?: 28.0 }
+        number("cornerRadius", "Corners", rounded, 0f..200f, 1f, InspectorNumberFormat.Length) { it.cornerRadius ?: LoupeGlass.DEFAULT_CORNER_RADIUS }
         number("aspectRatio", "Aspect", rounded, 0.25f..4f, 0.05f) { it.aspectRatio ?: 1.6 }
 
         number("lift", "Lift", glass, 0f..1f, 0.01f) { it.lift ?: 0.0 }
@@ -248,7 +249,7 @@ internal fun DocumentLoupeSection(controller: DocumentElementInspectorController
         glass.map { it.loupe }.distinctBy(::liftPreviewValues).singleOrNull()?.let { LoupeLiftPreview(it) }
         number("zoom", "Zoom", all, 0.25f..16f, 0.05f) { it.resolvedZoom }
         FollowLiftRow(glass, "zoom", "Zoom", controller)
-        number("diameter", "Diameter", callouts, 40f..1200f, 1f, InspectorNumberFormat.Length) { it.diameter ?: LoupeGlass.DEFAULT_SIZE }
+        number("diameter", "Diameter", callouts, 40f..1200f, 1f, InspectorNumberFormat.Length) { it.diameter ?: LoupeCallout.DEFAULT_DIAMETER }
         number("baseSize", "Base size", glass, 40f..1200f, 1f, InspectorNumberFormat.Length) { it.baseSize ?: LoupeGlass.DEFAULT_SIZE }
         number("size", "Size", glass, 40f..1200f, 1f, InspectorNumberFormat.Length) { it.resolvedSize }
         FollowLiftRow(glass, "size", "Size", controller)

@@ -141,6 +141,18 @@ class LoupeSelectionTest {
     }
 
     @Test
+    fun aLensWithoutItsOwnSizeShowsTheOneItDraws() {
+        runComposeUiTest {
+            show(lens("callout", "callout"))
+            onNodeWithTag("ciacola-scrub-input-ciacola-loupe-diameter", useUnmergedTree = true).assertTextEquals("520")
+        }
+        runComposeUiTest {
+            show(lens("glass", "glass") { copy(shape = "roundedRect") })
+            onNodeWithTag("ciacola-scrub-input-ciacola-loupe-cornerRadius", useUnmergedTree = true).assertTextEquals("56")
+        }
+    }
+
+    @Test
     fun theLiftChangesOnlyTheGlass() {
         val callout = lens("callout", "callout")
         val glass = lens("glass", "glass") { copy(lift = 0.2) }

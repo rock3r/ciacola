@@ -33,6 +33,7 @@ internal fun buildChangeTextMorphState(
     if (rawNode.kind != NodeKind.Text || fromTxt == null || toTxt == null || !needsTextMorph(fromTxt, toTxt)) return null
     val morphSpec = change.morph ?: toTxt.morph ?: fromTxt.morph ?: TextMorphSpec()
     val durMs = track.durationMs.coerceAtLeast(1)
+    val resized = fromNode.frame?.w != null && toNode.frame?.w != null && fromNode.frame?.w != toNode.frame?.w
     val elapsedMs = (clock.t - track.startMs.toFloat()).coerceIn(0f, durMs.toFloat())
     return DocumentTextRenderState.Morph(
         from = fromTxt,
@@ -46,7 +47,18 @@ internal fun buildChangeTextMorphState(
         interpolateLayoutSize = true,
         clockSegment = clock.segment.takeIf { clock.isActive },
         trackStartMs = track.startMs,
+        // The text wraps at each end's own width: at the moving width, words would jump between lines.
+        fromMinWidthPx = if (resized) fromNode.textMinWidthPx() else 0,
+        toMinWidthPx = if (resized) toNode.textMinWidthPx() else 0,
+        fromMaxWidthPx = if (resized) fromNode.textMaxWidthPx(Int.MAX_VALUE) else Int.MAX_VALUE,
+        toMaxWidthPx = if (resized) toNode.textMaxWidthPx(Int.MAX_VALUE) else Int.MAX_VALUE,
         fromFit = fromNode.textFitFrame(),
         toFit = toNode.textFitFrame(),
     )
+}
+
+/** The width that a text node with a `frame.w` fills, without the padding of its surface. */
+private fun NodeSpec.textMinWidthPx(): Int {
+    val paddingPx = text?.surface?.padding?.let { (it.left + it.right).roundToInt() } ?: 0
+    return ((frame?.w?.roundToInt() ?: 0) - paddingPx).coerceAtLeast(0)
 }
