@@ -127,6 +127,7 @@ internal fun DocumentConnectorSection(controller: DocumentElementInspectorContro
         for (from in listOf(true, false)) {
             val end = if (from) "from" else "to"
             val current = if (from) connector.from else connector.to
+            val other = if (from) connector.to else connector.from
             InspectorLabeledRow(if (from) "From" else "To") {
                 InspectorMenuComboBox(
                     labelContent = {
@@ -142,6 +143,8 @@ internal fun DocumentConnectorSection(controller: DocumentElementInspectorContro
                     modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag("ciacola-doc-connector-$end"),
                     content = {
                         for (target in ends) {
+                            // A line from an element to itself has no route around it.
+                            if (target.id == other && target.id != current) continue
                             selectableItem(
                                 selected = target.id == current,
                                 // This connector only: its ends are its own.

@@ -62,9 +62,9 @@ class ZoomSectionTest {
     fun differentTargetsShowMixedAndAPickReachesBoth() =
         assertMixedThenPick("ciacola-zoom-target", "Four") { copy(target = "s4") }
 
-    @Test
-    fun anUntitledTargetShowsItsPlaceAndNotItsId() = runComposeUiTest {
-        val zoom = NodeSpec(id = "zoom", zoom = ZoomPayload(target = "s3"))
+    /** A zoom on slide `s1` that shows [target]; `s2` is skipped, and `s3` and `s4` have no title. */
+    private fun ComposeUiTest.showZoomTo(target: String): DeckDocumentStore {
+        val zoom = NodeSpec(id = "zoom", zoom = ZoomPayload(target = target))
         val slides = listOf(
             SlideSpec(id = "s1", title = "One", nodes = listOf(zoom)),
             SlideSpec(id = "s2", skipped = true),
@@ -81,9 +81,31 @@ class ZoomSectionTest {
             }
         }
         waitForIdle()
+        return store
+    }
+
+    @Test
+    fun anUntitledTargetShowsItsPlaceAndNotItsId() = runComposeUiTest {
+        val store = showZoomTo("s3")
         assertPickerShows("ciacola-zoom-target", "Slide 2")
-        pick("ciacola-zoom-target", "Slide 2 (skipped)")
-        assertEquals("s2", store.document.slides.first().nodes.single().zoom?.target)
+        pick("ciacola-zoom-target", "Slide 3")
+        assertEquals("s4", store.document.slides.first().nodes.single().zoom?.target)
+    }
+
+    @Test
+    fun theTargetsLeaveOutTheSlideOfTheZoomAndTheSkippedSlides() = runComposeUiTest {
+        showZoomTo("s3")
+        assertEquals(listOf("Slide 2", "Slide 3"), itemsOf("ciacola-zoom-target", listOf("One", "Slide 2 (skipped)", "Slide 2", "Slide 3")))
+    }
+
+    @Test
+    fun aTargetThatCannotPlayStillShowsAndCanBeChanged() {
+        for ((target, name) in listOf("s1" to "One", "s2" to "Slide 2 (skipped)")) runComposeUiTest {
+            val store = showZoomTo(target)
+            assertPickerShows("ciacola-zoom-target", name)
+            pick("ciacola-zoom-target", "Slide 3")
+            assertEquals("s4", store.document.slides.first().nodes.single().zoom?.target)
+        }
     }
 
     @Test
