@@ -304,9 +304,11 @@ internal class TimelineGroupBarEdit private constructor(
         internal fun takesStartDelta(doc: DeckDocument, ref: DocumentTimelineTrackRef): Boolean = when (ref) {
             is DocumentTimelineTrackRef.SlideBuildTrack -> {
                 val slide = doc.slides.firstOrNull { it.id == ref.slideId }
-                when (slide?.let { BuildStartEdits.startOf(it, ref.nodeId, ref.buildIndex) }) {
+                when (slide?.let { BuildStartEdits.startOf(it, ref.nodeId, ref.buildIndex, doc) }) {
                     BuildStart.WithPrevious, BuildStart.AfterPrevious -> true
-                    else -> false
+                    BuildStart.OnClick, BuildStart.WithSlide -> false
+                    // It starts with its step, but another build opens that.
+                    null -> slide != null && BuildStartEdits.startsApart(slide, ref.nodeId, ref.buildIndex)
                 }
             }
             is DocumentTimelineTrackRef.TransitionTrackBar -> ref.trackPlan.kind != TrackKind.TransitionSlide
