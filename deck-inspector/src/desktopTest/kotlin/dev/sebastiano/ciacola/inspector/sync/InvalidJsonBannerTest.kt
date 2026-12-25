@@ -15,6 +15,7 @@ import javax.imageio.ImageIO
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -394,9 +395,9 @@ class InvalidJsonBannerTest {
             writeDeck(deckFile, document.copy(title = "Fixed on disk"))
             onNodeWithText(InvalidJsonBannerLabels.RELOAD).performClick()
             waitUntil(timeoutMillis = 10_000) { store.sync == SyncState.Saved }
-            waitForIdle()
             assertEquals("Fixed on disk", store.document.title)
-            onNodeWithText(INVALID_JSON_BANNER_TEXT, useUnmergedTree = true).assertDoesNotExist()
+            // The state changes on another thread, so the UI can be idle just before it hears of the change.
+            waitUntil(timeoutMillis = 10_000) { onAllNodesWithText(INVALID_JSON_BANNER_TEXT, useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
         } finally {
             sync.close()
             tempDir.toFile().deleteRecursively()
