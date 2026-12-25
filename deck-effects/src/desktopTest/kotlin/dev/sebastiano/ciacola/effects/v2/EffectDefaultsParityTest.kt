@@ -16,9 +16,9 @@ class EffectDefaultsParityTest {
 
     private val context = EffectEvalContext(density = 1f)
 
-    private fun declaredDefaults(effectId: String): EffectArgs {
+    private fun declaredDefaults(effectId: String, kind: EffectBuildKind): EffectArgs {
         val declaration = assertNotNull(BuildEffectRegistry.Standard.find(effectId), effectId)
-        val values = declaration.args.mapNotNull { spec ->
+        val values = declaration.argsFor(isExit = kind == EffectBuildKind.Exit).mapNotNull { spec ->
             when (spec) {
                 is ParamSpec.FloatParam -> spec.name to spec.defaultValue
                 is ParamSpec.IntParam -> spec.name to spec.defaultValue
@@ -29,7 +29,7 @@ class EffectDefaultsParityTest {
     }
 
     private fun assertSameWithDeclaredDefaults(effectId: String, kind: EffectBuildKind, names: List<String>) {
-        val defaults = declaredDefaults(effectId)
+        val defaults = declaredDefaults(effectId, kind)
         for (name in names) assertTrue(name in defaults.values, "$effectId declares $name")
         val onlyNamed = EffectArgs(defaults.values.filterKeys { it in names })
         for (step in 0..20) {
@@ -54,8 +54,9 @@ class EffectDefaultsParityTest {
     }
 
     @Test
-    fun `zoom enter renders its declared start scale by default`() {
-        assertSameWithDeclaredDefaults(BuildEffects.ZOOM, EffectBuildKind.Enter, listOf("fromScale"))
+    fun `zoom renders its declared start and end scale by default`() {
+        assertSameWithDeclaredDefaults(BuildEffects.ZOOM, EffectBuildKind.Enter, listOf("fromScale", "toScale"))
+        assertSameWithDeclaredDefaults(BuildEffects.ZOOM, EffectBuildKind.Exit, listOf("fromScale", "toScale"))
     }
 
     @Test

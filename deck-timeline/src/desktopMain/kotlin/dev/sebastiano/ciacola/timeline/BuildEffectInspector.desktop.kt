@@ -120,7 +120,7 @@ internal fun BuildEffectInspectorSection(controller: DocumentTimelineController,
                     ) { dir -> edit("Set direction to ${TimelineDisplayNames.humanizeId(dir)}") { BuildEffectEdits.withDirection(it, dir) } }
                 }
             }
-            val args = decl?.let { BuildEffectEdits.editableArgs(it) }.orEmpty()
+            val args = decl?.let { BuildEffectEdits.editableArgs(it, build) }.orEmpty()
             if (args.isNotEmpty()) {
                 Column(modifier = Modifier.fillMaxWidth().testTag("ciacola-track-effect-args")) {
                     ParamSpecRows(
@@ -583,9 +583,12 @@ internal object BuildEffectEdits {
     /**
      * Arguments with their own row here: colours belong to the Tint section, an axis preset's to
      * Axis, an aurora's colour list to Colors, and a font cycle's families to Font cycle. The
-     * aurora's older single `fade` shows as its fade in and fade out.
+     * aurora's older single `fade` shows as its fade in and fade out. The defaults are those of [build]'s kind.
+     *
+     * An enter ends, and an exit starts, with the element at its own size. Another scale there makes
+     * the element jump, so a zoom shows that argument only when [build] already has it.
      */
-    fun editableArgs(decl: BuildEffectDeclaration): List<ParamSpec<*>> {
+    fun editableArgs(decl: BuildEffectDeclaration, build: Build): List<ParamSpec<*>> {
         val axisArgs = if (DocumentTimelineAxisEdits.isAxisPreset(decl.id)) DocumentTimelineAxisEdits.axisUnitArgs(decl.id) + "axis" else emptyList()
         val auroraArgs = if (decl.id == TextGlyphPresetDeclarations.AURORA_FILL) {
             listOf(TextGlyphPresetDeclarations.AURORA_COLORS, TextGlyphPresetDeclarations.AURORA_LEGACY_FADE)
@@ -593,7 +596,11 @@ internal object BuildEffectEdits {
             emptyList()
         }
         val fontCycleArgs = if (decl.id == MotionPresetDeclarations.FONT_CYCLE) listOf(FontCycleEdits.ARG) else emptyList()
-        return decl.args.filter { it !is ParamSpec.ColorParam && it.name !in axisArgs && it.name !in auroraArgs && it.name !in fontCycleArgs }
+        val isExit = build is Build.Exit
+        val restScale = if (decl.id == ZOOM) listOf(if (isExit) ZOOM_FROM else ZOOM_TO) - argsOf(build).keys else emptyList()
+        return decl.argsFor(isExit).filter {
+            it !is ParamSpec.ColorParam && it.name !in axisArgs && it.name !in auroraArgs && it.name !in fontCycleArgs && it.name !in restScale
+        }
     }
 
     /** [build]'s arguments as the rows show them (an aurora's `fade` as its fade in and out). */
@@ -701,14 +708,20 @@ internal object BuildEffectEdits {
     /**
      * [build] as a [kind] build of [decl]: its step, id, `after`, timing, curve and stagger stay. Its
      * direction and delivery unit stay where [decl] supports them. A new effect starts from its own
-     * default arguments and drops the old one's channel overrides. Kind-only fields (an enter's `perBeat`, an emphasis's repeat)
+     * default arguments and drops the old one's channel overrides. A zoom that changes between enter and
+     * exit swaps its start and end scale, so it shrinks to the size it grew from. Kind-only fields (an enter's `perBeat`, an emphasis's repeat)
      * stay only within the same kind. When [decl] cannot split the element into the old pieces, the
      * build plays whole, and the stagger and `perBeat` that only pieces use go too (#486).
      */
     fun withEffect(build: Build, kind: Kind, decl: BuildEffectDeclaration, node: NodeSpec): Build {
         val sameEffect = DocumentTimelineAxisEdits.effectOf(build) == decl.id
         val direction = directionOf(build)?.takeIf { it in decl.supportedDirections }
-        val args = if (sameEffect) argsOf(build) else emptyMap()
+        val turnsAround = decl.id == ZOOM && kindOf(build) != kind
+        val args = when {
+            !sameEffect -> emptyMap()
+            turnsAround -> argsOf(build).mapKeys { (name, _) -> ZOOM_MIRROR[name] ?: name }
+            else -> argsOf(build)
+        }
         val channels = if (sameEffect) channelsOf(build) else emptyMap()
         val oldBy = byOf(build)
         val by = oldBy.takeIf { PieceDelivery.unsupportedReason(decl, it, node, kind == Kind.Emphasis) == null } ?: DeliveryBy.Whole
@@ -748,6 +761,11 @@ internal object BuildEffectEdits {
         is Build.Emphasis -> build.channels
         else -> emptyMap()
     }
+
+    private const val ZOOM = "zoom"
+    private const val ZOOM_FROM = "fromScale"
+    private const val ZOOM_TO = "toScale"
+    private val ZOOM_MIRROR = mapOf(ZOOM_FROM to ZOOM_TO, ZOOM_TO to ZOOM_FROM)
 
     private val DIRECTION_ORDER = listOf(
         "left", "up", "right", "down", "upLeft", "upRight", "downLeft", "downRight",

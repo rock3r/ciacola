@@ -104,6 +104,17 @@ class BuildEffectSwitchTest {
     }
 
     @Test
+    fun `a zoom that changes between enter and exit swaps its start and end scale`() {
+        val enterArgs = mapOf("fromScale" to JsonPrimitive(0.5), "originX" to JsonPrimitive(0.0))
+        val exitArgs = mapOf("toScale" to JsonPrimitive(0.5), "originX" to JsonPrimitive(0.0))
+        val enter = Build.Enter(beat = 1, effect = "zoom", args = enterArgs)
+        val exit = BuildEffectEdits.withEffect(enter, BuildEffectEdits.Kind.Exit, decl("zoom"), text)
+        assertEquals(exitArgs, BuildEffectEdits.argsOf(exit), "the exit shrinks to the size that the enter grew from")
+        assertEquals(enterArgs, BuildEffectEdits.argsOf(BuildEffectEdits.withEffect(exit, BuildEffectEdits.Kind.Enter, decl("zoom"), text)))
+        assertEquals(enterArgs, BuildEffectEdits.argsOf(BuildEffectEdits.withEffect(enter, BuildEffectEdits.Kind.Enter, decl("zoom"), text)))
+    }
+
+    @Test
     fun `a piece unit and its stagger stay while the new effect can split the element`() {
         val stagger = Stagger(ms = 60)
         val enter = Build.Enter(beat = 1, effect = "fadeMove", by = DeliveryBy.Word, stagger = stagger)

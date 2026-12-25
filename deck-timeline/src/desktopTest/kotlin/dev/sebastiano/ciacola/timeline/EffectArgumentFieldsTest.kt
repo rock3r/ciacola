@@ -183,7 +183,7 @@ class EffectArgumentFieldsTest {
     @Test
     fun `every numeric argument of an effect is a field, not a slider`() = runComposeUiTest {
         val build = Build.Enter(beat = 1, effect = "zoom", durationMs = 300)
-        val decl = BuildEffectEdits.editableArgs(assertNotNullDecl("zoom"))
+        val decl = BuildEffectEdits.editableArgs(assertNotNullDecl("zoom"), build)
         show(build)
         val numeric = decl.filter { it is ParamSpec.FloatParam || it is ParamSpec.IntParam }
         assertTrue(numeric.size >= 5, "zoom declares several numeric arguments")
@@ -191,6 +191,31 @@ class EffectArgumentFieldsTest {
             onNodeWithTag("ciacola-scrub-input-effect-arg-${spec.name}", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
             onNodeWithTag("ciacola-effect-arg-${spec.name}-slider", useUnmergedTree = true).assertDoesNotExist()
         }
+    }
+
+    private fun ComposeUiTest.assertScaleFields(start: String?, end: String?) {
+        for ((name, value) in listOf("fromScale" to start, "toScale" to end)) {
+            val field = onNodeWithTag("ciacola-scrub-input-effect-arg-$name", useUnmergedTree = true)
+            if (value == null) field.assertDoesNotExist() else field.performScrollTo().assertTextEquals(value)
+        }
+    }
+
+    @Test
+    fun `a zoom enter shows the scale it starts from`() = runComposeUiTest {
+        show(Build.Enter(beat = 1, effect = "zoom", durationMs = 300))
+        assertScaleFields(start = "0.01", end = null)
+    }
+
+    @Test
+    fun `a zoom exit shows the scale it ends at`() = runComposeUiTest {
+        show(Build.Exit(beat = 1, effect = "zoom", durationMs = 300))
+        assertScaleFields(start = null, end = "0.01")
+    }
+
+    @Test
+    fun `a zoom that already sets the scale at rest still shows it`() = runComposeUiTest {
+        show(Build.Enter(beat = 1, effect = "zoom", durationMs = 300, args = mapOf("toScale" to JsonPrimitive(1.5))))
+        assertScaleFields(start = "0.01", end = "1.5")
     }
 
     @Test

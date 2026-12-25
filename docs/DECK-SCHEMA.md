@@ -641,7 +641,7 @@ way, at `…/set/repeat`, and such a `change` counts as a `repeat` for
 | `moveIn` | Layer | All | Yes | 8-way | `650 ms` | `bounce` (`Boolean`, default `false`). Travels just far enough to clear the stage edge, with no fade: an `enter` arrives from off stage, an `exit` (shown as **Move out** in the Studio) leaves it |
 | `wipe` | Layer | All | Yes | 8-way | `600 ms` | — |
 | `iris` | Layer | All | Yes | `in`, `out` | `600 ms` | `centerX` (`0..1`, `0.5`), `centerY` (`0..1`, `0.5`) |
-| `zoom` | Layer | All | Yes | — | `500 ms` | `fromScale` (`0.8`), `toScale` (`1.0`), `scaleDelay` (`0.0`) |
+| `zoom` | Layer | All | Yes | — | `500 ms` | `fromScale` (`enter` `0.01`, `exit` `1`), `toScale` (`enter` `1`, `exit` `0.01`), `scaleDelay` (`0`). Keep the `toScale` of an `enter` and the `fromScale` of an `exit` at `1`: the element is at its own size there, so another value makes it jump |
 | `pop` | Layer | All | Yes | — | `450 ms` | — |
 | `blur` | Layer | All | Yes | — | `500 ms` | `radius` (`Float`, default `24`) |
 | `fromDarkness` | Layer | All | Yes | — | `700 ms` | — |
