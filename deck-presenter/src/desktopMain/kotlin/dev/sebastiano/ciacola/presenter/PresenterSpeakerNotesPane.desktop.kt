@@ -120,7 +120,7 @@ internal fun PresenterSpeakerNotesPane(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            // The title and its small chips share one baseline; the group stays centred on the buttons (#220).
+            // The title and the zoom chip share one baseline; the group stays centred on the buttons (#220).
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = "Speaker Notes",
@@ -129,18 +129,6 @@ internal fun PresenterSpeakerNotesPane(
                     maxLines = 1,
                     modifier = Modifier.alignByBaseline().testTag("ciacola-presenter-notes-title"),
                 )
-                if (resolved.isVirtualHoldBeat) {
-                    Text(
-                        text = "Hold Build Step",
-                        style = JewelTheme.typography.small,
-                        color = globalColors.text.info,
-                        modifier = Modifier
-                            .alignByBaseline()
-                            .clip(RoundedCornerShape(4.dp))
-                            .border(1.dp, globalColors.borders.normal, RoundedCornerShape(4.dp))
-                            .padding(horizontal = 6.dp, vertical = 1.dp),
-                    )
-                }
                 val zoomLine = controller.currentZoomLine()
                 if (zoomLine != null) {
                     Text(

@@ -27,7 +27,6 @@ data class ResolvedSpeakerNotes(
     val sceneTitle: String,
     val beatIndex: Int,
     val baseBeatIndex: Int,
-    val isVirtualHoldBeat: Boolean,
     val slideNotes: String,
     val beatNote: String?,
     /** Whether any Build Step that this slide plays has notes, also when [hasNotes] is `false` here. */
@@ -61,7 +60,6 @@ data class DeckSpeakerNotes(
             sceneTitle = title,
             beatIndex = index.frameIndex,
             baseBeatIndex = baseBeatIndex,
-            isVirtualHoldBeat = false,
             slideNotes = slideNotes,
             beatNote = beatNote,
             slideHasNotes = slideNotes.isNotEmpty() || playedBeats.any { !sceneNotes?.beatNotes?.get(it).isNullOrBlank() },
