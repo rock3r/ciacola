@@ -41,13 +41,12 @@ internal object DocumentTimelineAxisEdits {
     }
 
     /**
-     * Coordinates in effect on [node] just before build [buildIndex]: the `wght` implied by the
-     * weight (the role's default included), then the theme role's axes, then the node's own axes
-     * with every earlier patch applied. A node with its own weight does not inherit the role's `wght`.
+     * The coordinates that the stage draws [node]'s text at, for [node] as [nodeAtBuild] resolves it: the
+     * `wght` implied by the weight (the role's default included), then the theme role's axes, then the
+     * node's own axes. A node with its own weight does not inherit the role's `wght`.
      */
-    fun axesBefore(doc: DeckDocument, themeName: String?, node: NodeSpec, buildIndex: Int): Map<String, Double> {
-        val resolved = if (buildIndex in node.builds.indices) JsonMergePatch.resolveNodeBeforeBuild(node, buildIndex) else node
-        val text = resolved.text ?: return emptyMap()
+    fun drawnAxes(doc: DeckDocument, themeName: String?, node: NodeSpec): Map<String, Double> {
+        val text = node.text ?: return emptyMap()
         val role = roleStyle(doc, themeName, text.style)
         return buildMap {
             (text.weight ?: role?.weight ?: DeckThemes.defaultRoleWeight(text.style))?.let { put(FontAxes.WEIGHT, it.toDouble()) }
@@ -55,13 +54,19 @@ internal object DocumentTimelineAxisEdits {
         }
     }
 
-    /** The axis targets a `change` build sets in `set.text.axes`. */
-    fun changeAxisTargets(build: Build.Change): Map<String, Double> {
-        val axes = (build.set["text"] as? JsonObject)?.get("axes") as? JsonObject ?: return emptyMap()
-        return axes.mapNotNull { (tag, value) -> (value as? JsonPrimitive)?.doubleOrNull?.let { tag to it } }.toMap()
+    /**
+     * Whether [build] itself sets axis [tag], in `set.text.axes`. For `wght`, a `set.text.weight` counts
+     * too: Bold on a Build Step writes one, and the text is drawn at it.
+     */
+    fun setsAxis(build: Build.Change, tag: String): Boolean {
+        val text = build.set["text"] as? JsonObject ?: return false
+        return tag in (text["axes"] as? JsonObject).orEmpty() || (tag == FontAxes.WEIGHT && "weight" in text)
     }
 
-    /** Sets (or with a `null` [value], removes) the `change` build's target for axis [tag]. */
+    /**
+     * Sets (or with a `null` [value], removes) the `change` build's target for axis [tag]. For `wght` the
+     * build's own weight goes away too, so the build keeps one value for how bold the text is.
+     */
     fun setChangeAxisTarget(
         doc: DeckDocument,
         slideId: String,
@@ -75,6 +80,7 @@ internal object DocumentTimelineAxisEdits {
         val axes = LinkedHashMap(text["axes"] as? JsonObject ?: JsonObject(emptyMap()))
         if (value == null) axes.remove(tag) else axes[tag] = JsonPrimitive(value)
         val nextText = LinkedHashMap<String, JsonElement>(text)
+        if (tag == FontAxes.WEIGHT) nextText.remove("weight")
         if (axes.isEmpty()) nextText.remove("axes") else nextText["axes"] = JsonObject(axes)
         val nextSet = LinkedHashMap<String, JsonElement>(build.set)
         if (nextText.isEmpty()) nextSet.remove("text") else nextSet["text"] = JsonObject(nextText)

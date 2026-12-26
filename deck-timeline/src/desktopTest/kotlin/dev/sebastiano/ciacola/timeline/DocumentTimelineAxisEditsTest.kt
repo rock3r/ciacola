@@ -10,11 +10,14 @@ import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TextStyleOverride
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class DocumentTimelineAxisEditsTest {
@@ -46,12 +49,18 @@ class DocumentTimelineAxisEditsTest {
 
     private fun node(d: DeckDocument) = d.slides.single().nodes.single()
 
+    /** The coordinates the Axis targets section shows for change [buildIndex] of [node]. */
+    private fun axesAt(d: DeckDocument, node: NodeSpec, buildIndex: Int): Map<String, Double> =
+        DocumentTimelineAxisEdits.drawnAxes(d, "dark", DocumentTimelineAxisEdits.nodeAtBuild(node, buildIndex))
+
     @Test
     fun `change targets are set, read back and removed without leaving empty objects`() {
         val start = doc(listOf(Build.Change(beat = 1, set = buildJsonObject { put("opacity", 0.5) })))
         val withTarget = DocumentTimelineAxisEdits.setChangeAxisTarget(start, "s1", "t", 0, "wdth", 75.0)
         val change = node(withTarget).builds.single() as Build.Change
-        assertEquals(mapOf("wdth" to 75.0), DocumentTimelineAxisEdits.changeAxisTargets(change))
+        assertEquals(buildJsonObject { put("axes", buildJsonObject { put("wdth", 75.0) }) }, change.set["text"])
+        assertTrue(DocumentTimelineAxisEdits.setsAxis(change, "wdth"))
+        assertFalse(DocumentTimelineAxisEdits.setsAxis(change, "wght"))
         assertEquals(JsonPrimitive(0.5), change.set["opacity"], "Other patch keys survive")
 
         val cleared = DocumentTimelineAxisEdits.setChangeAxisTarget(withTarget, "s1", "t", 0, "wdth", null)
@@ -60,18 +69,18 @@ class DocumentTimelineAxisEditsTest {
     }
 
     @Test
-    fun `coordinates before a change merge weight, role axes, node axes and earlier patches`() {
+    fun `coordinates at a change merge weight, role axes, node axes and the patches up to it`() {
         val first = Build.Change(beat = 1, set = buildJsonObject { put("text", buildJsonObject { put("axes", buildJsonObject { put("wdth", 80.0) }) }) })
         val second = Build.Change(beat = 2, set = buildJsonObject { put("text", buildJsonObject { put("axes", buildJsonObject { put("wght", 300.0) }) }) })
         val d = doc(listOf(first, second))
         assertEquals("Roboto" to false, DocumentTimelineAxisEdits.textFace(d, null, node(d)))
         assertEquals(
-            mapOf("wght" to 700.0, "GRAD" to -10.0, "wdth" to 100.0),
-            DocumentTimelineAxisEdits.axesBefore(d, "dark", node(d), buildIndex = 0),
+            mapOf("wght" to 700.0, "GRAD" to -10.0, "wdth" to 80.0),
+            axesAt(d, node(d), buildIndex = 0),
         )
         assertEquals(
-            mapOf("wght" to 700.0, "GRAD" to -10.0, "wdth" to 80.0),
-            DocumentTimelineAxisEdits.axesBefore(d, "dark", node(d), buildIndex = 1),
+            mapOf("wght" to 300.0, "GRAD" to -10.0, "wdth" to 80.0),
+            axesAt(d, node(d), buildIndex = 1),
         )
     }
 
@@ -82,9 +91,9 @@ class DocumentTimelineAxisEditsTest {
             base.copy(themes = mapOf("dark" to DeckThemeSpec(typography = mapOf("title" to TextStyleOverride(font = "Roboto")))))
         }
         // The default `title` role is bold; untitled text takes the `body` role's regular weight.
-        assertEquals(mapOf("wght" to 700.0, "wdth" to 100.0), DocumentTimelineAxisEdits.axesBefore(d, "dark", node(d), buildIndex = 0))
+        assertEquals(mapOf("wght" to 700.0, "wdth" to 100.0), axesAt(d, node(d), buildIndex = 0))
         val body = node(d).let { it.copy(text = it.text!!.copy(style = null)) }
-        assertEquals(mapOf("wght" to 400.0, "wdth" to 100.0), DocumentTimelineAxisEdits.axesBefore(d, "dark", body, buildIndex = 0))
+        assertEquals(mapOf("wght" to 400.0, "wdth" to 100.0), axesAt(d, body, buildIndex = 0))
     }
 
     @Test
@@ -152,8 +161,47 @@ class DocumentTimelineAxisEditsTest {
             val role = TextStyleOverride(font = "Roboto", axes = mapOf("wght" to 300.0))
             base.copy(themes = mapOf("dark" to DeckThemeSpec(typography = mapOf("title" to role))))
         }
-        assertEquals(mapOf("wght" to 300.0, "wdth" to 100.0), DocumentTimelineAxisEdits.axesBefore(d, "dark", node(d), buildIndex = 0))
+        assertEquals(mapOf("wght" to 300.0, "wdth" to 100.0), axesAt(d, node(d), buildIndex = 0))
         val bold = node(d).let { it.copy(text = it.text!!.copy(weight = 700)) }
-        assertEquals(mapOf("wght" to 700.0, "wdth" to 100.0), DocumentTimelineAxisEdits.axesBefore(d, "dark", bold, buildIndex = 0))
+        assertEquals(mapOf("wght" to 700.0, "wdth" to 100.0), axesAt(d, bold, buildIndex = 0))
+    }
+
+    @Test
+    fun `a weight set by the change is the drawn weight, and reset removes it with the axis`() {
+        // Bold on a step of an element with a weight axis of its own: the null takes that axis away.
+        val text = buildJsonObject {
+            put("weight", 300)
+            put("italic", true)
+            put("axes", buildJsonObject { put("wght", JsonNull) })
+        }
+        val start = doc(listOf(Build.Change(beat = 1, set = buildJsonObject { put("opacity", 0.5); put("text", text) })))
+        val d = start.copy(
+            slides = start.slides.map { slide ->
+                slide.copy(nodes = slide.nodes.map { it.copy(text = it.text!!.copy(axes = mapOf("wght" to 650.0))) })
+            },
+        )
+        assertEquals(300.0, axesAt(d, node(d), buildIndex = 0)["wght"])
+        assertTrue(DocumentTimelineAxisEdits.setsAxis(node(d).builds.single() as Build.Change, "wght"))
+        assertFalse(DocumentTimelineAxisEdits.setsAxis(node(d).builds.single() as Build.Change, "wdth"))
+
+        val reset = DocumentTimelineAxisEdits.setChangeAxisTarget(d, "s1", "t", 0, "wght", null)
+        val set = (node(reset).builds.single() as Build.Change).set
+        assertEquals(buildJsonObject { put("italic", true) }, set["text"], "the other text changes stay")
+        assertEquals(JsonPrimitive(0.5), set["opacity"])
+        assertEquals(650.0, axesAt(reset, node(reset), buildIndex = 0)["wght"], "the element's own weight is back")
+    }
+
+    @Test
+    fun `a weight axis replaces the change's weight, and another axis leaves it`() {
+        val bold = doc(listOf(Build.Change(beat = 1, set = buildJsonObject { put("text", buildJsonObject { put("weight", 300) }) })))
+
+        val weight = DocumentTimelineAxisEdits.setChangeAxisTarget(bold, "s1", "t", 0, "wght", 550.0)
+        assertEquals(
+            buildJsonObject { put("axes", buildJsonObject { put("wght", 550.0) }) },
+            (node(weight).builds.single() as Build.Change).set["text"],
+        )
+
+        val width = DocumentTimelineAxisEdits.setChangeAxisTarget(bold, "s1", "t", 0, "wdth", 80.0)
+        assertEquals(JsonPrimitive(300), ((node(width).builds.single() as Build.Change).set["text"] as JsonObject)["weight"])
     }
 }

@@ -85,24 +85,26 @@ internal fun BuildAxesInspectorSection(
     if (!isChange && !DocumentTimelineAxisEdits.isAxisPreset(effect)) return
     val doc = controller.store.document
     val themeName = controller.activeThemeName
-    val (family, italic) = DocumentTimelineAxisEdits.textFace(doc, themeName, DocumentTimelineAxisEdits.nodeAtBuild(node, ref.buildIndex)) ?: return
+    val nodeAtBuild = DocumentTimelineAxisEdits.nodeAtBuild(node, ref.buildIndex)
+    val (family, italic) = DocumentTimelineAxisEdits.textFace(doc, themeName, nodeAtBuild) ?: return
     val allAxes = remember(family, italic, doc.id, doc.fonts) { controller.fontAxisCatalog.axesFor(family, italic) }
     val axes = FontAxes.editableAxes(allAxes)
     if (axes.isEmpty()) return
     val readOnly = controller.store.isReadOnly
 
     if (build is Build.Change) {
-        val targets = DocumentTimelineAxisEdits.changeAxisTargets(build)
-        val before = DocumentTimelineAxisEdits.axesBefore(doc, themeName, node, ref.buildIndex)
+        val drawn = DocumentTimelineAxisEdits.drawnAxes(doc, themeName, nodeAtBuild)
         InspectorSection(title = "Axis targets", testTag = "ciacola-animate-section-track-axes") {
             for (axis in axes) {
-                val target = targets[axis.tag]
+                val lowest = minOf(axis.minValue, axis.maxValue)
+                val highest = maxOf(axis.minValue, axis.maxValue)
                 AxisSliderRow(
                     axis = axis,
                     label = FontAxes.displayName(axis),
-                    value = target ?: before[axis.tag] ?: axis.defaultValue.toDouble(),
-                    valueRange = minOf(axis.minValue, axis.maxValue)..maxOf(axis.minValue, axis.maxValue),
-                    modified = target != null,
+                    // The stage draws a value outside the font's range at the nearest end of it.
+                    value = (drawn[axis.tag] ?: axis.defaultValue.toDouble()).coerceIn(lowest.toDouble(), highest.toDouble()),
+                    valueRange = lowest..highest,
+                    modified = DocumentTimelineAxisEdits.setsAxis(build, axis.tag),
                     enabled = !readOnly,
                     tag = "track-axis-${axis.tag.trimEnd()}",
                     onBegin = { controller.beginGesture("Animate ${FontAxes.displayName(axis)}") },
