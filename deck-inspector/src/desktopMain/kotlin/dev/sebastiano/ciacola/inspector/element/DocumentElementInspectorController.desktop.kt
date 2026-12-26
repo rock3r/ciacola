@@ -793,6 +793,7 @@ class DocumentElementInspectorController(
 
     /** Whether the node being resized is a direct child of a `row` or `column` flow container. */
     private var resizeIsFlowChild: Boolean = false
+    private var resizeWeightedSide: WeightedSide? = null // This size comes from the weight: a resize never writes it.
     private var resizeSpace = ContainerSpace(null)
     private var groupResize: StageGroupResize? = null
 
@@ -807,6 +808,7 @@ class DocumentElementInspectorController(
         resizeSpace = ContainerSpace.of(activeSlide(), activeBeat, nodeId)
         resizeParentOrigin = DocumentElementArrangeOps.parentContentStageOrigin(this, nodeId)
         resizeIsFlowChild = DocumentElementArrangeOps.isFlowChild(this, nodeId)
+        resizeWeightedSide = weightedSideOf(activeSlide(), nodeId, activeBeat)
         return true
     }
 
@@ -818,8 +820,8 @@ class DocumentElementInspectorController(
         val snapped = FrameSpec(
             x = if (isFlow) start?.x else nextFrame.x?.let(space::snap),
             y = if (isFlow) start?.y else nextFrame.y?.let(space::snap),
-            w = nextFrame.w?.let { space.snap(it).coerceAtLeast(16.0) },
-            h = nextFrame.h?.let { space.snap(it).coerceAtLeast(16.0) },
+            w = nextFrame.w?.takeUnless { resizeWeightedSide == WeightedSide.Width }?.let { space.snap(it).coerceAtLeast(16.0) },
+            h = nextFrame.h?.takeUnless { resizeWeightedSide == WeightedSide.Height }?.let { space.snap(it).coerceAtLeast(16.0) },
         )
         resizePreviewNodeId = nodeId
         resizePreviewFrame = snapped

@@ -193,7 +193,7 @@ A node may also carry `name: String?`, the author's name for the element (`"name
 Common layout/transform properties on `NodeSpec`:
 - `frame`: `{ "x": 128, "y": 240, "w": 1664, "h": 420 }` (any field nullable for flow sizing inside `row`/`column`/`stack`)
 - `align`: alignment inside a parent `stack`/`row`/`column` (`"topStart"`, `"topCenter"`, `"topEnd"`, `"centerStart"`, `"center"`, `"centerEnd"`, `"bottomStart"`, `"bottomCenter"`, `"bottomEnd"`)
-- `weight`: `Double?` (flex weight inside `row` or `column`)
+- `weight`: `Double?` (flex weight inside `row` or `column`). It sets the child's share of the width in a `row`, or of the height in a `column`. A `frame.w` or `frame.h` on that axis does not change the share: the child draws at its own size, centred in it.
 - `offset`: `{ "x": 0, "y": 0 }`
 - `opacity`: `Double` (default `1.0`)
 - `rotation`: `Double` (degrees, default `0.0`)
