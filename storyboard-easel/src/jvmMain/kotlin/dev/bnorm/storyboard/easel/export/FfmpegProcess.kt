@@ -3,7 +3,7 @@ package dev.bnorm.storyboard.easel.export
 import java.io.File
 
 /** Where Homebrew links its programs: on Apple silicon, then on Intel. */
-private val HOMEBREW_BIN_DIRS = listOf("/opt/homebrew/bin", "/usr/local/bin")
+internal val HOMEBREW_BIN_DIRS = listOf("/opt/homebrew/bin", "/usr/local/bin")
 
 /**
  * The `ffmpeg` command to run: the one on [searchPath], else the one Homebrew installed. An app
@@ -13,11 +13,14 @@ private val HOMEBREW_BIN_DIRS = listOf("/opt/homebrew/bin", "/usr/local/bin")
 internal fun findFfmpeg(
     searchPath: String? = System.getenv("PATH"),
     fallbackDirs: List<String> = HOMEBREW_BIN_DIRS,
-): String {
+): String = installedFfmpeg(searchPath, fallbackDirs) ?: "ffmpeg"
+
+/** The command of [findFfmpeg], or `null` when there is no ffmpeg in any of the folders. */
+internal fun installedFfmpeg(searchPath: String?, fallbackDirs: List<String>): String? {
     fun ffmpegIn(dir: String): File? = File(dir, "ffmpeg").takeIf { it.isFile && it.canExecute() }
     val onPath = searchPath.orEmpty().split(File.pathSeparatorChar).any { it.isNotEmpty() && ffmpegIn(it) != null }
     if (onPath) return "ffmpeg"
-    return fallbackDirs.firstNotNullOfOrNull(::ffmpegIn)?.path ?: "ffmpeg"
+    return fallbackDirs.firstNotNullOfOrNull(::ffmpegIn)?.path
 }
 
 /**

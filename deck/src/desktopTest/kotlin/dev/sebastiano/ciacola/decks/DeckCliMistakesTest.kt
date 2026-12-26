@@ -1,5 +1,7 @@
 package dev.sebastiano.ciacola.decks
 
+import dev.sebastiano.ciacola.DeckEntry
+import dev.sebastiano.ciacola.studio.persistActiveDeck
 import java.io.ByteArrayOutputStream
 import java.io.PrintStream
 import java.nio.charset.StandardCharsets
@@ -13,6 +15,10 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 /** What scripts/ciacola-cli does with a mistyped command: it says so, and touches no deck. */
 @OptIn(ExperimentalPathApi::class)
@@ -200,6 +206,58 @@ class DeckCliMistakesTest {
         assertEquals(0, help.code)
         assertTrue("Usage: scripts/ciacola-cli" in help.out, help.out)
         assertEquals("", help.err)
+    }
+
+    private fun reviewWait(deck: String): Result =
+        cli("review-wait", "--deck=$deck", "--storyboard-dir=${root.resolve("storyboard")}", "--timeout=50ms")
+
+    @Test
+    fun `review-wait for a deck that does not exist says so at once and leaves no folder`() {
+        val missingFile = root.resolve("nope.deck.json")
+        val cases = mapOf("nope" to "Error: Unknown deck 'nope'", "$missingFile" to "Error: Deck file not found: $missingFile")
+        for ((deck, expected) in cases) {
+            val result = reviewWait(deck)
+            assertEquals(1, result.code, "$deck: ${result.err}")
+            assertTrue(result.err.startsWith(expected), result.err)
+            assertTrue(Files.notExists(root.resolve("storyboard")), "$deck left a folder")
+        }
+    }
+
+    @Test
+    fun `review-wait keeps waiting for a deck that has no comments yet`() {
+        val elsewhere = Files.createDirectories(root.resolve("elsewhere"))
+        val byPath = Files.writeString(elsewhere.resolve("keynote.deck.json"), """{"format":1,"id":"conf-2026","title":"Keynote"}""")
+        // Studio's setup prompt names the open deck by its id, also when its file is not in the decks folder.
+        persistActiveDeck(root.resolve("storyboard"), DeckEntry("open-talk", "Talk", externalFilePath = "$elsewhere/talk.deck.json"))
+        for (deck in listOf("foundation", "$byPath", "open-talk")) {
+            val result = reviewWait(deck)
+            assertEquals(DeckReviewCli.EXIT_TIMEOUT, result.code, "$deck: ${result.err}")
+        }
+    }
+
+    @Test
+    fun `review-wait still serves a queue whose deck file is gone`() {
+        val queue = Files.createDirectories(root.resolve("storyboard/decks/moved-talk"))
+        Files.writeString(queue.resolve(DeckReviewCli.COMMENTS_FILE_NAME), "[]")
+        assertEquals(DeckReviewCli.EXIT_TIMEOUT, reviewWait("moved-talk").code)
+    }
+
+    @Test
+    fun `review-export with --json reports a damaged queue as JSON`() {
+        val storyboard = Files.createDirectories(root.resolve("storyboard"))
+        val queue = Files.writeString(storyboard.resolve(DeckReviewCli.COMMENTS_FILE_NAME), "{ not json")
+        val command = arrayOf("review-export", "--deck=foundation", "--storyboard-dir=$storyboard")
+
+        val json = cli(*command, "--json")
+        assertEquals(DeckReviewCli.EXIT_UNREADABLE, json.code)
+        assertEquals("", json.err)
+        val report = Json.parseToJsonElement(json.out).jsonObject
+        assertEquals(false, report.getValue("ok").jsonPrimitive.boolean)
+        assertTrue("$queue" in report.getValue("error").jsonPrimitive.content, json.out)
+
+        val text = cli(*command)
+        assertEquals("", text.out)
+        assertTrue("$queue" in text.err, text.err)
     }
 
     private fun renderFirstSlide(out: Path, beats: String, size: String = "320x180"): Result =
