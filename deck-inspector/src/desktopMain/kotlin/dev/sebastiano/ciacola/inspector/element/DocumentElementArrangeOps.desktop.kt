@@ -868,6 +868,10 @@ object DocumentElementArrangeOps {
         osName: String = System.getProperty("os.name").orEmpty(),
     ): Boolean = DocumentElementAuthoringOps.isPrimaryCommandDown(isCtrlPressed, isMetaPressed, osName)
 
+    /** Runs [save] and returns [targetIds] as they are after it, see [DocumentElementAuthoringOps.idsAfterSave]. */
+    fun idsAfterSave(controller: DocumentElementInspectorController, targetIds: List<String>, save: () -> Unit): List<String> =
+        DocumentElementAuthoringOps.idsAfterSave(controller, targetIds, save)
+
     fun canPasteNodes(controller: DocumentElementInspectorController? = null): Boolean =
         DocumentElementAuthoringOps.canPasteNodes(controller)
 

@@ -20,7 +20,7 @@ import kotlinx.coroutines.launch
 fun ReviewStageCoordinator.openComposerForElements(scope: CoroutineScope, nodeIds: List<String>): Boolean {
     val ids = nodeIds.filter(String::isNotBlank).distinct()
     if (ids.size <= 1) return openComposerForElement(scope, ids.firstOrNull())
-    if (pendingSelection != null || isAudiencePresentingProvider() || isExternalTextInputActiveProvider()) return false
+    if (pendingSelection != null || isAudiencePresentingProvider()) return false
     selectedPinCommentId = null
     composerEntryPoint = ReviewComposerEntryPoint.AskAgent
 

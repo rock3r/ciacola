@@ -170,6 +170,13 @@ class ReviewAnimationCommentTest {
     }
 
     @Test
+    fun itOpensWhileATextFieldHasTheKeyboard() {
+        val coordinator = coordinator().apply { isExternalTextInputActiveProvider = { true } }
+        runBlocking { assertTrue(coordinator.openComposerForAnimation(this, request, stageShowsStart = true)) }
+        assertEquals(buildRef, assertNotNull(coordinator.pendingSelection).animation)
+    }
+
+    @Test
     fun anOpenComposerKeepsItsDraft() {
         val coordinator = coordinator()
         runBlocking { coordinator.openComposerForElement(this, "s03:heading") }

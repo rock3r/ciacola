@@ -31,7 +31,7 @@ fun ReviewStageCoordinator.openComposerForAnimation(
     request: ReviewAnimationRequest,
     stageShowsStart: Boolean,
 ): Boolean {
-    if (isAudiencePresentingProvider() || pendingSelection != null || isExternalTextInputActiveProvider()) return false
+    if (isAudiencePresentingProvider() || pendingSelection != null) return false
     selectedPinCommentId = null
     composerEntryPoint = ReviewComposerEntryPoint.TimelineAskAgent
     val animation = request.animation

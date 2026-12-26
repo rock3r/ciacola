@@ -23,8 +23,6 @@ import dev.sebastiano.ciacola.document.InsertElementKind
 import dev.sebastiano.ciacola.document.render.DocumentKeyboardCaptureController
 import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
-import dev.sebastiano.ciacola.inspector.element.saveInlineTextEdit
-import dev.sebastiano.ciacola.inspector.element.saveOpenTextEdits
 import dev.sebastiano.ciacola.inspector.insights.StudioInsightsController
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
 import dev.sebastiano.ciacola.inspector.sync.DocumentSyncController
@@ -199,7 +197,7 @@ class StudioWorkspaceController(
     /** Why the open deck has no slide to show (a broken file or no slides), or `null` when it has one. */
     val noUsableDeck: StudioNoUsableDeck? get() = studioNoUsableDeck(store)
 
-    /** Typed text held outside the document; [prepareToLeaveDeck] and starting Present flush it. */
+    /** Typed text held outside the document; [prepareToLeaveDeck] and [saveTypingAndEndGestures] flush it. */
     val pendingTextEdits: PendingTextEdits = PendingTextEdits()
     /** Closes and restores the windows and overlays that belong to each mode ([StudioSurface]). */
     val modeSurfaces: StudioModeSurfaces = StudioModeSurfaces(noUsableDeck = { noUsableDeck })
@@ -720,9 +718,8 @@ class StudioWorkspaceController(
             }
 
             StudioMode.Review -> {
-                val capturedNodeId = elementController.selectedNodeId
-                cancelAnyActiveGesture()
-                elementController.saveInlineTextEdit()
+                saveTypingAndEndGestures()
+                val capturedNodeId = elementController.selectedNodeId // After the save: a typed Id renames it.
                 elementController.selectNode(null)
                 onCaptureReviewTargetNodeId?.invoke(capturedNodeId)
                 // Reviewing is stage-first: fold the editing chrome so pins and comments get the room.
@@ -737,9 +734,7 @@ class StudioWorkspaceController(
                 lintController.pauseForPresenting()
                 insightsController?.pauseForPresenting()
                 onCaptureReviewTargetNodeId?.invoke(null)
-                elementController.saveOpenTextEdits() // Before anything cancels: typed text is kept.
-                cancelAnyActiveGesture() // An open drag would refuse the saves below.
-                pendingTextEdits.flushAll() // Notes drafts and field values too, before the panels close.
+                saveTypingAndEndGestures() // Before the panels close.
                 elementController.selectNode(null)
                 setReviewInspectMode(false)
                 onEnterCleanShowMode?.invoke()
@@ -948,11 +943,8 @@ class StudioWorkspaceController(
     fun askAgentAbout(nodeIds: List<String> = elementController.editTargetIds()): Boolean {
         if (isStageShownToAudience) return false
         val open = onAskAgentAbout ?: return false
-        // The composer takes the keyboard; a half-finished drag or inline text edit must not stay
-        // live underneath it.
-        cancelAnyActiveGesture()
-        elementController.saveInlineTextEdit()
-        return open(nodeIds)
+        // The composer takes the keyboard: no typed text and no half-finished drag stays open under it.
+        return open(saveTypingAndEndGestures(nodeIds))
     }
 
     /**
@@ -963,9 +955,11 @@ class StudioWorkspaceController(
     fun askAgentAboutAnimation(request: ReviewAnimationRequest): Boolean {
         if (isStageShownToAudience) return false
         val open = onAskAgentAboutAnimation ?: return false
-        cancelAnyActiveGesture()
-        elementController.saveInlineTextEdit()
-        return open(request)
+        val animation = request.animation
+        // Another slide can have an element with the same id, and a typed Id does not rename that one.
+        val onActiveSlide = animation.slideId == elementController.activeSlideId
+        val savedId = saveTypingAndEndGestures(listOfNotNull(animation.nodeId)).firstOrNull()
+        return open(if (onActiveSlide) request.copy(animation = animation.copy(nodeId = savedId)) else request)
     }
 
     /** Whether [openAddTransition] can run: Edit mode, a writable deck, and a next slide. */

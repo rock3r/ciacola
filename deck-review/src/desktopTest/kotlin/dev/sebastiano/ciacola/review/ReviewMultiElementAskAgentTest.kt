@@ -96,6 +96,13 @@ class ReviewMultiElementAskAgentTest {
     }
 
     @Test
+    fun itOpensWhileATextFieldHasTheKeyboard() {
+        val coordinator = coordinator().apply { isExternalTextInputActiveProvider = { true } }
+        runBlocking { assertTrue(coordinator.openComposerForElements(this, listOf("s1:title", "s1:subtitle"))) }
+        assertEquals(listOf("s1:title", "s1:subtitle"), assertNotNull(coordinator.pendingSelection).allTargets.map { it.nodeId })
+    }
+
+    @Test
     fun theComposerCaptionNamesTheElements() {
         val coordinator = coordinator()
         runBlocking { coordinator.openComposerForElements(this, listOf("s1:title", "s1:subtitle", "s1:footer")) }

@@ -12,7 +12,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 /**
  * Typed text that Studio holds outside the document for a while: a field that saves when it loses
  * focus or is disposed, or a draft saved after typing pauses. Quitting, closing the window, switching
- * or opening a deck, and starting Present do none of those first. So every such field registers its
+ * or opening a deck, Review, Present and "Ask Agent…" do none of those first. So every such field registers its
  * flush here with [RegisterPendingTextEdit], and those flows call [flushAll] before they save or move on.
  *
  * Moving to another slide or element needs no call: the fields are keyed by what they edit, so the

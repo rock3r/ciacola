@@ -315,7 +315,7 @@ private fun DocumentElementInspectorController.commitInlineSteps(history: List<I
 /**
  * Saves every open live text edit into the document, whichever editor owns it: the stage session
  * (as Save does) and then the inspector Text field's edit. Leaving the deck (quit, closing the
- * window, switching or opening a deck) and starting Present call this first, before anything
+ * window, switching or opening a deck), Review, Present and "Ask Agent…" call this first, before anything
  * cancels gestures or flushes, so typed text is never cancelled on the way out.
  */
 fun DocumentElementInspectorController.saveOpenTextEdits() {

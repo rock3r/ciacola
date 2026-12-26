@@ -22,6 +22,7 @@ import dev.sebastiano.ciacola.inspector.element.StageHostCallbacks
 import dev.sebastiano.ciacola.inspector.element.isDragOpen
 import dev.sebastiano.ciacola.inspector.element.pruneMissingSelection
 import dev.sebastiano.ciacola.inspector.element.saveInlineTextEdit
+import dev.sebastiano.ciacola.inspector.element.saveOpenTextEdits
 import dev.sebastiano.ciacola.timeline.requestAddTransition
 import dev.sebastiano.ciacola.timeline.transitionAfter
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
@@ -283,6 +284,19 @@ internal fun StudioWorkspaceController.cancelAnyActiveGestureImpl(): Boolean {
         cancelled = true
     }
     return cancelled
+}
+
+/**
+ * Saves what the author is typing and ends an open drag, before Review, Present or "Ask Agent…" takes
+ * over. Returns [nodeIds] as they are afterwards: a typed Id renames its element. The order matters:
+ * 1. the open text edits (the stage editor and the inspector's Text field), or the cancel drops them;
+ * 2. an open drag, which would refuse the saves below;
+ * 3. every other field with typed text, and the speaker notes.
+ */
+internal fun StudioWorkspaceController.saveTypingAndEndGestures(nodeIds: List<String> = emptyList()): List<String> {
+    elementController.saveOpenTextEdits()
+    cancelAnyActiveGesture()
+    return DocumentElementArrangeOps.idsAfterSave(elementController, nodeIds) { pendingTextEdits.flushAll() }
 }
 
 internal fun StudioWorkspaceController.undoImpl(): Boolean {

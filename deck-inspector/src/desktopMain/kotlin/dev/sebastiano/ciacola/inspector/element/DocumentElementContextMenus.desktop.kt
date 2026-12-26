@@ -244,14 +244,21 @@ internal object DocumentElementAuthoringOps {
      * A command calls this once it knows that it can run, before it reads the document. The typed value
      * then goes into a copy, and is an undo step of its own before the command's.
      *
-     * Returns [targetIds] as they are after the save: a typed Id renames its element. A save changes
-     * values only, so every element keeps its place in the tree.
+     * Returns [targetIds] as they are after the save, see [idsAfterSave].
      */
     private fun saveTypedValues(
         controller: DocumentElementInspectorController,
         targetIds: List<String> = emptyList(),
     ): List<String> {
         val save = hostCallbacksFor(controller)?.onSaveTypedValues ?: return targetIds
+        return idsAfterSave(controller, targetIds, save)
+    }
+
+    /**
+     * Runs [save], which saves the typed values, and returns [targetIds] as they are after it: a typed Id
+     * renames its element. A save changes values only, so every element keeps its place in the tree.
+     */
+    fun idsAfterSave(controller: DocumentElementInspectorController, targetIds: List<String>, save: () -> Unit): List<String> {
         val before = idsInTreeOrder(controller.activeSlide()?.nodes.orEmpty())
         save()
         val idAfter = before.zip(idsInTreeOrder(controller.activeSlide()?.nodes.orEmpty())).toMap()
