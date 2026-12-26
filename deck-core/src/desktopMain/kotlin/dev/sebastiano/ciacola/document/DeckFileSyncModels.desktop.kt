@@ -420,6 +420,7 @@ internal object SyncFilesHelper {
 
         val metaCache = HashMap<String, SyncMeta?>()
         for (entry in entries) {
+            if (store.sync.stillNeeds(entry.path)) continue
             val meta = metaCache.getOrPut(entry.txid) { readMetaOrNull(quarantineDir, entry.txid) }
             // Missing or unreadable meta -> NEVER delete and NEVER reclassify.
             if (meta == null) continue

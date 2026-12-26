@@ -1,8 +1,9 @@
-@file:OptIn(ExperimentalJewelApi::class)
+@file:OptIn(ExperimentalFoundationApi::class, ExperimentalJewelApi::class)
 
 package dev.sebastiano.ciacola.inspector.sync
 
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
@@ -65,8 +66,12 @@ import org.jetbrains.jewel.ui.component.DefaultButton
 import org.jetbrains.jewel.ui.component.Icon
 import org.jetbrains.jewel.ui.component.OutlinedButton
 import org.jetbrains.jewel.ui.component.Text
+import org.jetbrains.jewel.ui.component.Tooltip
 import org.jetbrains.jewel.ui.component.VerticallyScrollableContainer
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
+
+/** Why Dismiss is off for a copy that the banner above the stage still needs. */
+internal const val NEEDED_BY_BANNER_REASON = "The banner above the stage offers this version. Choose a version there first."
 
 private val RecoveryTimeFormatter: DateTimeFormatter =
     DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(ZoneId.systemDefault())
@@ -212,6 +217,7 @@ fun DocumentRecoveryPickerPanel(
                             entry = entry,
                             palette = palette,
                             openButtonModifier = openMod,
+                            neededByBanner = controller.isNeededByBanner(entry),
                             onOpen = {
                                 controller.openRecoveryEntry(entry)
                                 controller.closeRecoveryPicker()
@@ -230,6 +236,7 @@ private fun RecoveryEntryRow(
     entry: RecoveryCopyEntry,
     palette: SyncBannerPalette,
     openButtonModifier: Modifier = Modifier,
+    neededByBanner: Boolean = false,
     onOpen: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -304,8 +311,10 @@ private fun RecoveryEntryRow(
             )
         }
         if (entry.canDismiss) {
-            OutlinedButton(onClick = onDismiss) {
-                Text("Dismiss", style = buttonTextStyle)
+            Tooltip(tooltip = { Text(NEEDED_BY_BANNER_REASON) }, enabled = neededByBanner) {
+                OutlinedButton(onClick = onDismiss, enabled = !neededByBanner) {
+                    Text("Dismiss", style = buttonTextStyle)
+                }
             }
         }
         OutlinedButton(
