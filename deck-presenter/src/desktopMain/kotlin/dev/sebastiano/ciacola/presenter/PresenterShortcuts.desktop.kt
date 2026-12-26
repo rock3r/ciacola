@@ -52,13 +52,18 @@ fun Modifier.presenterStageShortcutBindings(
 private data class PresenterStageKeys(val controller: PresenterController, val keymap: StudioKeymap)
 
 // Show mode already excludes a focused text field, a captured keyboard specimen and the jump dialog.
+// Curtain and pause keys act once per press: a held key must not blink the curtain.
 private val StageBindings: List<ObservedShortcut<PresenterStageKeys>> = listOf(
-    ObservedShortcut(StudioActions.Blackout, enabled = { it.controller.isShowModeActive() }) {
-        it.controller.toggleCurtain(StageCurtain.Blackout)
-    },
-    ObservedShortcut(StudioActions.Whiteout, enabled = { it.controller.isShowModeActive() }) {
-        it.controller.toggleCurtain(StageCurtain.Whiteout)
-    },
+    ObservedShortcut(
+        StudioActions.Blackout,
+        repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
+        enabled = { it.controller.isShowModeActive() },
+    ) { it.controller.toggleCurtain(StageCurtain.Blackout) },
+    ObservedShortcut(
+        StudioActions.Whiteout,
+        repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
+        enabled = { it.controller.isShowModeActive() },
+    ) { it.controller.toggleCurtain(StageCurtain.Whiteout) },
     ObservedShortcut(
         StudioActions.RestartClip,
         repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
@@ -150,12 +155,16 @@ private val DashboardBindings: List<ObservedShortcut<PresenterDashboardKeys>> = 
     ObservedShortcut(StudioActions.Continue, enabled = { it.free && it.dashboardFocused }) {
         it.step(AdvanceDirection.Forward)
     },
-    ObservedShortcut(StudioActions.Blackout, enabled = { it.showMode }) {
-        it.controller.toggleCurtain(StageCurtain.Blackout)
-    },
-    ObservedShortcut(StudioActions.Whiteout, enabled = { it.showMode }) {
-        it.controller.toggleCurtain(StageCurtain.Whiteout)
-    },
+    ObservedShortcut(
+        StudioActions.Blackout,
+        repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
+        enabled = { it.showMode },
+    ) { it.controller.toggleCurtain(StageCurtain.Blackout) },
+    ObservedShortcut(
+        StudioActions.Whiteout,
+        repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
+        enabled = { it.showMode },
+    ) { it.controller.toggleCurtain(StageCurtain.Whiteout) },
     ObservedShortcut(
         StudioActions.ToggleClipPause,
         repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
@@ -166,7 +175,11 @@ private val DashboardBindings: List<ObservedShortcut<PresenterDashboardKeys>> = 
         repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
         enabled = { it.showMode },
     ) { DeckClipControls.requestRestart() },
-    ObservedShortcut(StudioActions.PresenterTimerToggle, enabled = { it.free }) { it.controller.timer.togglePlayPause() },
+    ObservedShortcut(
+        StudioActions.PresenterTimerToggle,
+        repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
+        enabled = { it.free },
+    ) { it.controller.timer.togglePlayPause() },
     ObservedShortcut(StudioActions.PresenterTimerReset, enabled = { it.free }) { it.controller.timer.reset() },
     ObservedShortcut(
         StudioActions.EditNotes,

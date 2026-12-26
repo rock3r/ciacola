@@ -47,8 +47,10 @@ import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
 import org.jetbrains.jewel.foundation.shortcut.shortcut
 import dev.sebastiano.ciacola.ui.shortcut.LocalStudioCommandAvailability
+import dev.sebastiano.ciacola.ui.shortcut.LocalStudioKeyPresses
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import java.awt.Frame
 
@@ -363,6 +365,7 @@ private fun ReviewOuterWindowOverlay(
         }
     }
 
+    val keyPresses = LocalStudioKeyPresses.current
     var outerBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
 
     // A deck reload can drop the open composer for a moment before it comes back: it still shows then.
@@ -373,7 +376,13 @@ private fun ReviewOuterWindowOverlay(
             .fillMaxSize()
             // F3 switches between Review and Edit while a text field keeps the Studio command bindings off; otherwise
             // the window's own SwitchReviewEdit binding is the nearer one and runs instead.
-            .shortcut(StudioActions.SwitchReviewEdit, enabled = coordinator.isExternalTextInputActiveProvider()) {
+            // Once per press, also in the Review panel's window: it opens or closes with the mode, and binds F3 too.
+            .shortcut(
+                StudioActions.SwitchReviewEdit,
+                enabled = coordinator.isExternalTextInputActiveProvider(),
+                repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
+            ) {
+                keyPresses?.spendCurrentPress()
                 coordinator.toggleInspectModeFromKeyboard()
             }
             // Esc closes the comment composer (keeping its draft) or the selected pin's popup.

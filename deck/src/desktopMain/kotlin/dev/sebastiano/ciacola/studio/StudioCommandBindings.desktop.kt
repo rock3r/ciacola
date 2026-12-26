@@ -75,9 +75,28 @@ private fun command(
     workspace.runCommand(action, StudioCommandGate.Origin.Keyboard) { block(workspace) }
 }
 
+/**
+ * A command that turns something on or off. It runs once per press: a held key must not flip it on
+ * every repeat, and leave it in a random state.
+ */
+private fun toggle(action: JewelAction, block: (StudioWorkspaceController) -> Unit) =
+    command(action, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease, block = block)
+
+/**
+ * A [toggle] that opens a window which has a binding for the same key, or goes back to one. The new
+ * window has a shortcut host of its own, which would take the next repeat for a new press.
+ */
+private fun windowToggle(action: JewelAction, block: (StudioWorkspaceController) -> Unit) = toggle(action) {
+    it.keyPresses.spendCurrentPress()
+    block(it)
+}
+
 /** Slide operations: Edit mode only. */
-private fun slideCommand(action: JewelAction, block: (StudioWorkspaceController) -> Unit) =
-    command(action, enabled = { it.keysFree && it.editing }, block = block)
+private fun slideCommand(
+    action: JewelAction,
+    repeatPolicy: ShortcutRepeatPolicy = ShortcutRepeatPolicy.RepeatWhileHeld,
+    block: (StudioWorkspaceController) -> Unit,
+) = command(action, enabled = { it.keysFree && it.editing }, repeatPolicy = repeatPolicy, block = block)
 
 private val CommandBindings: List<ObservedShortcut<StudioWorkspaceController>> = listOf(
     command(StudioActions.EditMode) { it.switchMode(StudioMode.Edit) },
@@ -92,35 +111,31 @@ private val CommandBindings: List<ObservedShortcut<StudioWorkspaceController>> =
     command(StudioActions.ClickerStart, enabled = { true }, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) {
         it.switchMode(if (it.mode == StudioMode.Present) StudioMode.Edit else StudioMode.Present)
     },
-    // Once per press, also in the window that it opens or goes back to.
-    command(StudioActions.PresenterView, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) {
-        it.keyPresses.spendCurrentPress()
-        it.onTogglePresenter?.invoke()
-    },
-    command(StudioActions.SwitchReviewEdit) { it.onToggleReviewInspect?.invoke() },
-    command(StudioActions.ReviewPanel) { it.reviewPanelToggle?.invoke() },
-    command(StudioActions.Timeline) { it.toggleStudioTimeline() },
-    command(StudioActions.DetachedTimeline) { it.toggleDetachedTimeline() },
+    windowToggle(StudioActions.PresenterView) { it.onTogglePresenter?.invoke() },
+    // Review opens the Review panel's window, and Edit closes it.
+    windowToggle(StudioActions.SwitchReviewEdit) { it.onToggleReviewInspect?.invoke() },
+    toggle(StudioActions.ReviewPanel) { it.reviewPanelToggle?.invoke() },
+    // Both keys also work in the detached timeline's window, which they open or close.
+    windowToggle(StudioActions.Timeline) { it.toggleStudioTimeline() },
+    windowToggle(StudioActions.DetachedTimeline) { it.toggleDetachedTimeline() },
     // A panel opened from the keyboard takes focus, and closing the focused one returns it to the stage.
-    command(StudioActions.DeckTheme) { it.togglePanelByKeyboard(StudioPanel.DeckTheme, it::toggleDesignSystemEditor) },
-    command(StudioActions.Issues) { it.togglePanelByKeyboard(StudioPanel.Issues, it::toggleDeckLinter) },
-    command(StudioActions.Inspector) { it.togglePanelByKeyboard(StudioPanel.Inspector, it::toggleInspector) },
-    command(StudioActions.Overview) { it.toggleOverview() },
+    // The Deck Theme dialog closes with its own key, and so does the Issues window of Present.
+    windowToggle(StudioActions.DeckTheme) { it.togglePanelByKeyboard(StudioPanel.DeckTheme, it::toggleDesignSystemEditor) },
+    windowToggle(StudioActions.Issues) { it.togglePanelByKeyboard(StudioPanel.Issues, it::toggleDeckLinter) },
+    toggle(StudioActions.Inspector) { it.togglePanelByKeyboard(StudioPanel.Inspector, it::toggleInspector) },
+    toggle(StudioActions.Overview) { it.toggleOverview() },
     command(StudioActions.KeyboardShortcuts) { it.shortcutsDialogOpen = true },
     slideCommand(StudioActions.AddBuildStep) { it.addBuildStep() },
     slideCommand(StudioActions.AddTransition) { it.openAddTransition() },
     slideCommand(StudioActions.InsertSlide) { it.insertSlideAfter() },
     slideCommand(StudioActions.DuplicateSlide) { it.duplicateSlide() },
     slideCommand(StudioActions.RenameSlide) { it.renameSlide() },
-    slideCommand(StudioActions.SkipSlide) { it.setSlideSkipped(true) },
+    // Skipping shows the next slide, so a held key must not skip one slide after another.
+    slideCommand(StudioActions.SkipSlide, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) { it.setSlideSkipped(true) },
     slideCommand(StudioActions.MoveSlideUp) { it.moveSlide(-1) },
     slideCommand(StudioActions.MoveSlideDown) { it.moveSlide(1) },
     // Deleting a slide is undoable, but a held key must not delete one slide after another.
-    command(
-        StudioActions.DeleteSlide,
-        enabled = { it.keysFree && it.editing },
-        repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
-    ) { it.deleteSlide() },
+    slideCommand(StudioActions.DeleteSlide, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) { it.deleteSlide() },
     command(StudioActions.AskAgent, enabled = { it.keysFree && !it.isStageShownToAudience }) { it.askAgentAbout() },
     command(StudioActions.Undo) { it.undo() },
     command(StudioActions.Redo) { it.redo() },

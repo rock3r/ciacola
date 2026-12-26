@@ -31,6 +31,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.ui.shortcut.HeldKeyLatch
+import dev.sebastiano.ciacola.ui.shortcut.releasesHeldKey
 import org.jetbrains.jewel.foundation.shortcut.claimKeyEvent
 
 /**
@@ -43,6 +45,9 @@ class RovingFocusState {
     var current by mutableIntStateOf(0)
     var hasFocus by mutableStateOf(false)
         internal set
+
+    /** Tells a new press of the group's keys from the repeats of a held one. */
+    internal val heldKey = HeldKeyLatch()
 
     /** The item keys that [current] refers to. They change only after a frame is applied, never while composing. */
     private var lastKeys: List<Any>? = null
@@ -76,10 +81,11 @@ fun rememberRovingFocusState(): RovingFocusState = remember { RovingFocusState()
  * Makes this node the single Tab stop of a composite widget of [count] items laid out in rows of
  * [columns]. On focus the highlight starts at [startIndex]; the arrow keys move it (skipping items
  * [isItemEnabled] rejects), `Home` and `End` jump to the ends, and `Enter` or `Space` calls
- * [onActivate] with the highlighted item. [onOtherKey] sees those key-downs first, such as `Left` and
- * `Right` in a one-column tree, and returns `true` for the ones it handled. Keys that [leavesKey]
- * accepts are not claimed at all: they reach the outer keymap bindings, as they would from any other
- * focused control (for example, a track list leaves `Space` to play and pause).
+ * [onActivate] with the highlighted item, once per press as a button does. [onOtherKey] sees those
+ * key-downs first, such as `Left` and `Right` in a one-column tree, and returns `true` for the ones
+ * it handled. Keys that [leavesKey] accepts are not claimed at all: they reach the outer keymap
+ * bindings, as they would from any other focused control (for example, a track list leaves `Space`
+ * to play and pause).
  *
  * The group claims these keys only while it has focus itself. When a control inside the group has
  * focus (a confirmation button, a rename field, a reset dot), the keys go to that control.
@@ -136,11 +142,14 @@ private fun Modifier.rovingFocusGroupNode(
         }
         state.hasFocus = focus.isFocused
     }
+    .releasesHeldKey(state.heldKey)
     // The group owns its keys while focused, ahead of keymap commands: the arrows (even the ones that
     // do not move, so they never reach outer handlers such as stage nudging), Home, End, Enter and Space.
     // Only while the group node itself is focused: the claim stays registered while a child of the group
     // has focus (a confirmation button, a rename field), and those keys belong to that child.
     .claimKeyEvent(matcher = { event -> state.hasFocus && count > 0 && event.isRovingFocusKey() && !leavesKey(event) }) { event ->
+        // Many items are toggles. A held Enter or Space must not flip one on every repeat; the arrows repeat.
+        val isRepeat = state.heldKey.isRepeat(event)
         if (onOtherKey(event)) return@claimKeyEvent
         // The items can shrink while the group holds focus; never act on an index past the end.
         if (state.current !in 0 until count) state.current = state.current.coerceIn(0, count - 1)
@@ -156,7 +165,7 @@ private fun Modifier.rovingFocusGroupNode(
             event.key == Key.MoveHome -> moveTo(state, 0, 1, count, isItemEnabled)
             event.key == Key.MoveEnd -> moveTo(state, count - 1, -1, count, isItemEnabled)
             event.key.isEnterKey() || event.key == Key.Spacebar ->
-                if (isItemEnabled(state.current)) onActivate(state.current, event)
+                if (!isRepeat && isItemEnabled(state.current)) onActivate(state.current, event)
         }
     }
     .focusable(enabled = enabled && count > 0)

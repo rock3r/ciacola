@@ -32,10 +32,12 @@ import dev.sebastiano.ciacola.theme.DeckThemePreset
 import dev.sebastiano.ciacola.ui.ApplyChangedArguments
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import dev.sebastiano.ciacola.ui.shortcut.LocalStudioCommandAvailability
+import dev.sebastiano.ciacola.ui.shortcut.LocalStudioKeyPresses
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import java.awt.Window as AwtWindow
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
+import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
 import org.jetbrains.jewel.foundation.shortcut.shortcut
 
 /**
@@ -189,6 +191,7 @@ class PresenterWindow(
     @Composable
     override fun Content() {
         val isDark = currentPresetProvider() == DeckThemePreset.StageDark
+        val keyPresses = LocalStudioKeyPresses.current
         windowContentDecorator.decorate {
             // The slide previews here are copies of the live stage. Stage nodes register their bounds
             // and text layouts in the stage registries by element id, so a preview would overwrite
@@ -204,7 +207,14 @@ class PresenterWindow(
                         PresenterDashboard(
                             controller = controller,
                             // F2 closes this window; the inline notes editor yields every key but this one.
-                            modifier = (commandBindings ?: Modifier).shortcut(StudioActions.PresenterView) { visible = false },
+                            // Once per press, also in the Story window, whose F2 would open this window again.
+                            modifier = (commandBindings ?: Modifier).shortcut(
+                                StudioActions.PresenterView,
+                                repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
+                            ) {
+                                keyPresses?.spendCurrentPress()
+                                visible = false
+                            },
                         )
                     }
                 }

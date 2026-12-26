@@ -62,10 +62,16 @@ private data class TimelineTransportKeys(
 }
 
 private val TransportBindings: List<ObservedShortcut<TimelineTransportKeys>> = listOf(
-    ObservedShortcut(StudioActions.TimelinePlayPause, enabled = { it.keysEnabled }) { it.controller.togglePlayback() },
+    // Play and pause act once per press; the steps and the zoom repeat while their key is held.
+    ObservedShortcut(
+        StudioActions.TimelinePlayPause,
+        repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
+        enabled = { it.keysEnabled },
+    ) { it.controller.togglePlayback() },
     // A focused control keeps Space: the disabled binding also hides the window's Space behind it.
     ObservedShortcut(
         StudioActions.PlayPause,
+        repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
         blocksOuterBindings = { it.blockOuterSpace },
         enabled = { it.keysEnabled && it.spaceEnabled },
     ) { it.controller.togglePlayback() },
@@ -210,9 +216,11 @@ private data class FixedPlayheadKeys(
 private fun playheadBinding(
     action: JewelAction,
     needsMaster: Boolean = false,
+    repeatPolicy: ShortcutRepeatPolicy = ShortcutRepeatPolicy.RepeatWhileHeld,
     run: (DocumentTimelineController) -> Unit,
 ) = ObservedShortcut<PlayheadKeySource>(
     action,
+    repeatPolicy = repeatPolicy,
     enabled = { source ->
         source.enabled() && PlayheadKeyScope.allows(action, source.focus()) &&
             (!needsMaster || source.controller.activeSubCompLoopRef() == null)
@@ -233,8 +241,8 @@ private val PlayheadBindings: List<ObservedShortcut<PlayheadKeySource>> = listOf
     playheadBinding(StudioActions.TimelineNextStep, needsMaster = true) { it.stepBeat(+1) },
     playheadBinding(StudioActions.TimelineGoToStart) { it.goToTimelineEdge(atStart = true) },
     playheadBinding(StudioActions.TimelineGoToEnd) { it.goToTimelineEdge(atStart = false) },
-    playheadBinding(StudioActions.PlayPause) { it.togglePlayback() },
-    playheadBinding(StudioActions.TimelinePlayPause) { it.togglePlayback() },
+    playheadBinding(StudioActions.PlayPause, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) { it.togglePlayback() },
+    playheadBinding(StudioActions.TimelinePlayPause, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) { it.togglePlayback() },
 )
 
 /**
