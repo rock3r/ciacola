@@ -40,7 +40,9 @@ import org.jetbrains.jewel.foundation.shortcut.shortcut
  *   uses that focus manager, so focus stays inside the popup. A group gets focus at its first
  *   enabled control.
  * - [StudioActions.InsertTabCharacter] (`⌥Tab`, `Ctrl+Tab` on Linux and Windows) types a tab
- *   character in its place, for the rare note that needs one.
+ *   character in its place, for the rare note that needs one. [onInsertTab] types it. The default edits
+ *   [state] directly, which runs no [InputTransformation], so a field that records its edits in one
+ *   must pass its own.
  *
  * Apply it to the field's own modifier, before its focus target.
  */
@@ -48,9 +50,10 @@ fun Modifier.multiLineTextFieldTabKeys(
     state: TextFieldState,
     enabled: Boolean = true,
     next: FocusRequester? = null,
+    onInsertTab: () -> Unit = { state.insertTabCharacter() },
 ): Modifier = this
     .then(MultiLineTabKeysElement(enabled, next))
-    .shortcut(StudioActions.InsertTabCharacter, enabled = enabled) { state.insertTabCharacter() }
+    .shortcut(StudioActions.InsertTabCharacter, enabled = enabled, onInvoke = onInsertTab)
 
 private data class MultiLineTabKeysElement(
     private val enabled: Boolean,
