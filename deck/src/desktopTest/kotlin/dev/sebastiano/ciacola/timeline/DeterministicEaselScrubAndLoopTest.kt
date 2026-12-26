@@ -1278,8 +1278,12 @@ class DeterministicEaselScrubAndLoopTest {
         assertEquals(loopId, controller.activeSubCompLoopId)
         assertTrue(controller.isPlaying, "Loop Sub-Comp playback must survive async teardown of previous master playbackJob")
 
-        runOnIdle { controller.exitLoopSubComp() }
-        mainClock.advanceTimeByFrame()
+        // The loop's element enters on Beat 1, so opening the loop went there. Go back to the start.
+        runOnIdle {
+            controller.exitLoopSubComp()
+            controller.seekToMs(0, allowCrossSlide = true)
+        }
+        repeat(6) { mainClock.advanceTimeByFrame() }
         waitForIdle()
 
         // 2. Step beat mid-playback cancels playback cleanly and advances stage to Beat 1 without queued scrub reverting it.
