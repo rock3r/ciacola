@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.inspector.document
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import dev.sebastiano.ciacola.core.fonts.DefaultDeckFonts
+import dev.sebastiano.ciacola.core.fonts.FontAxes
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.NodeSpec
@@ -207,7 +208,21 @@ object DocumentThemeResolver {
         return resolveThemeColorMap(themeSpec)["foreground"] ?: Color(0xFFF4F1EA)
     }
 
-    /** The style of [role] in [themeSpec], with every size in document units. */
+    /**
+     * The role whose font and variable axes [role] uses until it sets its own, or `null`. The stage
+     * draws compact code this way. The size, weight, italic, line height and tracking of compact
+     * code come from its own role only.
+     */
+    fun inheritedFontRole(role: String): String? = if (role == "codeCompact") "code" else null
+
+    /** The variable axes that [role] draws with in [themeSpec]: its own, over those of its [inheritedFontRole]. */
+    fun resolveTypographyAxes(role: String, themeSpec: DeckThemeSpec): Map<String, Double> {
+        val own = themeSpec.typography[role]
+        val inherited = inheritedFontRole(role)?.let { themeSpec.typography[it] }
+        return FontAxes.merge(inherited?.axes.orEmpty(), own?.axes.orEmpty(), own?.weight)
+    }
+
+    /** The style of [role] in [themeSpec], with every size in document units. The font can come from its [inheritedFontRole]. */
     fun resolveTypographyRole(role: String?, themeSpec: DeckThemeSpec): ResolvedTypographyStyle {
         val baseTypo = DeckThemes.buildTypography()
         val key = role ?: "body"
@@ -237,7 +252,7 @@ object DocumentThemeResolver {
         val defaultFont = if (key.startsWith("code")) DefaultDeckFonts.MONO_NAME else DefaultDeckFonts.SANS_NAME
 
         return ResolvedTypographyStyle(
-            font = override?.font ?: defaultFont,
+            font = override?.font ?: inheritedFontRole(key)?.let { themeSpec.typography[it]?.font } ?: defaultFont,
             size = override?.size ?: (defaultSize * SP_TO_DOCUMENT_UNITS),
             weight = override?.weight ?: defaultWeight,
             italic = override?.italic ?: false,

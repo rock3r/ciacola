@@ -32,6 +32,7 @@ import dev.sebastiano.ciacola.core.fonts.FontFamilySource
 import dev.sebastiano.ciacola.core.fonts.FontAxes
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.inspector.document.DOCUMENT_TYPOGRAPHY_ROLES
+import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.document.ResolvedTypographyStyle
 import dev.sebastiano.ciacola.inspector.element.FontAxisSliders
 import dev.sebastiano.ciacola.ui.CompactSliderRow
@@ -88,7 +89,7 @@ internal fun formatTypeSize(size: Double): String =
 /**
  * The Type tab: a list of every typography role with its family, size and weight, then an editor
  * for the selected role (family, size, weight, italic and the face's variable axes). A dot marks a
- * role or a value that differs from the base preset; clicking it resets that role or value.
+ * role or a value that differs from what the role inherits; clicking it resets that role or value.
  */
 @Composable
 internal fun ThemeTypographyEditorSection(
@@ -198,10 +199,11 @@ private fun ThemeTypeRoleEditor(
     val fonts by remember(controller) { derivedStateOf(structuralEqualityPolicy()) { controller.store.document.fonts } }
     val role = controller.selectedTypographyRole
     val resolved = themeRoleStyle(role, themeSpec)
-    val base = remember(themeSpec.preset, role) {
-        themeRoleStyle(role, DeckThemeSpec(preset = themeSpec.preset))
-    }
+    val base = remember(themeSpec, role) { inheritedRoleStyle(role, themeSpec) }
     val roleOverride = themeSpec.typography[role]
+    // Compact code draws with the font of the Code role until it has its own.
+    val fontSource = DocumentThemeResolver.inheritedFontRole(role)?.takeIf { themeSpec.typography[it]?.font != null }
+    val roleFont = roleOverride?.font ?: fontSource?.let { themeSpec.typography[it]?.font }
     val writable = !controller.store.isReadOnly
 
     InspectorSection(
@@ -236,7 +238,7 @@ private fun ThemeTypeRoleEditor(
                 modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag("ciacola-doc-theme-typo-family"),
                 content = {
                     fontFamilyItems(
-                        defaultLabel = "${base.font} (default)",
+                        defaultLabel = if (fontSource != null) "${base.font} (from ${humanizeTokenKey(fontSource)})" else "${base.font} (default)",
                         current = roleOverride?.font,
                         declaredFamilies = declaredFamilies,
                         onPick = { family, source ->
@@ -270,8 +272,8 @@ private fun ThemeTypeRoleEditor(
             },
             onGestureEnd = { controller.commitGesture() },
         )
-        val roleAxes = remember(roleOverride?.font, resolved.italic, fonts) {
-            controller.fontAxisCatalog.axesFor(roleOverride?.font, resolved.italic)
+        val roleAxes = remember(roleFont, resolved.italic, fonts) {
+            controller.fontAxisCatalog.axesFor(roleFont, resolved.italic)
         }
         // A face with a variable `wght` axis gets the Weight axis slider instead of the picker.
         if (FontAxes.editableAxes(roleAxes).none { it.tag == "wght" }) {
@@ -315,15 +317,20 @@ private fun ThemeTypeRoleEditor(
         FontAxisSliders(
             axes = roleAxes,
             // Without an explicit `wght`, the weight picks the instance, so show that.
-            values = mapOf("wght" to resolved.weight.toDouble()) + ownAxes,
-            modifiedTags = ownAxes.keys,
+            values = mapOf("wght" to resolved.weight.toDouble()) + DocumentThemeResolver.resolveTypographyAxes(role, themeSpec),
+            // The Weight slider stands in for the picker, so it also shows and resets the role's own `weight`.
+            modifiedTags = if (roleOverride?.weight != null) ownAxes.keys + FontAxes.WEIGHT else ownAxes.keys,
             tagPrefix = "doc-theme-typo",
             onGestureStart = { _, label -> controller.beginGesture("Adjust typography $role $label") },
             onChange = { tag, value ->
                 controller.updateTypographyRole(role, useActiveGesture = true) { it.copy(axes = it.axes + (tag to value)) }
             },
             onGestureEnd = { controller.commitGesture() },
-            onReset = { tag -> controller.updateTypographyRole(role) { it.copy(axes = it.axes - tag) } },
+            onReset = { tag ->
+                controller.updateTypographyRole(role) {
+                    it.copy(axes = it.axes - tag, weight = if (tag == FontAxes.WEIGHT) null else it.weight)
+                }
+            },
         )
     }
 }

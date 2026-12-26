@@ -86,18 +86,27 @@ internal fun themeRoleStyle(role: String, theme: DeckThemeSpec): ResolvedTypogra
     DocumentThemeResolver.resolveTypographyRole(role, theme)
 
 /**
- * The typography roles whose style differs from the base preset's style for that role.
+ * The style of [role] in [theme] when the role sets nothing of its own: the base preset's style. For
+ * compact code, that is with the font of the Code role.
+ */
+internal fun inheritedRoleStyle(role: String, theme: DeckThemeSpec): ResolvedTypographyStyle =
+    themeRoleStyle(role, theme.copy(typography = theme.typography - role))
+
+/**
+ * The typography roles whose style differs from what they inherit ([inheritedRoleStyle]).
  *
  * The resolved style has no variable-font axes, but the renderer applies a role's axes. Presets set
- * no axes, so a role that sets any axis also counts as modified.
+ * no axes, so a role that sets any axis also counts as modified. So does compact code with a `weight`
+ * that replaces the weight axis of the Code role.
  */
 internal fun modifiedTypographyRoles(theme: DeckThemeSpec): Set<String> {
     if (theme.typography.isEmpty()) return emptySet()
-    val base = theme.copy(typography = emptyMap())
     return DOCUMENT_TYPOGRAPHY_ROLES.filterTo(LinkedHashSet()) { role ->
         val override = theme.typography[role] ?: return@filterTo false
+        val inherited = theme.copy(typography = theme.typography - role)
         override.axes.isNotEmpty() ||
-            themeRoleStyle(role, theme) != themeRoleStyle(role, base)
+            themeRoleStyle(role, theme) != inheritedRoleStyle(role, theme) ||
+            DocumentThemeResolver.resolveTypographyAxes(role, theme) != DocumentThemeResolver.resolveTypographyAxes(role, inherited)
     }
 }
 
