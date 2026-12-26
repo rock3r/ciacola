@@ -161,6 +161,9 @@ class PresentationWarmUp internal constructor(
  * only the units whose slides changed: the units already drawn stay drawn, and the progress keeps
  * counting them. [presenting] holds the work: Present never waits for it.
  *
+ * [deckSession] identifies the opened deck. A new one shows the notice again if the author closed it
+ * in the previous deck.
+ *
  * [sceneKey] gives everything that decides how a slide by scene index looks (see
  * [presentationWarmUpSceneKey]), so the warm-up can tell which units changed.
  *
@@ -180,6 +183,7 @@ fun rememberPresentationWarmUp(
     gestureActive: () -> Boolean,
     warmStoryboard: @Composable () -> Storyboard,
     presentScreenMemory: PresentScreenMemory? = null,
+    deckSession: Any? = null,
 ): PresentationWarmUp {
     val controller = remember { PresentationWarmUpController() }
     val latestAnimatic by rememberUpdatedState(animatic)
@@ -226,6 +230,9 @@ fun rememberPresentationWarmUp(
             scheduled.changed,
         )
     }
+
+    // After the effect above, which first holds the units that are still queued for the previous deck.
+    LaunchedEffect(controller, deckSession) { controller.onDeckOpened() }
 
     val warmUp = remember(controller) { PresentationWarmUp(controller) { latestStoryboard() } }
     SideEffect { warmUp.presentingStage = presentingStage }
