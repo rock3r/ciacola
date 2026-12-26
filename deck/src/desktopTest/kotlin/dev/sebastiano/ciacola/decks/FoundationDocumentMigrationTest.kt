@@ -351,6 +351,7 @@ class FoundationDocumentMigrationTest {
                 val archiveDir = storyboardDir.resolve("archived-legacy")
                 val report = LegacyOverridesImporter.importFromFiles(
                     document = doc,
+                    specimens = AllDocumentDecks.foundation.specimens,
                     elementOverridesFile = elemFile,
                     timelineOverridesFile = timeFile,
                     designSystemOverridesByTheme = if (dsFile != null) mapOf("dark" to dsFile) else emptyMap(),
@@ -378,6 +379,7 @@ class FoundationDocumentMigrationTest {
             val archivePath = tmpDir.resolve("archived-legacy")
             val report = LegacyOverridesImporter.importFromFiles(
                 document = doc,
+                specimens = AllDocumentDecks.foundation.specimens,
                 elementOverridesFile = elemPath,
                 timelineOverridesFile = timePath,
                 archiveDir = archivePath,

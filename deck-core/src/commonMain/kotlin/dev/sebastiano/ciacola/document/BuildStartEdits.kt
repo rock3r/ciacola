@@ -194,8 +194,15 @@ object BuildStartEdits {
         }
     }
 
-    fun setStart(document: DeckDocument, slideId: String, nodeId: String, buildIndex: Int, start: BuildStart): DeckDocument =
-        setStartLocating(document, slideId, nodeId, buildIndex, start).first
+    /** Gives the build [start]. [specimens] is for the specimen tracks on the steps that move ([DeckStructureEdits.insertBeat]). */
+    fun setStart(
+        document: DeckDocument,
+        slideId: String,
+        nodeId: String,
+        buildIndex: Int,
+        start: BuildStart,
+        specimens: DeckSpecimenRegistry,
+    ): DeckDocument = setStartLocating(document, slideId, nodeId, buildIndex, start, specimens).first
 
     /** [setStart], with the build's index in its node afterwards (a merged step reorders the node's builds). */
     fun setStartLocating(
@@ -204,6 +211,7 @@ object BuildStartEdits {
         nodeId: String,
         buildIndex: Int,
         start: BuildStart,
+        specimens: DeckSpecimenRegistry,
     ): Pair<DeckDocument, Int> {
         val slide = document.slides.firstOrNull { it.id == slideId } ?: return document to buildIndex
         val order = order(slide)
@@ -218,7 +226,7 @@ object BuildStartEdits {
         if ((if (auto != null) BuildStart.AfterPrevious else startAt(slide, order, i, document)) == start) return document to buildIndex
         val prev = if (start == BuildStart.AfterPrevious) waitedFor(order, i) else order.getOrNull(i - 1)
         return when (start) {
-            BuildStart.OnClick -> splitOff(document, slide, order, i) to buildIndex
+            BuildStart.OnClick -> splitOff(document, slide, order, i, specimens) to buildIndex
             BuildStart.WithPrevious, BuildStart.AfterPrevious -> {
                 val opensStep = prev == null || prev.build.beat != target.build.beat
                 val beat = target.build.beat
@@ -226,7 +234,7 @@ object BuildStartEdits {
                 fun landed(entry: Entry): Int =
                     if (opensStep) indexAfterMerge(nodes.getValue(entry.nodeId).builds, entry.index, beat) else entry.index
                 // The merged step moves on the way the removed one did: deleteBeat takes care of it.
-                val doc = if (opensStep) DeckStructureEdits.deleteBeat(document, slideId, beat) else document
+                val doc = if (opensStep) DeckStructureEdits.deleteBeat(document, slideId, beat, specimens) else document
                 val targetIndex = landed(target)
                 val landedNodes = allNodes(doc.slides.first { it.id == slideId })
                 val targetBeat = landedNodes.getValue(nodeId).builds[targetIndex].beat
@@ -334,7 +342,7 @@ object BuildStartEdits {
     private val Build.playsOnStep: Boolean get() = this !is Build.Playback && this !is Build.Sim
 
     /** Moves `order[i]` and the builds after it on its step to a new step right after it. */
-    private fun splitOff(document: DeckDocument, slide: SlideSpec, order: List<Entry>, i: Int): DeckDocument {
+    private fun splitOff(document: DeckDocument, slide: SlideSpec, order: List<Entry>, i: Int, specimens: DeckSpecimenRegistry): DeckDocument {
         val beat = order[i].build.beat
         val group = order.drop(i).takeWhile { it.build.beat == beat }
         val moved = group.map { it.nodeId to it.index }.toSet()
@@ -362,7 +370,7 @@ object BuildStartEdits {
         val movedStagger = splitStep?.stagger?.copy(manual = arriving)?.takeIf { it != Stagger() }
         // The new step ends where the split one did, so it takes over its auto-advance; the split step
         // now waits for the click.
-        val inserted = DeckStructureEdits.insertBeat(document, slide.id, beat + 1).let { doc ->
+        val inserted = DeckStructureEdits.insertBeat(document, slide.id, beat + 1, specimens).let { doc ->
             val auto = slide.beats.getOrNull(beat)?.autoAdvanceMs ?: return@let doc
             setStepAutoAdvance(setStepAutoAdvance(doc, slide.id, beat + 1, auto), slide.id, beat, null)
         }

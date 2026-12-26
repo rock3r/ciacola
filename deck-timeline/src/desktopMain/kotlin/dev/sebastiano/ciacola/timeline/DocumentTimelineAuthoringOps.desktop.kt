@@ -299,7 +299,7 @@ internal fun DocumentTimelineController.insertBeatImpl(slideId: String, atBeat: 
     if (!canAddBuildStep(slideId)) return false
     onBeforeBuildStepEdit?.invoke()
     val ok = applyDocumentMutation("Insert beat", useActiveGesture = false) { doc ->
-        DeckStructureEdits.insertBeat(doc, slideId, atBeat)
+        DeckStructureEdits.insertBeat(doc, slideId, atBeat, specimens)
     }
     if (ok) {
         store.document.slides.firstOrNull { it.id == slideId }?.let { s ->
@@ -315,7 +315,7 @@ internal fun DocumentTimelineController.deleteBeatImpl(slideId: String, beatInde
     onBeforeBuildStepEdit?.invoke()
     val selected = (selection as? DocumentTimelineSelection.BeatHeader)?.takeIf { it.slideId == slideId }?.beatIndex
     val ok = applyDocumentMutation("Delete beat", useActiveGesture = false) { doc ->
-        DeckStructureEdits.deleteBeat(doc, slideId, beatIndex)
+        DeckStructureEdits.deleteBeat(doc, slideId, beatIndex, specimens)
     }
     if (ok && selected != null) {
         // The steps after the deleted one move down, and the last step has no next one to take its place.
@@ -361,7 +361,7 @@ internal fun DocumentTimelineController.addBuildImpl(
             if (slide != null) {
                 while (build.beat >= prepared.slides.first { it.id == slideId }.beats.size) {
                     val nextBeat = prepared.slides.first { it.id == slideId }.beats.size
-                    prepared = DeckStructureEdits.insertBeat(prepared, slideId, nextBeat)
+                    prepared = DeckStructureEdits.insertBeat(prepared, slideId, nextBeat, specimens)
                 }
             }
         }

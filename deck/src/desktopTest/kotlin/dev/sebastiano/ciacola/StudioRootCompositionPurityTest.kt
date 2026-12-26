@@ -16,6 +16,7 @@ import dev.bnorm.storyboard.easel.EaselWindow
 import dev.bnorm.storyboard.easel.rememberAnimatic
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
+import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.DeckStructureEdits
 import dev.sebastiano.ciacola.inspector.StageInspectionRegistry
 import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
@@ -185,7 +186,7 @@ class StudioRootCompositionPurityTest {
             setContent { RootWithReview(workspace, review) }
             waitForIdle()
 
-            runOnIdle { assertTrue(workspace.store.edit("Insert beat") { DeckStructureEdits.insertBeat(it, slide.id, 0) }) }
+            runOnIdle { assertTrue(workspace.store.edit("Insert beat") { DeckStructureEdits.insertBeat(it, slide.id, 0, DeckSpecimenRegistry.Empty) }) }
             runBlocking { review.awaitIdle() }
             assertEquals(1, review.comments.single().frameIndex)
         } finally {

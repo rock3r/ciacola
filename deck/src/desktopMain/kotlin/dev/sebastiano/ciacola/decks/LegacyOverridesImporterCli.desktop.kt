@@ -107,6 +107,7 @@ internal object LegacyOverridesImporterCli {
             val report = try {
                 LegacyOverridesImporter.importFromFiles(
                     document = success.document,
+                    specimens = specimens,
                     elementOverridesFile = elemFile,
                     timelineOverridesFile = timelineFile,
                     designSystemOverridesByTheme = designByTheme,

@@ -18,6 +18,7 @@ import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
 import dev.bnorm.storyboard.easel.rememberAnimatic
 import dev.sebastiano.ciacola.buildFoundationTestStoryboard
+import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.DeckStructureEdits
 import dev.sebastiano.ciacola.loadFoundationTestDocument
 import dev.sebastiano.ciacola.studio.loadPersistedPresenterNotesFontSizeSp
@@ -53,7 +54,7 @@ class PresenterNotesAndControllerTest {
     @Test
     fun foundationDeckPopulatesProvisionalSpeakerNotesAcrossAllScenesAndSupportsBeatInsertion() {
         val doc = loadFoundationTestDocument()
-        val withInsertedBeat = DeckStructureEdits.insertBeat(doc, slideId = "beats", atBeat = 2)
+        val withInsertedBeat = DeckStructureEdits.insertBeat(doc, slideId = "beats", atBeat = 2, specimens = DeckSpecimenRegistry.Empty)
         val storyboard = buildFoundationTestStoryboard(document = withInsertedBeat)
         val notes = StoryboardSpeakerNotesRegistry.forStoryboard(storyboard)
         assertNotNull(notes, "Expected FoundationDeck to register speaker notes")

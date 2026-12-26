@@ -14,6 +14,7 @@ import dev.sebastiano.ciacola.document.BuildStartEdits
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
+import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.NodeSpec
@@ -62,7 +63,7 @@ class TimelineStepZeroChainTest {
         ),
     )
 
-    private fun chainedDeck() = BuildStartEdits.setStart(clickDeck(), "s1", "k", 1, BuildStart.AfterPrevious)
+    private fun chainedDeck() = BuildStartEdits.setStart(clickDeck(), "s1", "k", 1, BuildStart.AfterPrevious, DeckSpecimenRegistry.Empty)
 
     private fun controller(doc: DeckDocument) = DocumentTimelineController(store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded))
 

@@ -45,8 +45,10 @@ object LegacyOverridesImporter {
         ignoreUnknownKeys = true
     }
 
+    /** [specimens] are the ones of the deck: a step that the files add or delete moves their tracks too. */
     fun importFromFiles(
         document: DeckDocument,
+        specimens: DeckSpecimenRegistry,
         elementOverridesFile: Path? = null,
         timelineOverridesFile: Path? = null,
         designSystemOverridesByTheme: Map<String, Path> = emptyMap(),
@@ -69,7 +71,7 @@ object LegacyOverridesImporter {
             val root = lenientJson.parseToJsonElement(
                 Files.readString(timelineOverridesFile, StandardCharsets.UTF_8),
             ).jsonObject
-            current = applyTimelineOverrides(current, root, applied, unplaced)
+            current = applyTimelineOverrides(current, root, specimens, applied, unplaced)
             toArchive.add(timelineOverridesFile)
         }
 
@@ -194,6 +196,7 @@ object LegacyOverridesImporter {
     private fun applyTimelineOverrides(
         document: DeckDocument,
         root: JsonObject,
+        specimens: DeckSpecimenRegistry,
         applied: MutableList<String>,
         unplaced: MutableList<String>,
     ): DeckDocument {
@@ -233,13 +236,13 @@ object LegacyOverridesImporter {
                 for (afterBeat in injected.sortedDescending()) {
                     val curSlide = doc.slides.first { it.id == slide.id }
                     val insertAt = (afterBeat + 1).coerceIn(1, curSlide.beats.size)
-                    doc = DeckStructureEdits.insertBeat(doc, slide.id, insertAt)
+                    doc = DeckStructureEdits.insertBeat(doc, slide.id, insertAt, specimens)
                     applied += "sceneBeats:${slide.id} inserted beat at $insertAt"
                 }
                 for (delBeat in deleted.sortedDescending()) {
                     val curSlide = doc.slides.first { it.id == slide.id }
                     if (delBeat in 1 until curSlide.beats.size) {
-                        doc = DeckStructureEdits.deleteBeat(doc, slide.id, delBeat)
+                        doc = DeckStructureEdits.deleteBeat(doc, slide.id, delBeat, specimens)
                         applied += "sceneBeats:${slide.id} deleted beat $delBeat"
                     } else {
                         unplaced += "sceneBeats:${slide.id} delete beat $delBeat out of range"
