@@ -40,13 +40,24 @@ internal fun LoopStartSpec.isReached(segment: DocSegment, slides: List<SlideSpec
  * slide that plays before it shows the same shared loop on its last beat, where every start is reached.
  * The start then does not apply on [slideId].
  */
-internal fun DeckDocument.carriesLoopInto(slideId: String, loopId: String): Boolean {
+internal fun DeckDocument.carriesLoopInto(slideId: String, loopId: String): Boolean = slideCarryingLoopInto(slideId, loopId) != null
+
+/**
+ * The slide on which the run of [loopId] that plays on [slideId] began, in a deck that plays in order:
+ * [slideId] itself, or the first of the slides that carried the loop into it.
+ */
+internal fun DeckDocument.loopRunStartSlideId(slideId: String, loopId: String): String =
+    generateSequence(slideId) { slideCarryingLoopInto(it, loopId) }.last()
+
+/** The slide that plays before [slideId], when it still shows [loopId] on its last beat. */
+private fun DeckDocument.slideCarryingLoopInto(slideId: String, loopId: String): String? {
     val played = slides.filterNot { it.skipped }
-    val previous = played.getOrNull(played.indexOfFirst { it.id == slideId } - 1) ?: return false
+    val previous = played.getOrNull(played.indexOfFirst { it.id == slideId } - 1) ?: return null
     val shown = ZoomNavigation.resolveReprise(previous, slides.associateBy { it.id })
     val lastBeat = shown.beats.lastIndex.coerceAtLeast(0)
     // The id of a shared loop is "specimen/name".
     val specimenRef = loopId.substringBeforeLast('/')
-    return SegmentStaggerOrdering.flattenSlideNodes(shown.nodes.map { JsonMergePatch.resolveNodeAtBeat(it, lastBeat) })
+    val carries = SegmentStaggerOrdering.flattenSlideNodes(shown.nodes.map { JsonMergePatch.resolveNodeAtBeat(it, lastBeat) })
         .any { it.node.specimen?.ref == specimenRef }
+    return previous.id.takeIf { carries }
 }

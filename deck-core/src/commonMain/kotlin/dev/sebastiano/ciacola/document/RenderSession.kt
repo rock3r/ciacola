@@ -408,7 +408,9 @@ class RenderSession private constructor(
                 if ((mountedLoopCounts[loopId] ?: 0) <= 0) continue
                 val start = document.loopConfigs[loopId]?.start?.takeUnless { it.isDefault }
                 mountedLoopOrigins[loopId] = rawMs - age
-                mountedLoopOriginSlides[loopId] = loopSegment(loopId).loopStartSlideId()
+                // Not always the slide on stage: a loop carried over from an earlier slide began there,
+                // so its start must not stop it here.
+                mountedLoopOriginSlides[loopId] = document.loopRunStartSlideId(loopSegment(loopId).loopStartSlideId(), loopId)
                 mountedLoopOriginStarts[loopId] = start
             }
         }
