@@ -84,7 +84,8 @@ internal val BrowseGoogleFontsSheetSize = DpSize(560.dp, 640.dp)
  * flat list of families drawn in their own font. A row shows `In deck` when the deck already has
  * the family. The row under the pointer, or the one the arrow keys reach, shows `Pair…` (which opens
  * Pair Fonts with that family locked) and `Add` (which embeds it and, from a font picker, sets the
- * picker to it, in one undo step). `Enter` adds the active row, once the list shows the matches of
+ * picker to it, in one undo step). `Add` reads `Add files` for a family that the deck declares without files
+ * that load, and `Use` for one that only sets the picker. `Enter` adds the active row, once the list shows the matches of
  * the typed text. The first `Esc` clears the search; the next closes the sheet.
  */
 @OptIn(ExperimentalComposeUiApi::class)
@@ -98,6 +99,7 @@ internal fun BrowseGoogleFontsSheet(sheets: StudioFontSheets, request: FontSheet
     var multiAxis by remember { mutableStateOf(false) }
     val filter = BrowseFontsFilter(query, category, variableOnly, multiAxis)
     val declared = DeckFontFamilyChoices.declaredFamilies(sheets.store.document.fonts)
+    val files = rememberDeckFontFiles(sheets)
     var rows by remember { mutableStateOf<List<BrowseFontsRow>?>(null) }
     // The search that [rows] answers: until a new one is done, the list still shows the rows of the one before.
     var rowsFilter by remember { mutableStateOf<BrowseFontsFilter?>(null) }
@@ -133,22 +135,25 @@ internal fun BrowseGoogleFontsSheet(sheets: StudioFontSheets, request: FontSheet
 
     val list = rows.orEmpty()
     val busy = work is FontSheetWork.Working
+    // The deck names the family, but a file of it is missing, or it is a font of this computer only.
+    fun needsFiles(row: BrowseFontsRow) = row.inDeck && files.needsFiles(row.family.family)
     fun addLabel(row: BrowseFontsRow): String? = when {
         !row.inDeck -> "Add"
+        needsFiles(row) -> "Add files"
         target.apply != null -> "Use"
         else -> null
     }
     // Already downloaded, or one of the families that come with Ciacola.
     fun isOnThisComputer(row: BrowseFontsRow) = row.family.slug in downloaded || bundledFaces(row.family.family).isNotEmpty()
     fun canAdd(row: BrowseFontsRow): Boolean = !busy && addLabel(row) != null &&
-        (row.inDeck || !offline || isOnThisComputer(row))
+        ((row.inDeck && !needsFiles(row)) || !offline || isOnThisComputer(row))
 
     fun add(row: BrowseFontsRow) {
         if (!canAdd(row)) return
         lastAdded = row
         scope.launch {
             val added = sheets.runSheetWork(row.family.family, "Could not add ${row.family.family}", { work = it }) { progress ->
-                sheets.addFamily(row.family, target, progress)
+                sheets.addFamily(row.family, target, progress, files)
             }
             if (added) sheets.close()
         }
@@ -251,7 +256,8 @@ internal fun BrowseGoogleFontsSheet(sheets: StudioFontSheets, request: FontSheet
                                     addLabel = addLabel(row),
                                     canAdd = canAdd(row),
                                     canPair = !busy,
-                                    needsDownload = offline && !row.inDeck && !isOnThisComputer(row),
+                                    needsFiles = needsFiles(row),
+                                    needsDownload = offline && (!row.inDeck || needsFiles(row)) && !isOnThisComputer(row),
                                     onHover = { hovered = it },
                                     onClick = { active = index },
                                     onAdd = { add(row) },
@@ -297,6 +303,7 @@ private fun BrowseRow(
     addLabel: String?,
     canAdd: Boolean,
     canPair: Boolean,
+    needsFiles: Boolean,
     needsDownload: Boolean,
     onHover: (String?) -> Unit,
     onClick: () -> Unit,
@@ -321,7 +328,11 @@ private fun BrowseRow(
             .onPointerEvent(PointerEventType.Exit) { onHover(null) }
             .semantics {
                 selected = isActive
-                contentDescription = if (row.inDeck) "${family.family}, in deck" else family.family
+                contentDescription = when {
+                    needsFiles -> "${family.family}, in deck, needs font files"
+                    row.inDeck -> "${family.family}, in deck"
+                    else -> family.family
+                }
             }
             .padding(horizontal = 8.dp, vertical = 4.dp)
             .testTag(FontSheetTags.BROWSE_ROW + family.slug),

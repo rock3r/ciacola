@@ -221,7 +221,7 @@ actual fun rememberDocumentFontResolverHandle(
     document: DeckDocument,
     fontsDir: String?,
     extraFontDirs: List<String>,
-): Any? = remember(document.id, document.fonts, fontsDir, extraFontDirs) {
+): Any? = remember(document.id, document.fonts, fontsDir, extraFontDirs, DocumentFontFilesRevision.current) {
     // The deck id picks the `<deckId>.assets/` folder, so two decks in one folder never share one.
     createDocumentFontResolver(document, fontsDir, extraFontDirs)
 }
@@ -235,8 +235,9 @@ actual fun rememberDocumentFontResolverHandle(
  * [fontsDir] is the deck's own assets folder, or the folder that holds the `.deck.json` when the
  * deck has none, so Studio, the headless CLI, the linter and every export load the same files. The
  * assets folder of a renamed deck is not `<deckId>.assets/`: it is searched first, and then
- * `<deckId>.assets/` and the folder that holds both. A preview can add [extraFontDirs], searched after those
- * places and before the classpath, such as the app's Google Fonts cache.
+ * `<deckId>.assets/` and the folder that holds both. A preview can add [extraFontDirs], such as the
+ * app's Google Fonts cache. They are searched before those places, because a deck can have a broken file with
+ * the same name.
  */
 fun createDocumentFontResolver(
     document: DeckDocument,
@@ -247,7 +248,7 @@ fun createDocumentFontResolver(
 } else {
     SharedDeckFontResolverCache.getOrCreate(
         declarations = document.fonts,
-        fallbackDirs = (documentFontDirectories(document.id, fontsDir) + extraFontDirs.filter { it.isNotBlank() }.map(::File))
+        fallbackDirs = (extraFontDirs.filter { it.isNotBlank() }.map(::File) + documentFontDirectories(document.id, fontsDir))
             .distinctBy { it.absolutePath },
     )
 }

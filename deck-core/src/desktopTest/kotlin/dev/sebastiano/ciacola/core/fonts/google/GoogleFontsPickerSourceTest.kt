@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.core.fonts.google
 
+import dev.sebastiano.ciacola.core.fonts.ClasspathFontResourceLoader
 import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
 import dev.sebastiano.ciacola.core.fonts.catalog.GoogleFontsCatalog
 import dev.sebastiano.ciacola.core.fonts.catalog.GoogleFontsCatalogSource
@@ -12,9 +13,11 @@ import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.deleteRecursively
 import kotlin.test.AfterTest
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
@@ -103,6 +106,29 @@ class GoogleFontsPickerSourceTest {
 
         assertTrue(store.document.fonts.any { it.family == "Test Serif" && it.src == "fonts/testserif/TestSerif[wght].ttf" })
         assertEquals(listOf("Add font family “Test Serif”"), store.undoHistoryLabels())
+    }
+
+    @Test
+    fun `the faces for a preview are the files of the cache and not a broken one of the deck`() {
+        val fake = variableFamily()
+        fake.serveFrom(transport, "jsdelivr")
+        val catalog = GoogleFontsCatalog(GoogleFontsCatalogSource(repository = "google/fonts", revision = TEST_REVISION), listOf(fake.family))
+        val source = DeckGoogleFontsPickerSource(location = { GoogleFontsDeckLocation(deckDir, "talk") }, catalog = { catalog }, transport = transport, cacheDir = cacheDir)
+        val faces = source.previewFaces(fake.family) {}
+        assertTrue(faces.isNotEmpty())
+
+        // The deck has a broken copy of each file.
+        val assets = deckDir.resolve("talk.assets")
+        val inCache = ClasspathFontResourceLoader(fallbackDirectories = listOf(source.previewFontsDir.toFile()))
+        for (src in faces.map { assertNotNull(it.src) }) {
+            val name = src.substringAfterLast('/')
+            val broken = assets.resolve("fonts/testserif/$name")
+            Files.createDirectories(broken.parent)
+            Files.write(broken, "broken".toByteArray())
+
+            assertContentEquals(Files.readAllBytes(cacheDir.resolve("fonts/testserif/$name")), inCache.load(src))
+            assertFalse(Files.exists(assets.resolve(src)), "a file of the deck has this path: $src")
+        }
     }
 
     @Test

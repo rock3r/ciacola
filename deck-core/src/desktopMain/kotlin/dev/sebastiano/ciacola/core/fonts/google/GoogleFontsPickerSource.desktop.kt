@@ -102,7 +102,8 @@ interface GoogleFontsPickerSource {
     /**
      * The faces of [family] for a preview render, from the app's font cache, downloading the family
      * into the cache when needed. It never writes to the deck. Each `src` resolves inside
-     * [previewFontsDir]. Blocks: call it off the UI thread. Throws [GoogleFontsException] when the
+     * [previewFontsDir], and is not one that a deck uses: the deck can have a broken file of the same
+     * family, and the preview must not load that one. Blocks: call it off the UI thread. Throws [GoogleFontsException] when the
      * family cannot be fetched. The default refuses, so a source without a cache shows no preview.
      */
     fun previewFaces(family: GoogleFontFamily, onProgress: (GoogleFontsProgress) -> Unit): List<DeckFontDeclaration> =
@@ -132,8 +133,12 @@ class DeckGoogleFontsPickerSource(
     private val embedder by lazy { GoogleFontEmbedder(cache) }
     private val downloadsWarmUp = GoogleFontsWarmUp("the font downloads") { transport.warmUp() }
 
+    /** The folder around the cache: the `src` of a face starts with the cache's own name, as no `src` in a deck does. */
     override val previewFontsDir: Path
-        get() = cache.fontsDir.parent
+        get() = cacheRoot.parent
+
+    private val cacheRoot: Path
+        get() = cache.fontsDir.toAbsolutePath().normalize().parent
 
     override val previews: GoogleFontPreviews by lazy {
         if (cacheDir == null) GoogleFontPreviews.shared else GoogleFontPreviews(GoogleFontPreviewSubsetSource(transport), cacheDir)
@@ -184,7 +189,7 @@ class DeckGoogleFontsPickerSource(
             val bytes = java.nio.file.Files.readAllBytes(cached.dir.resolve(entry.name))
             GoogleFontEmbedder.declarationFor(
                 family.family,
-                "${GoogleFontsCache.FONTS_DIR_NAME}/$folder/${entry.name}",
+                "${cacheRoot.fileName}/${GoogleFontsCache.FONTS_DIR_NAME}/$folder/${entry.name}",
                 bytes,
                 cached.manifest.faces[entry.name],
             )
