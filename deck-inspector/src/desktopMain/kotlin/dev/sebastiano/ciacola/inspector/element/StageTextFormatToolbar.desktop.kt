@@ -70,14 +70,12 @@ import dev.sebastiano.ciacola.ui.rovingFocusItem
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
-import dev.sebastiano.ciacola.ui.shortcut.StudioPopupShortcutRoot
 import kotlinx.coroutines.launch
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.JewelAction
 import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
 import org.jetbrains.jewel.foundation.shortcut.shortcut
 import org.jetbrains.jewel.foundation.theme.JewelTheme
-import org.jetbrains.jewel.ui.component.PopupContainer
 import org.jetbrains.jewel.ui.component.Icon
 import org.jetbrains.jewel.ui.component.IconActionButton
 import org.jetbrains.jewel.ui.component.MenuScope
@@ -521,37 +519,25 @@ private fun ToolbarColorPopup(state: StageTextToolbarState, values: TextToolbarV
     // With more than one colour, the picker starts from the first one in the text.
     val start = DocumentThemeResolver.resolveColor(values.colors.firstOrNull() ?: "foreground", slidePalette, themeSpec)
     var dragged by remember { mutableStateOf<String?>(null) }
-    val density = LocalDensity.current
-    val positionProvider = remember(density) {
-        ColorPopoverPositionProvider(gapPx = with(density) { 4.dp.roundToPx() }, marginPx = with(density) { 8.dp.roundToPx() })
-    }
-    run {
-        PopupContainer(
-            onDismissRequest = { onClose() },
-            horizontalAlignment = Alignment.End,
-            popupProperties = PopupProperties(focusable = true),
-            popupPositionProvider = positionProvider,
-        ) {
-            StudioPopupShortcutRoot {
-                ColorPopoverContent(
-                    label = "Text",
-                    currentValue = current,
-                    resolved = start.takeIf { values.colors.size <= 1 },
-                    pickerStart = start,
-                    tagPrefix = "text-toolbar-color",
-                    allowClear = true,
-                    tokenColor = { token -> DocumentThemeResolver.resolveColor(token, slidePalette, themeSpec) },
-                    onFocusChanged = {},
-                    onGestureStart = { dragged = null },
-                    onGestureEnd = {
-                        dragged?.let { state.apply(TextFormat.Color(it)) }
-                        dragged = null
-                    },
-                    onPick = { value, inGesture -> if (inGesture) dragged = value else state.apply(TextFormat.Color(value)) },
-                    onClose = onClose,
-                )
-            }
-        }
+    ColorPopover(onClose = onClose) { dropsHex ->
+        ColorPopoverContent(
+            label = "Text",
+            currentValue = current,
+            resolved = start.takeIf { values.colors.size <= 1 },
+            pickerStart = start,
+            tagPrefix = "text-toolbar-color",
+            allowClear = true,
+            tokenColor = { token -> DocumentThemeResolver.resolveColor(token, slidePalette, themeSpec) },
+            onFocusChanged = {},
+            onGestureStart = { dragged = null },
+            onGestureEnd = {
+                dragged?.let { state.apply(TextFormat.Color(it)) }
+                dragged = null
+            },
+            onPick = { value, inGesture -> if (inGesture) dragged = value else state.apply(TextFormat.Color(value)) },
+            onClose = onClose,
+            dropsHex = dropsHex,
+        )
     }
 }
 
