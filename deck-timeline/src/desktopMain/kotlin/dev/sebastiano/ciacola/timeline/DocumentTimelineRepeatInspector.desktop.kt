@@ -2,6 +2,11 @@ package dev.sebastiano.ciacola.timeline
 
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import dev.sebastiano.ciacola.document.Build
@@ -74,10 +79,13 @@ internal fun BuildRepeatInspectorSection(
     val build = node.builds.getOrNull(ref.buildIndex) as? Build.Emphasis ?: return
     val readOnly = controller.store.isReadOnly
     val loops = build.repeat == BuildRepeat.Loop
+    // The document keeps no count for a loop: the last one shown here is the one that comes back after it.
+    var lastCount by remember(ref.trackId) { mutableStateOf(1) }
+    SideEffect { if (!loops) lastCount = DocumentTimelineRepeatEdits.count(build) }
     InspectorSection(title = "Repeat", testTag = "ciacola-animate-section-track-repeat") {
         InspectorNumberField(
             label = "Times",
-            value = DocumentTimelineRepeatEdits.count(build),
+            value = if (loops) lastCount else DocumentTimelineRepeatEdits.count(build),
             onValueChange = { v, g -> controller.setBuildRepeat(ref, BuildRepeat.Count(v), useActiveGesture = g) },
             tag = "track-repeat-count",
             editTarget = ref.trackId,
@@ -95,7 +103,7 @@ internal fun BuildRepeatInspectorSection(
         CheckboxRow(
             text = "Loop while the build step is held",
             checked = loops,
-            onCheckedChange = { on -> controller.setBuildRepeat(ref, if (on) BuildRepeat.Loop else null) },
+            onCheckedChange = { on -> controller.setBuildRepeat(ref, if (on) BuildRepeat.Loop else BuildRepeat.Count(lastCount)) },
             enabled = !readOnly,
             textStyle = studioLabelStyle(),
             modifier = Modifier.testTag("ciacola-track-repeat-loop"),
