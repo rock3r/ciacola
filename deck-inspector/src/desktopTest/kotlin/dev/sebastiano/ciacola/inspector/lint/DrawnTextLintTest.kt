@@ -132,11 +132,11 @@ class DrawnTextLintTest {
 
     @Test
     fun `the fix moves a turned label back inside the slide`() {
-        // Drawn at x -30 to 30 and y 230 to 830, so it moves right by 30.
+        // Drawn at x -30 to 30 and y 230 to 830, so it moves right by 59, just inside the safe margin.
         val document = deck(listOf(text("label", FrameSpec(x = -300.0, y = 500.0, w = 600.0, h = 60.0), rotation = -90.0)))
         val issue = check(document).single { it.code == "STAGE_OUT_OF_BOUNDS" }
         val frame = assertNotNull(lintFixPatch(issue, document))["frame"]!!.jsonObject
-        assertEquals(-270.0, frame["x"]!!.jsonPrimitive.content.toDouble())
+        assertEquals(-241.0, frame["x"]!!.jsonPrimitive.content.toDouble())
         assertEquals(500.0, frame["y"]!!.jsonPrimitive.content.toDouble())
     }
 

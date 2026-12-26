@@ -54,11 +54,11 @@ class LintFixPatchTest {
     )
 
     @Test
-    fun `the fix moves an element in a scaled container by the distance it is off the slide`() {
+    fun `the fix moves an element in a scaled container by its distance to the safe margin`() {
         val child = text(FrameSpec(x = 940.0, y = 100.0, w = 400.0, h = 60.0))
-        // 100 units too far right on the slide are 200 units in a container at half size.
+        // 129 units too far right on the slide are 258 units in a container at half size.
         val patch = lintFixPatch(issue("STAGE_OUT_OF_BOUNDS", Rect(1820f, 450f, 2020f, 480f)), deck(group(child, scale = 0.5)))
-        assertPosition(740.0, 100.0, patch)
+        assertPosition(682.0, 100.0, patch)
     }
 
     @Test
@@ -66,7 +66,7 @@ class LintFixPatchTest {
         val child = text(FrameSpec(x = 100.0, y = -300.0, w = 200.0, h = 60.0))
         // In a container turned a quarter to the right, down in the container is left on the slide.
         val patch = lintFixPatch(issue("STAGE_OUT_OF_BOUNDS", Rect(1940f, 300f, 2000f, 500f)), deck(group(child, rotation = 90.0)))
-        assertPosition(100.0, -220.0, patch)
+        assertPosition(100.0, -191.0, patch)
     }
 
     @Test
@@ -98,7 +98,7 @@ class LintFixPatchTest {
         // Without a y it sits at 0, and its drawn top is at -170 because it is turned.
         val node = text(FrameSpec(x = 1700.0, w = 400.0, h = 60.0)).copy(rotation = -90.0)
         val patch = lintFixPatch(issue("STAGE_OUT_OF_BOUNDS", Rect(1870f, -170f, 1930f, 230f)), deck(node))
-        assertPosition(1690.0, 170.0, patch)
+        assertPosition(1661.0, 199.0, patch)
     }
 
     @Test

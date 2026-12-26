@@ -819,8 +819,8 @@ class DocumentDeckLintController(
 
     /**
      * Applies the automatic fix [fixId] for [issue] (see [lintFixOptions]; its first fix when `null`)
-     * as ONE undo step, then drops the issue from the list (see [afterFix]). It writes to the issue's beat, or to the
-     * element's own values when it first shows there (see [lintFixBeat]).
+     * as ONE undo step, then drops the issues it solves from the list (see [afterFix]). It writes to the beat where the
+     * problem starts (see [lintFixPlan]), or to the element's own values when it first shows there (see [lintFixBeat]).
      *
      * Returns `false` when it changed nothing. An issue that an edit already solved leaves the list. A fix
      * that cannot work, or not before a new check, is not offered until the next check of the slide.
@@ -835,8 +835,8 @@ class DocumentDeckLintController(
             allIssues = allIssues.filterNot { it.id == issue.id }
             return false
         }
-        val patch = (now as? LintFindingNow.Present)?.let { lintFixPatch(it.issue, store.document, fix, fontsDir) }
-        if (patch == null) {
+        val plan = (now as? LintFindingNow.Present)?.let { lintFixPlan(issue, it, allIssues, fixBasis, store.document, fix, fontsDir) }
+        if (plan == null) {
             fixBasis = fixBasis.refusing(issue, fix)
             return false
         }
@@ -844,10 +844,10 @@ class DocumentDeckLintController(
             val slide = doc.slides.firstOrNull { it.id == issue.slideId } ?: return@edit doc
             val anchorBeats = JsonMergePatch.referencedNodeAnchorBeats(slide, nodeId)
             DocumentThemeResolver.updateNodeInSlide(doc, issue.slideId, nodeId) { node ->
-                JsonMergePatch.applyEditAtBeat(node, lintFixBeat(issue, slide), patch, anchorBeats)
+                JsonMergePatch.applyEditAtBeat(node, plan.beat, plan.patch, anchorBeats)
             }
         }
-        if (ok) allIssues = allIssues.afterFix(issue, now)
+        if (ok) allIssues = plan.solved.fold(allIssues) { left, found -> left.afterFix(found.listed, found.now) }
         return ok
     }
 

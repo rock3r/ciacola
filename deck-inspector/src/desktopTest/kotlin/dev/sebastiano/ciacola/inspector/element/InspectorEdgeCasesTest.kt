@@ -576,8 +576,8 @@ class InspectorEdgeCasesTest {
         )
         val patch = dev.sebastiano.ciacola.inspector.lint.lintFixPatch(issue, doc)!!
         val frame = patch["frame"]!!.jsonObject
-        // Stage left clamps from 1820 to 1720 (1920 - 200), so local x shifts by -100 from 220 to 120.
-        assertEquals(120.0, frame["x"]!!.jsonPrimitive.content.toDouble())
+        // Stage left clamps from 1820 to 1691 (1920 - 200, and 29 for the safe margin), so local x shifts by -129 from 220 to 91.
+        assertEquals(91.0, frame["x"]!!.jsonPrimitive.content.toDouble())
         assertEquals(40.0, frame["y"]!!.jsonPrimitive.content.toDouble())
     }
 

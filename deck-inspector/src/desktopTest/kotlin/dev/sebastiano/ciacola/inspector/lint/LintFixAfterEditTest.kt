@@ -117,7 +117,7 @@ class LintFixAfterEditTest {
             val second = controller.issue("STAGE_OUT_OF_BOUNDS", beat = 1)
             assertTrue(controller.fixIssue(first))
             val fixed = controller.node("off")
-            assertEquals(1520.0, fixed.frame?.x)
+            assertEquals(1491.0, fixed.frame?.x)
             controller.assertSolved(second)
             assertEquals(fixed, controller.node("off"))
         }
@@ -128,7 +128,7 @@ class LintFixAfterEditTest {
         checkedAndPaused(offSlide).use { controller ->
             controller.editNode("off") { it.copy(frame = it.frame?.copy(x = 1700.0)) }
             assertTrue(controller.fixIssue(controller.issue("STAGE_OUT_OF_BOUNDS")))
-            assertEquals(1520.0, controller.node("off").frame?.x)
+            assertEquals(1491.0, controller.node("off").frame?.x)
         }
     }
 
@@ -141,7 +141,7 @@ class LintFixAfterEditTest {
             controller.afterSingleSlideCheck = null
             assertEquals(1700.0, controller.node("off").frame?.x)
             assertTrue(controller.fixIssue(controller.issue("STAGE_OUT_OF_BOUNDS")))
-            assertEquals(1520.0, controller.node("off").frame?.x)
+            assertEquals(1491.0, controller.node("off").frame?.x)
         }
     }
 
@@ -184,7 +184,7 @@ class LintFixAfterEditTest {
                 assertTrue(controller.fixIssue(controller.issue("STAGE_OUT_OF_BOUNDS")))
                 assertTrue(controller.fixIssue(controller.issue("LOW_CONTRAST", "dim")))
                 assertTrue(controller.fixIssue(controller.issue("LOW_CONTRAST", "dark")))
-                assertEquals(1520.0, controller.node("off").frame?.x)
+                assertEquals(1491.0, controller.node("off").frame?.x)
                 assertEquals("foreground", controller.node("dim").text?.color)
                 assertEquals("foreground", controller.node("dark").text?.color)
             }

@@ -230,8 +230,8 @@ class IssuesPanelTest {
             onNodeWithTag("ciacola-doc-lint-sentence-${oob.id}", useUnmergedTree = true).assertExists()
             runOnIdle { assertTrue(controller.fixIssue(oob)) }
             val edge = store.document.slides[1].nodes.first { it.id == "edge" }.frame!!
-            assertEquals(1520.0, edge.x)
-            assertEquals(780.0, edge.y)
+            assertEquals(1491.0, edge.x)
+            assertEquals(751.0, edge.y)
         }
     }
 
