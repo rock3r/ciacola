@@ -592,9 +592,8 @@ class DocumentDeckLintController(
                         .toHashSet()
                 }
                 val listed = allIssues.withoutOutdated(document).withReturnSlideIssues(outcome.returnSlides)
-                val merged = listed.atCurrentPositions(document).filterNot { existing ->
+                val merged = listed.atCurrentPositions(document).withCurrentModelInsights().filterNot { existing ->
                     (!currentIncludeStructural && existing.severity == LintSeverity.Insight) ||
-                        (existing.isModelInsight() && !isModelInsightStillValid(store.document, existing)) ||
                         (
                             !existing.isModelInsight() &&
                                 existing.source != DocumentLintSource.PlaybackPerformance &&
@@ -617,10 +616,10 @@ class DocumentDeckLintController(
                 merged.distinctBy { it.id }.sortedWith(LintIssueOrder)
             } else {
                 val preservedExternalInsights = if (currentIncludeStructural) {
-                    allIssues.filter { existing ->
+                    allIssues.withCurrentModelInsights().filter { existing ->
                         existing.severity == LintSeverity.Insight &&
                             (
-                                (existing.isModelInsight() && isModelInsightStillValid(store.document, existing)) ||
+                                existing.isModelInsight() ||
                                     (existing.source == DocumentLintSource.PlaybackPerformance && store.document.slides.any { it.id == existing.slideId })
                                 )
                     }
@@ -733,10 +732,10 @@ class DocumentDeckLintController(
                         report.issues.filterNot { it.severity == LintSeverity.Insight }
                     }
                     val preservedExternalInsights = if (currentIncludeStructural) {
-                        allIssues.filter { existing ->
+                        allIssues.withCurrentModelInsights().filter { existing ->
                             existing.severity == LintSeverity.Insight &&
                                 (
-                                    (existing.isModelInsight() && isModelInsightStillValid(store.document, existing)) ||
+                                    existing.isModelInsight() ||
                                         (existing.source == DocumentLintSource.PlaybackPerformance && store.document.slides.any { it.id == existing.slideId })
                                     )
                         }
@@ -872,7 +871,7 @@ class DocumentDeckLintController(
         if (closed || !includeStructuralInsights) return
         reloadHideRules()
         val kept = allIssues.filterNot { it.severity == LintSeverity.Insight && it.source == DocumentLintSource.CopyInsight }
-        val validIncoming = newCopyInsights.filter { isModelInsightStillValid(store.document, it) }.atCurrentPositions(store.document)
+        val validIncoming = newCopyInsights.withCurrentModelInsights().atCurrentPositions(store.document)
         val merged = (kept + validIncoming).distinctBy { it.id }
         allIssues = merged.sortedWith(
             compareBy<DocumentLintIssue> { it.severity.ordinal }
@@ -917,7 +916,7 @@ class DocumentDeckLintController(
             it.source == DocumentLintSource.VisualInsight && (slideIds == null || it.slideId in slideIds)
         }
         val validIncoming = newVisualInsights.filter {
-            it.source == DocumentLintSource.VisualInsight && isModelInsightStillValid(store.document, it)
+            it.source == DocumentLintSource.VisualInsight && isVisualInsightStillValid(it)
         }
         reloadHideRules()
         allIssues = (kept + validIncoming).distinctBy { it.id }
@@ -1035,17 +1034,18 @@ class DocumentDeckLintController(
     private fun DocumentLintIssue.isModelInsight(): Boolean =
         source == DocumentLintSource.CopyInsight || source == DocumentLintSource.VisualInsight
 
-    private fun isModelInsightStillValid(
-        document: dev.sebastiano.ciacola.document.DeckDocument,
-        issue: DocumentLintIssue,
-    ): Boolean {
-        val expected = issue.evaluatedContentFingerprint ?: return false
-        val current = when (issue.source) {
-            DocumentLintSource.VisualInsight ->
-                visualInsightContentFingerprint(document, issue, engine.specimens, ::assetFingerprints)
-            else -> copyInsightContentFingerprint(document, issue)
+    /** These issues without the model findings that no longer match the deck. The others on text follow it to its place. */
+    private fun List<DocumentLintIssue>.withCurrentModelInsights(): List<DocumentLintIssue> = mapNotNull { issue ->
+        when (issue.source) {
+            DocumentLintSource.CopyInsight -> issue.withCurrentCopy(store.document)
+            DocumentLintSource.VisualInsight -> issue.takeIf(::isVisualInsightStillValid)
+            else -> issue
         }
-        return current == expected
+    }
+
+    private fun isVisualInsightStillValid(issue: DocumentLintIssue): Boolean {
+        val expected = issue.evaluatedContentFingerprint ?: return false
+        return visualInsightContentFingerprint(store.document, issue, engine.specimens, ::assetFingerprints) == expected
     }
 
     private fun closeEngineAfterJobs(
