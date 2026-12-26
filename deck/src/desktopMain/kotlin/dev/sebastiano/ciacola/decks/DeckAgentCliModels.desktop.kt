@@ -229,6 +229,15 @@ internal fun olderRendersNote(outDir: Path, rendered: List<RenderManifestSlide>)
     return if (older == 0) null else "Note: $outDir also has $older older PNG file(s) that are not in manifest.json."
 }
 
+/** Why [outArg] cannot be the video, when it is named like a video of another format and is not a folder. */
+internal fun otherVideoFormatProblem(outArg: String?): String? {
+    val extension = outArg?.substringAfterLast('.', "")?.lowercase()
+    if (extension !in OTHER_VIDEO_EXTENSIONS || Files.isDirectory(Path.of(outArg.orEmpty()))) return null
+    return "only MP4 is exported, not .$extension. Give a file that ends in .mp4, or a folder that exists."
+}
+
+private val OTHER_VIDEO_EXTENSIONS = setOf("mov", "m4v", "webm", "mkv", "avi", "gif")
+
 /** Prints the usage text: to stdout when it was asked for, to stderr after an error. */
 internal fun printAgentCliUsage(out: PrintStream) {
     out.println(

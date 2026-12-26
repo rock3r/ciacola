@@ -56,6 +56,7 @@ import dev.sebastiano.ciacola.studio.CiacolaVisualSmokeWindow
 import dev.sebastiano.ciacola.studio.DebugFrameTimeRecorderEffect
 import dev.sebastiano.ciacola.studio.DeckSessionNavigationEffect
 import dev.sebastiano.ciacola.studio.DeckSwitchProbeEffect
+import dev.sebastiano.ciacola.studio.chosenDeckEntry
 import dev.sebastiano.ciacola.studio.showDeckOpenFailed
 import dev.sebastiano.ciacola.studio.StageAutoAdvanceEffect
 import dev.sebastiano.ciacola.studio.studioCommandBindings
@@ -80,7 +81,6 @@ import dev.sebastiano.ciacola.studio.rememberStudioDeckLintWindow
 import dev.sebastiano.ciacola.studio.clearDesktopQuitHandler
 import dev.sebastiano.ciacola.studio.createDebouncedNotesFontSizeSaver
 import dev.sebastiano.ciacola.studio.exportWithTypedText
-import dev.sebastiano.ciacola.studio.externalDeckEntryFor
 import dev.sebastiano.ciacola.studio.flushOutgoingBeforeSwap
 import dev.sebastiano.ciacola.studio.formatStudioBreadcrumb
 import dev.sebastiano.ciacola.studio.installDesktopQuitHandler
@@ -634,7 +634,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
 
     fun requestOpenDeckFile() {
         val file = pickDeckJsonFile() ?: return
-        val entry = externalDeckEntryFor(file) ?: return
+        val entry = studioWorkspace.chosenDeckEntry(file) ?: return
         if (keepActiveDeck(entry, decksDirOverride = null)) return
         requestSwitchToDeck(listChosenDeck(entry, activeSession.entry, discoveredCatalogEntries, sessionOpenedExternalDecks))
     }

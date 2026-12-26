@@ -162,12 +162,26 @@ class StoryboardImageExporterTest {
     }
 
     @Test
+    fun aNameOfAnotherImageFormatIsAFailedExportAndWritesNothing() = runTest {
+        val dir = Files.createTempDirectory("image-export-other-format")
+        try {
+            val exporter = StoryboardImageExporter()
+            exporter.exportAsImage(deck, Storyboard.Index(0, 0), dir.resolve("slide.WebP"))
+            assertFalse(dir.resolve("slide.WebP").exists(), "a .webp file with PNG bytes")
+            val message = assertIs<ExportStatus.Failed>(exporter.status).message
+            assertTrue(".webp" in message && ".png" in message, message)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun formatComesFromTheExtensionAndDefaultsToPng() {
         assertEquals(ImageExportFormat.Png, ImageExportFormat.forPath(Path.of("a.png")))
         assertEquals(ImageExportFormat.Jpeg, ImageExportFormat.forPath(Path.of("a.jpg")))
         assertEquals(ImageExportFormat.Jpeg, ImageExportFormat.forPath(Path.of("a.JPEG")))
         assertEquals(ImageExportFormat.Png, ImageExportFormat.forPath(Path.of("a")))
-        assertEquals(ImageExportFormat.Png, ImageExportFormat.forPath(Path.of("a.gif")))
+        assertEquals(ImageExportFormat.Png, ImageExportFormat.forPath(Path.of("Talk 2.0")))
         assertEquals("png", ImageExportFormat.Extensions.first())
     }
 

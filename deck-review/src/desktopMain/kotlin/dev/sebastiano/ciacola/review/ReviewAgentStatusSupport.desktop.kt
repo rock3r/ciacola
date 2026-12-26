@@ -180,7 +180,7 @@ fun ReviewCommentStore.agentSetupPrompt(): String {
     return buildString {
         appendLine("Please watch for my slide requests from Ciacola Studio for the deck `$deckId`.")
         appendLine()
-        appendLine("In `$workspace`, run `./gradlew :deck:reviewWait -Pciacola.deck=$deckId -Pciacola.timeout=30m`.")
+        appendLine("In `$workspace`, run `./gradlew :deck:reviewWait -Pciacola.deck=${shellQuote(deckId)} -Pciacola.timeout=30m`.")
         appendLine("It waits until I send a request, prints it and marks it as yours.")
         appendLine("Act on each request as the ciacola-deck-authoring skill describes under \"Handling `Ctrl+Click` Review Comments\",")
         appendLine("close it with `:deck:reviewResolve`, then run `:deck:reviewWait` again to keep listening.")
