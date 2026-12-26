@@ -271,6 +271,9 @@ class PresenterController(
     /** Normalized stored note captured by [beginEditingNotes]; drafts equal to it are not written. */
     private var editingNoteInitial: String? = null
 
+    /** The notes of the edited slide, one for each step, when the author began to type. See [stepOfNote]. */
+    private var editingNoteSteps: List<String?> = emptyList()
+
     /** Fallback draft for non-UI callers; the live editor registers [activeDraftProvider] instead. */
     private var editingNoteDraft: String = ""
 
@@ -475,12 +478,20 @@ class PresenterController(
         return doc.slides.firstOrNull { it.id == t.slideId }?.beats?.getOrNull(t.beatIndex)?.notes.orEmpty()
     }
 
+    /** The raw note of each step of the slide of [target]: empty when the shown deck does not have it. */
+    internal fun notesOfSlide(target: SpeakerNoteTarget?): List<String?> {
+        val document = documentProvider?.invoke() ?: return emptyList()
+        if (target == null || (target.deckId.isNotEmpty() && document.id != target.deckId)) return emptyList()
+        return document.slides.firstOrNull { it.id == target.slideId }?.beats?.map { it.notes }.orEmpty()
+    }
+
     /** Starts inline editing of the current slide/beat's notes. Returns `false` when unavailable. */
     fun beginEditingNotes(): Boolean {
         if (onSaveSpeakerNote == null || notesEditingBlockedProvider()) return false
         val target = currentNoteTarget() ?: return false
         val stored = storedNote(target)
         editingNoteInitial = stored.normalizedNote()
+        editingNoteSteps = notesOfSlide(target)
         editingNoteDraft = stored
         editingNoteTarget = target
         editingSessionId++
@@ -505,7 +516,9 @@ class PresenterController(
         val beat = doc.slides.firstOrNull { it.id == target.slideId }?.beats?.getOrNull(target.beatIndex) ?: return null
         val stored = beat.notes.orEmpty()
         val normalized = stored.normalizedNote()
-        if (text.normalizedNote() != editingNoteInitial || normalized == editingNoteInitial) return null
+        if (text.normalizedNote() != editingNoteInitial) return null
+        editingNoteSteps = notesOfSlide(target)
+        if (normalized == editingNoteInitial) return null
         editingNoteInitial = normalized
         editingNoteDraft = stored
         return stored
@@ -518,6 +531,7 @@ class PresenterController(
         editingNoteTarget = null
         activeDraftProvider = null
         editingNoteInitial = null
+        editingNoteSteps = emptyList()
         editingNoteDraft = ""
     }
 
@@ -534,14 +548,10 @@ class PresenterController(
      */
     fun commitEditingNotesIfDirty(): Boolean {
         if (!isEditingNotes) return false
-        val target = editingNoteTarget
-        val draft = currentEditingDraft()
-        val initial = editingNoteInitial
-        val save = onSaveSpeakerNote
+        val note = currentEditingDraft().normalizedNote()
+        val target = if (note != editingNoteInitial) editedNoteNow() else null
         clearEditingState()
-        if (target == null || save == null || !hasNoteOf(target)) return true
-        val normalized = draft.normalizedNote()
-        if (normalized != initial) save(target.slideId, target.beatIndex, normalized)
+        if (target != null) onSaveSpeakerNote?.invoke(target.slideId, target.beatIndex, note)
         return true
     }
 
@@ -555,18 +565,22 @@ class PresenterController(
     fun commitChangedEditingNotes(): Boolean {
         val note = currentEditingDraft().normalizedNote()
         if (!isEditingNotes || note == editingNoteInitial) return false
-        val target = editingNoteTarget
+        val target = editedNoteNow()
         val save = onSaveSpeakerNote
-        if (target != null && save != null && hasNoteOf(target) && !save(target.slideId, target.beatIndex, note)) return false
+        if (target != null && save != null && !save(target.slideId, target.beatIndex, note)) return false
         clearEditingState()
         return true
     }
 
-    /** Whether the shown deck still has the Build Step of [target]. */
-    private fun hasNoteOf(target: SpeakerNoteTarget): Boolean {
-        val document = documentProvider?.invoke() ?: return false
-        if (target.deckId.isNotEmpty() && document.id != target.deckId) return false
-        return document.slides.firstOrNull { it.id == target.slideId }?.beats?.getOrNull(target.beatIndex) != null
+    /**
+     * Where the edited note is now, or `null` when the shown deck does not have its Build Step any more.
+     * Another program can add or remove steps while the author types, and the step then has another number.
+     */
+    private fun editedNoteNow(): SpeakerNoteTarget? {
+        val target = editingNoteTarget ?: return null
+        val step = stepOfNote(editingNoteSteps, target.beatIndex, notesOfSlide(target))
+        if (step == null) CiacolaLoggers.Present.warn("Not saving a typed note: its Build Step is not in the deck any more")
+        return step?.let { target.copy(beatIndex = it) }
     }
 
     /**
@@ -583,15 +597,21 @@ class PresenterController(
     /**
      * Saves [text] (blank clears the note) to the target captured by [beginEditingNotes]. Text that was
      * not changed is not written: the note can have changed elsewhere since the editor opened.
+     * The editor stays open, and this returns `false`, when the text cannot be saved: the deck refuses it,
+     * or the note's Build Step is gone.
      */
     fun commitEditingNotes(text: String): Boolean {
-        val target = editingNoteTarget
-        val initial = editingNoteInitial
         val save = onSaveSpeakerNote
+        if (editingNoteTarget == null || save == null) {
+            clearEditingState()
+            return false
+        }
+        val note = text.normalizedNote()
+        if (note != editingNoteInitial) {
+            val target = editedNoteNow() ?: return false
+            if (!save(target.slideId, target.beatIndex, note)) return false
+        }
         clearEditingState()
-        if (target == null || save == null) return false
-        val normalized = text.normalizedNote()
-        if (normalized != initial) save(target.slideId, target.beatIndex, normalized)
         return true
     }
 
