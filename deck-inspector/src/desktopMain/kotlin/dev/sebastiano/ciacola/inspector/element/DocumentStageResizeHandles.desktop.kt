@@ -304,9 +304,19 @@ internal fun visibleStageHandles(box: Rect, handlePx: Float): List<StageResizeHa
 /**
  * The handles to draw on a selected node. A text box only resizes its width, so it always gets the
  * E and W handles: there are no corner handles for them to crowd, even on a short box.
+ *
+ * The [weighted] size comes from the weight in the parent row or column. No handle changes it, so only
+ * the two sides that change the other size get one: a corner would follow the pointer on one axis only.
  */
-internal fun stageHandlesFor(box: Rect, handlePx: Float, isTextBox: Boolean): List<StageResizeHandle> =
-    if (isTextBox) listOf(StageResizeHandle.E, StageResizeHandle.W) else visibleStageHandles(box, handlePx)
+internal fun stageHandlesFor(box: Rect, handlePx: Float, isTextBox: Boolean, weighted: WeightedSide? = null): List<StageResizeHandle> = when {
+    isTextBox && weighted == WeightedSide.Width -> emptyList()
+    isTextBox || weighted == WeightedSide.Height -> SIDE_HANDLES
+    weighted == WeightedSide.Width -> listOf(StageResizeHandle.N, StageResizeHandle.S)
+    else -> visibleStageHandles(box, handlePx)
+}
+
+private val SIDE_HANDLES = listOf(StageResizeHandle.E, StageResizeHandle.W)
+private val ALL_HANDLES = StageResizeHandle.entries.toSet()
 
 /**
  * Collision-free dimension pill placement: tries centered below [selection], then centered
@@ -424,7 +434,20 @@ internal fun StageSelectionHandlesOverlay(
     // Keyed: side handles come and go as a drag reshapes the frame, and the dragged handle keeps its gesture.
     // A turned frame's edges are its own sides, not the axis-aligned box around it.
     val edgeBox = turnedPx?.let { Rect(0f, 0f, it.width, it.height) } ?: box
-    val handles = stageHandlesFor(edgeBox, handlePx, isTextBox).let { shown ->
+    // Together, elements lose the handles of a size only when the weight sets it for all of them.
+    val weighted = (groupStartRects?.keys ?: setOf(nodeId)).mapTo(HashSet()) {
+        if (turnedPx != null) weightedSideOf(controller.chromeSlide(), it, controller.activeBeat) else controller.weightedStageSideOf(it)
+    }.singleOrNull()
+    // A row or a column keeps some edges of its child in place, and a handle there would move the far side.
+    // A drag can change which edges those are, so it goes on with the handles it began with.
+    var edgesInDrag by remember(nodeId) { mutableStateOf<Set<StageResizeHandle>?>(null) }
+    val movingEdges = edgesInDrag
+        ?: (if (groupStartRects == null) controller.handlesWithMovingEdges(nodeId, turned = turnedPx != null) else null)
+        ?: ALL_HANDLES
+    val latestMovingEdges by rememberUpdatedState(movingEdges)
+    val sized = stageHandlesFor(edgeBox, handlePx, isTextBox, weighted).filter { it in movingEdges }
+    // With no size to change, there are handles only while the rotate modifier is down.
+    val handles = sized.ifEmpty { if (rotateModifierDown) SIDE_HANDLES else emptyList() }.let { shown ->
         // A rotate drag keeps its handle even when the turned bounds would hide it.
         val rotating = rotateState?.activeHandle?.takeIf { (owner, h) -> owner == nodeId && h !in shown }?.second
         if (rotating != null) shown + rotating else shown
@@ -545,6 +568,7 @@ internal fun StageSelectionHandlesOverlay(
                                     pointer += delta
                                     if (!dragged) {
                                         dragged = true
+                                        edgesInDrag = latestMovingEdges
                                         gestureOpen = if (isStageRotateModifierDown(event.keyboardModifiers)) {
                                             // A selected node inside a selected container turns with it, and only once.
                                             val ids = DocumentElementArrangeOps.topMostIds(controller.activeSlide(), group?.keys ?: setOf(nodeId))
@@ -640,10 +664,12 @@ internal fun StageSelectionHandlesOverlay(
                                     }
                                 }
                             }
+                            edgesInDrag = null
                         }
                     } finally {
                         smartGuides?.clear()
                         if (gestureOpen) {
+                            edgesInDrag = null
                             gestureOpen = false
                             val rotating = rotateDrag
                             if (rotating != null) {

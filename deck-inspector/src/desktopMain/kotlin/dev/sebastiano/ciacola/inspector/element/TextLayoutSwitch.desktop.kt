@@ -132,7 +132,12 @@ internal fun DocumentElementInspectorController.switchTextLayout(toBox: Boolean)
         at.nodeIds.fold(doc) { acc, id ->
             val anchorBeats = slide?.let { JsonMergePatch.referencedNodeAnchorBeats(it, id) }.orEmpty()
             DocumentThemeResolver.updateNodeInSlide(acc, at.slideId, id) { node ->
-                withTextLayout(node, at, anchorBeats) { it.switchedLayout(toBox, measurer, bounds?.invoke(id)) }
+                withTextLayout(node, at, anchorBeats) { was ->
+                    val switched = was.switchedLayout(toBox, measurer, bounds?.invoke(id))
+                    // The weight in a row sets the width: what the box measures now does not become a width of its own.
+                    val keepsShare = was.frame?.w == null && weightedSide(slide?.parentOf(id), was) == WeightedSide.Width
+                    if (keepsShare) switched.copy(frame = switched.frame?.copy(w = null)) else switched
+                }
             }
         }
     }

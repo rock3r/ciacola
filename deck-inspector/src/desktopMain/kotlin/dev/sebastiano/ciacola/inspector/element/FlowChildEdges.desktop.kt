@@ -1,0 +1,185 @@
+package dev.sebastiano.ciacola.inspector.element
+
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import dev.sebastiano.ciacola.document.ContainerPayload
+import dev.sebastiano.ciacola.document.CrossSlideGeometry
+import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.explicitPosition
+import dev.sebastiano.ciacola.document.parseBoxAlignment
+import dev.sebastiano.ciacola.document.render.combinePadding
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+
+/**
+ * The resize handles of [nodeId] whose own edges move when it gets larger, or `null` when all of them do.
+ *
+ * A row or a column decides where its child goes, so a new size moves the edges that the layout leaves
+ * free: with everything at the start, only the right and the bottom one. A handle on another edge would
+ * change the size on the far side. When both edges move, as for a centred child, both keep their handles.
+ * A corner needs both of its edges. An element of the slide or of a stack keeps every handle.
+ *
+ * With [turned], the handles sit on the element's own sides (see [StageTurnedFrame]). Otherwise they sit
+ * on the sides of its box on the stage, and a mirrored container swaps them.
+ */
+internal fun DocumentElementInspectorController.handlesWithMovingEdges(nodeId: String, turned: Boolean): Set<StageResizeHandle>? {
+    val slide = chromeSlide() ?: return null
+    val chain = DocumentElementArrangeOps.findAncestorChain(slide.nodes, nodeId) ?: return null
+    if (!DocumentElementArrangeOps.isFlowChild(slide, nodeId)) return null
+    val toStage = CrossSlideGeometry.computeDocumentLinearTransform(slide, nodeId, activeBeat) ?: return null
+    // A skewed element has its handles on the level box around it, and those follow no edge of its own.
+    if (!turned && (abs(toStage.b) > LEVEL_SLACK || abs(toStage.c) > LEVEL_SLACK)) return null
+
+    val (startX, endX) = movingEdges(chain, WeightedSide.Width)
+    val (startY, endY) = movingEdges(chain, WeightedSide.Height)
+    val swapX = !turned && toStage.a < 0.0
+    val swapY = !turned && toStage.d < 0.0
+    return StageResizeHandle.entries.filterTo(HashSet()) { handle ->
+        fun moves(side: Int, start: Boolean, end: Boolean, swap: Boolean) = side == 0 || if ((side < 0) != swap) start else end
+        moves(handle.localDirX, startX, endX, swapX) && moves(handle.localDirY, startY, endY, swapY)
+    }
+}
+
+/** Whether the start and the end edge of [chain]'s last node move outwards on the stage when it grows along [axis]. */
+private fun DocumentElementInspectorController.movingEdges(chain: List<NodeSpec>, axis: WeightedSide): Pair<Boolean, Boolean> {
+    val node = resolved(chain.last())
+    val (turn, scale, origin) = node.ownTransform(axis)
+    val outward = startShares(chain, axis).map { share ->
+        // The element turns and scales about its origin, which the new size moves by this much.
+        val pivot = (origin - share) * turn
+        val size = abs(scale)
+        val side = if (scale < 0.0) -pivot else pivot
+        (size * origin - side) to (size * (1.0 - origin) + side)
+    }
+    val least = LEAST_MOVE * abs(scale)
+    return outward.any { it.first > least } to outward.any { it.second > least }
+}
+
+/**
+ * How far the start edge of [chain]'s last node moves back in its container for each unit that the node
+ * grows along [axis]: 0 when that edge stays, 1 when the end edge stays, 0.5 when both move alike. The
+ * renderer's layout decides it. There are two values when growing and shrinking differ, or when the
+ * stage has not measured what decides.
+ */
+private fun DocumentElementInspectorController.startShares(chain: List<NodeSpec>, axis: WeightedSide): List<Double> {
+    val node = resolved(chain.last())
+    val parent = chain.getOrNull(chain.lastIndex - 1)?.let { resolved(it) }
+    val flow = parent?.let { it.row ?: it.column }
+    if (parent == null || flow == null) {
+        // The slide and a stack put it at its position, or align it.
+        val share = if (node.frame.explicitPosition != null) 0.0 else boxAlignShare(node.align ?: parent?.stack?.alignItems, axis)
+        return listOf(share)
+    }
+    val parentChain = chain.dropLast(1)
+    val inner = sizeAlong(parentChain, axis)?.let { it - flow.paddingAlong(axis) }
+    val own = sizeAlong(chain, axis)
+    val hugs = parent.ownSizeAlong(axis) == null && weightedSideOf(chromeSlide(), parent.id, activeBeat) != axis
+    val siblings = flow.children.map { resolved(it) }
+    val index = siblings.indexOfFirst { it.id == node.id }.coerceAtLeast(0)
+    fun sizeOf(sibling: NodeSpec): Double? = sizeAlong(parentChain + sibling, axis)
+
+    val mainAxis = if (parent.row != null) WeightedSide.Width else WeightedSide.Height
+    if (axis != mainAxis) {
+        // Larger than its container: the renderer centres it there.
+        if (inner != null && own != null && own > inner + SIZE_SLACK) return listOf(0.5)
+        val aligned = listOf(flowShare(flow.alignItems))
+        if (!hugs) return aligned
+        // The container is as large as its largest child, and grows with that one only.
+        val others = siblings.filter { it.id != node.id }.map { sizeOf(it) }
+        val largest = others.filterNotNull().maxOrNull()
+        return when {
+            others.isEmpty() -> containerShares(parentChain, axis)
+            own == null || largest == null || null in others || abs(own - largest) <= SIZE_SLACK -> containerShares(parentChain, axis) + aligned
+            own > largest -> containerShares(parentChain, axis)
+            else -> aligned
+        }
+    }
+
+    val justify = flow.justify?.lowercase()
+    val gap = if (justify in SPACE_MODES) 0.0 else flow.gap ?: 0.0
+    fun List<NodeSpec>.fixedSize(): Double? = filterNot { it.hasWeight }.map { sizeOf(it) ?: return null }.sum()
+    // Each child gets the space that those before it leave. A larger one is centred in that space.
+    val before = siblings.take(index).fixedSize()
+    if (inner != null && own != null && before != null && own > inner - before - gap * index + SIZE_SLACK) return listOf(0.5)
+    val free = siblings.fixedSize()?.let { used -> inner?.let { it - used - gap * siblings.lastIndex } }
+    val isFull = free != null && free < -SIZE_SLACK
+    val weights = siblings.sumOf { if (it.hasWeight) it.weight ?: 0.0 else 0.0 }
+    return when {
+        // The children after it give way.
+        isFull -> listOf(0.0)
+        // The children with a weight share what is left, so those before it move it back.
+        weights > 0.0 -> listOf(siblings.take(index).sumOf { if (it.hasWeight) it.weight ?: 0.0 else 0.0 } / weights)
+        hugs -> containerShares(parentChain, axis)
+        else -> {
+            val placed = when (justify) {
+                "spacebetween" -> if (siblings.size > 1) index.toDouble() / siblings.lastIndex else 0.0
+                "spacearound" -> (index + 0.5) / siblings.size
+                "spaceevenly" -> (index + 1.0) / (siblings.size + 1.0)
+                else -> flowShare(justify)
+            }
+            // Exactly full: it grows into the children after it, and shrinks as the container places it.
+            if (free != null && free <= SIZE_SLACK) listOf(0.0, placed) else listOf(placed)
+        }
+    }
+}
+
+/** [startShares] of a container that grows with its child, seen along the container's own axis, after its turn and scale. */
+private fun DocumentElementInspectorController.containerShares(chain: List<NodeSpec>, axis: WeightedSide): List<Double> {
+    val (turn, scale, origin) = resolved(chain.last()).ownTransform(axis)
+    return startShares(chain, axis).map { share -> if (abs(scale) < LEVEL_SLACK) share else origin - (origin - share) * turn / scale }
+}
+
+private fun DocumentElementInspectorController.resolved(node: NodeSpec): NodeSpec = JsonMergePatch.resolveNodeAtBeat(node, activeBeat)
+
+/** The size of [chain]'s last node along [axis] before any transform: its own, or what the stage measured. */
+private fun DocumentElementInspectorController.sizeAlong(chain: List<NodeSpec>, axis: WeightedSide): Double? {
+    val ops = DocumentElementArrangeOps
+    val node = resolved(chain.last())
+    node.ownSizeAlong(axis)?.let { return it }
+    if (stageBoundsProvider?.invoke(node.id) == null) return null
+    val layout = ops.nodeChromeLayoutBounds(this, node.id) ?: return null
+    val size = ops.measuredLocalMap(this, chain, node, layout, stageBoundsProvider)?.second ?: layout.size
+    return (if (axis == WeightedSide.Width) size.width else size.height).toDouble()
+}
+
+private fun NodeSpec.ownSizeAlong(axis: WeightedSide): Double? = layoutFrame?.let { if (axis == WeightedSide.Width) it.w else it.h }
+
+private val NodeSpec.hasWeight: Boolean get() = (weight ?: 0.0) > 0.0
+
+/** The cosine of the node's turn, and its scale and origin along [axis]. */
+private fun NodeSpec.ownTransform(axis: WeightedSide): Triple<Double, Double, Double> {
+    val isWidth = axis == WeightedSide.Width
+    return Triple(
+        cos(rotation * PI / 180.0),
+        (if (isWidth) scale?.scaleX else scale?.scaleY) ?: 1.0,
+        (if (isWidth) origin?.x else origin?.y) ?: 0.5,
+    )
+}
+
+private fun ContainerPayload.paddingAlong(axis: WeightedSide): Double {
+    val pad = combinePadding(padding, surface?.padding)
+    return if (axis == WeightedSide.Width) pad.left + pad.right else pad.top + pad.bottom
+}
+
+/** The share for an `alignItems` or `justify` value of a row or a column. Like the renderer, it reads any other value as the start. */
+private fun flowShare(value: String?): Double = when (value?.lowercase()) {
+    "center" -> 0.5
+    "end", "right", "bottom" -> 1.0
+    else -> 0.0
+}
+
+private fun boxAlignShare(align: String?, axis: WeightedSide): Double {
+    val place = parseBoxAlignment(align).align(IntSize.Zero, IntSize(2, 2), LayoutDirection.Ltr)
+    return (if (axis == WeightedSide.Width) place.x else place.y) / 2.0
+}
+
+private val SPACE_MODES = setOf("spacebetween", "spacearound", "spaceevenly")
+
+/** An edge that moves by less than this part of the drag counts as one that stays. */
+private const val LEAST_MOVE = 0.1
+
+/** Sizes this close, in stage units, are the same: the renderer lays out in whole pixels. */
+private const val SIZE_SLACK = 1.0
+internal const val LEVEL_SLACK = 1e-6

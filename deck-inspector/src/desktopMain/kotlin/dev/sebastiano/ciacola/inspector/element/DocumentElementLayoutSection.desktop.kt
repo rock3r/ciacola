@@ -257,14 +257,24 @@ internal val LayoutYProperty = GridProperty(
     writeBatch = { c, values, at, measured -> DocumentElementArrangeOps.stagePositionPatches(c, stageYById = values, at = at, measured = measured) },
     frameOffset = { DocumentElementArrangeOps.FrameDelta(dy = it) },
 )
-internal val LayoutWProperty = GridProperty(
-    label = "W", accessibleName = "Width", tag = "ciacola-doc-frame-w", undoLabel = "Edit width", keyPath = listOf("frame", "w"), resetAtBase = false,
+internal val LayoutWProperty = widthProperty(resetClears = false)
+internal val LayoutHProperty = heightProperty(resetClears = false)
+
+/** The own size of a child that has a weight too (see [sizeFieldOf]). It has none by default, so Reset clears it. */
+private val WeightedWProperty = widthProperty(resetClears = true)
+private val WeightedHProperty = heightProperty(resetClears = true)
+
+/** With [resetClears], Reset removes the size itself. The default, no size, is 0 here, so the field shows as modified. */
+private fun widthProperty(resetClears: Boolean) = GridProperty(
+    label = "W", accessibleName = "Width", tag = "ciacola-doc-frame-w", undoLabel = "Edit width", keyPath = listOf("frame", "w"),
+    resetAtBase = resetClears, defaultValue = 0.0.takeIf { resetClears },
     tooltip = "Width (stage units)", range = 1.0..1e6,
     read = { c, t -> bounds(c, t)?.width?.toDouble() }, write = { framePatch("w", it, minimum = 1.0) },
     frameOffset = { DocumentElementArrangeOps.FrameDelta(dw = it) },
 )
-internal val LayoutHProperty = GridProperty(
-    label = "H", accessibleName = "Height", tag = "ciacola-doc-frame-h", undoLabel = "Edit height", keyPath = listOf("frame", "h"), resetAtBase = false,
+private fun heightProperty(resetClears: Boolean) = GridProperty(
+    label = "H", accessibleName = "Height", tag = "ciacola-doc-frame-h", undoLabel = "Edit height", keyPath = listOf("frame", "h"),
+    resetAtBase = resetClears, defaultValue = 0.0.takeIf { resetClears },
     tooltip = "Height (stage units)", range = 1.0..1e6,
     read = { c, t -> bounds(c, t)?.height?.toDouble() }, write = { framePatch("h", it, minimum = 1.0) },
     apply = { c, label, values, inGesture, at -> c.setFrameHeights(label, values, inGesture, at) },
@@ -541,8 +551,10 @@ internal fun DocumentLayoutSection(
     val nonUniform = targets.any { it.resolved.scale is ScaleValue.NonUniform }
     val anyPositionable = targets.any { !DocumentElementArrangeOps.isFlowChild(controller, it.id) }
     val flowPositionTooltip = if (anyPositionable) null else "Position is controlled by the parent row or column"
-    val onlyTextBoxes = targets.all { it.resolved.isTextBox }
-    val textBoxHeightTooltip = if (onlyTextBoxes) "A text box is as high as its text" else null
+    val width = controller.sizeFieldOf(targets, WeightedSide.Width)
+    val height = controller.sizeFieldOf(targets, WeightedSide.Height)
+    val onlyTextBoxes = height.targets.all { it.resolved.isTextBox }
+    val heightTooltip = if (height.enabled && onlyTextBoxes) "A text box is as high as its text" else height.tooltip
     InspectorSection(
         title = "Layout",
         testTag = "ciacola-doc-inspector-frame-section",
@@ -554,8 +566,10 @@ internal fun DocumentLayoutSection(
             GridPropertyField(controller, LayoutYProperty, targets, Modifier.weight(1f), enabled = anyPositionable, tooltipOverride = flowPositionTooltip)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            GridPropertyField(controller, LayoutWProperty, targets, Modifier.weight(1f))
-            GridPropertyField(controller, LayoutHProperty, targets, Modifier.weight(1f), enabled = !onlyTextBoxes, tooltipOverride = textBoxHeightTooltip)
+            val w = if (width.resetClears) WeightedWProperty else LayoutWProperty
+            val h = if (height.resetClears) WeightedHProperty else LayoutHProperty
+            GridPropertyField(controller, w, width.targets, Modifier.weight(1f), enabled = width.enabled, tooltipOverride = width.tooltip)
+            GridPropertyField(controller, h, height.targets, Modifier.weight(1f), enabled = height.enabled && !onlyTextBoxes, tooltipOverride = heightTooltip)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             GridPropertyField(controller, LayoutRotationProperty, targets, Modifier.weight(1f))

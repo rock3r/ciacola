@@ -777,6 +777,8 @@ object DocumentElementArrangeOps {
                 ?.let { JsonMergePatch.resolveNodeAtBeat(it, controller.activeBeat) }
                 ?.text?.isTextBox == true
         }
+        // The weight in the parent row or column sets one size of these: a resize leaves it out.
+        val weightedSides = frames.keys.associateWith { weightedSideOf(slide, it, controller.activeBeat) }
         val preParentOrigins = frames.keys.associateWith { id ->
             chains[id]?.let { parentContentStageOrigin(it, controller.activeBeat, controller.stageBoundsProvider) } ?: Offset.Zero
         }
@@ -802,8 +804,8 @@ object DocumentElementArrangeOps {
                     val delta = FrameDelta(
                         dx = if (isFlow) 0.0 else (f.x ?: 0.0) - start.left - ancShift.x,
                         dy = if (isFlow) 0.0 else (f.y ?: 0.0) - start.top - ancShift.y,
-                        dw = (f.w ?: 0.0) - start.width,
-                        dh = if (id in textBoxes) 0.0 else (f.h ?: 0.0) - start.height,
+                        dw = if (weightedSides[id] == WeightedSide.Width) 0.0 else (f.w ?: 0.0) - start.width,
+                        dh = if (id in textBoxes || weightedSides[id] == WeightedSide.Height) 0.0 else (f.h ?: 0.0) - start.height,
                     )
                     DocumentThemeResolver.updateNodeInSlide(acc, slide.id, id) {
                         offsetFrameAcrossAllBuilds(it, delta, startLocal, activeBeat = activeBeat, snap = group.snapFor(id))
@@ -820,8 +822,8 @@ object DocumentElementArrangeOps {
             val next = FrameSpec(
                 x = if (isFlow) null else (f.x ?: 0.0) - ancShift.x,
                 y = if (isFlow) null else (f.y ?: 0.0) - ancShift.y,
-                w = f.w ?: DEFAULT_W,
-                h = if (id in textBoxes) null else f.h ?: DEFAULT_H,
+                w = if (weightedSides[id] == WeightedSide.Width) null else f.w ?: DEFAULT_W,
+                h = if (id in textBoxes || weightedSides[id] == WeightedSide.Height) null else f.h ?: DEFAULT_H,
             )
             val start = startRects[id]?.toFrameSpec()
             val written = if (controller.activeBeat == 0 || start == null) {
