@@ -1,0 +1,111 @@
+package dev.sebastiano.ciacola.inspector.sync
+
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.v2.runComposeUiTest
+import dev.sebastiano.ciacola.document.CanonicalJson
+import dev.sebastiano.ciacola.document.CloseFlushResult
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckDocumentStore
+import dev.sebastiano.ciacola.document.DeckFileSync
+import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.SyncState
+import dev.sebastiano.ciacola.inspector.element.setKeymapContent
+import dev.sebastiano.ciacola.inspector.insights.TestFoldersRule
+import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import org.junit.Rule
+
+/** What the author reads when the open deck's file was moved or deleted, and what Retry answers. */
+@OptIn(ExperimentalTestApi::class)
+class RetryOfMissingDeckFileTest {
+    @get:Rule
+    val folders = TestFoldersRule()
+
+    private lateinit var root: Path
+    private lateinit var folder: Path
+    private lateinit var deckFile: Path
+    private val store = DeckDocumentStore()
+
+    @BeforeTest
+    fun setUp() {
+        root = Files.createTempDirectory("retry-missing-file").also(folders::deleteAfterTest)
+        folder = Files.createDirectory(root.resolve("talks"))
+        deckFile = folder.resolve("talk.deck.json")
+        Files.writeString(
+            deckFile,
+            CanonicalJson.print(
+                DeckDocument(id = "missing", title = "Original", slides = listOf(SlideSpec(id = "slide-1", title = "Title"))),
+            ),
+        )
+    }
+
+    /** The deck is open with an edit that could not be saved, because [remove] took the file away. */
+    private fun withMissingFile(remove: () -> Unit, block: (DocumentSyncController) -> Unit) {
+        val sync = DeckFileSync(deckFile, root.resolve("recovery"), store)
+        val controller = DocumentSyncController(store, sync, ownerContext = Dispatchers.Unconfined)
+        try {
+            runBlocking {
+                sync.open()
+                remove()
+                store.edit("Local") { it.copy(title = "Local") }
+                assertIs<SyncState.WriteFailed>(sync.flushNow())
+            }
+            block(controller)
+        } finally {
+            controller.close()
+            sync.close()
+        }
+    }
+
+    @Test
+    fun retrySaysThatItMadeANewFile() = withMissingFile({ Files.delete(deckFile) }) { controller ->
+        assertEquals(SyncState.Saved, runBlocking { controller.retryWrite() })
+        assertTrue("Local" in Files.readString(deckFile))
+        assertEquals(SyncStatusSeverity.Success, controller.statusNotice?.severity)
+        assertTrue("talk.deck.json" in controller.statusMessage.orEmpty(), controller.statusMessage)
+    }
+
+    @Test
+    fun retrySaysThatTheFolderIsMissing() =
+        withMissingFile({ Files.move(folder, root.resolve("moved")) }) { controller ->
+            assertIs<SyncState.WriteFailed>(runBlocking { controller.retryWrite() })
+            assertEquals(SyncStatusSeverity.Error, controller.statusNotice?.severity)
+            assertTrue(folder.toString() in controller.statusMessage.orEmpty(), controller.statusMessage)
+        }
+
+    @Test
+    fun theBannerSaysWhatHappenedAndWhatRetryDoes() = withMissingFile({ Files.delete(deckFile) }) { controller ->
+        runComposeUiTest {
+            setKeymapContent { CiacolaJewelTheme(isDark = true) { DocumentSyncStatusBanner(controller) } }
+            waitForIdle()
+            onNodeWithTag(SyncUiTestTags.STICKY_BANNER).assertExists()
+            onNodeWithText("The deck file was moved or deleted.", substring = true, useUnmergedTree = true).assertExists()
+            onNodeWithText("Retry saves them as a new file.", substring = true, useUnmergedTree = true).assertExists()
+        }
+    }
+
+    @Test
+    fun theCloseDialogSaysWhereTheRecoveryCopyGoes() = withMissingFile({ Files.delete(deckFile) }) { controller ->
+        assertIs<CloseFlushResult.HeldWriteFailed>(runBlocking { controller.requestClose {} })
+        runComposeUiTest {
+            setKeymapContent {
+                CiacolaJewelTheme(isDark = true) { DocumentCloseGuardDialog(controller = controller, onAllowClose = {}) }
+            }
+            waitForIdle()
+            onNodeWithText("The deck file was moved or deleted.", substring = true, useUnmergedTree = true).assertExists()
+            onNodeWithText(root.resolve("recovery").toString(), substring = true, useUnmergedTree = true).assertExists()
+        }
+        val copy = runBlocking { controller.saveRecoveryCopyAndClose {} }.getOrThrow()
+        assertTrue("Local" in Files.readString(copy))
+    }
+}

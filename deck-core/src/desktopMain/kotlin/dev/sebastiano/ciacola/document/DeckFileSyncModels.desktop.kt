@@ -605,6 +605,16 @@ internal class SyncDirectoryLock(
     private var lockChannel: FileChannel? = null
     private var fileLock: FileLock? = null
 
+    /** Which file [fileLock] is on. A folder that replaced the deck's folder has another file at [lockFile]. */
+    private var lockFileKey: Any? = null
+
+    /** Whether this Studio holds the lock on the file that is at [lockFile] now. */
+    fun isHeld(): Boolean = synchronized(guard) {
+        fileLock?.isValid == true && Files.exists(lockFile) && readLockFileKey() == lockFileKey
+    }
+
+    private fun readLockFileKey(): Any? = TargetStat.readOrNull(lockFile)?.fileKey
+
     fun ensureDirectoriesAndAcquire(): Boolean {
         if (!Files.isDirectory(syncDir)) {
             Files.createDirectories(syncDir)
@@ -629,6 +639,7 @@ internal class SyncDirectoryLock(
                 } else {
                     lockChannel = channel
                     fileLock = lock
+                    lockFileKey = readLockFileKey()
                     true
                 }
             } catch (_: IOException) {

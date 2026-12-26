@@ -65,6 +65,7 @@ class DeckFileSync(
     private val closed = AtomicBoolean(false)
     private val noticesLock = Any()
     private val dirLock = SyncDirectoryLock(deckDir, syncDir, quarantineDir, lockFile, fileOps)
+    private val missingFile = MissingDeckFile(this.targetFile, deckDir, syncDir, dirLock, fileOps, clock)
 
     private var watcherJob: Job? = null
 
@@ -145,36 +146,7 @@ class DeckFileSync(
             store.markLoading()
             clearNotices()
 
-            if (!Files.exists(targetFile)) {
-                store.markLoadInvalid(
-                    listOf(
-                        DocumentIssue(
-                            severity = IssueSeverity.LoadError,
-                            code = "FILE_NOT_FOUND",
-                            address = targetFile.toString(),
-                            message = "Deck file does not exist: $targetFile",
-                        ),
-                    ),
-                )
-                return@withLock store.load
-            }
-
-            val initialBytes = try {
-                Files.readAllBytes(targetFile)
-            } catch (e: IOException) {
-                store.markLoadInvalid(
-                    listOf(
-                        DocumentIssue(
-                            severity = IssueSeverity.LoadError,
-                            code = "IO_ERROR",
-                            address = targetFile.toString(),
-                            message = "Failed to read deck file: ${e.message}",
-                        ),
-                    ),
-                )
-                return@withLock store.load
-            }
-
+            val initialBytes = readDeckFileOrMarkInvalid(targetFile, store) ?: return@withLock store.load
             val initialHash = SyncFilesHelper.sha256Hex(initialBytes)
 
             val decoded = decodeBytes(initialBytes)
@@ -238,7 +210,9 @@ class DeckFileSync(
                         dirtySinceMonoMs = -1L
                         try {
                             ioMutex.withLock {
-                                if (!store.isReadOnly && !store.hasOpenTransaction && canStartAutoWrite() && store.isDirty) {
+                                if (!store.isReadOnly && !store.hasOpenTransaction && canStartAutoWrite() && store.isDirty &&
+                                    !missingFile.isMissingOnlyForAMoment()
+                                ) {
                                     writeIfDirtyInternal()
                                 }
                             }
@@ -283,26 +257,7 @@ class DeckFileSync(
             if (!store.isReadOnly && store.load == DeckLoadState.Loaded && store.isDirty && canStartAutoWrite()) {
                 writeIfDirtyInternal()
             }
-            when (val st = store.sync) {
-                is SyncState.Conflict -> CloseFlushResult.HeldConflict(st.info)
-                is SyncState.WriteFailed -> CloseFlushResult.HeldWriteFailed(st.failure)
-                is SyncState.ExternalInvalid -> CloseFlushResult.HeldExternalInvalid(st.errors)
-                is SyncState.ReadOnly -> if (store.isDirty) {
-                    CloseFlushResult.HeldWriteFailed(
-                        WriteFailure.BeforeExchange("Cannot save unsaved edits while read-only: ${st.reason}"),
-                    )
-                } else {
-                    CloseFlushResult.Clean
-                }
-
-                SyncState.Saved, SyncState.Dirty -> if (store.isDirty) {
-                    CloseFlushResult.HeldWriteFailed(
-                        WriteFailure.BeforeExchange("Unsaved edits remain in memory after close flush."),
-                    )
-                } else {
-                    CloseFlushResult.Clean
-                }
-            }
+            closeFlushResultOf(store)
         }
     }
 
@@ -319,10 +274,23 @@ class DeckFileSync(
         }
     }
 
-    suspend fun retryUnresolvedTransaction(): SyncState = withContext(ioDispatcher) {
+    /**
+     * Banner action **Retry**: finishes an interrupted save. When the deck file was moved or deleted and
+     * no save is unfinished, writes the document as a new file in its place and calls [onFileCreated].
+     */
+    suspend fun retryUnresolvedTransaction(onFileCreated: () -> Unit = {}): SyncState = withContext(ioDispatcher) {
         ioMutex.withLock {
             if (store.isReadOnly) return@withLock store.sync
-            val targetHash = SyncFilesHelper.readTargetHashOrNull(targetFile) ?: return@withLock store.sync
+            val targetHash = SyncFilesHelper.readTargetHashOrNull(targetFile)
+            if (targetHash == null) {
+                val missing = missingFile.failureOrNull()
+                if (missing != null && store.sync is SyncState.WriteFailed && !Files.exists(journalFile)) {
+                    store.setSyncState(SyncState.WriteFailed(missing))
+                    syncLog.save { createMissingFileLocked(onFileCreated) }
+                }
+                return@withLock store.sync
+            }
+            if (store.sync is SyncState.WriteFailed && !restoreSyncFolderLocked()) return@withLock store.sync
             if (!recoverCatchingIo(targetHash, "Failed to recover unresolved transaction", isOnOpen = false)) {
                 return@withLock store.sync
             }
@@ -331,11 +299,43 @@ class DeckFileSync(
             } else {
                 store.reconcileSyncState()
             }
-            // With no unsaved edits, nothing else would write the version the author chose to keep.
-            if (store.sync == SyncState.Saved && chosenToReplaceHash != null && chosenToReplaceHash == diskHash) {
-                writeIfDirtyInternal(forceWrite = true)
-            }
+            finishChosenReplaceLocked()
             store.sync
+        }
+    }
+
+    /** With no unsaved edits, nothing else would write the version the author chose to keep. */
+    private suspend fun finishChosenReplaceLocked() {
+        if (store.sync == SyncState.Saved && chosenToReplaceHash != null && chosenToReplaceHash == diskHash) {
+            writeIfDirtyInternal(forceWrite = true)
+        }
+    }
+
+    private fun restoreSyncFolderLocked(): Boolean {
+        val failure = missingFile.restoreSyncFolder() ?: return true
+        store.setSyncState(SyncState.WriteFailed(failure))
+        return false
+    }
+
+    private suspend fun createMissingFileLocked(onFileCreated: () -> Unit) {
+        val (document, revision) = store.committedSnapshot()
+        refusedSave(store, document)?.let { failure ->
+            store.setSyncState(SyncState.WriteFailed(failure))
+            return
+        }
+        val bytes = CanonicalJson.print(document).toByteArray(StandardCharsets.UTF_8)
+        when (val result = missingFile.create(bytes) { stepHook(SyncStep.WriteAfterTmp) }) {
+            is MissingDeckFile.CreateResult.Created -> {
+                diskHash = SyncFilesHelper.sha256Hex(bytes)
+                forgetObservedStat()
+                store.markSaved(revision)
+                onFileCreated()
+                result.syncFailure?.let { store.setSyncState(SyncState.WriteFailed(it)) }
+            }
+
+            // The poll compares the file that appeared, as for any other outside change.
+            MissingDeckFile.CreateResult.FileAppeared -> pollExternalChangesInternal()
+            is MissingDeckFile.CreateResult.Failed -> store.setSyncState(SyncState.WriteFailed(result.failure))
         }
     }
 
@@ -558,6 +558,9 @@ class DeckFileSync(
         }
     }
 
+    /** The folder where this deck's recovery copies go. It may not exist yet. */
+    val recoveryDir: Path get() = SyncFilesHelper.deckRecoveryDir(recoveryRootDir, targetFile)
+
     fun listRecoveryCopies(): List<Path> = SyncFilesHelper.listRecoveryCopies(recoveryRootDir, targetFile)
 
     /** `true` once [close] ran. A closed sync never watches the file again. */
@@ -628,6 +631,8 @@ class DeckFileSync(
     }
 
     private suspend fun writeIfDirtyInternal(forceWrite: Boolean = false) {
+        // Another folder can be at the deck's path now, and another Studio can have the deck open there.
+        if (Files.exists(targetFile) && !restoreSyncFolderLocked()) return
         if (!forceWrite && !store.isDirty) return
         syncLog.save { writeIfDirtyUnlogged() }
     }
@@ -651,12 +656,8 @@ class DeckFileSync(
         if (store.sync is SyncState.Conflict) return
 
         val (capturedDoc, capturedRev) = store.committedSnapshot()
-        val loadErrors = store.validateDocument(capturedDoc).filter { it.severity == IssueSeverity.LoadError }
-        if (loadErrors.isNotEmpty()) {
-            val detail = loadErrors.joinToString("; ") { "${it.address}: ${it.message}" }
-            store.setSyncState(
-                SyncState.WriteFailed(WriteFailure.BeforeExchange("Refused to persist document with load errors: $detail")),
-            )
+        refusedSave(store, capturedDoc)?.let { failure ->
+            store.setSyncState(SyncState.WriteFailed(failure))
             return
         }
 
@@ -673,21 +674,13 @@ class DeckFileSync(
         val actualTargetHash = try {
             SyncFilesHelper.sha256Hex(Files.readAllBytes(targetFile))
         } catch (e: IOException) {
-            store.setSyncState(SyncState.WriteFailed(WriteFailure.BeforeExchange("Failed to read target: ${e.message}")))
+            val failure = missingFile.failureOrNull() ?: WriteFailure.BeforeExchange("Failed to read target: ${e.message}")
+            store.setSyncState(SyncState.WriteFailed(failure))
             return
         }
         if (actualTargetHash != baseHash) {
-            store.setSyncState(
-                SyncState.Conflict(
-                    ConflictInfo(
-                        kind = ConflictKind.Unwritten,
-                        targetPath = targetFile.toString(),
-                        theirsPath = targetFile.toString(),
-                        theirsHash = actualTargetHash,
-                        reason = "Target file changed externally before save.",
-                    ),
-                ),
-            )
+            val conflict = unwrittenConflict(targetFile, actualTargetHash, "Target file changed externally before save.")
+            store.setSyncState(SyncState.Conflict(conflict))
             return
         }
 
@@ -768,7 +761,8 @@ class DeckFileSync(
                 inFlightTxId = null
                 inFlightRevision = null
                 SyncFilesHelper.cleanupBeforeExchange(journalFile, tmpPath, metaPath, syncDir, quarantineDir, fileOps)
-                store.setSyncState(SyncState.WriteFailed(WriteFailure.BeforeExchange(exchangeResult.message)))
+                val failure = missingFile.failureOrNull() ?: WriteFailure.BeforeExchange(exchangeResult.message)
+                store.setSyncState(SyncState.WriteFailed(failure))
                 return
             }
         }
@@ -926,17 +920,8 @@ class DeckFileSync(
                         applyDecodedExternalTargetLocked(bytes, SyncFilesHelper.sha256Hex(bytes))
                         forgetObservedStat()
                     } else if (store.isDirty || store.hasOpenTransaction) {
-                        store.setSyncState(
-                            SyncState.Conflict(
-                                ConflictInfo(
-                                    kind = ConflictKind.Unwritten,
-                                    targetPath = targetFile.toString(),
-                                    theirsPath = targetFile.toString(),
-                                    theirsHash = targetHash,
-                                    reason = "Target file changed externally while recovering an interrupted save.",
-                                ),
-                            ),
-                        )
+                        val reason = "Target file changed externally while recovering an interrupted save."
+                        store.setSyncState(SyncState.Conflict(unwrittenConflict(targetFile, targetHash, reason)))
                     }
                 } else {
                     store.reconcileSyncState(clearWriteFailed = true)
@@ -978,17 +963,27 @@ class DeckFileSync(
 
     private suspend fun pollExternalChangesInternal() {
         // Never overwrite/clear an active Conflict or WriteFailed banner, or race an active journal.
-        if (store.sync is SyncState.Conflict || store.sync is SyncState.WriteFailed || Files.exists(journalFile)) {
+        // Only the failure of a missing file ends by itself: when the file is back.
+        val failure = (store.sync as? SyncState.WriteFailed)?.failure
+        val wasMissing = failure is WriteFailure.FileMissing
+        if (store.sync is SyncState.Conflict || (failure != null && !wasMissing) || Files.exists(journalFile)) {
             return
         }
         if (store.load is DeckLoadState.ReadOnlyNewerFormat || store.load is DeckLoadState.Loading) {
             return
         }
-        if (!Files.exists(targetFile)) return
+        if (!Files.exists(targetFile)) {
+            // An invalid file that is gone cannot be overwritten: Retry creates it again.
+            if (store.load == DeckLoadState.Loaded && store.sync is SyncState.ExternalInvalid && !missingFile.isMissingOnlyForAMoment()) {
+                missingFile.failureOrNull()?.let { store.setSyncState(SyncState.WriteFailed(it)) }
+            }
+            return
+        }
+        missingFile.markPresent()
         val stat = TargetStat.readOrNull(targetFile) ?: return
 
         val isUnusable = store.sync is SyncState.ExternalInvalid || store.load is DeckLoadState.Invalid
-        if (stat == lastObservedStat && !isUnusable) return
+        if (stat == lastObservedStat && !isUnusable && !wasMissing) return
 
         val bytes = try {
             Files.readAllBytes(targetFile)
@@ -997,8 +992,15 @@ class DeckFileSync(
         }
         lastObservedStat = stat
         val currentHash = SyncFilesHelper.sha256Hex(bytes)
+        if (wasMissing) {
+            if (!restoreSyncFolderLocked()) return
+            store.reconcileSyncState(clearWriteFailed = true)
+        }
 
-        if (currentHash == diskHash && !isUnusable && !readOnlyForNewerFormat) return
+        if (currentHash == diskHash && !isUnusable && !readOnlyForNewerFormat) {
+            if (wasMissing) finishChosenReplaceLocked()
+            return
+        }
         applyDecodedExternalTargetLocked(bytes, currentHash)
     }
 
@@ -1045,12 +1047,8 @@ class DeckFileSync(
                 stepHook(SyncStep.PollBeforeApplyExternal)
                 val previousDoc = store.applyExternalChangeIfClean(
                     newDocument = decoded.document,
-                    conflictOnDirty = ConflictInfo(
-                        kind = ConflictKind.Unwritten,
-                        targetPath = targetFile.toString(),
-                        theirsPath = targetFile.toString(),
-                        theirsHash = currentHash,
-                        reason = "Deck file changed externally while Studio has unsaved edits.",
+                    conflictOnDirty = unwrittenConflict(
+                        targetFile, currentHash, "Deck file changed externally while Studio has unsaved edits.",
                     ),
                     label = "External change",
                     issues = decoded.lintIssues,
