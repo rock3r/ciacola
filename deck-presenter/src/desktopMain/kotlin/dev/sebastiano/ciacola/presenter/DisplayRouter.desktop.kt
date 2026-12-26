@@ -202,14 +202,44 @@ class AwtDisplayRouter internal constructor(
         var postExitSettleDeadlineMs: Long? = null,
     )
 
+    /**
+     * Where the Story window was before presenting took it full screen. [bounds] are its bounds in
+     * [placement], which is floating or maximized, and [screens] the screens connected then.
+     */
+    private class StoryPlace(
+        val placement: WindowPlacement,
+        val bounds: Rectangle,
+        val screens: Set<Rectangle>,
+        /** The bounds a maximized window goes back to when it is un-maximized, when known. */
+        var floatingBounds: Rectangle? = null,
+    ) {
+        /** What a maximized window measured shortly before it moves. Still the same then: the animation is over. */
+        var unmaximizedBounds: Rectangle? = null
+    }
+
+    /**
+     * What [restoreAfterExit] works towards: a floating window at [bounds], or, with [maximizeOn], a
+     * window that is maximized on that screen and un-maximizes to [bounds].
+     */
+    private class StoryRestore(
+        val bounds: Rectangle?,
+        val maximizeOn: Rectangle?,
+        val startedAtMs: Long,
+        var moved: Boolean = false,
+    )
+
     // Accessed only on the EDT via scheduler.runOnEdt / Swing Timer callbacks.
     private val pendingTransitions = mutableMapOf<Any, PendingTransition>()
     private val activeExits = mutableMapOf<Any, ActiveExitState>()
 
-    // The Story window's floating bounds from before presenting took it full screen, restored by
+    // The Story window's place from before presenting took it full screen, restored by
     // exitStoryFullscreen. Leaving full screen alone can leave the window at the screen's size.
-    private val storyBoundsBeforeFullscreen = mutableMapOf<Any, Rectangle>()
+    private val storyPlaceBeforeFullscreen = mutableMapOf<Any, StoryPlace>()
     private var boundsRestore: ScheduledHandle? = null
+
+    // The Story window when a show starts while it is in a full screen of the author's own. Its place
+    // shows only once it leaves that full screen, to go to the screen of the show.
+    private var storyWithUnknownPlace: Any? = null
     private var lastFullscreenRequestMs: Long? = null
 
     override fun screens(): List<DisplayScreenInfo> = screensProvider()
@@ -225,7 +255,7 @@ class AwtDisplayRouter internal constructor(
                 resolvedStory.bounds.logDescription(),
                 resolvedStory.placement,
             )
-            rememberFloatingBounds(resolvedStory)
+            rememberStoryPlace(resolvedStory)
             moveAndFullscreen(resolvedStory, targetBounds)
         }
         return true
@@ -328,51 +358,113 @@ class AwtDisplayRouter internal constructor(
                 "Slides window leaving full screen (window bounds {}, placement {}, restoring {})",
                 storyWin.bounds.logDescription(),
                 storyWin.placement,
-                storyBoundsBeforeFullscreen[storyWin.key]?.logDescription() ?: "nothing",
+                storyPlaceBeforeFullscreen[storyWin.key]?.let { "${it.placement} ${it.bounds.logDescription()}" } ?: "nothing",
             )
             pendingTransitions.remove(storyWin.key)?.cancel()
             activeExits.remove(storyWin.key)
+            storyWithUnknownPlace = null
             if (storyWin.placement == WindowPlacement.Fullscreen) storyWin.placement = WindowPlacement.Floating
             // Kept until a restore completes, so presenting again mid-restore cannot replace it with
             // the transitional, screen-sized bounds.
-            val saved = storyBoundsBeforeFullscreen[storyWin.key] ?: return@runOnEdt
-            // The screen the window was on before presenting may be gone (unplugged) or smaller now.
-            val screens = screensProvider()
-            val fallback = screenForWindow(storyWin, screens)
-                ?: screens.firstOrNull { it.isPrimary }
-                ?: screens.firstOrNull()
-            val target = boundsOnConnectedScreens(saved, screens.map { it.bounds }, fallback?.bounds)
-            if (target != saved) {
-                CiacolaLoggers.Present.info(
-                    "Bounds from before presenting ({}) are not on a connected screen; restoring to {}",
-                    saved.logDescription(),
-                    target.logDescription(),
-                )
-            }
-            restoreBoundsAfterExit(storyWin, target, startedAtMs = clockMillis())
+            val place = storyPlaceBeforeFullscreen[storyWin.key] ?: return@runOnEdt
+            restoreAfterExit(storyWin, planRestore(storyWin, place))
         }
         return true
     }
 
+    /** Where [window] goes back to: the screen it was on before presenting may be gone (unplugged) or smaller now. */
+    private fun planRestore(window: DisplayWindowTarget, place: StoryPlace): StoryRestore {
+        val screens = screensProvider()
+        val fallback = screenForWindow(window, screens)
+            ?: screens.firstOrNull { it.isPrimary }
+            ?: screens.firstOrNull()
+        val home = if (place.placement == WindowPlacement.Maximized) {
+            (screenForBounds(place.bounds, screens) ?: fallback)?.bounds
+        } else {
+            null
+        }
+        if (home != null) {
+            val floating = place.floatingBounds?.let { known ->
+                // Maximizing uses the screen that the window is on, so the window must be on this one.
+                boundsOnConnectedScreens(known, listOf(home), home).takeIf { isCenteredOn(it, home) }
+                    ?: centredOn(home, known.width, known.height)
+            }
+            return StoryRestore(bounds = floating, maximizeOn = home, startedAtMs = clockMillis())
+        }
+        // With the same screens as before, the window goes back exactly, whatever its size.
+        val target = if (connectedBounds() == place.screens) {
+            place.bounds
+        } else {
+            boundsOnConnectedScreens(place.bounds, screens.map { it.bounds }, fallback?.bounds)
+        }
+        if (target != place.bounds) {
+            CiacolaLoggers.Present.info(
+                "Bounds from before presenting ({}) do not fit the connected screens; restoring to {}",
+                place.bounds.logDescription(),
+                target.logDescription(),
+            )
+        }
+        return StoryRestore(bounds = target, maximizeOn = null, startedAtMs = clockMillis())
+    }
+
     /**
-     * Saves the window's floating bounds before it goes full screen. Bounds saved earlier are kept
-     * while the window can still be on its way in or out of full screen, because it then reports
-     * transitional bounds. Otherwise the author left full screen another way (the Easel menu or the
-     * window's own button), and may have moved the window since, so the old bounds are replaced.
+     * Saves the window's place before it goes full screen. A place saved earlier is kept while the
+     * window can still be on its way in or out of full screen, because it then reports transitional
+     * bounds. Otherwise the author left full screen another way (the Easel menu or the window's own
+     * button), and may have moved or maximized the window since, so the old place is replaced.
      */
-    private fun rememberFloatingBounds(window: DisplayWindowTarget) {
-        if (window.key in storyBoundsBeforeFullscreen && isInFullscreenTransition(window)) return
-        if (window.placement != WindowPlacement.Floating || pendingTransitions.containsKey(window.key)) return
+    private fun rememberStoryPlace(window: DisplayWindowTarget) {
+        val earlier = storyPlaceBeforeFullscreen[window.key]
+        if (earlier != null && isInFullscreenTransition(window)) return
+        val placement = window.placement
+        storyWithUnknownPlace = window.key.takeIf { earlier == null && placement == WindowPlacement.Fullscreen }
+        if (placement == WindowPlacement.Fullscreen || pendingTransitions.containsKey(window.key)) return
         val bounds = window.bounds
-        if (bounds.width > 0 && bounds.height > 0) storyBoundsBeforeFullscreen[window.key] = Rectangle(bounds)
+        if (bounds.width <= 0 || bounds.height <= 0) return
+        storyPlaceBeforeFullscreen[window.key] = StoryPlace(
+            placement = placement,
+            bounds = Rectangle(bounds),
+            screens = connectedBounds(),
+            floatingBounds = earlier?.let { if (it.placement == WindowPlacement.Floating) it.bounds else it.floatingBounds },
+        )
+    }
+
+    private fun connectedBounds(): Set<Rectangle> = screensProvider().mapTo(mutableSetOf()) { Rectangle(it.bounds) }
+
+    /** Saves the place of a window that left the author's own full screen, before the show moves it. */
+    private fun rememberPlaceAfterOwnFullscreen(window: DisplayWindowTarget) {
+        if (storyWithUnknownPlace != window.key) return
+        storyWithUnknownPlace = null
+        val bounds = window.bounds
+        val screens = connectedBounds()
+        if (window.placement != WindowPlacement.Floating || screens.any { isBoundsFillingDisplay(bounds, it) }) return
+        if (window.key !in storyPlaceBeforeFullscreen) {
+            storyPlaceBeforeFullscreen[window.key] = StoryPlace(WindowPlacement.Floating, Rectangle(bounds), screens)
+        }
+    }
+
+    /**
+     * Presenting un-maximizes a maximized window before it moves or goes full screen. That shows the
+     * floating bounds it had, unless the animation still runs or the window still fills its screen.
+     */
+    private fun rememberUnmaximizedBounds(window: DisplayWindowTarget) {
+        val place = storyPlaceBeforeFullscreen[window.key] ?: return
+        val measured = place.unmaximizedBounds ?: return
+        place.unmaximizedBounds = null
+        val bounds = window.bounds
+        if (window.placement != WindowPlacement.Floating || bounds != measured) return
+        val home = place.screens.firstOrNull { isCenteredOn(place.bounds, it) } ?: return
+        if (isCenteredOn(bounds, home) && !isBoundsFillingDisplay(bounds, home)) place.floatingBounds = Rectangle(bounds)
     }
 
     private fun isInFullscreenTransition(window: DisplayWindowTarget): Boolean {
         if (boundsRestore != null) return true
         val requestedAt = lastFullscreenRequestMs
         if (requestedAt != null && clockMillis() - requestedAt <= timings.exitTimeoutMs) return true
-        // Leaving full screen can end with a floating window of the screen's size.
-        return screensProvider().any { isBoundsFillingDisplay(window.bounds, it.bounds) }
+        // Leaving full screen can end with a floating window of the screen's size. A maximized window
+        // always has that size, and is what the author sees now.
+        return window.placement != WindowPlacement.Maximized &&
+            screensProvider().any { isBoundsFillingDisplay(window.bounds, it.bounds) }
     }
 
     private fun enterFullscreen(window: DisplayWindowTarget) {
@@ -381,18 +473,17 @@ class AwtDisplayRouter internal constructor(
     }
 
     /**
-     * Puts back [saved] after leaving full screen. macOS animates the exit (and, when it ends the
+     * Puts the window back after leaving full screen. macOS animates the exit (and, when it ends the
      * exit maximized, the un-maximize too), and `setBounds` during an animation fights it frame by
      * frame. So this only acts once the window has stood still for
-     * [DisplayTransitionTimings.restoreStablePolls] polls: first it un-maximizes, then it sets
-     * [saved] once, then it checks again. A `setBounds` that macOS ignores changes nothing on
-     * screen, and the next still period tries again, until the exit timeout plus
+     * [DisplayTransitionTimings.restoreStablePolls] polls: it takes one step ([restoreStep]), then
+     * waits for the next still period and looks again. A `setBounds` that macOS ignores changes
+     * nothing on screen, and the next still period tries again, until the exit timeout plus
      * [DisplayTransitionTimings.restoreMinDelayMs] has passed.
      */
-    private fun restoreBoundsAfterExit(
+    private fun restoreAfterExit(
         window: DisplayWindowTarget,
-        saved: Rectangle,
-        startedAtMs: Long,
+        restore: StoryRestore,
         lastSeen: Pair<WindowPlacement, Rectangle>? = null,
         stillPolls: Int = 0,
     ) {
@@ -400,35 +491,57 @@ class AwtDisplayRouter internal constructor(
         boundsRestore = scheduler.scheduleOnce(timings.exitPollIntervalMs) {
             boundsRestore = null
             if (!isWindowAlive(window)) {
-                storyBoundsBeforeFullscreen.remove(window.key)
+                storyPlaceBeforeFullscreen.remove(window.key)
                 return@scheduleOnce
             }
-            // Presenting again: keep the saved bounds for the next exit.
+            // Presenting again: keep the saved place for the next exit.
             if (pendingTransitions.containsKey(window.key)) return@scheduleOnce
-            val elapsed = clockMillis() - startedAtMs
+            val elapsed = clockMillis() - restore.startedAtMs
             if (elapsed > timings.exitTimeoutMs + timings.restoreMinDelayMs) {
-                storyBoundsBeforeFullscreen.remove(window.key)
+                storyPlaceBeforeFullscreen.remove(window.key)
                 return@scheduleOnce
             }
             val seen = window.placement to window.bounds
             val still = if (seen == lastSeen) stillPolls + 1 else 0
             val minDelay = if (isMacOs) timings.restoreMinDelayMs else 0
             if (elapsed < minDelay || still < timings.restoreStablePolls) {
-                restoreBoundsAfterExit(window, saved, startedAtMs, seen, still)
+                restoreAfterExit(window, restore, seen, still)
                 return@scheduleOnce
             }
-            when {
-                seen.first == WindowPlacement.Maximized -> window.placement = WindowPlacement.Floating
-                seen.first == WindowPlacement.Floating && seen.second != saved ->
-                    window.setBounds(saved.x, saved.y, saved.width, saved.height)
-                seen.first == WindowPlacement.Floating -> {
-                    storyBoundsBeforeFullscreen.remove(window.key)
-                    return@scheduleOnce
-                }
+            if (restoreStep(window, restore, seen.first, seen.second)) {
+                storyPlaceBeforeFullscreen.remove(window.key)
+                return@scheduleOnce
             }
             // Wait for the window to stand still again before checking the result.
-            restoreBoundsAfterExit(window, saved, startedAtMs, null, 0)
+            restoreAfterExit(window, restore)
         }
+    }
+
+    /** Takes the next step towards [restore] for a window that stands still. Returns `true` when it is there. */
+    private fun restoreStep(
+        window: DisplayWindowTarget,
+        restore: StoryRestore,
+        placement: WindowPlacement,
+        bounds: Rectangle,
+    ): Boolean {
+        if (placement == WindowPlacement.Fullscreen) return false
+        val home = restore.maximizeOn
+        val onHome = home != null && isCenteredOn(bounds, home)
+        if (placement == WindowPlacement.Maximized) {
+            if (onHome) return true
+            window.placement = WindowPlacement.Floating
+            return false
+        }
+        val target = restore.bounds ?: home?.takeIf { !onHome }?.let { centredOn(it, bounds.width, bounds.height) }
+        // macOS can adjust the bounds a little. Before maximizing, the right screen is enough then.
+        if (target != null && bounds != target && !(restore.moved && onHome)) {
+            restore.moved = true
+            window.setBounds(target.x, target.y, target.width, target.height)
+            return false
+        }
+        if (home == null) return true
+        window.placement = WindowPlacement.Maximized
+        return false
     }
 
     private fun findStoryWindow(): DisplayWindowTarget? =
@@ -498,6 +611,14 @@ class AwtDisplayRouter internal constructor(
                         startedAtMs = clockMillis(),
                         postExitSettleDeadlineMs = clockMillis() + timings.postExitSettleMs,
                     )
+                    storyPlaceBeforeFullscreen[window.key]?.let { place ->
+                        scheduler.scheduleOnce(timings.postExitSettleMs - timings.exitPollIntervalMs) {
+                            place.unmaximizedBounds = window.bounds
+                        }
+                    }
+                } else {
+                    // Nothing animates here, and the window moves at once.
+                    storyPlaceBeforeFullscreen[window.key]?.let { it.unmaximizedBounds = window.bounds }
                 }
             }
         }
@@ -609,6 +730,9 @@ class AwtDisplayRouter internal constructor(
             return
         }
 
+        rememberUnmaximizedBounds(window)
+        rememberPlaceAfterOwnFullscreen(window)
+
         // Already on the target screen: go full screen from where the window is. Moving it first
         // makes it visibly jump before the full screen animation starts.
         if (fullscreen && isCenteredOn(window.bounds, targetBounds)) {
@@ -703,10 +827,12 @@ class AwtDisplayRouter internal constructor(
 
         /**
          * [saved] when its title bar is on one of [screens], so the user can still see and drag the
-         * window. Otherwise [saved]'s size, shrunk to fit, centred on [fallback]. This happens when
-         * the screen the window was on before presenting is unplugged, or moves or shrinks so that
-         * the title bar is on no screen. macOS does not fix such bounds well: it keeps only a small
-         * corner of the window on screen. Returns [saved] when there is no screen to put it on.
+         * window. It is shrunk to the screen that shows most of it when it is larger than that screen,
+         * unless it spans two connected screens. When the title bar is on no screen, this returns
+         * [saved]'s size, shrunk to fit, centred on [fallback]. This happens when the screen the window
+         * was on before presenting is unplugged, or moves or shrinks. macOS does not fix such bounds
+         * well: it keeps only a small corner of the window on screen. Returns [saved] when there is
+         * no screen to put it on.
          */
         internal fun boundsOnConnectedScreens(
             saved: Rectangle,
@@ -721,10 +847,33 @@ class AwtDisplayRouter internal constructor(
                     visible.width >= minOf(MIN_VISIBLE_TITLE_BAR_WIDTH, saved.width) &&
                     visible.height >= titleBar.height
             }
-            if (titleBarVisible) return saved
+            if (titleBarVisible) return shrinkToScreen(saved, screens)
             val screen = fallback?.takeIf { it.width > 0 && it.height > 0 } ?: return saved
+            return centredOn(screen, saved.width, saved.height)
+        }
+
+        private fun shrinkToScreen(saved: Rectangle, screens: List<Rectangle>): Rectangle {
+            val shown = screens.map { it to it.intersection(saved) }.filter { (_, part) ->
+                part.width >= MIN_VISIBLE_TITLE_BAR_WIDTH && part.height >= TITLE_BAR_HEIGHT
+            }
+            val screen = shown.maxByOrNull { (_, part) -> part.width.toLong() * part.height }?.first ?: return saved
+            if (saved.width <= screen.width && saved.height <= screen.height) return saved
+            val all = shown.map { it.first }.reduce { a, b -> a.union(b) }
+            if (shown.size > 1 && saved.width <= all.width && saved.height <= all.height) return saved
             val w = minOf(saved.width, screen.width)
             val h = minOf(saved.height, screen.height)
+            return Rectangle(
+                saved.x.coerceIn(screen.x, screen.x + screen.width - w),
+                saved.y.coerceIn(screen.y, screen.y + screen.height - h),
+                w,
+                h,
+            )
+        }
+
+        /** A window of this size, shrunk to fit, in the middle of [screen]. */
+        private fun centredOn(screen: Rectangle, width: Int, height: Int): Rectangle {
+            val w = minOf(width, screen.width)
+            val h = minOf(height, screen.height)
             return Rectangle(screen.x + (screen.width - w) / 2, screen.y + (screen.height - h) / 2, w, h)
         }
 
