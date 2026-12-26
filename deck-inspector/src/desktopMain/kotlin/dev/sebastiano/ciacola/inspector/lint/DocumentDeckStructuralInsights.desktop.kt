@@ -187,8 +187,8 @@ internal object DocumentDeckStructuralInsights {
         val issues = mutableListOf<DocumentLintIssue>()
 
         evaluateCarditis(slide, slideIndex, laidOut, restingBeat, stageRect, issues)
-        evaluateDecorativeEyebrow(slide, slideIndex, themeSpec, laidOut, restingBeat, issues)
-        evaluateHierarchyAndDensity(slide, slideIndex, themeSpec, laidOut, restingBeat, stageRect, issues)
+        evaluateDecorativeEyebrow(document, slide, slideIndex, themeSpec, laidOut, restingBeat, issues)
+        evaluateHierarchyAndDensity(document, slide, slideIndex, themeSpec, laidOut, restingBeat, stageRect, issues)
         evaluateThemeTokenBypass(document, slide, slideIndex, themeName, themeSpec, laidOut, restingBeat, stageRect, issues)
         evaluateEmojiAsIcon(slide, slideIndex, themeSpec, laidOut, restingBeat, issues)
         evaluateAnimationSpam(document, slide, slideIndex, themeName, laidOut, restingBeat, stageRect, issues)
@@ -474,6 +474,7 @@ internal object DocumentDeckStructuralInsights {
     }
 
     private fun evaluateDecorativeEyebrow(
+        document: DeckDocument,
         slide: SlideSpec,
         slideIndex: Int,
         themeSpec: DeckThemeSpec,
@@ -488,8 +489,7 @@ internal object DocumentDeckStructuralInsights {
             val payload = candidate.node.text ?: continue
             val rawText = payload.value.plainText.trim()
             if ('\n' in rawText || rawText.length > 48) continue
-            val roleStyle = DocumentThemeResolver.resolveTextStyle(payload.style, themeSpec)
-            val eyebrowSize = payload.size ?: roleStyle.size
+            val eyebrowSize = candidate.drawnTextSizes(slide, document, themeSpec)?.largest ?: continue
             if (eyebrowSize > 44.0) continue
 
             val isNumberedOrUpper = isNumberedLabel(rawText) || isShortUppercaseLabel(rawText, payload.style)
@@ -500,7 +500,7 @@ internal object DocumentDeckStructuralInsights {
                 val otherPayload = other.node.text ?: return@firstOrNull false
                 val otherText = otherPayload.value.plainText.trim()
                 if (otherText.isEmpty()) return@firstOrNull false
-                val otherSize = otherPayload.size ?: DocumentThemeResolver.resolveTextStyle(otherPayload.style, themeSpec).size
+                val otherSize = other.drawnTextSizes(slide, document, themeSpec)?.largest ?: return@firstOrNull false
                 val isHeadingRole = otherPayload.style in HEADING_ROLES || otherSize >= max(72.0, eyebrowSize * 1.5)
                 if (!isHeadingRole) return@firstOrNull false
                 val verticalGap = other.bounds.top - candidate.bounds.bottom
@@ -527,6 +527,7 @@ internal object DocumentDeckStructuralInsights {
     }
 
     private fun evaluateHierarchyAndDensity(
+        document: DeckDocument,
         slide: SlideSpec,
         slideIndex: Int,
         themeSpec: DeckThemeSpec,
@@ -545,14 +546,12 @@ internal object DocumentDeckStructuralInsights {
         var bulletLines = 0
         var substantialProseEntry: LaidOutNode? = null
         var substantialProseSize = Double.MAX_VALUE
-        var maxTextSize = 0.0
         var denseEntry: LaidOutNode? = null
         var denseEntryWords = 0
 
         val measured = textEntries.map { entry ->
             val payload = entry.node.text!!
-            val resolved = DocumentThemeResolver.resolveTextStyle(payload.style, themeSpec)
-            val fontSize = payload.size ?: resolved.size
+            val sizes = entry.drawnTextSizes(slide, document, themeSpec)
             val plain = payload.value.plainText.trim()
             val words = WORD_SPLIT.split(plain).count { it.isNotBlank() }
             val lines = plain.lineSequence().count { line ->
@@ -561,16 +560,16 @@ internal object DocumentDeckStructuralInsights {
             }
             totalWords += words
             bulletLines += lines
-            if (fontSize > maxTextSize) maxTextSize = fontSize
             if (words > denseEntryWords) {
                 denseEntryWords = words
                 denseEntry = entry
             }
-            if ((words >= 10 || lines >= 2) && fontSize < substantialProseSize) {
-                substantialProseSize = fontSize
+            if ((words >= 10 || lines >= 2) && sizes != null && sizes.most < substantialProseSize) {
+                substantialProseSize = sizes.most
                 substantialProseEntry = entry
             }
-            Triple(entry, fontSize, words)
+            // One large word is enough to make a heading stand out.
+            Triple(entry, sizes?.largest ?: 0.0, words)
         }
 
         if (totalWords >= 60 || bulletLines >= 6) {
@@ -736,9 +735,7 @@ internal object DocumentDeckStructuralInsights {
             val payload = entry.node.text ?: continue
             val plain = payload.value.plainText.trimStart()
             if (plain.isEmpty()) continue
-            val firstCp = plain.codePointAt(0)
-            if (!isEmojiCodePoint(firstCp)) continue
-            val afterPrefix = stripLeadingEmojiSequence(plain).trimStart()
+            val afterPrefix = plain.withoutLeadingEmoji()?.trimStart() ?: continue
             // Standalone reaction emojis without accompanying text are intentional reactions, not icons.
             if (afterPrefix.isEmpty()) continue
 
@@ -992,29 +989,6 @@ internal object DocumentDeckStructuralInsights {
         return wordCount in 1..6 && (style == "eyebrow" || style == "caption" || letters.length >= 4)
     }
 
-    private fun isEmojiCodePoint(cp: Int): Boolean {
-        // Common emoji blocks, excluding geometric bullets such as '✦' (U+2726) or '•'.
-        if (cp in EXPLICIT_DECORATIVE_BULLETS) return false
-        return cp in 0x1F300..0x1FAFF ||
-            (cp in 0x2600..0x27BF && cp !in 0x2721..0x2728) ||
-            cp in 0x23E9..0x23FA
-    }
-
-    private fun stripLeadingEmojiSequence(text: String): String {
-        var i = 0
-        while (i < text.length) {
-            val cp = text.codePointAt(i)
-            val charCount = Character.charCount(cp)
-            val isJoinerOrSelector = cp == 0x200D || cp == 0xFE0E || cp == 0xFE0F || cp in 0x1F3FB..0x1F3FF
-            if (isEmojiCodePoint(cp) || isJoinerOrSelector) {
-                i += charCount
-            } else {
-                break
-            }
-        }
-        return text.substring(i)
-    }
-
     private fun unionBounds(rects: List<Rect>, fallback: Rect): Rect {
         if (rects.isEmpty()) return fallback
         var left = rects.first().left
@@ -1066,5 +1040,4 @@ internal object DocumentDeckStructuralInsights {
     private val NUMBERED_EYEBROW = Regex("""^(?:\d{1,2}\s*[./:|\-–·]|\b(?:STEP|PART|SECTION|PHASE)\s*\d{1,2}\b)""", RegexOption.IGNORE_CASE)
     private val NUMBERED_LINE = Regex("""^\d+[.)]\s+\S""")
     private val WORD_SPLIT = Regex("""\s+""")
-    private val EXPLICIT_DECORATIVE_BULLETS = setOf(0x2726, 0x2022, 0x25CF, 0x25CB, 0x25AA, 0x25B8, 0x25BA)
 }
