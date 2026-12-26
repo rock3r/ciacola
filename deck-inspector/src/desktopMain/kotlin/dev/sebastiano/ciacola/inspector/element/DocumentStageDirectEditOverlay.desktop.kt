@@ -985,7 +985,8 @@ private fun StageSelectionChrome(
         )
     }
 
-    if (single != null && singleRect != null && controller.inlineEditingNodeId != single) {
+    // A connector and a mark follow other elements (`boxIds`): a frame of their own would only move their outline away.
+    if (single != null && singleRect != null && single in boxIds && controller.inlineEditingNodeId != single) {
         StageSelectionHandlesOverlay(
             nodeId = single,
             frameX = singleRect.left.toDouble(),

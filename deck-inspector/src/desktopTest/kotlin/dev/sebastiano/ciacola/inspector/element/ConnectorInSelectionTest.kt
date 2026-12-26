@@ -20,6 +20,7 @@ import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.MarkPayload
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.document.ShapePayload
@@ -42,13 +43,15 @@ class ConnectorInSelectionTest {
 
     private val link = NodeSpec(id = "link", connector = ConnectorPayload(from = "a", to = "b"))
 
+    private val glow = NodeSpec(id = "glow", mark = MarkPayload(anchor = "a"))
+
     private fun ComposeUiTest.mount(vararg selected: String): DocumentElementInspectorController {
         val doc = DeckDocument(
             id = "connector-selection",
             title = "Connector selection",
             defaultTheme = "dark",
             themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark")),
-            slides = listOf(SlideSpec(id = "s1", nodes = listOf(shape("a", 400.0, 300.0), shape("b", 800.0, 500.0), link))),
+            slides = listOf(SlideSpec(id = "s1", nodes = listOf(shape("a", 400.0, 300.0), shape("b", 800.0, 500.0), link, glow))),
         )
         val c = DocumentElementInspectorController(DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded))
         c.selectLocation("s1", 0)
@@ -58,6 +61,7 @@ class ConnectorInSelectionTest {
             "a" to Rect(400f, 300f, 600f, 400f),
             "b" to Rect(800f, 500f, 1000f, 600f),
             "link" to Rect(0f, 0f, 1920f, 1080f),
+            "glow" to Rect(410f, 310f, 460f, 330f),
         )) {
             registry.record(StageNodeSnapshot(elementId = id, kind = "Shape", label = id, sceneIndex = 0, beatIndex = 0, stageBounds = bounds))
         }
@@ -82,6 +86,13 @@ class ConnectorInSelectionTest {
     }
 
     private val southEast = "ciacola-stage-resize-handle-$MULTI_SELECTION_HANDLE_KEY-SE"
+
+    private fun ComposeUiTest.assertHandles(id: String, shown: Boolean) {
+        for (handle in listOf("NW", "N", "NE", "E", "SE", "S", "SW", "W")) {
+            val node = onNodeWithTag("ciacola-stage-resize-handle-$id-$handle", useUnmergedTree = true)
+            if (shown) node.assertExists() else node.assertDoesNotExist()
+        }
+    }
 
     private fun ComposeUiTest.pullCorner(dx: Float, dy: Float) {
         val step = Offset(dx, dy) * (density.density * 0.5f / 10f)
@@ -120,6 +131,18 @@ class ConnectorInSelectionTest {
         mount("a", "link")
         assertSelectionFrame(Rect(400f, 300f, 600f, 400f))
         onNodeWithTag(southEast, useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a connector or a mark alone has no resize handles`() = runComposeUiTest {
+        val c = mount("link")
+        assertHandles("link", shown = false)
+        runOnIdle { c.selectNode("glow") }
+        waitForIdle()
+        assertHandles("glow", shown = false)
+        runOnIdle { c.selectNode("a") }
+        waitForIdle()
+        assertHandles("a", shown = true)
     }
 
     @Test
