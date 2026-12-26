@@ -456,7 +456,10 @@ internal fun TimelineAnimaticSyncEffects(
     LaunchedEffect(animatic, timelineController, paused) {
         if (paused) return@LaunchedEffect
         snapshotFlow {
-            val busy = timelineController.isPlaying ||
+            // A sweep remaps its own time. After it, playback can wait on an endless loop: then nothing
+            // moves the playhead, so it follows an edit here, as it does without playback.
+            val busy = timelineController.isSweepingTimeline ||
+                (timelineController.isPlaying && !timelineController.previewLoopsLive) ||
                 timelineController.hasActiveGesture ||
                 timelineController.isScrubbingRuler ||
                 timelineController.isTimelineSeekInFlight ||
@@ -566,6 +569,7 @@ private suspend fun sweepTimelinePlayhead(
     seekPlayback: (Int, Boolean) -> Unit,
 ): Int {
     var curMs = startMs
+    var planned = timelineController.snapshot.snapshot
     var prevNanos = -1L
     timelineController.isSweepingTimeline = true
     try {
@@ -586,6 +590,13 @@ private suspend fun sweepTimelinePlayhead(
                 }
             }
             if (!canContinue()) break
+            // An edit or a reload can move the running step in time. Go on from the same moment of that
+            // step, before the end of the new plan limits the time.
+            val latest = timelineController.snapshot.snapshot
+            if (latest !== planned) {
+                curMs = remapSweepAfterRetime(planned, latest, curMs)
+                planned = latest
+            }
             val latestEndMs = endMsProvider()
             if (deltaMs > 0L || curMs > latestEndMs) {
                 curMs = (curMs + deltaMs.toInt()).coerceAtMost(latestEndMs)
