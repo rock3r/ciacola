@@ -435,6 +435,26 @@ class StageEmptyClickFocusTest {
     }
 
     @Test
+    fun askAgentPickedWhileAFieldHasTheKeyboardGivesItToTheComposer() = runComposeUiTest {
+        val scene = showStage(withReview = true)
+        wireAskAgent(scene.workspace, scene.review, scene.appScope) { scene.animatic }
+        scene.review.isExternalTextInputActiveProvider = { true } // As in the app while a field is focused.
+        runOnIdle { scene.element.selectNode("card") }
+        onNodeWithTag(WINDOW_FIELD, useUnmergedTree = true).requestFocus()
+        waitForIdle()
+        onNodeWithTag(WINDOW_FIELD, useUnmergedTree = true).assertIsFocused()
+
+        runOnIdle { assertTrue(scene.workspace.askAgentAbout(), "the composer opens") }
+        waitUntil(timeoutMillis = 5_000) { scene.review.pendingSelection != null }
+        waitForIdle()
+        mainClock.advanceTimeBy(250)
+        waitForIdle()
+
+        onNodeWithTag(NOTE).assertIsFocused()
+        assertEquals("ab", scene.windowField.state.text.toString(), "the field keeps its text")
+    }
+
+    @Test
     fun keysInAPinsPopupLeaveTheStageBehindItAlone() = runComposeUiTest {
         val scene = showStage(withReview = true)
         openPinPopup(scene)

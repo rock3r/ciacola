@@ -100,6 +100,24 @@ class ReviewAskAgentTest {
     }
 
     @Test
+    fun itOpensWhileATextFieldHasTheKeyboard() {
+        val coordinator = coordinator().apply { isExternalTextInputActiveProvider = { true } }
+        runBlocking { assertTrue(coordinator.openComposerForElement(this, "s1:title")) }
+        assertEquals("s1:title", assertNotNull(coordinator.pendingSelection).target.nodeId)
+    }
+
+    /** A guard: the pin key is a bare letter, so it must stay with the field. */
+    @Test
+    fun thePinKeyStillWaitsWhileATextFieldHasTheKeyboard() {
+        val coordinator = coordinator().apply {
+            isExternalTextInputActiveProvider = { true }
+            preferredTargetNodeId = "s1:title"
+        }
+        runBlocking { assertFalse(coordinator.pinCommentAtCurrentTarget(this)) }
+        assertNull(coordinator.pendingSelection)
+    }
+
+    @Test
     fun theStoreReadsTheAgentStatusFromTheHeartbeat() {
         val dir = Files.createTempDirectory("review-agent-status")
         val store = ReviewCommentStore(storyboardDir = dir, workspaceRoot = dir, useWatchService = false)

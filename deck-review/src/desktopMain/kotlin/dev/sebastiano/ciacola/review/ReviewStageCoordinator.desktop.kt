@@ -294,7 +294,7 @@ class ReviewStageCoordinator : ReviewStageBridge {
     /** Element id captured when switching to Review mode with a selection, for keyboard comment pinning. */
     var preferredTargetNodeId by mutableStateOf<String?>(null)
 
-    /** Guard preventing keyboard comment pinning while a text input elsewhere owns focus. */
+    /** Whether a text input elsewhere has the keyboard: the pin key then waits. "Ask Agent…" does not. */
     var isExternalTextInputActiveProvider: () -> Boolean = { false }
 
     /**
@@ -618,7 +618,8 @@ class ReviewStageCoordinator : ReviewStageBridge {
         if (isAudiencePresentingProvider() ||
             pendingSelection != null ||
             selectedPinCommentId != null ||
-            isExternalTextInputActiveProvider()
+            // An explicit target is "Ask Agent…", a command that the author picked: it opens while they type.
+            (!keepPreferredNodeId && isExternalTextInputActiveProvider())
         ) {
             return false
         }
