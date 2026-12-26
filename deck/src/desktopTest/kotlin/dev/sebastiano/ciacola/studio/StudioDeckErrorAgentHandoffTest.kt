@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.studio
 
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.StageSize
 import dev.sebastiano.ciacola.inspector.sync.DeckErrorHandoffResult
 import dev.sebastiano.ciacola.review.ReviewAgentHeartbeat
 import dev.sebastiano.ciacola.review.ReviewCommentStatus
@@ -94,6 +95,14 @@ class StudioDeckErrorAgentHandoffTest {
         assertEquals("Whole deck", request.target.label)
         assertEquals(null, request.slideId)
         assertEquals(0, request.sceneIndex)
+    }
+
+    @Test
+    fun theRequestNamesTheStageOfTheDeck() = withStore { store, _ ->
+        val small = document.copy(stage = StageSize(width = 1280, height = 720))
+        val handoff = ReviewQueueDeckErrorAgentHandoff(store, documentProvider = { small }, clock = { now })
+        val message = store.formatAgentMessage(listOf(handoff.deckErrorReviewComment("Broken JSON.", slideId = "chips")))
+        assertTrue("Stage position (1280x720): (640, 360)" in message, message)
     }
 
     @Test

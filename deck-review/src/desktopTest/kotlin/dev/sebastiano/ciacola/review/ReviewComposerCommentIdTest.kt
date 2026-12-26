@@ -57,7 +57,7 @@ class ReviewComposerCommentIdTest {
             selectionBounds = null,
             target = ReviewTargetHit(kind = "Text", label = "Title"),
             sceneHeader = "",
-            stageFormatSize = IntSize(1920, 1080),
+            stageFormatSize = IntSize(1280, 720),
             capturedBitmap = null,
         )
         setContent {
@@ -90,6 +90,8 @@ class ReviewComposerCommentIdTest {
             waitForIdle()
             assertEquals(round + 1, queued.size)
             assertContains(copied[round], "Comment ID: `${queued[round].id}`")
+            assertContains(copied[round], "Stage position (1280x720): (100, 100)")
+            assertContains(store.formatAgentMessage(listOf(queued[round])), "Stage position (1280x720): (100, 100)")
         }
 
         assertEquals(listOf("first", "second"), queued.map { it.note })

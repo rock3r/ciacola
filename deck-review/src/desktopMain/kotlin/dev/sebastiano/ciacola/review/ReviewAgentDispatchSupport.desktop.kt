@@ -374,7 +374,7 @@ internal fun ReviewCommentStore.formatAgentMessageInternal(items: List<SlideRevi
             appendLine("  Theme preset: `${c.themePreset}`")
             // A comment about an animation whose element was not on stage has no stage position.
             if (c.hasStagePin) appendLine(
-                "  Stage position (1920x1080): (${c.stageX.toInt()}, ${c.stageY.toInt()})" +
+                "  Stage position (${stageUnits(c)}): (${c.stageX.toInt()}, ${c.stageY.toInt()})" +
                     (c.selectionBounds?.let { b ->
                         " · Bounds: [${b.left.toInt()}, ${b.top.toInt()} -> ${b.right.toInt()}, ${b.bottom.toInt()}]"
                     } ?: "")
@@ -430,6 +430,13 @@ internal fun ReviewCommentStore.formatAgentMessageInternal(items: List<SlideRevi
             )
         }
     }
+}
+
+/** The units of the stage position of [comment]: the size of its stage, when the comment has it. */
+private fun stageUnits(comment: SlideReviewComment): String {
+    val width = comment.stageWidth
+    val height = comment.stageHeight
+    return if (width != null && height != null) "${width}x$height" else "in the units of the deck's stage"
 }
 
 private val SAFE_SHELL_ARG_REGEX = Regex("^[A-Za-z0-9_./:@%+=,-]+$")
