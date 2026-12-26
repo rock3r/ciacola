@@ -2,9 +2,25 @@ package dev.sebastiano.ciacola.document
 
 import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
 import dev.sebastiano.ciacola.core.fonts.DeckFontFamilyChoices
+import dev.sebastiano.ciacola.core.fonts.DefaultDeckFonts
 import dev.sebastiano.ciacola.core.fonts.FontAxes
 import dev.sebastiano.ciacola.core.fonts.FontAxisCatalog
 import kotlin.math.roundToInt
+
+/** The variable axes of the fonts of a deck: of the [declarations] and, for the fonts that are loaded, of the [catalog]. */
+data class DeckFontAxes(val declarations: List<DeckFontDeclaration>, val catalog: FontAxisCatalog = FontAxisCatalog.Empty) {
+
+    /**
+     * [FontChange.axisTags] of [family]. A default font that the deck does not declare has none: the edit that
+     * writes its name declares its static faces.
+     */
+    fun tags(family: String?, italic: Boolean): Set<String>? =
+        FontChange.axisTags(family, italic, declarations, catalog) ?: emptySet<String>().takeIf { isUndeclaredDefault(family) }
+
+    private fun isUndeclaredDefault(family: String?): Boolean =
+        family != null && (family == DefaultDeckFonts.SANS_NAME || family == DefaultDeckFonts.MONO_NAME) &&
+            declarations.none { DeckFontFamilyChoices.sameFamily(it.family, family) }
+}
 
 /**
  * What a change of font does to the weight and the variable axes that were set for the old font.
@@ -58,6 +74,27 @@ object FontChange {
             weight = if (wght != null && wasDrawn && FontAxes.WEIGHT !in to) wght.roundToInt().coerceIn(1, 1000) else weight,
             axes = axes.filterKeys { tag -> tag in to && (tag != FontAxes.WEIGHT || keepsWght) },
         )
+    }
+
+    /**
+     * The own weight and axes of [text] after its font changes to [family], or to the font of its style with
+     * `null`: its own ones as [carry] says, next to the `wght` of its [role].
+     *
+     * - When that `wght` gave the text its weight and the new font has no such axis, the text would drop to
+     *   the role's `weight`. It gets the value as its own weight, unless the role's `weight` is the same.
+     * - Back in the font of the style, an own weight that equals that `wght` goes away. The text shows the
+     *   same weight, and it follows the style again.
+     */
+    fun carryText(text: TextPayload, family: String?, role: TextRoleBase, from: Set<String>?, to: Set<String>?): WeightAndAxes {
+        val own = carry(text.weight, text.axes, from, to)
+        val roleWeight = role.axisWeight?.takeIf { it.isFinite() }?.roundToInt()?.coerceIn(1, 1000)
+        if (to == null || roleWeight == null || roleWeight == role.weight || FontAxes.WEIGHT in own.axes) return own
+        val wasDrawn = from == null || FontAxes.WEIGHT in from
+        return when {
+            own.weight == null && wasDrawn && FontAxes.WEIGHT !in to -> own.copy(weight = roleWeight)
+            own.weight == roleWeight && family == null && FontAxes.WEIGHT in to -> own.copy(weight = null)
+            else -> own
+        }
     }
 
     /**

@@ -175,7 +175,9 @@ internal fun DocumentStageInPlaceTextEditor(
 
     // The weight and slant the node inherits from its theme role, so bold and italic toggle against what is drawn.
     fun role(payload: TextPayload? = controller.inlineEditingPayload()): TextRoleBase =
-        payload?.let { resolveTextRoleBase(it, deckTheme, themeSpec.typography, controller.drawnFontWeights, controller.store.document.fonts) } ?: TextRoleBase()
+        payload?.let {
+            resolveTextRoleBase(it, deckTheme, themeSpec.typography, controller.drawnFontWeights, controller.store.document.fonts, controller.fontAxisCatalog)
+        } ?: TextRoleBase()
 
     // The session just before the current input method composition began (see settleComposition).
     val compositionStart = remember(editingNodeId) { arrayOfNulls<InPlaceTextSession.Checkpoint>(1) }

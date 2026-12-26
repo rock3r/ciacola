@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.inspector.element
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.ui.geometry.Rect
 import dev.sebastiano.ciacola.core.fonts.DrawnFontWeights
+import dev.sebastiano.ciacola.core.fonts.FontAxisCatalog
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckStructureEdits
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
@@ -157,10 +158,11 @@ internal fun applyInlineSessionToDocument(
     allBuilds: Boolean = false,
     themeName: String? = null,
     fonts: DrawnFontWeights = DrawnFontWeights.AsRequested,
+    axisCatalog: FontAxisCatalog = FontAxisCatalog.Empty,
     // Each build step can set its own text style, so each one resolves the role it inherits.
     roleAt: ((TextPayload) -> TextRoleBase)? = null,
 ): Pair<DeckDocument, List<ManualDelayRemapNotice>> {
-    val stepRoles by lazy { roleAt ?: documentTextRoles(doc, themeName, fonts) }
+    val stepRoles by lazy { roleAt ?: documentTextRoles(doc, themeName, fonts, axisCatalog) }
     var current = doc
     var text = oldText
     var used = 0
@@ -188,7 +190,7 @@ internal fun applyInlineSessionToDocument(
             mark != null -> MarkEdits.setMark(current, slideId, nodeId, mark.style, step.start, step.end, mark.on, beat) ?: current
             format == null -> current
             allBuilds -> RichTextFormatEdits.formatTextNodeOnAllBeats(current, slideId, nodeId, step.text, step.start, step.end, format, stepRoles)
-            else -> RichTextFormatEdits.formatTextNode(current, slideId, nodeId, beat, step.start, step.end, format, step.role)
+            else -> RichTextFormatEdits.formatTextNode(current, slideId, nodeId, beat, step.start, step.end, format, step.role) { stepRoles(it) }
         }
     }
     textTo(finalText, edits.size)
@@ -196,10 +198,15 @@ internal fun applyInlineSessionToDocument(
 }
 
 /** What a text payload inherits from its role in [doc]'s theme [themeName] (default: the deck's own), as the stage editor resolves it. */
-internal fun documentTextRoles(doc: DeckDocument, themeName: String?, fonts: DrawnFontWeights): (TextPayload) -> TextRoleBase {
+internal fun documentTextRoles(
+    doc: DeckDocument,
+    themeName: String?,
+    fonts: DrawnFontWeights,
+    axisCatalog: FontAxisCatalog = FontAxisCatalog.Empty,
+): (TextPayload) -> TextRoleBase {
     val theme = resolveDeckTheme(doc, themeName)
     val overrides = DocumentThemeResolver.resolveThemeSpec(doc, themeName).typography
-    return { resolveTextRoleBase(it, theme, overrides, fonts, doc.fonts) }
+    return { resolveTextRoleBase(it, theme, overrides, fonts, doc.fonts, axisCatalog) }
 }
 
 /** The text payload of the node being edited on the stage, as it is now on the active build step (live preview included). */

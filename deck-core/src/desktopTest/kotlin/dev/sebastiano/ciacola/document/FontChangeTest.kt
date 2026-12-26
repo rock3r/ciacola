@@ -75,4 +75,29 @@ class FontChangeTest {
         assertEquals(setOf("wght"), FontChange.axisTags("My Font", false, faces, loaded))
         assertNull(loaded.knownAxesFor("Other", false), "an empty list does not say that the font is static")
     }
+
+    @Test
+    fun `the axis of the style becomes the text's own weight and goes with the font of the style`() {
+        val role = TextRoleBase(weight = 400, axisWeight = 800.0)
+        val text = TextPayload(RichTextValue.Plain("x"))
+        val variable = setOf("wght")
+        assertEquals(WeightAndAxes(800, emptyMap()), FontChange.carryText(text, "Static", role, from = variable, to = emptySet()))
+        assertEquals(WeightAndAxes(null, emptyMap()), FontChange.carryText(text.copy(weight = 800), null, role, from = emptySet(), to = variable))
+        // A weight of its own, a font that did not draw the axis, and a font with unknown axes change nothing.
+        assertEquals(WeightAndAxes(300, emptyMap()), FontChange.carryText(text.copy(weight = 300), "Static", role, from = variable, to = emptySet()))
+        assertEquals(WeightAndAxes(null, emptyMap()), FontChange.carryText(text, "Static", role, from = emptySet(), to = emptySet()))
+        assertEquals(WeightAndAxes(null, emptyMap()), FontChange.carryText(text, "Unknown", role, from = variable, to = null))
+        // With a named font, the author's own weight stays, also when it is the one of the style.
+        assertEquals(WeightAndAxes(800, emptyMap()), FontChange.carryText(text.copy(weight = 800), "Variable", role, from = emptySet(), to = variable))
+    }
+
+    @Test
+    fun `a default font that the deck does not declare has no axes`() {
+        val none = DeckFontAxes(emptyList())
+        assertEquals(emptySet(), none.tags("Inter", italic = false))
+        assertEquals(emptySet(), none.tags("JetBrains Mono", italic = true))
+        assertNull(none.tags("Other", italic = false))
+        val own = DeckFontAxes(listOf(DeckFontDeclaration("Inter", src = "fonts/mine/Inter[opsz,wght].ttf", variable = true)))
+        assertEquals(setOf("opsz", "wght"), own.tags("Inter", italic = false))
+    }
 }
