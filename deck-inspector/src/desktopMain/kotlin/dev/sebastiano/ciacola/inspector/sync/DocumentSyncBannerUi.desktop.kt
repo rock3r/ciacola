@@ -54,6 +54,9 @@ object SyncBannerLabels {
     const val LOAD_EXTERNAL_VERSION = "Load External Version"
     const val OPEN_RECOVERY = "Open Recovery Copy…"
     const val WRITE_FAILED_TEXT = "Studio could not save the deck file. Your edits are still in Studio."
+    const val FILE_MISSING_TEXT = "The deck file was moved or deleted. Your edits are still in Studio. Retry saves them as a new file."
+    const val FOLDER_MISSING_TEXT =
+        "The folder of the deck file was moved or deleted. Your edits are still in Studio. Put the folder back, then choose Retry."
     const val CLEANUP_FAILED_TEXT = "Studio saved the deck file, but could not clean up the previous copy."
     const val RETRY = "Retry"
     const val READ_ONLY_TEXT = "The deck is open read-only, so Studio does not save changes."
@@ -150,6 +153,7 @@ fun DocumentSyncStatusBanner(
                 val detail = when (failure) {
                     is WriteFailure.BeforeExchange -> failure.message
                     is WriteFailure.AfterExchange -> "${failure.message} Previous copy saved at ${failure.displacedAt}."
+                    is WriteFailure.FileMissing -> "${missingFileText(failure)} The file was at $targetFilePath."
                 }
                 val links: BannerLinkActionScope.() -> Unit = {
                     action(SyncBannerLabels.RETRY) {
@@ -157,12 +161,16 @@ fun DocumentSyncStatusBanner(
                     }
                     action(SyncBannerLabels.OPEN_RECOVERY) { openRecovery() }
                 }
-                if (failure is WriteFailure.BeforeExchange) {
-                    DefaultErrorBanner(modifier = bannerModifier, linkActions = links) {
+                when (failure) {
+                    is WriteFailure.BeforeExchange -> DefaultErrorBanner(modifier = bannerModifier, linkActions = links) {
                         BannerLine(SyncBannerLabels.WRITE_FAILED_TEXT, detail)
                     }
-                } else {
-                    DefaultWarningBanner(modifier = bannerModifier, linkActions = links) {
+
+                    is WriteFailure.FileMissing -> DefaultErrorBanner(modifier = bannerModifier, linkActions = links) {
+                        BannerLine(missingFileText(failure), detail)
+                    }
+
+                    is WriteFailure.AfterExchange -> DefaultWarningBanner(modifier = bannerModifier, linkActions = links) {
                         BannerLine(SyncBannerLabels.CLEANUP_FAILED_TEXT, detail)
                     }
                 }
@@ -223,6 +231,9 @@ private fun SyncStatusNoticeBanner(
         }
     }
 }
+
+private fun missingFileText(failure: WriteFailure.FileMissing): String =
+    if (failure.folderMissing) SyncBannerLabels.FOLDER_MISSING_TEXT else SyncBannerLabels.FILE_MISSING_TEXT
 
 /** One line of banner text, ellipsized; the full [detail] is in a tooltip. */
 @Composable

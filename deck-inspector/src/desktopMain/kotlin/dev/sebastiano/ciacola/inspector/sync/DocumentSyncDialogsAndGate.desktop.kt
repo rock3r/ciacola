@@ -55,6 +55,7 @@ import dev.sebastiano.ciacola.document.ConflictKind
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.DocumentIssue
+import dev.sebastiano.ciacola.document.WriteFailure
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -335,8 +336,11 @@ fun DocumentCloseGuardDialog(
             "An unresolved $kindLabel conflict remains ($cleanReason)."
         }
 
-        is CloseFlushResult.HeldWriteFailed ->
+        is CloseFlushResult.HeldWriteFailed -> if (r.failure is WriteFailure.FileMissing) {
+            "${r.failure.message} Your latest edits are only in Studio."
+        } else {
             "Saving to disk failed: ${r.failure.message}"
+        }
 
         is CloseFlushResult.HeldExternalInvalid ->
             "The file on disk is currently invalid (${r.errors.size} error(s)), so your latest edits were not saved to it."
@@ -415,6 +419,14 @@ fun DocumentCloseGuardDialog(
             style = baseTextStyle.copy(
                 fontSize = 12.sp,
                 color = palette.textNormal,
+            ),
+        )
+        // The app closes right after the copy is saved, so this is the place to say where it goes.
+        Text(
+            text = "Save Recovery Copy and Close puts a copy of the deck in this folder: ${controller.fileSync.recoveryDir}",
+            style = baseTextStyle.copy(
+                fontSize = 11.sp,
+                color = palette.textSecondary,
             ),
         )
         if (guard.errorMessage != null) {

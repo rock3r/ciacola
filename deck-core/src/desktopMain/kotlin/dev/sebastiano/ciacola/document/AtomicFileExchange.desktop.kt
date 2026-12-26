@@ -9,6 +9,7 @@ import java.lang.foreign.ValueLayout
 import java.lang.invoke.MethodHandle
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
+import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
@@ -35,6 +36,9 @@ interface AtomicFileOps {
     fun writeFileAndFsync(path: Path, bytes: ByteArray)
     fun fsyncDirectory(dir: Path)
     fun atomicMove(from: Path, to: Path)
+
+    /** Moves [from] to [to] in one step. Throws [FileAlreadyExistsException], and changes nothing, when [to] exists. */
+    fun moveToNewFile(from: Path, to: Path)
     fun deleteIfExists(path: Path)
 }
 
@@ -44,23 +48,27 @@ interface AtomicFileOps {
  * Uses `Linker.nativeLinker()` directly with zero JNI/JNA dependencies:
  * - macOS: `renamex_np(from, to, RENAME_SWAP = 0x2)`
  * - Linux: `renameat2(AT_FDCWD = -100, oldpath, AT_FDCWD = -100, newpath, RENAME_EXCHANGE = 2)`
+ * - [moveToNewFile]: the same calls with `RENAME_EXCL = 0x4` (macOS) or `RENAME_NOREPLACE = 1` (Linux)
  * - Other platforms: returns [AtomicExchangeResult.Unsupported] so the deck opens read-only and
  *   never overwrites.
  */
 object NativeAtomicFileOps : AtomicFileOps {
 
     private const val MAC_RENAME_SWAP = 0x00000002
+    private const val MAC_RENAME_EXCL = 0x00000004
     private const val MAC_ENOTSUP = 45
     private const val MAC_EOPNOTSUPP = 102
     private const val MAC_ENOSYS = 78
     private const val MAC_EXDEV = 18
 
     private const val LINUX_AT_FDCWD = -100
+    private const val LINUX_RENAME_NOREPLACE = 1
     private const val LINUX_RENAME_EXCHANGE = 2
     private const val LINUX_ENOSYS = 38
     private const val LINUX_EINVAL = 22
     private const val LINUX_EOPNOTSUPP = 95
     private const val LINUX_EXDEV = 18
+    private const val EEXIST = 17
 
     private val osNameLower: String = System.getProperty("os.name", "").lowercase()
     private val isMac: Boolean = "mac" in osNameLower || "darwin" in osNameLower
@@ -220,6 +228,33 @@ object NativeAtomicFileOps : AtomicFileOps {
 
     override fun atomicMove(from: Path, to: Path) {
         Files.move(from, to, StandardCopyOption.ATOMIC_MOVE)
+    }
+
+    override fun moveToNewFile(from: Path, to: Path) {
+        val absFrom = from.toAbsolutePath().normalize().toString()
+        val absTo = to.toAbsolutePath().normalize().toString()
+        val errno = try {
+            Arena.ofConfined().use { arena ->
+                val callState = arena.allocate(errnoLayout)
+                val cFrom = arena.allocateFrom(absFrom)
+                val cTo = arena.allocateFrom(absTo)
+                val macHandle = renamexNpHandle
+                val linuxHandle = renameat2Handle
+                val rc = when {
+                    macHandle != null -> macHandle.invokeExact(callState, cFrom, cTo, MAC_RENAME_EXCL) as Int
+                    linuxHandle != null ->
+                        linuxHandle.invokeExact(callState, LINUX_AT_FDCWD, cFrom, LINUX_AT_FDCWD, cTo, LINUX_RENAME_NOREPLACE) as Int
+                    else -> throw IOException("Moving to a new file is not supported on this system")
+                }
+                if (rc == 0) 0 else callState.get(ValueLayout.JAVA_INT, errnoOffset)
+            }
+        } catch (e: IOException) {
+            throw e
+        } catch (e: Exception) {
+            throw IOException("Moving to a new file failed: ${e.message}", e)
+        }
+        if (errno == EEXIST) throw FileAlreadyExistsException(absTo)
+        if (errno != 0) throw IOException("Moving to a new file failed with errno=$errno")
     }
 
     override fun deleteIfExists(path: Path) {

@@ -64,6 +64,16 @@ sealed interface WriteFailure {
         val displacedAt: String,
         override val message: String,
     ) : WriteFailure
+
+    /**
+     * The deck file is not at its path any more: it was renamed, moved or deleted, or its folder was
+     * ([folderMissing]). It ends when the file is back, or when the author creates it again with Retry.
+     */
+    @Immutable
+    data class FileMissing(val folderMissing: Boolean) : WriteFailure {
+        override val message: String
+            get() = if (folderMissing) "The folder of the deck file was moved or deleted." else "The deck file was moved or deleted."
+    }
 }
 
 /**

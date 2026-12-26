@@ -116,7 +116,7 @@ The Studio shell organizes deck editing around three modes in the centered App B
 ### Undo / Redo & Live File Sync
 - **`⌘Z` / `⇧⌘Z`** (`Ctrl+Z` / `Ctrl+Shift+Z` or `Ctrl+Y`): unified undo/redo across stage edits, Timeline changes, and Deck Theme changes (yields automatically while typing in a text input).
 - **Refused edits:** Studio checks every edit before it applies it. When the result would not load (for example two elements on one slide with the same id), Studio keeps the deck as it was and shows a red banner above the stage. The banner names the edit and a short reason; hover it for the full list. It goes away with the next edit, undo or redo, or when you dismiss it. The app log gets one warning line with the error codes only.
-- When running against a writable `-Dciacola.decks.dir` folder (the default for `:deck:run`), edits save safely back to `<deckId>.deck.json` and external edits hot-reload cleanly. External format versions or classpath-only resources open read-only.
+- When running against a writable `-Dciacola.decks.dir` folder (the default for `:deck:run`), edits save safely back to `<deckId>.deck.json` and external edits hot-reload cleanly. If you rename, move or delete the deck file while it is open, Studio shows a banner after your next edit. **`Retry`** then saves the deck as a new file in the old place. Studio never does this by itself. External format versions or classpath-only resources open read-only.
 
 ---
 

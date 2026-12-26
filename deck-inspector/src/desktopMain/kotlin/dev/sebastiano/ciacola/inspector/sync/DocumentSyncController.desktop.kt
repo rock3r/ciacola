@@ -14,6 +14,7 @@ import dev.sebastiano.ciacola.document.QuarantineEntry
 import dev.sebastiano.ciacola.document.QuarantineKind
 import dev.sebastiano.ciacola.document.RecoveryNotice
 import dev.sebastiano.ciacola.document.SyncState
+import dev.sebastiano.ciacola.document.WriteFailure
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.coroutines.CoroutineContext
@@ -271,17 +272,27 @@ class DocumentSyncController(
     }
 
     /**
-     * Retries an unresolved write transaction or failed flush.
+     * Retries an unresolved write transaction or failed flush. When the deck file was moved or deleted,
+     * saves the deck as a new file in its place. A notice says what happened when the save still fails.
      */
     suspend fun retryWrite(): SyncState {
         isBusy = true
         statusNotice = null
         return try {
-            fileSync.retryUnresolvedTransaction()
+            var fileCreated = false
+            fileSync.retryUnresolvedTransaction(onFileCreated = { fileCreated = true })
             val after = if (store.sync == SyncState.Dirty && store.isDirty) {
                 fileSync.flushNow()
             } else {
                 store.sync
+            }
+            if (fileCreated) {
+                setStatusNotice(
+                    "Saved your edits as a new “${fileSync.targetFile.fileName}”. A file that you renamed or moved does not have them.",
+                    SyncStatusSeverity.Success,
+                )
+            } else if (after is SyncState.WriteFailed) {
+                setStatusNotice(retryFailedMessage(after.failure), SyncStatusSeverity.Error)
             }
             refreshRecoveryEntries()
             after
@@ -294,6 +305,18 @@ class DocumentSyncController(
         } finally {
             isBusy = false
         }
+    }
+
+    private fun retryFailedMessage(failure: WriteFailure): String = when {
+        failure is WriteFailure.FileMissing && failure.folderMissing ->
+            "Studio cannot save, because this folder is missing: ${fileSync.deckDir}. Put it back, then choose Retry."
+
+        // Only the old file can finish that save, so Studio does not write a new one.
+        Files.exists(fileSync.journalFile) && Files.notExists(fileSync.targetFile) ->
+            "The last save did not finish, and the deck file was moved or deleted. Put the file back, then choose Retry."
+
+        failure is WriteFailure.AfterExchange -> "Studio still cannot clean up the previous copy of the deck file."
+        else -> "Studio still cannot save the deck file."
     }
 
     /**
