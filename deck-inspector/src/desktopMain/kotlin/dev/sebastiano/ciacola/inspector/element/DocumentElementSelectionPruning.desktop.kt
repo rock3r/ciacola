@@ -31,6 +31,20 @@ internal fun DocumentElementInspectorController.recordDuplicate(
 }
 
 /**
+ * Removes selected elements that a reload of the deck file removed, as [pruneMissingSelection] does after
+ * Undo. A reload can also rename or remove the slide on stage. Then the active slide id is out of date
+ * until the stage says which slide it shows, and [DocumentElementInspectorController.selectLocation]
+ * prunes against that slide, so this changes nothing. An open stage text edit whose text is gone ends
+ * itself and prunes the selection ([closeInlineEditIfTextIsGone]).
+ */
+fun DocumentElementInspectorController.pruneSelectionAfterReload(): Boolean {
+    val slide = activeSlide()
+    if (slide != null && slide.id != activeSlideId) return false
+    if (isInlineEditedTextGone()) return false
+    return pruneMissingSelection()
+}
+
+/**
  * Removes selected ids that no longer exist on the active slide, for example after Undo or Redo
  * removed the element.
  *
