@@ -5,9 +5,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Size
+import dev.sebastiano.ciacola.document.Affine2D
 import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.MatchedPair
 import dev.sebastiano.ciacola.document.MotionPath
 import dev.sebastiano.ciacola.document.MotionPathEditing
+import dev.sebastiano.ciacola.document.layoutFrameHeight
 import dev.sebastiano.ciacola.ui.CiacolaContextMenuEntry
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
@@ -41,8 +45,18 @@ internal fun magicMoveEditRef(
  * ([normalizeMagicMovePath]). Its end stays locked: the element always lands where the next slide
  * places it, so only the points between and the curve
  * controls move. Without a `path`, the straight move shows a bend handle, as for a build.
+ *
+ * [stageSize] gives the measured size of the pair's element that is on stage. It stands in for both
+ * ends when neither slide sets that side of the frame, and it moves the drawing only: the chord
+ * stays as the frames give it, because edits store it.
  */
-internal fun magicMoveEditTarget(doc: DeckDocument, themeName: String?, ref: MagicMovePathRef, readOnly: Boolean): MotionPathEditTarget? {
+internal fun magicMoveEditTarget(
+    doc: DeckDocument,
+    themeName: String?,
+    ref: MagicMovePathRef,
+    readOnly: Boolean,
+    stageSize: (MatchedPair) -> Size? = { null },
+): MotionPathEditTarget? {
     val pair = MagicMovePathPresets.pair(doc, ref.fromSlideId, ref.toSlideId, ref.nodeId) ?: return null
     val fw = pair.fromNode.frame?.w ?: 0.0
     val fh = pair.fromNode.frame?.h ?: 0.0
@@ -56,21 +70,39 @@ internal fun magicMoveEditTarget(doc: DeckDocument, themeName: String?, ref: Mag
         // The editor shows and edits the path as it plays: corrected when the destination moved.
         ?.let { normalizeMagicMovePath(it, chord) }
     if (path == null && chord.x == 0.0 && chord.y == 0.0) return null
+    // The measured size leaves out a turn or a scale, so it only fits an element without either.
+    val upright = pair.fromAffine.isTranslation && pair.toAffine.isTranslation
+    val openWidth = upright && pair.fromNode.frame?.w == null && pair.toNode.frame?.w == null
+    val openHeight = upright && pair.fromNode.layoutFrameHeight == null && pair.toNode.layoutFrameHeight == null && fh == th
+    val measured = if (openWidth || openHeight) stageSize(pair) else null
+    val w = measured?.width?.toDouble()?.takeIf { openWidth }
+    val h = measured?.height?.toDouble()?.takeIf { openHeight }
     return MotionPathEditTarget(
         ref = ref,
-        origin = MotionPath.Point(s.x, s.y),
+        origin = MotionPath.Point(s.x + ((w ?: fw) - fw) / 2, s.y + ((h ?: fh) - fh) / 2),
         path = path,
         straightEnd = if (path == null) chord else null,
         stageWidth = doc.stage.width.toFloat().coerceAtLeast(1f),
         stageHeight = doc.stage.height.toFloat().coerceAtLeast(1f),
         editable = !readOnly,
         endLocked = true,
-        passThrough = listOf(PathRect.centred(MotionPath.Point(0.0, 0.0), fw, fh), PathRect.centred(chord, tw, th)),
+        passThrough = listOf(
+            PathRect.centred(MotionPath.Point(0.0, 0.0), w ?: fw, h ?: fh),
+            PathRect.centred(chord, w ?: tw, h ?: th),
+        ),
     )
 }
 
-/** The path the stage editor shows right now, for the elements selected on the stage. */
-internal fun DocumentTimelineController.motionPathEditTargetFor(stageSelectedNodeIds: Set<String>): MotionPathEditTarget? =
+private val Affine2D.isTranslation: Boolean get() = a == 1.0 && b == 0.0 && c == 0.0 && d == 1.0
+
+/**
+ * The path the stage editor shows right now, for the elements selected on the stage. Only drawing and
+ * hit testing need [measuredSize]; edits do not depend on where the path is drawn.
+ */
+internal fun DocumentTimelineController.motionPathEditTargetFor(
+    stageSelectedNodeIds: Set<String>,
+    measuredSize: (nodeId: String) -> Size? = { null },
+): MotionPathEditTarget? =
     motionPathEditTarget(
         doc = store.document,
         presentedSlideId = currentPresentedSlideId,
@@ -79,6 +111,7 @@ internal fun DocumentTimelineController.motionPathEditTargetFor(stageSelectedNod
         readOnly = store.isReadOnly,
         severalTimelineRows = hasMultiRowSelection,
         themeName = activeThemeName,
+        measuredSize = measuredSize,
     )
 
 /**
