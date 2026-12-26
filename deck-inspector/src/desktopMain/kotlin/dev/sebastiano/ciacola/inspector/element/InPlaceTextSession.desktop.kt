@@ -131,8 +131,9 @@ internal class InPlaceTextSession(private val clockMs: () -> Long = { System.nan
             if (typed != null) {
                 val base = role()
                 val end = typed.start + typed.insertedText.length
-                // The font goes first: it decides whether the text can be bold.
-                for (format in pendingValues.values + pending.map { (toggle, on) -> toggle.format(on) }) {
+                // Bold goes last: the font and italic decide whether the text can be bold.
+                val toggles = pending.entries.sortedBy { it.key == TextFormatToggle.Bold }.map { (toggle, on) -> toggle.format(on) }
+                for (format in pendingValues.values + toggles) {
                     formatSteps += InlineFormatStep(recordedEdits.size, textAfter, typed.start, end, format, base)
                 }
             }

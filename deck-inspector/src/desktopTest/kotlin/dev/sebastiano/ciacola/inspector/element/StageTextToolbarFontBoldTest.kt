@@ -31,6 +31,7 @@ import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.core.fonts.BundledFontCatalog
+import dev.sebastiano.ciacola.core.fonts.DrawnFontWeights
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.DeckDocument
@@ -43,6 +44,7 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextFormat
+import dev.sebastiano.ciacola.document.TextFormatToggle
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TextRun
 import java.nio.file.Files
@@ -213,6 +215,69 @@ class StageTextToolbarFontBoldTest {
         onNodeWithTag(FIELD).performTextInput("!")
         waitForIdle()
         assertEquals(RichTextValue.Runs(listOf(TextRun(text = "Hi"), TextRun(text = "!", font = "Fredoka", weight = 700))), controller.text.value)
+    }
+
+    /** `Brush` has a regular and a bold upright, and only a regular italic. `Pen` has one weight. */
+    private val brushAndPen = DrawnFontWeights { font, weight, _, italic -> if (font == "Pen" || italic) 400 else weight.coerceIn(400, 700) }
+
+    private fun ComposeUiTest.editAtTheEnd(text: TextPayload): DocumentElementInspectorController {
+        val controller = controller(text).apply { drawnFontWeights = brushAndPen }
+        show(controller)
+        onNodeWithTag(STAGE).performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        return controller
+    }
+
+    private fun ComposeUiTest.fromToolbar(controller: DocumentElementInspectorController, action: StageTextToolbarState.() -> Unit) {
+        runOnIdle { StageTextToolbars.of(controller)!!.action() }
+        waitForIdle()
+    }
+
+    @Test
+    fun `at the caret bold follows italic turned on or off for the text typed next`() = runComposeUiTest {
+        val controller = editAtTheEnd(TextPayload(value = RichTextValue.Plain("Hi"), font = "Brush", italic = true))
+        assertEquals("Off, Brush has no bold italic", boldState())
+        fromToolbar(controller) { toggle(TextFormatToggle.Italic) }
+        onNodeWithTag(BOLD).assertIsEnabled()
+        assertEquals("Off", boldState())
+        pressBold(FIELD)
+        assertEquals("On", boldState())
+        onNodeWithTag(FIELD).performTextInput("!")
+        waitForIdle()
+        assertEquals(RichTextValue.Runs(listOf(TextRun(text = "Hi"), TextRun(text = "!", italic = false, weight = 700))), controller.text.value)
+        assertEquals("On", boldState())
+
+        fromToolbar(controller) { toggle(TextFormatToggle.Italic) }
+        onNodeWithTag(BOLD).assertIsNotEnabled()
+        assertEquals("Off, Brush has no bold italic", boldState())
+    }
+
+    @Test
+    fun `at the caret bold follows a font and italic chosen together`() = runComposeUiTest {
+        val controller = editAtTheEnd(TextPayload(value = RichTextValue.Plain("Hi"), font = "Pen", italic = true))
+        fromToolbar(controller) { apply(TextFormat.Font("Brush")) }
+        assertEquals("Off, Brush has no bold italic", boldState())
+        fromToolbar(controller) { toggle(TextFormatToggle.Italic) }
+        onNodeWithTag(BOLD).assertIsEnabled()
+        pressBold(FIELD)
+        onNodeWithTag(FIELD).performTextInput("!")
+        waitForIdle()
+        val typed = TextRun(text = "!", font = "Brush", italic = false, weight = 700)
+        assertEquals(RichTextValue.Runs(listOf(TextRun(text = "Hi"), typed)), controller.text.value)
+    }
+
+    @Test
+    fun `at the caret bold waits while italic without a bold is on`() = runComposeUiTest {
+        val controller = editAtTheEnd(TextPayload(value = RichTextValue.Plain("Hi"), font = "Brush"))
+        pressBold(FIELD)
+        fromToolbar(controller) { toggle(TextFormatToggle.Italic) }
+        assertEquals("Off, Brush has no bold italic", boldState())
+        fromToolbar(controller) { toggle(TextFormatToggle.Italic) }
+        assertEquals("On", boldState(), "bold comes back with the upright")
+        fromToolbar(controller) { toggle(TextFormatToggle.Italic) }
+        onNodeWithTag(FIELD).performTextInput("!")
+        waitForIdle()
+        assertEquals(RichTextValue.Runs(listOf(TextRun(text = "Hi"), TextRun(text = "!", italic = true))), controller.text.value)
     }
 
     @Test

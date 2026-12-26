@@ -391,15 +391,21 @@ internal data class TextToolbarValues(
                 val pendingFormat = if (start == end) pendingValue(kind) else null
                 return if (pendingFormat != null) listOf(pendingOf(pendingFormat)) else RichTextFormatEdits.valuesOver(payload, from, to, pick)
             }
-            // A font chosen at the caret decides what the text typed there can be.
-            val caretFont = if (start == end) pendingValue(TextFormat.Font::class.java) as TextFormat.Font? else null
-            val typed = if (caretFont != null) RichTextFormatEdits.typedAt(payload, start, caretFont) else payload
-            val at = if (caretFont != null) 0 else start
-            val canBold = RichTextFormatEdits.canToggle(typed, at, if (start == end) at else end, TextFormatToggle.Bold, role)
+            // At the caret, the font and italic chosen there decide what the text typed there can be.
+            val typed = if (start == end) {
+                RichTextFormatEdits.typedAt(payload, start, pendingValue(TextFormat.Font::class.java) as TextFormat.Font?, pendingAt(TextFormatToggle.Italic))
+            } else {
+                null
+            }
+            val canBold = if (typed != null) {
+                RichTextFormatEdits.canToggle(typed, 0, 0, TextFormatToggle.Bold, role)
+            } else {
+                RichTextFormatEdits.canToggle(payload, start, end, TextFormatToggle.Bold, role)
+            }
             fun state(toggle: TextFormatToggle): FormatState {
-                if (start == end) {
+                if (typed != null) {
                     val pendingOn = if (toggle == TextFormatToggle.Bold && !canBold) null else pendingAt(toggle)
-                    val on = pendingOn ?: RichTextFormatEdits.isApplied(typed, at, at, toggle, role)
+                    val on = pendingOn ?: RichTextFormatEdits.isApplied(typed, 0, 0, toggle, role)
                     return if (on) FormatState.On else FormatState.Off
                 }
                 return RichTextFormatEdits.stateOf(payload, start, end, toggle, role)

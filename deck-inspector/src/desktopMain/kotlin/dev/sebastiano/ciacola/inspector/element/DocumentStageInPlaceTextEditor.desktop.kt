@@ -318,11 +318,12 @@ internal fun DocumentStageInPlaceTextEditor(
         val base = role(payload)
         val sel = heldSelection ?: state.selection
         if (sel.collapsed) {
-            // A font chosen for the text typed next decides, not the font of the text around the caret.
+            // The font and italic chosen for the text typed next decide about Bold, not those of the text around the caret.
             val font = session.pendingValueAt(TextFormat.Font::class.java, sel.start) as TextFormat.Font?
-            val (typed, at) = if (font != null) RichTextFormatEdits.typedAt(payload, sel.start, font) to 0 else payload to sel.start
-            if (!RichTextFormatEdits.canToggle(typed, at, at, toggle, base)) return
-            session.togglePending(toggle, sel.start, RichTextFormatEdits.isApplied(typed, at, at, toggle, base))
+            val italic = session.pendingAt(TextFormatToggle.Italic, sel.start)
+            val (text, at) = if (toggle == TextFormatToggle.Bold) RichTextFormatEdits.typedAt(payload, sel.start, font, italic) to 0 else payload to sel.start
+            if (!RichTextFormatEdits.canToggle(text, at, at, toggle, base)) return
+            session.togglePending(toggle, sel.start, RichTextFormatEdits.isApplied(text, at, at, toggle, base))
         } else if (RichTextFormatEdits.canToggle(payload, sel.min, sel.max, toggle, base)) {
             val format = RichTextFormatEdits.toggled(payload, sel.min, sel.max, toggle, base)
             session.format(state.text.toString(), sel, sel.min, sel.max, format, base)

@@ -105,9 +105,16 @@ object RichTextFormatEdits {
     fun canToggle(payload: TextPayload, start: Int, end: Int, toggle: TextFormatToggle, role: TextRoleBase = TextRoleBase()): Boolean =
         toggle != TextFormatToggle.Bold || runsOver(payload, start, end).any { canChangeBold(payload, it, role) }
 
-    /** [payload] with only a character typed at [caret] in [font]: what formats at a caret with a font chosen for it act on. */
-    fun typedAt(payload: TextPayload, caret: Int, font: TextFormat.Font): TextPayload =
-        payload.copy(value = RichTextValue.Runs(listOf(runsOver(payload, caret, caret).first().copy(text = "x", font = font.value))))
+    /**
+     * [payload] with only the character typed next at [caret]: what Bold at a caret acts on. [font] and
+     * [italic] are the ones chosen for that character, and `null` keeps those of the text there. Both
+     * decide which weights it can be drawn at.
+     */
+    fun typedAt(payload: TextPayload, caret: Int, font: TextFormat.Font?, italic: Boolean?): TextPayload {
+        val there = runsOver(payload, caret, caret).first()
+        val typed = there.copy(text = "x", font = if (font != null) font.value else there.font, italic = italic ?: there.italic)
+        return payload.copy(value = RichTextValue.Runs(listOf(typed)))
+    }
 
     /** The runs that say whether `[start, end)` has [toggle]: the ones it can change, or all when it can change none. */
     private fun decidingRuns(payload: TextPayload, start: Int, end: Int, toggle: TextFormatToggle, role: TextRoleBase): List<TextRun> {
