@@ -39,13 +39,13 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SlotPhase
 import dev.sebastiano.ciacola.document.Stagger
 import dev.sebastiano.ciacola.document.StaggerOrder
+import dev.sebastiano.ciacola.document.ThemeColorTokens
 import dev.sebastiano.ciacola.document.Timing
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.document.carriesUnmatchedObjects
 import dev.sebastiano.ciacola.document.WipeShape
 import dev.sebastiano.ciacola.document.resolveTransitionDirection
-import dev.sebastiano.ciacola.theme.LocalDeckTheme
 import dev.sebastiano.ciacola.ui.InspectorChoiceControl
 import dev.sebastiano.ciacola.ui.InspectorRowDefaults
 import dev.sebastiano.ciacola.ui.rememberInspectorRowSegmentedStyle
@@ -791,17 +791,16 @@ internal val TRANSITION_COLOR_CHOICES: List<Pair<String?, String>> = listOf(
     "accent" to "Accent",
 )
 
-/** The swatch for a [TRANSITION_COLOR_CHOICES] value, from the deck's theme. */
+/**
+ * The colour that [value] plays when the slide [fromSlideId] leaves: a literal, or a token read with
+ * that slide's palette and the active theme. No value and an unknown one are black, as on the stage.
+ */
 @Composable
-private fun transitionColorSwatch(value: String?): Color {
-    val colors = LocalDeckTheme.current.colors
-    return when (value) {
-        null -> Color.Black
-        "#FFFFFF" -> Color.White
-        "background" -> colors.background
-        "foreground" -> colors.foreground
-        "accent" -> colors.accent
-        else -> Color.Black
+private fun rememberTransitionColorSwatch(controller: DocumentTimelineController, fromSlideId: String, value: String?): Color {
+    val doc = controller.store.document
+    val themeName = controller.activeThemeName
+    return remember(doc, themeName, fromSlideId, value) {
+        value?.let { ThemeColorTokens.swatch(doc, themeName, fromSlideId, it) } ?: Color.Black
     }
 }
 
@@ -820,7 +819,7 @@ private fun ColorSwatch(color: Color) {
 @Composable
 private fun TransitionColorRow(controller: DocumentTimelineController, fromSlideId: String, current: String?) {
     val label = TRANSITION_COLOR_CHOICES.firstOrNull { it.first == current }?.second ?: current.orEmpty()
-    val swatch = transitionColorSwatch(current)
+    val swatch = rememberTransitionColorSwatch(controller, fromSlideId, current)
     InspectorRow("Color", labelStyle = studioLabelStyle()) {
         InspectorMenuComboBox(
             labelContent = {
@@ -835,7 +834,7 @@ private fun TransitionColorRow(controller: DocumentTimelineController, fromSlide
                 for ((value, name) in TRANSITION_COLOR_CHOICES) {
                     selectableItem(selected = current == value, onClick = { controller.updateTransitionColor(fromSlideId, value) }) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            ColorSwatch(transitionColorSwatch(value))
+                            ColorSwatch(rememberTransitionColorSwatch(controller, fromSlideId, value))
                             Text(name, style = studioLabelStyle())
                         }
                     }

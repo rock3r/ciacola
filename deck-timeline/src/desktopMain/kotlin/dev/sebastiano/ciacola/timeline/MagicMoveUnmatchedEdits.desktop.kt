@@ -108,16 +108,20 @@ internal object MagicMoveUnmatchedEdits {
     fun resetToTransition(c: DocumentTimelineController, ref: DocumentTimelineTrackRef.TransitionTrackBar): Boolean =
         c.applyDocumentMutation("Reset unmatched motion to transition", useActiveGesture = false) { d ->
             val withoutMotion = updateMagicMove(d, ref) { it.withSide(ref.isUnmatchedExit, null) }
+            // Any write gives the slide its own copy of the theme's transition, so write only to remove an offset.
+            if (!hasStaggerOffset(d, c.activeThemeName, ref)) return@applyDocumentMutation withoutMotion
             DocumentTimelineMutationSupport.updateSlideTransition(withoutMotion, c.activeThemeName, ref.fromSlideId) { tr ->
-                val stagger = tr.stagger
-                if (stagger != null && ref.nodeId in stagger.manual) tr.copy(stagger = stagger.copy(manual = stagger.manual - ref.nodeId)) else tr
+                tr.copy(stagger = tr.stagger?.let { it.copy(manual = it.manual - ref.nodeId) })
             }
         }
 
     /** Whether the element has anything of its own on this side: motion fields or a stagger offset. */
     fun hasOwnMotion(doc: DeckDocument, themeName: String?, ref: DocumentTimelineTrackRef.TransitionTrackBar): Boolean =
-        motion(doc, ref)?.isEmpty == false ||
-            MagicMoveElementEdits.effectiveTransition(doc, themeName, ref.fromSlideId)?.stagger?.manual?.containsKey(ref.nodeId) == true
+        motion(doc, ref)?.isEmpty == false || hasStaggerOffset(doc, themeName, ref)
+
+    /** Whether the transition that plays, the slide's own or the theme's, has a stagger offset for the element. */
+    private fun hasStaggerOffset(doc: DeckDocument, themeName: String?, ref: DocumentTimelineTrackRef.TransitionTrackBar): Boolean =
+        MagicMoveElementEdits.effectiveTransition(doc, themeName, ref.fromSlideId)?.stagger?.manual?.containsKey(ref.nodeId) == true
 
     /** [setDuration] as a document transform, for edits that change several bars at once. */
     fun setDurationDoc(doc: DeckDocument, ref: DocumentTimelineTrackRef.TransitionTrackBar, durationMs: Int?) =

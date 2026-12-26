@@ -97,6 +97,94 @@ class DocumentTimelineZoomNavigationTest {
         }
     }
 
+    private fun zoomController(doc: DeckDocument) =
+        DocumentTimelineController(store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded))
+
+    private fun DocumentTimelineController.transition(slide: String) =
+        store.document.slides.first { it.id == slide }.transition
+
+    /** [deck] with [slides] between the hub and the rest. */
+    private fun deckWithAfterHub(vararg slides: SlideSpec) =
+        deck().let { d -> d.copy(slides = d.slides.take(1) + slides.toList() + d.slides.drop(1)) }
+
+    @Test
+    fun `a zoom that turns around drops a zoom node the other slide does not have`() {
+        val controller = zoomController(deck())
+        assertTrue(controller.updateTransitionDirection("hub", "out"))
+        assertEquals(TransitionSpec(type = TransitionType.Zoom, direction = "out"), controller.transition("hub"))
+        controller.store.undo()
+        assertEquals(deck().slides, controller.store.document.slides, "one undo restores the direction and the node")
+
+        val returning = ZoomNavigationEdits.setReturnToHub(deck(), "hub", on = true)
+        val back = zoomController(returning)
+        assertTrue(back.updateTransitionDirection("a2", "in"))
+        assertEquals(TransitionSpec(type = TransitionType.Zoom, direction = "in"), back.transition("a2"), "a2 has no zoom nodes")
+        back.store.undo()
+        assertEquals(returning.slides, back.store.document.slides)
+    }
+
+    @Test
+    fun `a zoom that turns around looks at the next slide that plays`() {
+        val withNode = SlideSpec(id = "other", nodes = listOf(zoomNode("toA", "b", 100.0)))
+        val skippedOnly = zoomController(deckWithAfterHub(withNode.copy(skipped = true)))
+        assertTrue(skippedOnly.updateTransitionDirection("hub", "out"))
+        assertNull(skippedOnly.transition("hub")?.via, "the node is on a skipped slide")
+
+        val afterSkipped = zoomController(deckWithAfterHub(SlideSpec(id = "extra", skipped = true), withNode))
+        assertTrue(afterSkipped.updateTransitionDirection("hub", "out"))
+        assertEquals("toA", afterSkipped.transition("hub")?.via)
+    }
+
+    @Test
+    fun `a zoom that turns around keeps a zoom node that both slides have`() {
+        // A return slide shows the nodes of its hub.
+        val controller = zoomController(deckWithAfterHub(SlideSpec(id = "again", reprise = "hub")))
+        assertTrue(controller.updateTransitionDirection("hub", "out"))
+        assertEquals(zoomOut("toA"), controller.transition("hub"))
+        assertTrue(controller.updateTransitionDirection("hub", "in"))
+        assertEquals("toA", controller.transition("hub")?.via)
+    }
+
+    @Test
+    fun `the same zoom direction again keeps the zoom node`() {
+        val controller = zoomController(deck())
+        // A zoom without a direction already goes in.
+        assertTrue(controller.updateTransitionDirection("hub", "in"))
+        assertEquals("toA", controller.transition("hub")?.via)
+
+        // Even a node that does not exist stays: the lint check reports it.
+        val unknown = deck().let { d -> d.copy(slides = d.slides.map { if (it.id == "a1") it.copy(transition = zoomOut("gone")) else it }) }
+        val out = zoomController(unknown)
+        out.updateTransitionDirection("a1", "out")
+        assertEquals(unknown.slides, out.store.document.slides)
+        assertFalse(out.store.canUndo, "nothing changed, so there is nothing to undo")
+    }
+
+    @Test
+    fun `a zoom on the last slide keeps its node, because no slide follows`() {
+        val doc = deck().let { d ->
+            val last = SlideSpec(
+                id = "end",
+                nodes = listOf(zoomNode("toA", "a1", 100.0)),
+                transition = TransitionSpec(type = TransitionType.Zoom, via = "toA"),
+            )
+            d.copy(slides = d.slides + last)
+        }
+        val controller = zoomController(doc)
+        assertTrue(controller.updateTransitionDirection("end", "out"))
+        assertEquals(zoomOut("toA"), controller.transition("end"))
+    }
+
+    @Test
+    fun `other transition types keep all their fields when the direction changes`() {
+        for (type in TransitionType.entries - TransitionType.Zoom) {
+            val spec = TransitionSpec(type = type, direction = "in", durationMs = 700, color = "accent", via = "toA")
+            val controller = zoomController(deck().let { d -> d.copy(slides = listOf(d.slides[0].copy(transition = spec)) + d.slides.drop(1)) })
+            assertTrue(controller.updateTransitionDirection("hub", "out"), "$type")
+            assertEquals(spec.copy(direction = "out"), controller.transition("hub"), "$type")
+        }
+    }
+
     @Test
     fun `a slide that leads to a return slide gets a zoom out`() {
         val doc = deck().let { d ->

@@ -86,11 +86,30 @@ internal object ZoomNavigationEdits {
         return if (needsDirection && leadsBackToHub(doc, fromSlideId, changed.via)) changed.copy(direction = "out") else changed
     }
 
+    /**
+     * [transition], which leaves [fromSlideId], with [direction]. A zoom in flies through a node on the
+     * slide that leaves, and a zoom out through one on the slide that arrives. So when a zoom turns
+     * around, it keeps its `via` only if the other slide has a zoom node with that id. Without `via` it
+     * flies through the middle of the stage; with a wrong one it would dissolve.
+     */
+    fun withDirection(doc: DeckDocument, fromSlideId: String, transition: TransitionSpec, direction: String?): TransitionSpec {
+        val changed = transition.copy(direction = direction)
+        // Only a zoom can be a zoom out, so every other type returns here.
+        if (changed.via == null || isZoomOut(changed) == isZoomOut(transition)) return changed
+        val hub = if (isZoomOut(changed)) nextPlaying(doc, fromSlideId) else doc.slides.firstOrNull { it.id == fromSlideId }
+        // After the last slide nothing plays, so there is no hub yet to check the node against.
+        if (hub == null || zoomNodes(doc, hub).any { it.id == changed.via }) return changed
+        return changed.copy(via = null)
+    }
+
+    /** The slide that plays after [fromSlideId], without the skipped ones, or `null` after the last. */
+    private fun nextPlaying(doc: DeckDocument, fromSlideId: String): SlideSpec? =
+        doc.slides.drop(doc.slides.indexOfFirst { it.id == fromSlideId } + 1).firstOrNull { !it.skipped }
+
     /** Whether the slide that plays after [fromSlideId] is a return, or has the zoom node [via], and is not a target of this slide. */
     private fun leadsBackToHub(doc: DeckDocument, fromSlideId: String, via: String?): Boolean {
-        val index = doc.slides.indexOfFirst { it.id == fromSlideId }
-        val next = doc.slides.drop(index + 1).firstOrNull { !it.skipped } ?: return false
-        if (zoomNodes(doc, doc.slides[index]).any { it.zoom?.target == next.id }) return false
+        val next = nextPlaying(doc, fromSlideId) ?: return false
+        if (zoomNodes(doc, doc.slides.first { it.id == fromSlideId }).any { it.zoom?.target == next.id }) return false
         return next.reprise != null || zoomNodes(doc, next).any { it.id == via }
     }
 
