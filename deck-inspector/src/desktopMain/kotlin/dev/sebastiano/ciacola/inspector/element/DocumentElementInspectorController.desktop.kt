@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import dev.sebastiano.ciacola.core.fonts.DrawnFontWeights
 import dev.sebastiano.ciacola.core.fonts.FontAxisCatalog
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
@@ -71,6 +72,9 @@ class DocumentElementInspectorController(
 
     /** Wired by the Studio: a font's `fvar` axes for the Text section, stage text measurement for auto-grow. */
     var fontAxisCatalog: FontAxisCatalog = FontAxisCatalog.Empty
+
+    /** Wired by the Studio: the weight that each font draws, so Bold follows what the stage shows. */
+    var drawnFontWeights: DrawnFontWeights = DrawnFontWeights.AsRequested
 
     /** Opens the Pair Fonts and Browse Google Fonts sheets from Design → Text → Font, or `null` to hide them. */
     var fontSheets: dev.sebastiano.ciacola.inspector.design.FontSheetLauncher? by mutableStateOf(null)
@@ -993,7 +997,7 @@ class DocumentElementInspectorController(
     ): Boolean {
         val allBuilds = editAllBuilds && startBeat > 0 // Edits and formats replay on each build step.
         return applyTextEdits(listOf(id), startSlideId, startBeat, live, allBuilds, startFrom) { doc, slideId, nodeId, beat ->
-            applyInlineSessionToDocument(doc, slideId, nodeId, beat, oldText, finalText, editsToApply, formats, allBuilds, stageThemeName())
+            applyInlineSessionToDocument(doc, slideId, nodeId, beat, oldText, finalText, editsToApply, formats, allBuilds, stageThemeName(), drawnFontWeights)
         }
     }
 

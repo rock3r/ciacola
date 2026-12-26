@@ -4,6 +4,7 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.v2.runComposeUiTest
 import dev.sebastiano.ciacola.WireStudioFontAxisCatalog
+import dev.sebastiano.ciacola.core.fonts.BundledFontCatalog
 import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
 import dev.sebastiano.ciacola.decks.DeckSource
 import dev.sebastiano.ciacola.document.DeckDocument
@@ -15,10 +16,12 @@ import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.TextFormatToggle
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TextStyleOverride
 import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
+import dev.sebastiano.ciacola.inspector.element.StageTextToolbarKeys
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import java.nio.file.Path
@@ -114,5 +117,21 @@ class StageThemeTextMeasuringTest {
         showTheme("dark")
         assertEquals(50.0, lineGap(), 1.0, "Dark")
         assertEquals(shrinking, fitted(), "two Dark lines fit in 120")
+    }
+
+    @Test
+    fun boldAsksTheDecksFontsWhatTheyCanDraw() = runComposeUiTest {
+        openStudio()
+        val text = TextPayload(value = RichTextValue.Plain("One"), font = BundledFontCatalog.NanumPenScript.family)
+        runOnIdle {
+            store.edit { doc ->
+                val slide = doc.slides.single()
+                doc.copy(fonts = listOf(BundledFontCatalog.NanumPenScript), slides = listOf(slide.copy(nodes = slide.nodes.map { it.copy(text = text) })))
+            }
+            element.selectLocation("s1", 0)
+            element.selectNode("text")
+            StageTextToolbarKeys.toggleOnSelection(element, TextFormatToggle.Bold)
+        }
+        assertEquals(text, store.document.slides.single().nodes.single().text, "the font has no bold")
     }
 }

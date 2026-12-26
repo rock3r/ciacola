@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.document
 
+import dev.sebastiano.ciacola.core.fonts.DrawnFontWeights
 import dev.sebastiano.ciacola.core.fonts.FontAxes
 import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonElement
@@ -50,14 +51,17 @@ enum class TextFormatToggle {
 }
 
 /**
- * What a text block inherits from its theme role before its own fields apply. Only the weight and
- * the slant decide whether text is bold or italic, so only they are needed here. [axisWeight] is the
- * role's own `wght` font axis coordinate, which the text is drawn at instead of [weight].
+ * What a text block inherits from its theme role before its own fields apply. Only the weight, the
+ * slant and the font decide whether text is bold or italic, so only they are needed here. [axisWeight]
+ * is the role's own `wght` font axis coordinate, which the text is drawn at instead of [weight] in a
+ * font that has the axis. [fonts] says what weight each font really draws.
  */
 data class TextRoleBase(
     val weight: Int = RichTextFormatEdits.REGULAR_WEIGHT,
     val italic: Boolean = false,
     val axisWeight: Double? = null,
+    val font: String? = null,
+    val fonts: DrawnFontWeights = DrawnFontWeights.AsRequested,
 )
 
 /**
@@ -72,7 +76,9 @@ data class TextRoleBase(
  *
  * The weight that text is drawn at comes from the closest level that sets one: the run, then the
  * block, then the role. At one level a `wght` font axis coordinate wins over a weight. So bold reads
- * both, and it writes a weight and removes the `wght` of the level that it edits.
+ * both, and it writes a weight and removes the `wght` of the level that it edits. The font has the last
+ * word ([TextRoleBase.fonts]): text is bold when it is drawn bold. Words whose font has no other weight
+ * to go to keep what they have, and do not count next to words that can change.
  *
  * Format edits never change the plain text, so marks and manual fragment delays keep their offsets.
  */
@@ -89,25 +95,49 @@ object RichTextFormatEdits {
      * character before [start] (the style that typing there continues), or the first character. An
      * empty text answers for the text typed next, which takes the style of the text deleted there.
      */
-    fun isApplied(payload: TextPayload, start: Int, end: Int, toggle: TextFormatToggle, role: TextRoleBase = TextRoleBase()): Boolean {
+    fun isApplied(payload: TextPayload, start: Int, end: Int, toggle: TextFormatToggle, role: TextRoleBase = TextRoleBase()): Boolean =
+        decidingRuns(payload, start, end, toggle, role).all { runHas(payload, it, toggle, role) }
+
+    /**
+     * Whether [toggle] can change any character in `[start, end)`. Bold cannot when every font there draws
+     * the same side of [BOLD_THRESHOLD] at any weight. An empty range asks as [isApplied] does.
+     */
+    fun canToggle(payload: TextPayload, start: Int, end: Int, toggle: TextFormatToggle, role: TextRoleBase = TextRoleBase()): Boolean =
+        toggle != TextFormatToggle.Bold || runsOver(payload, start, end).any { canChangeBold(payload, it, role) }
+
+    /**
+     * [payload] with only the character typed next at [caret]: what Bold at a caret acts on. [font] and
+     * [italic] are the ones chosen for that character, and `null` keeps those of the text there. Both
+     * decide which weights it can be drawn at.
+     */
+    fun typedAt(payload: TextPayload, caret: Int, font: TextFormat.Font?, italic: Boolean?): TextPayload {
+        val there = runsOver(payload, caret, caret).first()
+        val typed = there.copy(text = "x", font = if (font != null) font.value else there.font, italic = italic ?: there.italic)
+        return payload.copy(value = RichTextValue.Runs(listOf(typed)))
+    }
+
+    /** The runs that say whether `[start, end)` has [toggle]: the ones it can change, or all when it can change none. */
+    private fun decidingRuns(payload: TextPayload, start: Int, end: Int, toggle: TextFormatToggle, role: TextRoleBase): List<TextRun> {
+        val runs = runsOver(payload, start, end)
+        if (toggle != TextFormatToggle.Bold) return runs
+        return runs.filter { canChangeBold(payload, it, role) }.ifEmpty { runs }
+    }
+
+    /** The runs over `[start, end)`. An empty range gives the run that typing there continues, also in an empty text. */
+    private fun runsOver(payload: TextPayload, start: Int, end: Int): List<TextRun> {
         val runs = runsOf(payload.value)
         val length = runs.sumOf { it.text.length }
-        if (length == 0) return runs.firstOrNull()?.let { runHas(payload, it, toggle, role) } ?: blockHas(payload, toggle, role)
-        val (from, to) = if (start == end) {
-            val at = (start - 1).coerceIn(0, length - 1)
-            at to at + 1
-        } else {
-            start.coerceIn(0, length) to end.coerceIn(0, length)
-        }
-        if (from >= to) return blockHas(payload, toggle, role)
+        if (length == 0) return listOf(runs.firstOrNull() ?: TextRun(text = ""))
+        val first = minOf(start, end).coerceIn(0, length)
+        val last = maxOf(start, end).coerceIn(0, length)
+        val from = if (first == last) (first - 1).coerceAtLeast(0) else first
+        val to = if (first == last) from + 1 else last
         var offset = 0
-        for (run in runs) {
+        return runs.filter { run ->
             val runStart = offset
             offset += run.text.length
-            if (offset <= from || runStart >= to || run.text.isEmpty()) continue
-            if (!runHas(payload, run, toggle, role)) return false
+            run.text.isNotEmpty() && offset > from && runStart < to
         }
-        return true
     }
 
     /**
@@ -117,7 +147,7 @@ object RichTextFormatEdits {
     fun stateOf(payload: TextPayload, start: Int, end: Int, toggle: TextFormatToggle, role: TextRoleBase = TextRoleBase()): FormatState {
         if (isApplied(payload, start, end, toggle, role)) return FormatState.On
         if (start == end) return FormatState.Off
-        val any = valuesOver(payload, start, end) { run -> runHas(payload, run, toggle, role) }.contains(true)
+        val any = decidingRuns(payload, start, end, toggle, role).any { runHas(payload, it, toggle, role) }
         return if (any) FormatState.Mixed else FormatState.Off
     }
 
@@ -169,15 +199,20 @@ object RichTextFormatEdits {
         // A new style changes what the runs inherit, so the runs are kept as they are.
         if (format is TextFormat.Style) return payload.copy(style = format.value)
         val length = payload.value.plainText.length
+        if (format is TextFormat.Bold && !canToggle(payload, 0, length, TextFormatToggle.Bold, role)) return payload
         val updated = when (format) {
             is TextFormat.Bold -> {
-                val inherited = roleWeight(role)
-                val target = boldTarget(format.on, inherited)
-                payload.copy(
-                    weight = target.takeIf { it != inherited },
-                    axes = payload.axes - FontAxes.WEIGHT,
-                    value = stripRuns(payload.value) { it.copy(weight = null, axes = it.axes - FontAxes.WEIGHT) },
-                )
+                // The block's weight reaches every word, so it is only for a block where every word can change.
+                val whole = (runsOf(payload.value) + TextRun(text = "")).all { canChangeBold(payload, it, role) }
+                if (whole) {
+                    payload.copy(
+                        weight = ownBoldWeight(format.on, role) { blockWeight(payload.withoutWeight(), it) },
+                        axes = payload.axes - FontAxes.WEIGHT,
+                        value = stripRuns(payload.value) { it.withoutWeight() },
+                    )
+                } else {
+                    payload.copy(value = stripRuns(payload.value) { set(payload, it, format, role) })
+                }
             }
             is TextFormat.Italic ->
                 payload.copy(italic = format.on.takeIf { it != role.italic }, value = stripRuns(payload.value) { it.copy(italic = null) })
@@ -345,10 +380,10 @@ object RichTextFormatEdits {
     }
 
     private fun set(payload: TextPayload, run: TextRun, format: TextFormat, role: TextRoleBase): TextRun = when (format) {
-        is TextFormat.Bold -> {
-            val inherited = blockWeight(payload, role)
-            val target = boldTarget(format.on, inherited)
-            run.copy(weight = target.takeIf { it != inherited }, axes = run.axes - FontAxes.WEIGHT)
+        is TextFormat.Bold -> if (canChangeBold(payload, run, role)) {
+            run.withoutWeight().copy(weight = ownBoldWeight(format.on, role) { runWeight(payload, run.withoutWeight(), it) })
+        } else {
+            run
         }
         is TextFormat.Italic -> run.copy(italic = format.on)
         is TextFormat.Underline -> run.copy(underline = format.on)
@@ -367,24 +402,44 @@ object RichTextFormatEdits {
         else -> REGULAR_WEIGHT
     }
 
-    /** The weight a level is drawn at: its own `wght` axis, then its own weight, then the [inherited] weight. */
-    private fun drawnWeight(axes: Map<String, Double>, weight: Int?, inherited: Int): Int =
-        axes[FontAxes.WEIGHT]?.roundToInt() ?: weight ?: inherited
+    /**
+     * The weight that a level sets to become bold or not, or `null` when it is so with what it inherits.
+     * [inherited] gives that weight for a role. What is asked for must agree with what the font draws:
+     * otherwise another font could later show the text differently.
+     */
+    private fun ownBoldWeight(on: Boolean, role: TextRoleBase, inherited: (TextRoleBase) -> Int): Int? {
+        val drawn = inherited(role)
+        val asked = inherited(role.copy(fonts = DrawnFontWeights.AsRequested))
+        val target = boldTarget(on, drawn)
+        return target.takeIf { it != drawn || (asked >= BOLD_THRESHOLD) != on }
+    }
 
-    private fun roleWeight(role: TextRoleBase): Int = role.axisWeight?.roundToInt() ?: role.weight
+    /** Whether the font of [run] draws both a bold and a regular weight. */
+    private fun canChangeBold(payload: TextPayload, run: TextRun, role: TextRoleBase): Boolean {
+        fun isBoldAt(weight: Int) = runWeight(payload, run.withoutWeight().copy(weight = weight), role) >= BOLD_THRESHOLD
+        return isBoldAt(BOLD_WEIGHT) && !isBoldAt(REGULAR_WEIGHT)
+    }
 
-    private fun blockWeight(payload: TextPayload, role: TextRoleBase): Int = drawnWeight(payload.axes, payload.weight, roleWeight(role))
+    private fun TextPayload.withoutWeight() = copy(weight = null, axes = axes - FontAxes.WEIGHT)
 
-    private fun runWeight(payload: TextPayload, run: TextRun, role: TextRoleBase): Int =
-        drawnWeight(run.axes, run.weight, blockWeight(payload, role))
+    private fun TextRun.withoutWeight() = copy(weight = null, axes = axes - FontAxes.WEIGHT)
+
+    private fun blockAxes(payload: TextPayload, role: TextRoleBase): Map<String, Double> =
+        FontAxes.merge(role.axisWeight?.let { mapOf(FontAxes.WEIGHT to it) }.orEmpty(), payload.axes, payload.weight)
+
+    /** The weight that the block is drawn at, in its own font. */
+    private fun blockWeight(payload: TextPayload, role: TextRoleBase): Int =
+        role.fonts.drawnWeight(payload.font ?: role.font, payload.weight ?: role.weight, blockAxes(payload, role), blockItalic(payload, role))
+
+    /** The weight that [run] is drawn at. As when it is drawn, a run without a weight takes the one the block is drawn at. */
+    private fun runWeight(payload: TextPayload, run: TextRun, role: TextRoleBase): Int = role.fonts.drawnWeight(
+        run.font ?: payload.font ?: role.font,
+        run.weight ?: blockWeight(payload, role),
+        FontAxes.merge(blockAxes(payload, role), run.axes, run.weight),
+        run.italic ?: blockItalic(payload, role),
+    )
 
     private fun blockItalic(payload: TextPayload, role: TextRoleBase): Boolean = payload.italic ?: role.italic
-
-    private fun blockHas(payload: TextPayload, toggle: TextFormatToggle, role: TextRoleBase): Boolean = when (toggle) {
-        TextFormatToggle.Bold -> blockWeight(payload, role) >= BOLD_THRESHOLD
-        TextFormatToggle.Italic -> blockItalic(payload, role)
-        TextFormatToggle.Underline, TextFormatToggle.Strike -> false
-    }
 
     private fun runHas(payload: TextPayload, run: TextRun, toggle: TextFormatToggle, role: TextRoleBase): Boolean = when (toggle) {
         TextFormatToggle.Bold -> runWeight(payload, run, role) >= BOLD_THRESHOLD
@@ -394,16 +449,16 @@ object RichTextFormatEdits {
     }
 
     /**
-     * Drops run values that equal the block's (they inherit; the weight is the one that the block is
-     * drawn at), drops empty runs, merges equal neighbours, and turns a single run with no attributes
+     * Drops run values that equal the block's (they inherit; the weight is the one that the run would be
+     * drawn at without its own, which must also be the one asked for), drops empty runs, merges equal neighbours, and turns a single run with no attributes
      * back into plain text.
      */
     private fun normalize(payload: TextPayload, runs: List<TextRun>, role: TextRoleBase): RichTextValue {
-        val weight = blockWeight(payload, role)
+        val asked = blockWeight(payload, role.copy(fonts = DrawnFontWeights.AsRequested))
         val italic = blockItalic(payload, role)
         val cleaned = runs.map { run ->
             run.copy(
-                weight = run.weight?.takeIf { it != weight },
+                weight = run.weight?.takeIf { it != asked || it != runWeight(payload, run.withoutWeight(), role) },
                 italic = run.italic?.takeIf { it != italic },
                 underline = run.underline?.takeIf { it },
                 strike = run.strike?.takeIf { it },

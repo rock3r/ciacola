@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.inspector.element
 
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.ui.geometry.Rect
+import dev.sebastiano.ciacola.core.fonts.DrawnFontWeights
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckStructureEdits
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
@@ -155,10 +156,11 @@ internal fun applyInlineSessionToDocument(
     formats: List<InlineFormatStep>,
     allBuilds: Boolean = false,
     themeName: String? = null,
+    fonts: DrawnFontWeights = DrawnFontWeights.AsRequested,
     // Each build step can set its own text style, so each one resolves the role it inherits.
     roleAt: ((TextPayload) -> TextRoleBase)? = null,
 ): Pair<DeckDocument, List<ManualDelayRemapNotice>> {
-    val stepRoles by lazy { roleAt ?: documentTextRoles(doc, themeName) }
+    val stepRoles by lazy { roleAt ?: documentTextRoles(doc, themeName, fonts) }
     var current = doc
     var text = oldText
     var used = 0
@@ -194,10 +196,10 @@ internal fun applyInlineSessionToDocument(
 }
 
 /** What a text payload inherits from its role in [doc]'s theme [themeName] (default: the deck's own), as the stage editor resolves it. */
-internal fun documentTextRoles(doc: DeckDocument, themeName: String? = null): (TextPayload) -> TextRoleBase {
+internal fun documentTextRoles(doc: DeckDocument, themeName: String?, fonts: DrawnFontWeights): (TextPayload) -> TextRoleBase {
     val theme = resolveDeckTheme(doc, themeName)
     val overrides = DocumentThemeResolver.resolveThemeSpec(doc, themeName).typography
-    return { resolveTextRoleBase(it, theme, overrides) }
+    return { resolveTextRoleBase(it, theme, overrides, fonts) }
 }
 
 /** The text payload of the node being edited on the stage, as it is now on the active build step (live preview included). */

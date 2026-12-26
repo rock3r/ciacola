@@ -7,6 +7,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import dev.sebastiano.ciacola.core.fonts.FontAxes
+import dev.sebastiano.ciacola.core.fonts.DrawnFontWeights
 import dev.sebastiano.ciacola.core.fonts.FontAxisCatalog
 import dev.sebastiano.ciacola.core.fonts.VariationAxisRange
 import dev.sebastiano.ciacola.document.DeckDocument
@@ -35,6 +36,16 @@ fun documentFontAxisCatalog(document: () -> DeckDocument, deckDir: () -> Path?):
             createDocumentFontResolver(document(), deckDir()?.toAbsolutePath()?.toString())
                 ?.variationAxes(familyName, italic)
                 .orEmpty()
+        }
+    }
+
+/** The weights that the renderer draws the deck's fonts at, with the same font files as [documentFontAxisCatalog]. */
+fun documentDrawnFontWeights(document: () -> DeckDocument, deckDir: () -> Path?): DrawnFontWeights =
+    DrawnFontWeights { familyName, weight, axes, italic ->
+        if (familyName == null) {
+            weight
+        } else {
+            createDocumentFontResolver(document(), deckDir()?.toAbsolutePath()?.toString())?.drawnWeight(familyName, weight, axes, italic) ?: weight
         }
     }
 

@@ -13,6 +13,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import dev.sebastiano.ciacola.core.fonts.DrawnFontWeights
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.FormatState
 import dev.sebastiano.ciacola.document.JsonMergePatch
@@ -258,9 +259,15 @@ internal object StageTextFormatOps {
         return id.takeIf { JsonMergePatch.resolveNodeAtBeat(base, controller.activeBeat).text != null }
     }
 
-    /** Toggles [toggle] on the whole text: off when all of it has it, else on. */
+    /**
+     * Toggles [toggle] on the whole text: off when all of it has it, else on. When [toggle] can change
+     * nothing on this build step, no step changes, also with "All builds".
+     */
     fun toggleBlock(controller: DocumentElementInspectorController, toggle: TextFormatToggle): Boolean =
-        formatBlock(controller, toggle.label) { payload, role -> RichTextFormatEdits.toggled(payload, 0, payload.value.plainText.length, toggle, role) }
+        formatBlock(controller, toggle.label) { payload, role ->
+            val length = payload.value.plainText.length
+            RichTextFormatEdits.toggled(payload, 0, length, toggle, role).takeIf { RichTextFormatEdits.canToggle(payload, 0, length, toggle, role) }
+        }
 
     /** Applies [format] to the whole text. */
     fun applyToBlock(controller: DocumentElementInspectorController, format: TextFormat): Boolean =
@@ -269,14 +276,14 @@ internal object StageTextFormatOps {
     private fun formatBlock(
         controller: DocumentElementInspectorController,
         label: String,
-        formatFor: (TextPayload, TextRoleBase) -> TextFormat,
+        formatFor: (TextPayload, TextRoleBase) -> TextFormat?,
     ): Boolean {
         val nodeId = blockTargetId(controller) ?: return false
         val slideId = controller.activeSlide()?.id ?: return false
         val beat = controller.activeBeat
         val allBuilds = controller.editAllBuilds && beat > 0
         return controller.applyMutation(label, useActiveGesture = false) { doc ->
-            formatBlockIn(doc, slideId, nodeId, beat, allBuilds, controller.stageThemeName(), formatFor)
+            formatBlockIn(doc, slideId, nodeId, beat, allBuilds, controller.stageThemeName(), controller.drawnFontWeights, formatFor)
                 .let { growFrameToFitText(it, slideId, nodeId, beat, allBuilds, controller.textHeightMeasurer, before = doc) }
         }
     }
@@ -284,6 +291,7 @@ internal object StageTextFormatOps {
     /**
      * Formats the whole text of [nodeId] at [beat], or on every build step with [allBuilds]. The
      * format is decided once, from the text at [beat], so a toggle does the same on every step.
+     * Returns [doc] itself when [formatFor] gives `null`.
      */
     fun formatBlockIn(
         doc: DeckDocument,
@@ -292,11 +300,12 @@ internal object StageTextFormatOps {
         beat: Int,
         allBuilds: Boolean,
         themeName: String?,
-        formatFor: (TextPayload, TextRoleBase) -> TextFormat,
+        fonts: DrawnFontWeights,
+        formatFor: (TextPayload, TextRoleBase) -> TextFormat?,
     ): DeckDocument {
-        val roles = documentTextRoles(doc, themeName)
+        val roles = documentTextRoles(doc, themeName, fonts)
         val payload = RichTextFormatEdits.resolvedPayload(doc, slideId, nodeId, beat) ?: return doc
-        val format = formatFor(payload, roles(payload))
+        val format = formatFor(payload, roles(payload)) ?: return doc
         return if (allBuilds) {
             RichTextFormatEdits.formatBlockOnAllBeats(doc, slideId, nodeId, format, roles)
         } else {
@@ -332,6 +341,7 @@ internal val TextFormat.label: String
  * What the toolbar shows for the text it formats: the state of each on/off format, and every
  * distinct colour, size and font over the range (more than one value is a mixed selection).
  * [ownSizes] and [ownFonts] are what the text sets itself, `null` where it takes its style's.
+ * [boldBlocked] says why Bold can change nothing there, or is `null` when it can.
  */
 internal data class TextToolbarValues(
     val bold: FormatState,
@@ -344,6 +354,7 @@ internal data class TextToolbarValues(
     val fonts: List<String?>,
     val ownSizes: List<Double?>,
     val ownFonts: List<String?>,
+    val boldBlocked: String?,
 ) {
     fun stateOf(toggle: TextFormatToggle): FormatState = when (toggle) {
         TextFormatToggle.Bold -> bold
@@ -380,27 +391,53 @@ internal data class TextToolbarValues(
                 val pendingFormat = if (start == end) pendingValue(kind) else null
                 return if (pendingFormat != null) listOf(pendingOf(pendingFormat)) else RichTextFormatEdits.valuesOver(payload, from, to, pick)
             }
+            // At the caret, the font and italic chosen there decide what the text typed there can be.
+            val typed = if (start == end) {
+                RichTextFormatEdits.typedAt(payload, start, pendingValue(TextFormat.Font::class.java) as TextFormat.Font?, pendingAt(TextFormatToggle.Italic))
+            } else {
+                null
+            }
+            val canBold = if (typed != null) {
+                RichTextFormatEdits.canToggle(typed, 0, 0, TextFormatToggle.Bold, role)
+            } else {
+                RichTextFormatEdits.canToggle(payload, start, end, TextFormatToggle.Bold, role)
+            }
             fun state(toggle: TextFormatToggle): FormatState {
-                if (start == end) {
-                    val on = pendingAt(toggle) ?: RichTextFormatEdits.isApplied(payload, start, end, toggle, role)
+                if (typed != null) {
+                    val pendingOn = if (toggle == TextFormatToggle.Bold && !canBold) null else pendingAt(toggle)
+                    val on = pendingOn ?: RichTextFormatEdits.isApplied(typed, 0, 0, toggle, role)
                     return if (on) FormatState.On else FormatState.Off
                 }
                 return RichTextFormatEdits.stateOf(payload, start, end, toggle, role)
             }
             val ownSizes = values(TextFormat.Size::class.java, { (it as TextFormat.Size).value ?: payload.size }) { it.size ?: payload.size }
             val ownFonts = values(TextFormat.Font::class.java, { (it as TextFormat.Font).value ?: payload.font }) { it.font ?: payload.font }
+            val bold = state(TextFormatToggle.Bold)
+            val italic = state(TextFormatToggle.Italic)
+            val fonts = ownFonts.map { it ?: blockFont }.distinct()
             return TextToolbarValues(
-                bold = state(TextFormatToggle.Bold),
-                italic = state(TextFormatToggle.Italic),
+                bold = bold,
+                italic = italic,
                 underline = state(TextFormatToggle.Underline),
                 strike = state(TextFormatToggle.Strike),
                 style = payload.style,
                 colors = values(TextFormat.Color::class.java, { (it as TextFormat.Color).value ?: blockColor }) { it.color ?: blockColor },
                 sizes = ownSizes.map { it ?: blockSize }.distinct(),
-                fonts = ownFonts.map { it ?: blockFont }.distinct(),
+                fonts = fonts,
                 ownSizes = ownSizes,
                 ownFonts = ownFonts,
+                boldBlocked = if (canBold) null else boldBlockedText(bold, italic, fonts.singleOrNull()),
             )
+        }
+
+        /** Why Bold can change nothing, for text that is [bold] and [italic] now. [font] is its font, `null` for several. */
+        private fun boldBlockedText(bold: FormatState, italic: FormatState, font: String?): String {
+            val weight = if (italic == FormatState.On) "bold italic" else "bold"
+            return when (bold) {
+                FormatState.On -> if (font != null) "$font is always bold" else "These fonts are always bold"
+                FormatState.Off -> if (font != null) "$font has no $weight" else "These fonts have no $weight"
+                FormatState.Mixed -> "These fonts have only one weight"
+            }
         }
     }
 }
@@ -413,12 +450,13 @@ internal fun toolbarValuesFor(
     end: Int,
     pendingAt: (TextFormatToggle) -> Boolean? = { null },
     themeName: String? = null,
+    fonts: DrawnFontWeights = DrawnFontWeights.AsRequested,
     pendingValue: (Class<out TextFormat>) -> TextFormat? = { null },
 ): TextToolbarValues {
     val theme = resolveDeckTheme(doc, themeName)
     val overrides = DocumentThemeResolver.resolveThemeSpec(doc, themeName).typography
     val metrics = resolveTextMetrics(payload, theme, overrides)
-    val role = resolveTextRoleBase(payload, theme, overrides)
+    val role = resolveTextRoleBase(payload, theme, overrides, fonts)
     return TextToolbarValues.of(payload, start, end, role, metrics.size, metrics.font, metrics.color, pendingAt, pendingValue)
 }
 
