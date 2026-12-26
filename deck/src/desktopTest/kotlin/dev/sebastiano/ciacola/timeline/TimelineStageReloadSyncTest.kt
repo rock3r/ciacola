@@ -27,9 +27,12 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.Phases
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.SpecimenPayload
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.Timing
+import dev.sebastiano.ciacola.document.deckSpecimens
 import dev.sebastiano.ciacola.studio.TimelineAnimaticSyncEffects
+import dev.sebastiano.ciacola.studio.remapSweepAfterRetime
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -516,6 +519,156 @@ class TimelineStageReloadSyncTest {
         assertTrue(controller.isPlaying, "The edit does not stop playback")
         assertEquals(span.stateIndex, animatic.activeFromStateIndex, "The same build step is still playing")
         assertEquals(1000f, animatic.stageLengthMs() - lengthBefore, 1f, "The running step is 1 s longer, as in the timeline")
+        runOnIdle { controller.togglePlayback() }
+    }
+
+    @Test
+    fun playbackGoesOnFromTheSameMomentWhenAnEarlierSlideGetsLonger() =
+        assertPlaybackKeepsItsMoment(firstStepDelayBeforeMs = 0) { controller ->
+            runOnIdle { assertTrue(controller.updateBuildTiming("s1", "line", buildIndex = 0, delayMs = 6000)) }
+        }
+
+    @Test
+    fun playbackGoesOnFromTheSameMomentWhenAnEarlierSlideGetsShorter() =
+        assertPlaybackKeepsItsMoment(firstStepDelayBeforeMs = 6000) { controller ->
+            runOnIdle { assertTrue(controller.updateBuildTiming("s1", "line", buildIndex = 0, delayMs = 0)) }
+        }
+
+    @Test
+    fun keepOnSlidePlaybackGoesOnFromTheSameMomentWhenAnEarlierSlideGetsLonger() =
+        assertPlaybackKeepsItsMoment(firstStepDelayBeforeMs = 0, keepOnSlide = true) { controller ->
+            runOnIdle { assertTrue(controller.updateBuildTiming("s1", "line", buildIndex = 0, delayMs = 6000)) }
+        }
+
+    @Test
+    fun keepOnSlidePlaybackGoesOnFromTheSameMomentWhenAnEarlierSlideGetsShorter() =
+        assertPlaybackKeepsItsMoment(firstStepDelayBeforeMs = 6000, keepOnSlide = true) { controller ->
+            runOnIdle { assertTrue(controller.updateBuildTiming("s1", "line", buildIndex = 0, delayMs = 0)) }
+        }
+
+    @Test
+    fun playbackGoesOnFromTheSameMomentWhenTheTimelineShowsAReloadSomeFramesLater() =
+        assertPlaybackKeepsItsMoment(firstStepDelayBeforeMs = 0) { controller ->
+            runOnIdle { controller.store.applyExternalChange(twoSlideDeck(firstStepDelayMs = 6000, secondStepDelayMs = 2000)) }
+            // Studio plans a reload in the background, so playback still uses the old plan here.
+            repeat(3) { mainClock.advanceTimeByFrame() }
+            runOnIdle { controller.refreshSnapshot() }
+        }
+
+    @Test
+    fun theSweepKeepsItsMomentInABuildAHoldAndATransition() {
+        // Hold 0, build 0 -> 1, hold 1, transition 1 -> 2, hold 2.
+        fun plan(holdMs: Int, buildMs: Int, transitionMs: Int): DeckTimelineSnapshot {
+            var startMs = 0
+            fun span(state: Int, scene: Int, frame: Int, durationMs: Int, isHold: Boolean, isBoundary: Boolean = false) =
+                StateTimeSpan(state, scene, frame, startMs, durationMs, isBoundary, isHold).also { startMs += durationMs }
+            val spans = listOfNotNull(
+                span(0, 0, 0, holdMs, isHold = true),
+                if (buildMs > 0) span(0, 0, 0, buildMs, isHold = false) else null,
+                span(1, 0, 1, 1500, isHold = true),
+                span(1, 0, 2, transitionMs, isHold = false, isBoundary = true),
+                span(2, 1, 0, 1500, isHold = true),
+            )
+            return DeckTimelineSnapshot(startMs, slides = emptyList(), eventBeats = emptyList(), tracks = emptyList(), stateSpans = spans)
+        }
+        val before = plan(holdMs = 1000, buildMs = 400, transitionMs = 500)
+        val later = plan(holdMs = 3000, buildMs = 400, transitionMs = 500)
+        assertEquals(3100, remapSweepAfterRetime(before, later, 1100), "100 ms into the build")
+        assertEquals(3500, remapSweepAfterRetime(before, later, 1500), "100 ms into the hold")
+        assertEquals(5000, remapSweepAfterRetime(before, later, 3000), "100 ms into the transition")
+
+        val shorterBuild = plan(holdMs = 1000, buildMs = 50, transitionMs = 500)
+        assertEquals(1049, remapSweepAfterRetime(before, shorterBuild, 1100), "A shorter build is at its last moment")
+        val noBuild = plan(holdMs = 1000, buildMs = 0, transitionMs = 500)
+        assertEquals(1000, remapSweepAfterRetime(before, noBuild, 1300), "A build without time is over, and its hold starts")
+    }
+
+    @Test
+    fun playheadFollowsAnEditWhilePlaybackWaitsOnAnEndlessLoop() = runComposeUiTest {
+        val registry = deckSpecimens {
+            specimen("demo.endlessLoop", label = "Endless Loop") {
+                loop(name = "pulse", label = "Pulse", periodMs = 1_000L)
+                content {}
+            }
+        }
+        val deck = twoSlideDeck(firstStepDelayMs = 0)
+        val loopNode = NodeSpec(
+            id = "loop",
+            frame = FrameSpec(100.0, 100.0, 400.0, 300.0),
+            specimen = SpecimenPayload(ref = "demo.endlessLoop"),
+        )
+        val store = createLoadedTestDeckStore(
+            deck.copy(slides = listOf(deck.slides[0], SlideSpec(id = "s2", beats = listOf(BeatSpec()), nodes = listOf(loopNode)))),
+        )
+        val controller = DocumentTimelineController(store = store, specimens = registry)
+        val storyboard = buildFoundationTestStoryboard(document = store.document, store = store, specimens = registry)
+        lateinit var animatic: Animatic
+
+        setContent {
+            animatic = rememberAnimatic(storyboard = { storyboard })
+            TimelineAnimaticSyncEffects(controller, animatic, appScope = rememberCoroutineScope())
+            Box(Modifier.size(480.dp, 270.dp)) { Easel(animatic) }
+        }
+        waitForIdle()
+        seekTo(controller, controller.snapshot.snapshot.totalDurationMs - 200)
+        runOnIdle { controller.playCurrentSlideOnly = true }
+        mainClock.autoAdvance = false
+        runOnIdle { controller.togglePlayback() }
+        advanceUntil("playback waits on the loop") { controller.previewLoopsLive }
+        mainClock.advanceTimeBy(160)
+        val playheadBefore = controller.playheadMs
+        val stageBefore = animatic.activeFromStateIndex
+
+        runOnIdle { assertTrue(controller.updateBuildTiming("s1", "line", buildIndex = 0, delayMs = 1000)) }
+        mainClock.advanceTimeBy(320)
+
+        assertEquals(playheadBefore + 1000, controller.playheadMs, "The playhead moves with its step")
+        assertEquals(stageBefore, animatic.activeFromStateIndex, "The stage stays on its step")
+        assertTrue(controller.isPlaying, "The edit does not stop playback")
+        assertTrue(controller.previewLoopsLive, "The loop still plays")
+        runOnIdle { controller.togglePlayback() }
+    }
+
+    /**
+     * Plays inside the last step, which lasts 2.4 s, and changes the length of the first slide with [edit].
+     * Playback must go on from the same moment of the same step.
+     */
+    private fun assertPlaybackKeepsItsMoment(
+        firstStepDelayBeforeMs: Int,
+        keepOnSlide: Boolean = false,
+        edit: ComposeUiTest.(DocumentTimelineController) -> Unit,
+    ) = runComposeUiTest {
+        val store = createLoadedTestDeckStore(twoSlideDeck(firstStepDelayBeforeMs, secondStepDelayMs = 2000))
+        val controller = DocumentTimelineController(store)
+        val storyboard = buildFoundationTestStoryboard(document = store.document, store = store)
+        lateinit var animatic: Animatic
+
+        setContent {
+            animatic = rememberAnimatic(storyboard = { storyboard })
+            TimelineAnimaticSyncEffects(controller, animatic, appScope = rememberCoroutineScope())
+            Box(Modifier.size(480.dp, 270.dp)) { Easel(animatic) }
+        }
+        waitForIdle()
+        val span = controller.lastStepSpan()
+        seekTo(controller, span.startMs + 200)
+        runOnIdle { controller.playCurrentSlideOnly = keepOnSlide }
+
+        mainClock.autoAdvance = false
+        runOnIdle { controller.togglePlayback() }
+        mainClock.advanceTimeBy(160)
+        val offsetBefore = controller.playheadMs - span.startMs
+        val clockBefore = mainClock.currentTime
+        edit(controller)
+        mainClock.advanceTimeBy(320)
+
+        val newSpan = controller.lastStepSpan()
+        val expectedOffset = offsetBefore + (mainClock.currentTime - clockBefore).toInt()
+        assertNotEquals(span.startMs, newSpan.startMs, "The edit must move the step in time")
+        assertTrue(controller.isPlaying, "The edit does not stop playback")
+        assertEquals(expectedOffset.toFloat(), (controller.playheadMs - newSpan.startMs).toFloat(), 34f, "Playback goes on from the same moment of the step")
+        assertEquals("s2", controller.currentPresentedSlideId, "The timeline shows the same slide")
+        assertEquals(span.stateIndex, animatic.activeFromStateIndex, "The stage plays the same step")
+        assertEquals(expectedOffset.toFloat(), animatic.stageTimeMs(), 100f, "The stage shows the moment of the playhead")
         runOnIdle { controller.togglePlayback() }
     }
 

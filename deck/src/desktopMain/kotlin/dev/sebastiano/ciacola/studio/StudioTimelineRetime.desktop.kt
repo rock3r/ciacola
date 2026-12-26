@@ -4,7 +4,7 @@ import dev.sebastiano.ciacola.timeline.DeckTimelineSnapshot
 import dev.sebastiano.ciacola.timeline.StateTimeSpan
 
 /**
- * Where a parked playhead belongs after the timeline was re-planned from [before] to [after], for
+ * Where a parked or playing playhead belongs after the timeline was re-planned from [before] to [after], for
  * example after a reload from disk or an edit to the timing of a build.
  *
  * The playhead keeps its stage state and its offset into that state's span. When nothing before
@@ -22,6 +22,11 @@ internal fun remapPlayheadAfterRetime(before: DeckTimelineSnapshot, after: DeckT
     val maxOffset = if (newSpan == after.stateSpans.last()) newSpan.durationMs else (newSpan.durationMs - 1)
     return newSpan.startMs + offset.coerceAtMost(maxOffset.coerceAtLeast(0))
 }
+
+/** [remapPlayheadAfterRetime] for a sweep. A step that now takes no time is over, so the sweep goes on from its end. */
+internal fun remapSweepAfterRetime(before: DeckTimelineSnapshot, after: DeckTimelineSnapshot, timeMs: Int): Int =
+    remapPlayheadAfterRetime(before, after, timeMs)
+        ?: after.timeMsForStateFraction(before.stateFractionForTimeMs(timeMs).first + 1, 0f)
 
 /** The span that [DeckTimelineSnapshot.stateFractionForTimeMs] resolves [timeMs] to. */
 private fun DeckTimelineSnapshot.spanAtTimeMs(timeMs: Int): StateTimeSpan? {
