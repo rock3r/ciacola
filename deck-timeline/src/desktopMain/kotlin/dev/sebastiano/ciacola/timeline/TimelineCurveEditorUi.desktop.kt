@@ -2,7 +2,9 @@
 
 package dev.sebastiano.ciacola.timeline
 
+import dev.sebastiano.ciacola.ui.shortcut.HeldKeyLatch
 import dev.sebastiano.ciacola.ui.shortcut.plainShortcutText
+import dev.sebastiano.ciacola.ui.shortcut.releasesHeldKey
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import androidx.compose.foundation.Canvas
@@ -345,6 +347,8 @@ private fun DocumentBezierCurveCanvas(
     // switches between P1 and P2, and Shift makes the step finer.
     var activeHandle by remember { mutableIntStateOf(0) }
     var handlesFocused by remember { mutableStateOf(false) }
+    // A held arrow keeps nudging, but a held Space or Enter switches the handle only once.
+    val heldKey = remember { HeldKeyLatch() }
     fun nudge(dx: Double, dy: Double) {
         val cur = latestBezier
         // An arrow moves one axis and keeps the other as it is. The limits are the number fields' own.
@@ -365,14 +369,16 @@ private fun DocumentBezierCurveCanvas(
             .studioActivatableFocus(Color.Transparent, onFocusedChanged = { handlesFocused = it })
             // The handles own the arrows (and Shift+arrows for finer steps), Space and Enter while
             // focused, ahead of the timeline's track traversal and play / pause.
+            .releasesHeldKey(heldKey)
             .claimKeyEvent(matcher = ::isBezierHandleKey) { event ->
+                val isRepeat = heldKey.isRepeat(event)
                 val step = if (event.isShiftPressed) 0.01 else 0.05
                 when (event.key) {
                     Key.DirectionLeft -> if (editable) nudge(-step, 0.0)
                     Key.DirectionRight -> if (editable) nudge(+step, 0.0)
                     Key.DirectionUp -> if (editable) nudge(0.0, +step)
                     Key.DirectionDown -> if (editable) nudge(0.0, -step)
-                    else -> activeHandle = 1 - activeHandle
+                    else -> if (!isRepeat) activeHandle = 1 - activeHandle
                 }
             }
             .focusable()

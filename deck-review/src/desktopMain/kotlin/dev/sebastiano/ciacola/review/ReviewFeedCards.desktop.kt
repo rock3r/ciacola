@@ -97,7 +97,9 @@ import org.jetbrains.jewel.ui.component.styling.SearchMatchStyle
 import org.jetbrains.jewel.ui.component.TextField
 import org.jetbrains.jewel.ui.component.Tooltip
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
+import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
 import org.jetbrains.jewel.foundation.shortcut.shortcut
+import dev.sebastiano.ciacola.ui.shortcut.LocalStudioKeyPresses
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import java.awt.Frame
@@ -165,6 +167,7 @@ internal fun ReviewSidecarPanel(windowController: SlideReviewWindow) {
     // The Conversation ID is setup, not content: it stays behind the toolbar toggle unless the
     // author asked for it or something was sent to configure it.
     val showAgentSettings = windowController.highlightAgentConfigBanner || agentConfigExpanded
+    val keyPresses = LocalStudioKeyPresses.current
     val hint = reviewCommentHint(windowController.stageCoordinator.inspectModeEnabled)
 
     Column(
@@ -172,7 +175,11 @@ internal fun ReviewSidecarPanel(windowController: SlideReviewWindow) {
             .fillMaxSize()
             .background(globalColors.panelBackground)
             // F3 switches between Review and Edit; in Review, C or ⇧⌘M / Ctrl+Shift+M pins a comment at the selection.
-            .shortcut(StudioActions.SwitchReviewEdit) { windowController.stageCoordinator.toggleInspectModeFromKeyboard() }
+            // F3 closes this window, so its press must not go on in the Story window, which binds F3 too.
+            .shortcut(StudioActions.SwitchReviewEdit, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) {
+                keyPresses?.spendCurrentPress()
+                windowController.stageCoordinator.toggleInspectModeFromKeyboard()
+            }
             .reviewPinCommentBinding(windowController.stageCoordinator, scope),
     ) {
         ReviewToolbar(

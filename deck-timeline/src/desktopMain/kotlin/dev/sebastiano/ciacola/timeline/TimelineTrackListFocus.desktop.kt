@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalJewelApi::class)
+
 package dev.sebastiano.ciacola.timeline
 
 import androidx.compose.foundation.gestures.scrollBy
@@ -15,6 +17,8 @@ import dev.sebastiano.ciacola.ui.shortcut.ObservedShortcut
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.observedShortcuts
 import kotlinx.coroutines.flow.first
+import org.jetbrains.jewel.foundation.ExperimentalJewelApi
+import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
 
 /**
  * A click on a track row, or `Enter` on the highlighted row of the track list: select the row (a loop
@@ -105,9 +109,12 @@ private val TrackListBindings: List<ObservedShortcut<TrackListKeys>> = listOf(
     ObservedShortcut(StudioActions.TimelinePreviousTrack, enabled = { it.listFocused && !it.textInputHasFocus }) { it.onStepRow(-1) },
     // While a control inside the list has focus, the disabled binding also hides the outer `Space`
     // bindings, so the control gets the key.
-    ObservedShortcut(StudioActions.PlayPause, blocksOuterBindings = { true }, enabled = { it.listFocused }) {
-        it.controller.togglePlayback()
-    },
+    ObservedShortcut(
+        StudioActions.PlayPause,
+        repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
+        blocksOuterBindings = { true },
+        enabled = { it.listFocused },
+    ) { it.controller.togglePlayback() },
 )
 
 /**
