@@ -25,15 +25,24 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
+import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.ParticlePhysics
+import dev.sebastiano.ciacola.document.ParticlesPayload
+import dev.sebastiano.ciacola.document.PhysicsBodyShapes
+import dev.sebastiano.ciacola.document.PhysicsBodySpec
 import dev.sebastiano.ciacola.document.RichTextValue
+import dev.sebastiano.ciacola.document.ShapeGeometry
+import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextLayouts
 import dev.sebastiano.ciacola.document.TextPayload
@@ -88,14 +97,19 @@ class TextSectionResolvedValuesTest {
     private fun text(id: String, payload: TextPayload) =
         NodeSpec(id = id, frame = FrameSpec(x = 100.0, y = 100.0, w = 800.0, h = 200.0), text = payload)
 
-    private fun ComposeUiTest.showInspectorFor(vararg nodeIds: String): DeckDocumentStore {
+    private fun ComposeUiTest.showInspectorFor(
+        vararg nodeIds: String,
+        doc: DeckDocument = this@TextSectionResolvedValuesTest.doc,
+        beat: Int = 0,
+        height: Dp = 3000.dp,
+    ): DeckDocumentStore {
         val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
         val controller = DocumentElementInspectorController(store)
-        controller.selectLocation("s1", 0)
+        controller.selectLocation("s1", beat)
         controller.selectNodes(nodeIds.toSet(), primaryId = nodeIds.first())
         setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
-                Box(Modifier.size(380.dp, 3000.dp)) { DocumentElementInspectorUi(controller = controller, onCopyText = { true }) }
+                Box(Modifier.size(380.dp, height)) { DocumentElementInspectorUi(controller = controller, onCopyText = { true }) }
             }
         }
         waitForIdle()
@@ -222,6 +236,49 @@ class TextSectionResolvedValuesTest {
         assertNoneSelected("ciacola-doc-text-layout-box", "ciacola-doc-text-layout-area")
         press(segment("ciacola-doc-text-layout-box"))
         store.assertPickedInOneStep(listOf("boxed", "themed"), true, listOf(true, false)) { it.isTextBox }
+    }
+
+    /** [doc] with a second Build Step, a shape `block`, and a physics body made from each of [bodies]. */
+    private fun physicsDoc(vararg bodies: String = arrayOf("themed")): DeckDocument {
+        val block = NodeSpec(id = "block", frame = FrameSpec(x = 0.0, y = 900.0, w = 400.0, h = 80.0), shape = ShapePayload(geometry = ShapeGeometry.Rect))
+        val balls = NodeSpec(
+            id = "balls",
+            frame = FrameSpec(x = 0.0, y = 0.0, w = 1920.0, h = 1080.0),
+            particles = ParticlesPayload(physics = ParticlePhysics(bodies = bodies.map { PhysicsBodySpec(id = "body-$it", shape = PhysicsBodyShapes.NODE, node = it) })),
+        )
+        val slide = doc.slides.single()
+        return doc.copy(slides = listOf(slide.copy(beats = listOf(BeatSpec(), BeatSpec()), nodes = slide.nodes + block + balls)))
+    }
+
+    @Test
+    fun `a text area that a physics body is made from says why it cannot be a text box`() = runComposeUiTest {
+        // Short enough for the window, so the pointer reaches the row.
+        val store = showInspectorFor("themed", "preset", doc = physicsDoc(), height = 600.dp)
+        val before = store.document
+        val box = onNodeWithTag("ciacola-doc-text-layout-box", useUnmergedTree = true)
+        box.performScrollTo()
+        box.performMouseInput { moveTo(center) }
+        mainClock.advanceTimeBy(3_000)
+        waitForIdle()
+        onNodeWithText("A physics body made from this text needs its height").assertExists("the tooltip says why")
+        press(segment("ciacola-doc-text-layout-box"))
+        assertEquals(before, store.document)
+    }
+
+    @Test
+    fun `a text area that a physics body is made from can be a text box on a later step alone`() = runComposeUiTest {
+        val store = showInspectorFor("themed", doc = physicsDoc(), beat = 1)
+        press(segment("ciacola-doc-apply-scope-this"))
+        press(segment("ciacola-doc-text-layout-box"))
+        val node = store.document.slides.single().nodes.first { it.id == "themed" }
+        assertEquals(listOf(false, true), listOf(0, 1).map { JsonMergePatch.resolveNodeAtBeat(node, it).text?.isTextBox })
+    }
+
+    @Test
+    fun `a text area can be a text box while a shape and a text box that physics bodies are made from are selected too`() = runComposeUiTest {
+        val store = showInspectorFor("themed", "block", "boxed", doc = physicsDoc("block", "boxed"))
+        press(segment("ciacola-doc-text-layout-box"))
+        assertEquals(true, store.document.slides.single().nodes.first { it.id == "themed" }.text?.isTextBox)
     }
 
     @Test
