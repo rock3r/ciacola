@@ -160,6 +160,13 @@ internal class GridProperty(
      * written as one merge patch per node. One undo step.
      */
     val apply: ((DocumentElementInspectorController, String, Map<String, Double>, Boolean, NodeEditTarget?) -> Boolean)? = null,
+    /** For a value of the frame: the frame change of a step or a drag by an amount on every build (see [GridPropertyOffset]). */
+    val frameOffset: ((Double) -> DocumentElementArrangeOps.FrameDelta)? = null,
+    /**
+     * Moves the value of a node by an amount on every build (see [GridPropertyOffset]), for a property
+     * that [read] and [write] can't move alone. It also gets the beats that other nodes' builds refer to.
+     */
+    val offsetNode: ((NodeSpec, Double, Set<Int>) -> NodeSpec)? = null,
     /**
      * Resets the property on the nodes with the given ids (after the undo label), in place of removing
      * [keyPath], for a property that some builds or nodes can't reset alone. One undo step.
@@ -234,6 +241,7 @@ internal val LayoutXProperty = GridProperty(
     write = { framePatch("x", it) },
     writeFor = { c, v, t -> DocumentElementArrangeOps.stagePositionPatch(c, t.id, stageX = v) },
     writeBatch = { c, values, at, measured -> DocumentElementArrangeOps.stagePositionPatches(c, stageXById = values, at = at, measured = measured) },
+    frameOffset = { DocumentElementArrangeOps.FrameDelta(dx = it) },
 )
 internal val LayoutYProperty = GridProperty(
     label = "Y", accessibleName = "Y position", tag = "ciacola-doc-frame-y", undoLabel = "Edit Y", keyPath = listOf("frame", "y"), resetAtBase = false,
@@ -242,33 +250,40 @@ internal val LayoutYProperty = GridProperty(
     write = { framePatch("y", it) },
     writeFor = { c, v, t -> DocumentElementArrangeOps.stagePositionPatch(c, t.id, stageY = v) },
     writeBatch = { c, values, at, measured -> DocumentElementArrangeOps.stagePositionPatches(c, stageYById = values, at = at, measured = measured) },
+    frameOffset = { DocumentElementArrangeOps.FrameDelta(dy = it) },
 )
 internal val LayoutWProperty = GridProperty(
     label = "W", accessibleName = "Width", tag = "ciacola-doc-frame-w", undoLabel = "Edit width", keyPath = listOf("frame", "w"), resetAtBase = false,
     tooltip = "Width (stage units)", range = 1.0..1e6,
     read = { c, t -> bounds(c, t)?.width?.toDouble() }, write = { framePatch("w", it, minimum = 1.0) },
+    frameOffset = { DocumentElementArrangeOps.FrameDelta(dw = it) },
 )
 internal val LayoutHProperty = GridProperty(
     label = "H", accessibleName = "Height", tag = "ciacola-doc-frame-h", undoLabel = "Edit height", keyPath = listOf("frame", "h"), resetAtBase = false,
     tooltip = "Height (stage units)", range = 1.0..1e6,
     read = { c, t -> bounds(c, t)?.height?.toDouble() }, write = { framePatch("h", it, minimum = 1.0) },
     apply = { c, label, values, inGesture, at -> c.setFrameHeights(label, values, inGesture, at) },
+    frameOffset = { DocumentElementArrangeOps.FrameDelta(dh = it) },
 )
 internal val LayoutRotationProperty = GridProperty(
     label = "Rotation", labelIcon = InspectorIcons.Rotate, accessibleName = "Rotation", tag = "ciacola-doc-rotation", undoLabel = "Edit rotation", keyPath = listOf("rotation"),
     tooltip = "Rotation in degrees", defaultValue = 0.0, format = InspectorNumberFormat.Angle,
     read = { _, t -> t.resolved.rotation }, write = { v -> buildJsonObject { put("rotation", snapHalfUnit(v)) } },
+    offsetNode = { node, delta, _ -> turnedOnEachBuild(node, delta) },
 )
 internal val LayoutScaleProperty = GridProperty(
     label = "Scale", labelIcon = AllIconsKeys.General.ExpandComponent, accessibleName = "Scale", tag = "ciacola-doc-scale", undoLabel = "Edit scale", keyPath = listOf("scale"),
     tooltip = "Uniform scale in percent", defaultValue = 100.0, format = InspectorNumberFormat.Percent, range = 5.0..1000.0,
     read = { _, t -> (t.resolved.scale ?: ScaleValue.Identity).scaleX * 100.0 },
     write = { v -> buildJsonObject { put("scale", (v / 100.0).coerceIn(0.05, 10.0)) } },
+    // A build with two scales changes both.
+    offsetNode = { node, delta, anchorBeats -> scaledOnEachBuild(node, delta, delta, anchorBeats) },
 )
 
 /**
  * Writes absolute [value] to every target in ONE undo step (typed entry), or `start + delta`
- * per target (scrub / arrow step) so mixed selections keep their relative offsets.
+ * per target (scrub / arrow step) so mixed selections keep their relative offsets. With **All builds**
+ * on a later build, a scrub or a step moves the value of each build: see [GridPropertyOffset].
  */
 internal class GridPropertyEditor(
     private val controller: DocumentElementInspectorController,
@@ -277,6 +292,7 @@ internal class GridPropertyEditor(
     var targets: List<EditTarget>,
 ) {
     private var scrubStart: Map<String, Double> = emptyMap()
+    private var scrubOffset: GridPropertyOffset? = null
 
     /** Read from the document: a typed entry saved in this same event is not in [targets] yet. */
     private fun current(): Map<String, Double> =
@@ -314,22 +330,28 @@ internal class GridPropertyEditor(
         applyValues(to.associate { it.id to value }, from = to, at = at, measured = measured)
     }
 
+    private fun offsetOnEachBuild() = GridPropertyOffset.of(controller, property, targets.map { it.latest(controller) })
+
     fun step(delta: Double) {
+        offsetOnEachBuild()?.let { it.apply(delta, useActiveGesture = false); return }
         applyValues(current().mapValues { (_, v) -> v + delta })
     }
 
     fun scrubStart() {
         scrubStart = current()
         controller.beginGesture(property.undoLabel)
+        scrubOffset = offsetOnEachBuild()
     }
 
     fun scrub(total: Double) {
         if (scrubStart.isEmpty()) return
+        scrubOffset?.let { it.apply(total, useActiveGesture = true); return }
         applyValues(scrubStart.mapValues { (_, v) -> v + total }, useActiveGesture = true)
     }
 
     fun scrubEnd() {
         scrubStart = emptyMap()
+        scrubOffset = null
         controller.commitGesture()
     }
 
@@ -690,6 +712,20 @@ private fun withScaleEdit(node: NodeSpec, onlyBeat: Int?, edit: (ScaleValue?) ->
     return editEachBuild(target, anchorBeats) { was, now, _ -> patch(was, now) }
 }
 
+/** Adds [dx] and [dy] percent to the scale of [node] on every build. A build with one scale keeps one when they are the same. */
+private fun scaledOnEachBuild(node: NodeSpec, dx: Double, dy: Double, anchorBeats: Set<Int>): NodeSpec {
+    fun offset(scale: Double, delta: Double) = if (delta == 0.0) scale else (5.0..1000.0).offset(scale * 100.0, delta) / 100.0
+    return withScaleEdit(
+        node,
+        onlyBeat = null,
+        edit = { own ->
+            val old = own ?: ScaleValue.Identity
+            if (old is ScaleValue.Uniform && dx == dy) ScaleValue.Uniform(offset(old.value, dx)) else ScaleValue.NonUniform(offset(old.scaleX, dx), offset(old.scaleY, dy))
+        },
+        anchorBeats = anchorBeats,
+    )
+}
+
 /**
  * [node] with both axes written in each `change` after [afterBeat] that sets only one of them. Such a
  * change takes the other axis from the build before it, which has none once its scale is one number.
@@ -732,6 +768,9 @@ private fun nonUniformScaleProperty(isX: Boolean) = GridProperty(
             edit
         }
         c.editScales(label, edits, inGesture, at)
+    },
+    offsetNode = { node, delta, anchorBeats ->
+        scaledOnEachBuild(node, dx = if (isX) delta else 0.0, dy = if (isX) 0.0 else delta, anchorBeats)
     },
 )
 

@@ -591,6 +591,9 @@ internal fun DocumentFillStrokeSurfaceSection(
                             val edits = values.mapValues { (_, v) -> { s: StrokeSpec -> s.copy(width = v.coerceAtLeast(0.0)) } }
                             c.editShapeStrokes(label, edits, useActiveGesture = inGesture, at = at)
                         },
+                        offsetNode = { node, delta, anchorBeats ->
+                            withStrokeEdit(node, onlyBeat = null, { s -> s.copy(width = (0.0..1e6).offset(s.width, delta)) }, anchorBeats)
+                        },
                         reset = { c, label, ids -> c.resetStrokeWidths(label, "shape", ids) { it.shape?.stroke } },
                     )
                 }
