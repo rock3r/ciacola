@@ -569,6 +569,41 @@ class StageKeepsSlideOnReloadTest {
         assertEquals("c" to 1, workspace.elementController.activeSlideId to workspace.elementController.activeBeat)
     }
 
+    /** Fades the first text of [slideId] while its step [beat] is on stage, so Undo comes back to that step. */
+    private fun ComposeUiTest.editOn(slideId: String, sceneIndex: Int, beat: Int, opacity: Double) {
+        goTo(sceneIndex, beat)
+        runOnIdle {
+            workspace.elementController.selectNode("$slideId-text")
+            assertTrue(workspace.elementController.setOpacity(opacity))
+        }
+        settle()
+    }
+
+    @Test
+    fun `the last of several quick undos decides where the stage goes`() {
+        for (framesBetween in 0..8) {
+            for ((sceneIndex, beat) in listOf(1 to 2, 2 to 2)) { // Another slide, or another step of the same one.
+                runComposeUiTest {
+                    val store = showStudio()
+                    val before = store.document
+                    editOn(listOf("a", "b", "c", "d")[sceneIndex], sceneIndex, beat, opacity = 0.5)
+                    editOn("c", sceneIndex = 2, beat = 1, opacity = 0.4)
+                    goTo(sceneIndex = 3, beatIndex = 0)
+
+                    runOnIdle { workspace.undo() }
+                    repeat(framesBetween) { mainClock.advanceTimeByFrame() }
+                    runOnIdle { workspace.undo() }
+                    settle()
+
+                    assertEquals(before.slides, store.document.slides)
+                    val place = "$framesBetween frames between the two"
+                    assertEquals(sceneIndex to beat, animatic.presentedLocation(), place)
+                    assertEquals(beat, workspace.elementController.activeBeat, place)
+                }
+            }
+        }
+    }
+
     @Test
     fun `undo while presenting does not move the stage when the show ends`() = assertPresentingEndsOnTheSlideOnStage(redo = false)
 

@@ -58,7 +58,7 @@ internal fun StudioWorkspaceController.showSlide(slideId: String) {
     elementController.selectLocation(slideId, 0)
     elementController.selectNode(null)
     timelineController.updatePresentedLocation(slideId, sceneIdx, 0)
-    if (timelineController.onPlayheadChanged != null) pendingSlideJump.slideId = slideId
+    if (timelineController.onPlayheadChanged != null) pendingSlideJump.request(slideId)
     onRestoreStageFocus?.invoke()
 }
 

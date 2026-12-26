@@ -98,10 +98,7 @@ internal fun StudioWorkspaceController.showHistoryReveal(reveal: HistoryReveal) 
     if (moves) {
         elementController.selectLocation(reveal.slideId, reveal.beat)
         timelineController.updatePresentedLocation(reveal.slideId, sceneIdx, reveal.beat)
-        if (timelineController.onPlayheadChanged != null) {
-            pendingSlideJump.beat = reveal.beat
-            pendingSlideJump.slideId = reveal.slideId
-        }
+        if (timelineController.onPlayheadChanged != null) pendingSlideJump.request(reveal.slideId, reveal.beat)
     }
     elementController.selectNodes(reveal.nodeIds, primaryId = reveal.nodeIds.lastOrNull())
 }
