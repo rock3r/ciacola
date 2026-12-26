@@ -442,6 +442,8 @@ internal fun handleIssueSendToReview(
             deckFilePath = deckFilePath ?: targetReviewStore.defaultDeckFilePath,
             slideId = payload.slideId,
             nodeId = payload.target.nodeId,
+            stageWidth = payload.stageFormatSize.width,
+            stageHeight = payload.stageFormatSize.height,
         )
         targetReviewStore.submitComment(
             comment = comment,

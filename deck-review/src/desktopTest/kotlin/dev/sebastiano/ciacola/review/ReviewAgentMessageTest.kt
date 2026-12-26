@@ -165,6 +165,48 @@ class ReviewAgentMessageTest {
         }
     }
 
+    /** What the agent reads about the position of a comment that is stored with [size] among its keys. */
+    private fun storedPositionLine(size: String): String {
+        val tempRoot = Files.createTempDirectory("review-stage-units-test")
+        try {
+            val storyboardDir = Files.createDirectories(tempRoot.resolve(".storyboard"))
+            Files.writeString(
+                storyboardDir.resolve("review-comments.json"),
+                """
+                [{
+                  "id": "rc-1", "sceneIndex": 0, "frameIndex": 0, "sceneCount": 1, "frameCount": 1, $size
+                  "stageX": 640.0, "stageY": 360.0,
+                  "selectionBounds": { "left": 600.0, "top": 300.0, "right": 680.0, "bottom": 420.0 },
+                  "target": { "kind": "Text", "label": "Title" },
+                  "note": "Bigger", "status": "queued", "createdAt": "2026-11-21T00:00:00Z"
+                }]
+                """.trimIndent(),
+            )
+            val store = reviewStores.track(ReviewCommentStore(storyboardDir = storyboardDir, workspaceRoot = tempRoot))
+            runBlocking { store.awaitReady() }
+            return store.formatAgentMessage(store.comments.toList()).lines().single { "Stage position" in it }.trim()
+        } finally {
+            reviewStores.closeAll()
+            tempRoot.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun theStagePositionNamesTheStageOfTheDeck() {
+        assertEquals(
+            "Stage position (1280x720): (640, 360) · Bounds: [600, 300 -> 680, 420]",
+            storedPositionLine(size = """"stageWidth": 1280, "stageHeight": 720,"""),
+        )
+    }
+
+    @Test
+    fun aCommentStoredWithoutItsStageSizeDoesNotClaimOne() {
+        assertEquals(
+            "Stage position (in the units of the deck's stage): (640, 360) · Bounds: [600, 300 -> 680, 420]",
+            storedPositionLine(size = ""),
+        )
+    }
+
     @Test
     fun slideReviewCommentJsonRoundTripPreservesOptionalMetadataAndLegacyPayloads() = runBlocking {
         val json = Json { ignoreUnknownKeys = true }

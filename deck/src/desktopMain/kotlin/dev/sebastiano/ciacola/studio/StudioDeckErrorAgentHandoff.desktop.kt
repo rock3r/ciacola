@@ -116,6 +116,8 @@ class ReviewQueueDeckErrorAgentHandoff(
             deckId = store.defaultDeckId,
             deckFilePath = store.defaultDeckFilePath,
             slideId = slide?.id,
+            stageWidth = document?.stage?.width,
+            stageHeight = document?.stage?.height,
         )
     }
 }

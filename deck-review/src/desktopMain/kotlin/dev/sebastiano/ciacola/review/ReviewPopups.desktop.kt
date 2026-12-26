@@ -235,6 +235,8 @@ internal fun AnchoredCommentComposerPopup(
         nodeId = pending.target.nodeId,
         animation = pending.animation,
         additionalTargets = pending.additionalTargets,
+        stageWidth = pending.stageFormatSize.width,
+        stageHeight = pending.stageFormatSize.height,
     )
 
     fun submit(dispatchImmediate: Boolean) {

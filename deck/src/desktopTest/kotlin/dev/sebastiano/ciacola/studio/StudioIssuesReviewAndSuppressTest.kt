@@ -32,6 +32,7 @@ import dev.bnorm.storyboard.easel.LocalPresentingFullscreen
 import dev.bnorm.storyboard.easel.overview.EaselOverview
 import dev.bnorm.storyboard.easel.rememberAnimatic
 import dev.sebastiano.ciacola.core.paths.CiacolaAppPaths
+import dev.sebastiano.ciacola.decks.DeckReviewCli
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
@@ -297,6 +298,9 @@ class StudioIssuesReviewAndSuppressTest {
             assertEquals("second-emoji", immediateComment.nodeId)
             assertEquals(plainLintSentence(slide2Insight, store.document), immediateComment.note)
             assertEquals(ReviewCommentStatus.Queued, immediateComment.status)
+            val stored = DeckReviewCli.encodeComments(listOf(immediateComment))
+            assertTrue(Regex("\"stageWidth\": *1920").containsMatchIn(stored), stored)
+            assertTrue(Regex("\"stageHeight\": *1080").containsMatchIn(stored), stored)
             val screenshotPath = assertNotNull(immediateComment.screenshotPath)
             assertTrue(Files.isRegularFile(Path.of(screenshotPath)), "Expected PNG capture at $screenshotPath")
             assertTrue(Files.size(Path.of(screenshotPath)) > 500L, "Expected non-empty annotated PNG")

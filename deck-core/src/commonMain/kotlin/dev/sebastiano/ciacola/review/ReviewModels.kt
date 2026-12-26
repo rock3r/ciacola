@@ -80,6 +80,12 @@ data class SlideReviewComment(
      * one target still work. Empty for a comment about one element or the slide.
      */
     val additionalTargets: List<ReviewTargetHit> = emptyList(),
+    /**
+     * The size of the deck's stage when the comment was made. [stageX], [stageY] and every bounds are
+     * in its units. Null in comments saved before the size was kept.
+     */
+    val stageWidth: Int? = null,
+    val stageHeight: Int? = null,
 )
 
 /** Every element the comment is about: [SlideReviewComment.target] first, then the others. */
