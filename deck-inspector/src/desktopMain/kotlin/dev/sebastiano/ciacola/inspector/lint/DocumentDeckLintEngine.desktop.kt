@@ -926,7 +926,7 @@ class DocumentDeckLintEngine(
                         ?.takeIf { runs -> text.value is RichTextValue.Runs || runs.any { lines -> lines.any { it.isTurned } } }
                     return backdropRenderer.textContrast(
                         buffer = buffer,
-                        colors = DocumentDeckLintLayout.drawnTextColors(text, fg, slide, document, themeSpec, fonts),
+                        colors = DocumentDeckLintLayout.drawnTextColors(text, fg, slide, document, themeSpec, fonts, entry.drawnTextScale()),
                         themeForeground = { DocumentDeckLintLayout.themeForeground(slide, document, themeSpec) },
                         runAreas = areas,
                         textRect = sampleRect,

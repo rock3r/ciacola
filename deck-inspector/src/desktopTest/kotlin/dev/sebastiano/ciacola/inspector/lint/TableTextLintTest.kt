@@ -90,6 +90,14 @@ class TableTextLintTest {
     }
 
     @Test
+    fun `text in a scaled table needs the contrast of the size it is drawn at`() {
+        // This gray has a contrast between 3 and 4.5 on the slide: enough for large text only.
+        val large = table(TablePayload(rows = cells, headerRows = 0, textColor = "#6E6E6E", textSize = 60.0))
+        assertEquals(emptyList(), flagged("LOW_CONTRAST", large), "30 sp")
+        assertEquals(found, flagged("LOW_CONTRAST", large.copy(scale = ScaleValue.Uniform(0.7))), "drawn at 21 sp")
+    }
+
+    @Test
     fun `text in a table is compared with an element behind the table`() {
         val card = NodeSpec(
             id = "card",

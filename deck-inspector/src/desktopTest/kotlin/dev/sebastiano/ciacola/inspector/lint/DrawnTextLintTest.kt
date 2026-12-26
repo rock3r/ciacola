@@ -124,6 +124,27 @@ class DrawnTextLintTest {
     }
 
     @Test
+    fun `scaled text needs the contrast of the size it is drawn at`() {
+        // This gray has a contrast between 3 and 4.5 on both backgrounds: enough for large text only.
+        fun flagged(size: Double, scale: Double, background: Fill): List<String?> {
+            val label = text("label", wide, color = "#6E6E6E", size = size)
+            val group = NodeSpec(
+                id = "group",
+                frame = FrameSpec(x = 0.0, y = 0.0, w = 1500.0, h = 800.0),
+                scale = ScaleValue.Uniform(scale),
+                stack = ContainerPayload(children = listOf(label)),
+            )
+            return check(deck(listOf(group), background)).flagged("LOW_CONTRAST")
+        }
+        for (background in listOf(Fill.Solid("#111111"), darkGradient)) {
+            assertEquals(emptyList(), flagged(size = 60.0, scale = 1.0, background), "30 sp")
+            assertEquals(listOf<String?>("label"), flagged(size = 60.0, scale = 0.7, background), "drawn at 21 sp")
+            assertEquals(listOf<String?>("label"), flagged(size = 40.0, scale = 1.0, background), "20 sp")
+            assertEquals(emptyList(), flagged(size = 40.0, scale = 1.3, background), "drawn at 26 sp")
+        }
+    }
+
+    @Test
     fun `turned text whose outer box is as large as the slide is still checked`() {
         // A thin line of text turned by 30 degrees has an outer box of about 1955 x 1187, which it mostly leaves empty.
         val line = text("line", FrameSpec(x = -100.0, y = 200.0, w = 2200.0, h = 100.0), rotation = 30.0)

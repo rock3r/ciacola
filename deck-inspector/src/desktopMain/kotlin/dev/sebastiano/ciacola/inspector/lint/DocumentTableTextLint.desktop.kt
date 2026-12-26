@@ -85,7 +85,7 @@ internal class DocumentTableTextLint(
         val headerFill = color(table.headerFill) ?: surface
         val bandFill = color(table.bandFill) ?: surface.copy(alpha = surface.alpha * 0.5f)
         // Slide units are 2x sp.
-        val sizeSp = table.drawnTextSize / 2.0
+        val sizeSp = (table.drawnTextSize * entry.drawnTextScale() / 2.0).toFloat()
         val lefts = tableColumnWidths(table, entry.bounds.width.roundToInt()).runningFold(0, Int::plus)
         val tops = tableRowHeights(table.rows.size, entry.bounds.height.roundToInt()).runningFold(0, Int::plus)
         fun cellArea(row: Int, column: Int) = entry.drawnBounds(
