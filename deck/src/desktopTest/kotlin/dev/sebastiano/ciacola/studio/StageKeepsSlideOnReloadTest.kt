@@ -721,6 +721,34 @@ class StageKeepsSlideOnReloadTest {
     }
 
     @Test
+    fun `a jump while playback enters the next slide stays on its slide`() = runComposeUiTest {
+        showStudio()
+        val timeline = workspace.timelineController
+        // Playback asks for a newer place on every frame while the scene of the next slide is built, so
+        // the jump comes at each of these frames once.
+        val lost = (1..16).filter { frames ->
+            goTo(sceneIndex = 0, beatIndex = 0)
+            runOnIdle {
+                timeline.playCurrentSlideOnly = false
+                val next = timeline.snapshot.snapshot.slides.first { it.sceneIndex == 1 }
+                timeline.seekToMs(next.startMs - 40, allowCrossSlide = true)
+            }
+            settle()
+            runOnIdle { timeline.togglePlayback() }
+            repeat(frames) { mainClock.advanceTimeByFrame() }
+            runOnIdle {
+                assertEquals(true, timeline.isPlaying, "still playing after $frames frames")
+                scope.launch { animatic.jumpTo(Storyboard.Index(3, 1)) }
+            }
+            settle()
+            val playheadState = timeline.snapshot.snapshot.stateFractionForTimeMs(timeline.playheadMs).first
+            assertEquals(false, timeline.isPlaying, "the jump stops playback, after $frames frames")
+            animatic.currentIndex != Storyboard.Index(3, 1) || playheadState != animatic.activeFromStateIndex
+        }
+        assertEquals(emptyList(), lost, "frames of playback after which the jump was lost")
+    }
+
+    @Test
     fun `the saved position is restored once and not again after a reload`() = runComposeUiTest {
         val saved = StudioSessionState(lastSlideIdByDeck = mapOf("reload" to "b"), lastBeatByDeck = mapOf("reload" to 1))
         var loads = 0
