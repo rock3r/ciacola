@@ -26,6 +26,9 @@ class DesignSystemStoreAndMathTest {
         assertEquals("#00FF88", normalizeHexColorOrNull(" #00ff88 "))
         assertEquals("#8000FF88", normalizeHexColorOrNull("#8000ff88"))
         assertEquals("#8000FF88", normalizeHexColorOrNull("0x8000ff88L"))
+        assertEquals("#FF8800", normalizeHexColorOrNull("#f80"))
+        assertEquals("#88FF8800", normalizeHexColorOrNull("8f80"))
+        assertNull(normalizeHexColorOrNull("#12345"))
         assertNull(normalizeHexColorOrNull("zzz"))
         assertNull(normalizeHexColorOrNull(""))
 

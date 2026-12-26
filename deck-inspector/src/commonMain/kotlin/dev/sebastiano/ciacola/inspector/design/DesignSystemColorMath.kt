@@ -74,21 +74,27 @@ fun Color.toKotlinHexLiteral(): String {
     return "0x${a.toHexByte()}${r.toHexByte()}${g.toHexByte()}${b.toHexByte()}L"
 }
 
-/**
- * Parses `#RRGGBB`, `RRGGBB`, `#AARRGGBB`, `AARRGGBB`, or `0xAARRGGBB` into a [Color], or `null` if invalid.
- */
-fun parseHexColorOrNull(
-    raw: String,
-    defaultAlpha: Float = 1f,
-): Color? {
-    val cleaned = raw.trim()
+/** The hex digits of [raw] without its `#`, `0x` or `L`, or `null` when it has any other character. */
+private fun hexDigitsOrNull(raw: String): String? =
+    raw.trim()
         .removePrefix("#")
         .removePrefix("0x")
         .removePrefix("0X")
         .removeSuffix("L")
         .removeSuffix("l")
+        .takeIf { digits -> digits.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' } }
+
+/**
+ * Parses `#RRGGBB`, `RRGGBB`, `#AARRGGBB`, `AARRGGBB`, or `0xAARRGGBB` into a [Color], or `null` if invalid.
+ * The short forms are not colours here, as they are also the start of a long one: a field that is
+ * being typed in reads them with [normalizeHexColorOrNull] when the author confirms.
+ */
+fun parseHexColorOrNull(
+    raw: String,
+    defaultAlpha: Float = 1f,
+): Color? {
+    val cleaned = hexDigitsOrNull(raw) ?: return null
     if (cleaned.length != 6 && cleaned.length != 8) return null
-    if (!cleaned.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) return null
 
     return if (cleaned.length == 6) {
         val r = cleaned.substring(0, 2).toInt(16)
@@ -107,18 +113,17 @@ fun parseHexColorOrNull(
 
 /**
  * Normalises a typed hex colour to the canonical upper-case `#RRGGBB` (six digits) or `#AARRGGBB`
- * (eight digits, alpha first) form, accepting the same spellings as [parseHexColorOrNull].
+ * (eight digits, alpha first) form, accepting the same spellings as [parseHexColorOrNull] and the
+ * short `#RGB` and `#ARGB`, whose digits each count twice.
  * Returns `null` when [raw] is not a valid hex colour.
  */
 fun normalizeHexColorOrNull(raw: String): String? {
-    if (parseHexColorOrNull(raw) == null) return null
-    val digits = raw.trim()
-        .removePrefix("#")
-        .removePrefix("0x")
-        .removePrefix("0X")
-        .removeSuffix("L")
-        .removeSuffix("l")
-    return "#" + digits.uppercase()
+    val digits = hexDigitsOrNull(raw)?.uppercase() ?: return null
+    return when (digits.length) {
+        3, 4 -> "#" + digits.map { "$it$it" }.joinToString("")
+        6, 8 -> "#$digits"
+        else -> null
+    }
 }
 
 /**
