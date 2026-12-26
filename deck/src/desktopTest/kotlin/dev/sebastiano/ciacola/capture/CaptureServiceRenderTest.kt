@@ -75,7 +75,7 @@ class CaptureServiceRenderTest {
         val outDir = Files.createTempDirectory("ciacola-capture-video-")
         var written = 0
         var finished = false
-        val service = CaptureService { path, _, _, _ ->
+        val service = CaptureService(checkFfmpeg = {}) { path, _, _, _ ->
             object : VideoFrameSink {
                 override suspend fun writeFrame(rgbaBytes: ByteArray) {
                     written++

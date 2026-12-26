@@ -518,7 +518,8 @@ private fun ToolbarColorPopup(state: StageTextToolbarState, values: TextToolbarV
     val themeSpec = DocumentThemeResolver.resolveThemeSpec(doc, controller.stageThemeName())
     val slidePalette = controller.activeSlide()?.palette?.let { doc.palettes[it] }
     val current = values.colors.singleOrNull()
-    val resolved = DocumentThemeResolver.resolveColor(current ?: "foreground", slidePalette, themeSpec)
+    // With more than one colour, the picker starts from the first one in the text.
+    val start = DocumentThemeResolver.resolveColor(values.colors.firstOrNull() ?: "foreground", slidePalette, themeSpec)
     var dragged by remember { mutableStateOf<String?>(null) }
     val density = LocalDensity.current
     val positionProvider = remember(density) {
@@ -535,7 +536,8 @@ private fun ToolbarColorPopup(state: StageTextToolbarState, values: TextToolbarV
                 ColorPopoverContent(
                     label = "Text",
                     currentValue = current,
-                    resolved = resolved,
+                    resolved = start.takeIf { values.colors.size <= 1 },
+                    pickerStart = start,
                     tagPrefix = "text-toolbar-color",
                     allowClear = true,
                     tokenColor = { token -> DocumentThemeResolver.resolveColor(token, slidePalette, themeSpec) },

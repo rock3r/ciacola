@@ -11,6 +11,7 @@ import dev.sebastiano.ciacola.document.render.DocumentTextHeightMeasurer
 import dev.sebastiano.ciacola.document.render.createDocumentFontResolver
 import dev.sebastiano.ciacola.document.render.documentTextFitter
 import dev.sebastiano.ciacola.document.render.documentTextHeightMeasurer
+import dev.sebastiano.ciacola.inspector.element.haveBodyMadeFrom
 import dev.sebastiano.ciacola.inspector.element.textFrameOverflow
 import java.nio.file.Path
 import kotlin.math.ceil
@@ -52,7 +53,7 @@ internal class DocumentTextOverflowLint(
         reported += node.id
         val height = frame.h ?: return null
         val needed = ceil((height + overflow) * 2.0) / 2.0
-        return DocumentLintIssue(
+        val issue = DocumentLintIssue(
             id = "text-overflow:${slide.id}:${node.id}",
             code = CODE,
             severity = LintSeverity.Warning,
@@ -63,10 +64,17 @@ internal class DocumentTextOverflowLint(
             nodeId = node.id,
             themeName = themeName,
             title = "Text does not fit its frame",
-            detail = "The text needs ${needed.roundToInt()} units of height, but the frame is ${height.roundToInt()} " +
-                "units tall. Make the frame taller, switch it to a text box, or turn on Shrink text to fit.",
+            detail = "",
             stageBounds = entry.bounds,
-            fixes = TextOverflowFixes.offeredFixes(node, measurer, tools.fitter),
+        )
+        // A physics body takes its size from the element's own frame, so a fix cannot drop the height there.
+        val keepsHeight = lintFixBeat(issue, slide) == 0 && slide.nodes.haveBodyMadeFrom(listOf(node.id))
+        val remedies = if (keepsHeight) "Make the frame taller" else "Make the frame taller, switch it to a text box,"
+        val fixes = TextOverflowFixes.offeredFixes(node, measurer, tools.fitter)
+        return issue.copy(
+            detail = "The text needs ${needed.roundToInt()} units of height, but the frame is ${height.roundToInt()} " +
+                "units tall. $remedies or turn on Shrink text to fit.",
+            fixes = if (keepsHeight) fixes - TextOverflowFixes.FIT_FRAME else fixes,
         )
     }
 

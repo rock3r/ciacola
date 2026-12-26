@@ -154,10 +154,12 @@ private fun DocumentElementInspectorController.textBoxProblem(): String? {
     if (at.beat > 0 && !at.allBuilds) return null
     val nodes = activeSlide()?.nodes.orEmpty()
     val areaIds = at.nodeIds.filter { DocumentThemeResolver.findNode(nodes, it)?.text?.isTextBox == false }
-    fun isBody(nodes: List<NodeSpec>): Boolean = nodes.any { node ->
-        node.particles?.physics?.bodies.orEmpty().any { it.shape == PhysicsBodyShapes.NODE && it.node in areaIds } || isBody(node.children)
-    }
-    return "A physics body made from this text needs its height".takeIf { isBody(nodes) }
+    return "A physics body made from this text needs its height".takeIf { nodes.haveBodyMadeFrom(areaIds) }
+}
+
+/** Whether a physics body of these nodes, or of the ones inside them, is made from one of the elements [ids]. */
+internal fun List<NodeSpec>.haveBodyMadeFrom(ids: Collection<String>): Boolean = any { node ->
+    node.particles?.physics?.bodies.orEmpty().any { it.shape == PhysicsBodyShapes.NODE && it.node in ids } || node.children.haveBodyMadeFrom(ids)
 }
 
 /** This node as one build shows it, switched. [rendered] is its measured box on the active build. */

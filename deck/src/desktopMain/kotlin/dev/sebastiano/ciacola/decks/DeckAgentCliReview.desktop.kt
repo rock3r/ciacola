@@ -105,25 +105,29 @@ private fun guardQueue(jsonOutput: Boolean = false, block: () -> Int): Int =
     try {
         block()
     } catch (e: ReviewQueueFile.Unreadable) {
-        if (jsonOutput) {
-            val report = buildJsonObject {
-                put("ok", false)
-                put("error", e.message)
-            }
-            println(DeckAgentCli.prettyJson.encodeToString(report))
-        } else {
-            System.err.println(e.message)
-        }
+        if (jsonOutput) printJsonError(e.message) else System.err.println(e.message)
         DeckReviewCli.EXIT_UNREADABLE
     }
 
+private fun printJsonError(message: String?) {
+    val report = buildJsonObject {
+        put("ok", false)
+        put("error", message)
+    }
+    println(DeckAgentCli.prettyJson.encodeToString(report))
+}
+
+/** Says why there is no deck [deckArg] and returns true, or returns false when there is one. */
+private fun reportMissingDeck(storyboardDirArg: String?, deckArg: String, reviewDir: Path, jsonOutput: Boolean = false): Boolean {
+    val problem = missingDeckError(storyboardDirArg, deckArg, reviewDir) ?: return false
+    val hint = "For a deck outside the decks folder, give its file: --deck=<file.deck.json>"
+    if (jsonOutput) printJsonError("$problem\n$hint") else System.err.println("Error: $problem\n$hint")
+    return true
+}
+
 internal fun runReviewWaitMode(storyboardDirArg: String?, deckId: String, timeoutMillis: Long): Int {
     val dir = reviewDirFor(storyboardDirArg, deckId)
-    missingDeckError(storyboardDirArg, deckId, dir)?.let { problem ->
-        System.err.println("Error: $problem")
-        System.err.println("For a deck outside the decks folder, give its file: --deck=<file.deck.json>")
-        return 1
-    }
+    if (reportMissingDeck(storyboardDirArg, deckId, dir)) return 1
     return guardQueue {
         DeckReviewCli.runWait(
             commentsFile = dir.resolve(DeckReviewCli.COMMENTS_FILE_NAME),
@@ -161,6 +165,7 @@ internal fun runReviewExportMode(
     jsonOutput: Boolean,
 ): Int {
     val dir = reviewDirFor(storyboardDirArg, deckId)
+    if (reportMissingDeck(storyboardDirArg, deckId, dir, jsonOutput)) return 1
     return guardQueue(jsonOutput) {
         DeckReviewCli.runExport(
             commentsFile = dir.resolve(DeckReviewCli.COMMENTS_FILE_NAME),

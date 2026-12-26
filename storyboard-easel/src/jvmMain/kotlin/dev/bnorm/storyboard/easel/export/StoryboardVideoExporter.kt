@@ -531,6 +531,11 @@ internal suspend fun defaultCheckFfmpegAvailable(
     return works
 }
 
+/** Throws an [IOException] with the message for the user when ffmpeg is missing or does not work. */
+suspend fun requireFfmpeg(searchPath: String? = System.getenv("PATH"), fallbackDirs: List<String> = HOMEBREW_BIN_DIRS) {
+    if (!defaultCheckFfmpegAvailable(searchPath, fallbackDirs)) throw FfmpegUnavailableException(FFMPEG_MISSING_MESSAGE)
+}
+
 /**
  * [VideoFrameSink] that pipes RGBA frames into `ffmpeg` and writes an H.264 MP4 to [outputPath].
  * H.264 needs even sides, so an odd [width] or [height] grows by one pixel that repeats the frame's edge.
