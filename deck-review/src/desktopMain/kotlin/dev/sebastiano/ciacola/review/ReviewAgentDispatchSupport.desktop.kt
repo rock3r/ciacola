@@ -269,7 +269,7 @@ internal fun ReviewCommentStore.warmAgentMessagePathCacheInternal(items: List<Sl
     }
 }
 
-internal fun ReviewCommentStore.formatAgentMessageInternal(items: List<SlideReviewComment>): String {
+internal fun ReviewCommentStore.formatAgentMessageInternal(items: List<SlideReviewComment>, inQueue: Boolean): String {
     val absWorkspace = workspaceRoot.toAbsolutePath()
     val absComments = commentsFile.toAbsolutePath()
     val isolatedGradleHome = absWorkspace.resolve(".gradle-agent-home")
@@ -421,6 +421,14 @@ internal fun ReviewCommentStore.formatAgentMessageInternal(items: List<SlideRevi
                 "turns the live viewer's pin green. Do not edit `$absComments` by hand: that " +
                 "bypasses the lock and can erase a comment queued at the same moment."
         )
+        // The author can still queue the note after copying it, or never do so.
+        if (!inQueue) {
+            appendLine(
+                "   This comment was not in the review queue when this prompt was copied, but it may be " +
+                    "there now. If the command says that there is no review comment with this id, there is " +
+                    "nothing to close."
+            )
+        }
     }
 }
 
