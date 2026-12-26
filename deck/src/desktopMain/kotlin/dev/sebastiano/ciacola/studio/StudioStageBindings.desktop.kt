@@ -91,7 +91,7 @@ private data class StageKeys(
     val onStepSlide: ((delta: Int) -> Unit)?,
 ) : PlayheadKeySource {
     val element: DocumentElementInspectorController get() = workspace.elementController
-    val overviewOpen: Boolean get() = workspace.overview.isVisible || workspace.overviewOpen
+    val overviewOpen: Boolean get() = workspace.isStageCoveredByOverview
     val textEditing: Boolean get() = workspace.isTextEditingActive
     val escapeFree: Boolean get() = !overviewOpen && !textEditing
     val sheetOpen: Boolean get() = workspace.themeSheetOpen || workspace.insightsSettingsOpen
@@ -103,10 +103,11 @@ private data class StageKeys(
     // The stage itself holds the keyboard, with no Studio chrome (or, for most keys, sheet) in the way.
     val stageKeys: Boolean
         get() = authoring && !overviewOpen && !workspace.chromeHasFocus && stageFocused && !sheetOpen
-    val elementKeys: Boolean get() = authoring && picking && !element.layersTreeHasFocus
+    // Never under the Overview, also on the Design tab: the keys would change elements nobody can see.
+    val elementKeys: Boolean get() = authoring && picking && !overviewOpen && !element.layersTreeHasFocus
     val arrangeKeys: Boolean
         get() = elementKeys && stageFocused &&
-            ((!overviewOpen && !sheetOpen && !workspace.chromeHasFocus) || workspace.activeTab == StudioInspectorTab.Design)
+            ((!sheetOpen && !workspace.chromeHasFocus) || workspace.activeTab == StudioInspectorTab.Design)
 
     // A selected motion path point takes Delete and the arrows from the element (#375): the keys go
     // to the most specific selection.
@@ -300,6 +301,13 @@ private val AuthoringBindings: List<ObservedShortcut<StageKeys>> = listOf(
 }
 
 /**
+ * Whether the Overview covers the stage. The element commands, by key and in the Edit menu, are off
+ * then: they would act on a selection that nobody can see.
+ */
+internal val StudioWorkspaceController.isStageCoveredByOverview: Boolean
+    get() = overview.isVisible || overviewOpen
+
+/**
  * Whether the stage's element keys (cut, copy, paste, duplicate, delete, arrange and, on the Design
  * tab, select all) are on in the Story window right now: the stage holds the keyboard in Edit mode,
  * with no text field, captured specimen, Layers tree, Overview, sheet or Studio chrome in the way.
@@ -308,12 +316,11 @@ private val AuthoringBindings: List<ObservedShortcut<StageKeys>> = listOf(
  */
 fun StudioWorkspaceController.stageEditKeysLive(): Boolean {
     val element = elementController
-    val overviewOpen = overview.isVisible || this.overviewOpen
     val sheetOpen = themeSheetOpen || insightsSettingsOpen
     val elementKeys = !isTextEditingActive && !isKeyboardCapturedBySpecimen && isElementPickingEnabled &&
-        !element.layersTreeHasFocus
+        !isStageCoveredByOverview && !element.layersTreeHasFocus
     return elementKeys && isStageFocusedProvider() &&
-        ((!overviewOpen && !sheetOpen && !chromeHasFocus) || activeTab == StudioInspectorTab.Design)
+        ((!sheetOpen && !chromeHasFocus) || activeTab == StudioInspectorTab.Design)
 }
 
 /** Jumps [delta] slides from the slide on stage, to that slide's first build step. */

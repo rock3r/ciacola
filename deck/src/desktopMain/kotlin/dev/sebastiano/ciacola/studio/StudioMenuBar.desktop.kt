@@ -188,7 +188,7 @@ private fun MenuScope.EditItems(workspace: StudioWorkspaceController) {
     CommandItem(
         workspace,
         StudioActions.AddAnimation,
-        enabled = workspace.mode == StudioMode.Edit && !workspace.store.isReadOnly &&
+        enabled = workspace.mode == StudioMode.Edit && !workspace.isStageCoveredByOverview && !workspace.store.isReadOnly &&
             workspace.elementController.selectedNodeId != null,
         withShortcut = withShortcut,
         onClick = { workspace.openAddAnimationForNode() },
@@ -204,7 +204,7 @@ private fun MenuScope.EditItems(workspace: StudioWorkspaceController) {
         CommandItem(
             workspace,
             action,
-            enabled = workspace.mode == StudioMode.Edit && !textEditing &&
+            enabled = workspace.mode == StudioMode.Edit && !workspace.isStageCoveredByOverview && !textEditing &&
                 DocumentMarkOps.canAddMark(workspace.elementController),
             withShortcut = withShortcut,
             onClick = { DocumentMarkOps.addMark(workspace.elementController, style) },
