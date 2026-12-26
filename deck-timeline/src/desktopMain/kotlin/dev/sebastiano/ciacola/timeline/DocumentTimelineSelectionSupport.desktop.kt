@@ -30,6 +30,23 @@ internal object DocumentTimelineSelectionSupport {
     }
 
     /**
+     * Whether [selection] stays when the timeline shows [slideId] (scene [sceneIndex]).
+     *
+     * A new slide replaces a selection that is not on it. While the slide stays the same ([sameSlide]),
+     * the author can select something on another slide, also during playback. The playhead must not
+     * undo that click on the next frame: Delete would then remove a Build Step that nobody selected.
+     * A selection that is on no slide of the timeline any more never stays.
+     */
+    fun staysSelected(
+        selection: DocumentTimelineSelection,
+        snapshot: DocumentTimelineSnapshot,
+        slideId: String,
+        sceneIndex: Int,
+        sameSlide: Boolean,
+    ): Boolean = selectionMatchesSlide(selection, snapshot, slideId, sceneIndex) ||
+        (sameSlide && snapshot.beatHeaders.any { selectionMatchesSlide(selection, snapshot, it.slideId, it.sceneIndex) })
+
+    /**
      * Resolves the `(slideId, beatIndex)` targeted by beat insert/delete actions: honors an explicit
      * beat/track selection first, otherwise the presented slide & beat.
      */
