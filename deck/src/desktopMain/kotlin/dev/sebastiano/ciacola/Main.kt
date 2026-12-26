@@ -515,6 +515,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         gestureActive = { studioWorkspace.hasAnyActiveGesture },
         warmStoryboard = renderPipelines.warmUpStoryboard,
         presentScreenMemory = presentScreenMemory,
+        deckSession = activeSession.loadToken,
     )
 
     StageAutoAdvanceEffect(

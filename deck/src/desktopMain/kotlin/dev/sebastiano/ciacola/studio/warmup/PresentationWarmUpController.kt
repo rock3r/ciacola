@@ -58,7 +58,7 @@ class PresentationWarmUpController {
 
     /**
      * Set by the close button of the Studio notice, or Esc while the notice has focus. The warm-up
-     * draws inside the notice, so closing it stops the work until [reset] or [reopen].
+     * draws inside the notice, so closing it stops the work until [reset] or [onDeckOpened].
      */
     var dismissed: Boolean by mutableStateOf(false)
         private set
@@ -201,7 +201,15 @@ class PresentationWarmUpController {
         dismissed = true
     }
 
-    /** Forgets every drawn unit and stops, for example when warm-up is turned off or the deck changes. */
+    /**
+     * Shows the notice again for a deck that opens after the author closed it in another one. What is
+     * drawn stays warm, and a pause stays too: the notice shows it, with the button that ends it.
+     */
+    fun onDeckOpened() {
+        dismissed = false
+    }
+
+    /** Forgets every drawn unit and stops, for example when warm-up is turned off. */
     fun reset() {
         phase = WarmUpPhase.Idle
         pending = emptyList()
