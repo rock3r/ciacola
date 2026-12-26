@@ -699,7 +699,7 @@ class DocumentElementInspectorController(
                     applyTextOnAllBuilds(doc, slideId, id, beat, finalText, keepStepFormatting = nodeIds.size == 1)
                 }
                 capturedNotices = capturedNotices + nextNotices
-                growFrameToFitText(next, slideId, id, beat, allBuilds, textHeightMeasurer)
+                growFrameToFitText(next, slideId, id, beat, allBuilds, textHeightMeasurer, before = doc)
             }
         }
         if (ok && live) liveTextEdit = LiveTextEdit(if (writingStagePreview) LiveTextOwner.Stage else LiveTextOwner.Inspector, capturedNotices)

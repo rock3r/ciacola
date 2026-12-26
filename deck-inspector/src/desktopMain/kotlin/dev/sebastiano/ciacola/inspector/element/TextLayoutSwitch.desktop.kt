@@ -92,18 +92,23 @@ private fun NodeSpec.textBoxFrame(area: FrameSpec, verticalAlign: String?, textH
  * The position of a box that draws where the text of a turned (or scaled) area at [position] draws,
  * or `null` for a level, unscaled frame. A node turns and scales about its origin (its centre by
  * default), which sits at a share of the frame's height, so a new height moves the origin. This moves
- * the frame so the box's top-left corner lands where the text's top-left corner is drawn now.
+ * the frame so the box's top-left corner lands where the text's top-left corner is drawn now. [widerBy]
+ * is how much wider the box is than the area.
  */
-private fun NodeSpec.turnedBoxPosition(position: Vec2, areaHeight: Double, textHeight: Double, shift: Double): Vec2? {
+internal fun NodeSpec.turnedBoxPosition(position: Vec2, areaHeight: Double, textHeight: Double, shift: Double, widerBy: Double = 0.0): Vec2? {
+    val scaleX = scale?.scaleX ?: 1.0
     val scaleY = scale?.scaleY ?: 1.0
-    if (abs(rotation % 360.0) < 1e-9 && scaleY == 1.0) return null
+    if (abs(rotation % 360.0) < 1e-9 && scaleY == 1.0 && (scaleX == 1.0 || widerBy == 0.0)) return null
     val originY = origin?.y ?: 0.5
     val radians = rotation * PI / 180.0
     // The text's top-left corner, measured down the frame's y axis from the area's origin, minus
     // where the box's own origin puts it: the origin must move by that much, turned and scaled.
     val down = (shift + originY * (textHeight - areaHeight)) * scaleY
-    val x = position.x - sin(radians) * down
-    val y = position.y - originY * (textHeight - areaHeight) + cos(radians) * down
+    // The same along the x axis, where the text starts at the area's left edge.
+    val originRight = (origin?.x ?: 0.5) * widerBy
+    val right = originRight * scaleX
+    val x = position.x - originRight + cos(radians) * right - sin(radians) * down
+    val y = position.y - originY * (textHeight - areaHeight) + sin(radians) * right + cos(radians) * down
     return Vec2(snapHalfUnit(x), snapHalfUnit(y))
 }
 

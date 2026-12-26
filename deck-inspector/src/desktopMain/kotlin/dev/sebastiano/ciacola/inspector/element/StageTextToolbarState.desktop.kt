@@ -277,7 +277,7 @@ internal object StageTextFormatOps {
         val allBuilds = controller.editAllBuilds && beat > 0
         return controller.applyMutation(label, useActiveGesture = false) { doc ->
             formatBlockIn(doc, slideId, nodeId, beat, allBuilds, controller.stageThemeName(), formatFor)
-                .let { growFrameToFitText(it, slideId, nodeId, beat, allBuilds, controller.textHeightMeasurer) }
+                .let { growFrameToFitText(it, slideId, nodeId, beat, allBuilds, controller.textHeightMeasurer, before = doc) }
         }
     }
 
