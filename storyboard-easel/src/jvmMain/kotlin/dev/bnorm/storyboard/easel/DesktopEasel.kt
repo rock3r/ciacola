@@ -28,6 +28,7 @@ import java.awt.Dimension
 import kotlin.math.roundToInt
 import kotlin.time.Duration
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
 
 /** Host-callable actions wired to the same [ExportCoordinator] / exporters as the `Export` menu. */
 class DesktopExportActions(
@@ -86,6 +87,7 @@ fun ApplicationScope.DesktopEasel(
     /**
      * Whether an audience sees the story window now. The export progress stays hidden then, and the
      * keys keep driving the slides. A running export goes on, and its progress shows again afterwards.
+     * The place of the story window is not saved then either: it is the audience's screen.
      */
     isShownToAudience: () -> Boolean = { false },
     /** Application menus placed ahead of the Easel menu (e.g. File, Edit, View). */
@@ -154,7 +156,13 @@ fun ApplicationScope.DesktopEasel(
     }
     SideEffect { onRegisterExportActions?.invoke(exportActions) }
 
-    val storyWindowState = rememberWindowState(fileName = "Story", defaultSize = DefaultStoryWindowSize)
+    val storyWindowState = rememberWindowState(
+        path = rememberWindowStatePath("Story"),
+        format = Json,
+        defaultSize = DefaultStoryWindowSize,
+        persist = true,
+        placeIsTemporary = isShownToAudience,
+    )
     var storyWindow by remember { mutableStateOf<ComposeWindow?>(null) }
     val overviewVisibility = overview ?: rememberOverviewVisibility()
 
@@ -264,6 +272,7 @@ fun ApplicationScope.DesktopEasel(
                 persist = easelWindow.visible,
             )
             if (state != null && easelWindow.visible) {
+                OpenOnConnectedScreens(state)
                 windowHost(
                     { easelWindow.visible = false },
                     state,

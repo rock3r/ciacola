@@ -168,7 +168,7 @@ internal fun fitWindowToScreens(
     return fittedPosition to DpSize(fittedWidth.dp, fittedHeight.dp)
 }
 
-private fun connectedScreenBounds(): List<Rect> {
+internal fun connectedScreenBounds(): List<Rect> {
     if (GraphicsEnvironment.isHeadless()) return emptyList()
     return runCatching {
         GraphicsEnvironment.getLocalGraphicsEnvironment().screenDevices.mapNotNull { device ->

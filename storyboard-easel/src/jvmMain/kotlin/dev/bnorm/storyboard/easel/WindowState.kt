@@ -1,12 +1,15 @@
 package dev.bnorm.storyboard.easel
 
 import androidx.compose.runtime.*
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowState
 import dev.bnorm.storyboard.easel.export.writeExportFile
 import dev.bnorm.storyboard.easel.internal.WindowStateSerializer
+import dev.bnorm.storyboard.easel.internal.connectedScreenBounds
+import dev.bnorm.storyboard.easel.internal.fitWindowToScreens
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
@@ -32,11 +35,15 @@ fun rememberWindowState(
     defaultSize: DpSize = DefaultWindowSize,
     persist: Boolean = true,
 ): WindowState? {
+    return rememberWindowState(rememberWindowStatePath(fileName), format, defaultSize, persist)
+}
+
+@Composable
+internal fun rememberWindowStatePath(fileName: String): Path {
     val explicitStoryboardDir = LocalStoryboardDir.current
-    val path = remember(fileName, explicitStoryboardDir) {
+    return remember(fileName, explicitStoryboardDir) {
         (explicitStoryboardDir ?: resolveDefaultStoryboardDir()).resolve("${fileName.lowercase()}.json")
     }
-    return rememberWindowState(path, format, defaultSize, persist)
 }
 
 /**
@@ -55,6 +62,20 @@ fun rememberWindowState(
     format: StringFormat = Json,
     defaultSize: DpSize = DefaultWindowSize,
     persist: Boolean = true,
+): WindowState? = rememberWindowState(path, format, defaultSize, persist, placeIsTemporary = { false })
+
+/**
+ * As the public [rememberWindowState], but nothing is written while [placeIsTemporary]. Presenting
+ * moves the Story window to the audience's screen just before it goes full screen there, and a quit
+ * during the show must not leave that place on disk. The place it has afterwards is written then.
+ */
+@Composable
+internal fun rememberWindowState(
+    path: Path,
+    format: StringFormat,
+    defaultSize: DpSize,
+    persist: Boolean,
+    placeIsTemporary: () -> Boolean,
 ): WindowState? {
     var state by remember { mutableStateOf<WindowState?>(null) }
     // Whether a state file exists for this window (loaded on start or written since).
@@ -83,15 +104,23 @@ fun rememberWindowState(
     }
 
     // Launch writer in a separate composable so *this* composable does not rerun each time.
-    LaunchedStateWriter(state.takeIf { persist || hasStateFile }, path, format) { hasStateFile = true }
+    LaunchedStateWriter(state.takeIf { persist || hasStateFile }, path, format, placeIsTemporary) { hasStateFile = true }
 
     return state
 }
 
 @Composable
-private fun LaunchedStateWriter(state: WindowState?, path: Path, format: StringFormat, onWritten: () -> Unit) {
+private fun LaunchedStateWriter(
+    state: WindowState?,
+    path: Path,
+    format: StringFormat,
+    placeIsTemporary: () -> Boolean,
+    onWritten: () -> Unit,
+) {
     state ?: return
-    LaunchedEffect(state.hash(), path, format) {
+    val temporary = placeIsTemporary()
+    LaunchedEffect(state.hash(), path, format, temporary) {
+        if (temporary) return@LaunchedEffect
         // Full screen bounds are the screen's, not the window's: keep the floating bounds on disk.
         if (state.placement == WindowPlacement.Fullscreen) return@LaunchedEffect
         try {
@@ -108,6 +137,24 @@ private fun LaunchedStateWriter(state: WindowState?, path: Path, format: StringF
         } catch (e: SecurityException) {
             EaselLog.warn("Permission denied saving the window state to {}: {}", path, e.toString())
         }
+    }
+}
+
+/**
+ * Call this where a window opens, before the window itself. The state of a closed window lives on
+ * while the app runs, and its screen can go away in the meantime. So each time the window opens, its
+ * place is checked once by the rule of a launch ([fitWindowToScreens]). An open window is left alone.
+ */
+@Composable
+internal fun OpenOnConnectedScreens(
+    state: WindowState,
+    screenBounds: () -> List<Rect> = ::connectedScreenBounds,
+) {
+    // Not in an effect: the window is created with the place that this composition gives it.
+    remember(state) {
+        val (position, size) = fitWindowToScreens(state.position, state.size, screenBounds())
+        if (position != state.position) state.position = position
+        if (size != state.size) state.size = size
     }
 }
 
