@@ -88,9 +88,12 @@ internal fun DocumentElementInspectorController.displayedLoupeAnchor(loupe: Loup
     return at.x to at.y
 }
 
-/** The centre of what [loupe] magnifies, else the slide centre: where a lens without an anchor draws. */
+/**
+ * The centre of what [loupe] magnifies, else the slide centre: where a lens without an anchor draws. The
+ * target counts where it draws, through its own scale, rotation and offset and those of its containers.
+ */
 private fun DocumentElementInspectorController.loupeTargetCentre(loupe: LoupePayload): Vec2 {
-    val centre = nodeStageBounds(loupe.target)?.center
+    val centre = DocumentElementArrangeOps.nodeDrawnStageBounds(this, loupe.target)?.center
     val stage = store.document.stage
     return Vec2(
         x = centre?.x?.toDouble() ?: (stage.width.toDouble() / 2),
@@ -467,21 +470,22 @@ private fun LoupeLiftPreview(loupe: LoupePayload) {
 /**
  * On-stage handle for a selected glass loupe's anchor (the zoom centre). Dragging it moves
  * `loupe.anchor` at the active beat, or on every build by the same distance, as one undo step
- * ([moveLoupeAnchor]); [nodeRect] gives a node's stage rectangle,
- * used for the target's centre when the loupe has no explicit anchor.
+ * ([moveLoupeAnchor]). Without an explicit anchor it sits at the centre of the target, as the lens does.
+ * [drawnBox] gives where the whole box of a node draws, also when the node (a code card that hugs its
+ * code) fills only a part of it.
  */
 @Composable
 internal fun LoupeAnchorHandle(
     controller: DocumentElementInspectorController,
     node: NodeSpec,
     stageScale: Float,
-    nodeRect: (NodeSpec) -> Rect?,
+    drawnBox: (NodeSpec) -> Rect?,
 ) {
     val loupe = node.loupe?.takeIf { it.isGlass } ?: return
     val anchor = loupe.anchor?.let { Offset(it.x.toFloat(), it.y.toFloat()) }
         ?: controller.activeSlide()
             ?.let { DocumentThemeResolver.findNode(it.nodes, loupe.target) }
-            ?.let(nodeRect)
+            ?.let(drawnBox)
             ?.center
         ?: return
     val current by rememberUpdatedState(anchor)

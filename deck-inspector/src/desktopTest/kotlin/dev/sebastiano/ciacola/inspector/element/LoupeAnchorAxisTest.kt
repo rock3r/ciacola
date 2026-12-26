@@ -24,6 +24,7 @@ import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.LoupePayload
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
+import dev.sebastiano.ciacola.document.ScaleValue
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.Vec2
@@ -117,6 +118,26 @@ class LoupeAnchorAxisTest {
         c.setLoupeAnchorAxis(horizontal = false, 700.0)
         assertEquals(Vec2(100.0, 700.0), store.anchor("a"))
         assertEquals(Vec2(400.0, 700.0), store.anchor("b"))
+    }
+
+    @Test
+    fun aLoupeWithoutAnAnchorShowsAndKeepsThePlaceWhereItsTargetDraws() {
+        fun NodeSpec.withTarget(change: (NodeSpec) -> NodeSpec) = copy(loupe = loupe?.copy(children = loupe!!.children.map(change)))
+        val wide = FrameSpec(x = 0.0, y = 0.0, w = 1920.0, h = 1080.0)
+        // The target is centred at (400, 300) in its frame.
+        val cases = listOf(
+            "own offset" to lens("a", null).withTarget { it.copy(offset = Vec2(100.0, 50.0)) } to Vec2(500.0, 350.0),
+            "scale of the loupe" to lens("a", null).copy(frame = wide, scale = ScaleValue.Uniform(0.5)) to Vec2(680.0, 420.0),
+        )
+        for ((case, drawn) in cases) {
+            val (name, node) = case
+            val (store, c) = setup(node)
+            c.selectLocation("s1", 0)
+            c.selectNode("a")
+            assertEquals(drawn.x to drawn.y, c.displayedLoupeAnchor(node.loupe!!), name)
+            c.setLoupeAnchorAxis(horizontal = false, 700.0)
+            assertEquals(drawn.copy(y = 700.0), store.anchor("a"), name)
+        }
     }
 
     @Test
