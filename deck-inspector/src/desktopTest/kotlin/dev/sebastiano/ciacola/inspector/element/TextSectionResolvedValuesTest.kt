@@ -41,6 +41,8 @@ import dev.sebastiano.ciacola.document.ParticlesPayload
 import dev.sebastiano.ciacola.document.PhysicsBodyShapes
 import dev.sebastiano.ciacola.document.PhysicsBodySpec
 import dev.sebastiano.ciacola.document.RichTextValue
+import dev.sebastiano.ciacola.document.ShapeGeometry
+import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextLayouts
 import dev.sebastiano.ciacola.document.TextPayload
@@ -236,16 +238,16 @@ class TextSectionResolvedValuesTest {
         store.assertPickedInOneStep(listOf("boxed", "themed"), true, listOf(true, false)) { it.isTextBox }
     }
 
-    /** [doc] with a second Build Step, and a physics body made from the text area `themed`. */
-    private fun physicsDoc(): DeckDocument {
-        val shelf = PhysicsBodySpec(id = "shelf", shape = PhysicsBodyShapes.NODE, node = "themed")
+    /** [doc] with a second Build Step, a shape `block`, and a physics body made from each of [bodies]. */
+    private fun physicsDoc(vararg bodies: String = arrayOf("themed")): DeckDocument {
+        val block = NodeSpec(id = "block", frame = FrameSpec(x = 0.0, y = 900.0, w = 400.0, h = 80.0), shape = ShapePayload(geometry = ShapeGeometry.Rect))
         val balls = NodeSpec(
             id = "balls",
             frame = FrameSpec(x = 0.0, y = 0.0, w = 1920.0, h = 1080.0),
-            particles = ParticlesPayload(physics = ParticlePhysics(bodies = listOf(shelf))),
+            particles = ParticlesPayload(physics = ParticlePhysics(bodies = bodies.map { PhysicsBodySpec(id = "body-$it", shape = PhysicsBodyShapes.NODE, node = it) })),
         )
         val slide = doc.slides.single()
-        return doc.copy(slides = listOf(slide.copy(beats = listOf(BeatSpec(), BeatSpec()), nodes = slide.nodes + balls)))
+        return doc.copy(slides = listOf(slide.copy(beats = listOf(BeatSpec(), BeatSpec()), nodes = slide.nodes + block + balls)))
     }
 
     @Test
@@ -270,6 +272,13 @@ class TextSectionResolvedValuesTest {
         press(segment("ciacola-doc-text-layout-box"))
         val node = store.document.slides.single().nodes.first { it.id == "themed" }
         assertEquals(listOf(false, true), listOf(0, 1).map { JsonMergePatch.resolveNodeAtBeat(node, it).text?.isTextBox })
+    }
+
+    @Test
+    fun `a text area can be a text box while a shape and a text box that physics bodies are made from are selected too`() = runComposeUiTest {
+        val store = showInspectorFor("themed", "block", "boxed", doc = physicsDoc("block", "boxed"))
+        press(segment("ciacola-doc-text-layout-box"))
+        assertEquals(true, store.document.slides.single().nodes.first { it.id == "themed" }.text?.isTextBox)
     }
 
     @Test

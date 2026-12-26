@@ -147,10 +147,12 @@ internal fun DocumentElementInspectorController.switchTextLayout(toBox: Boolean)
 private fun DocumentElementInspectorController.textBoxProblem(): String? {
     val at = nodeEditTarget(targetsFor(null)) ?: return null
     if (at.beat > 0 && !at.allBuilds) return null
+    val nodes = activeSlide()?.nodes.orEmpty()
+    val areaIds = at.nodeIds.filter { DocumentThemeResolver.findNode(nodes, it)?.text?.isTextBox == false }
     fun isBody(nodes: List<NodeSpec>): Boolean = nodes.any { node ->
-        node.particles?.physics?.bodies.orEmpty().any { it.shape == PhysicsBodyShapes.NODE && it.node in at.nodeIds } || isBody(node.children)
+        node.particles?.physics?.bodies.orEmpty().any { it.shape == PhysicsBodyShapes.NODE && it.node in areaIds } || isBody(node.children)
     }
-    return "A physics body made from this text needs its height".takeIf { isBody(activeSlide()?.nodes.orEmpty()) }
+    return "A physics body made from this text needs its height".takeIf { isBody(nodes) }
 }
 
 /** This node as one build shows it, switched. [rendered] is its measured box on the active build. */
