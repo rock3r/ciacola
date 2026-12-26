@@ -111,7 +111,7 @@ class TextOverflowQuickFixSpectreTest {
 
     /** Selects [nodeId], opens its row's `Fix` menu, picks [fixId], and checks the row and the marker are gone. */
     private suspend fun QaStudio.applyFix(themeName: String, nodeId: String, fixId: String, optionLabel: String) {
-        val issueId = "text-overflow:s:$nodeId"
+        val issueId = "text-overflow:s:$nodeId:$themeName"
         onUi { elementController.selectNode(nodeId) }
         settle()
         val markerTag = "ciacola-stage-text-overflow-$nodeId"

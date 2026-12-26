@@ -77,8 +77,8 @@ object DocumentDeckVisualInsights {
             .filter { it.key.themeName == themeName }
             .groupBy { it.key.slideId }
             .mapValues { (_, list) -> list.maxBy { it.key.beatIndex } }
-        val order = document.slides.withIndex().filter { !it.value.skipped && it.value.id in stillBySlide }
-        val targets = order.filter { targetSlideIds == null || it.value.id in targetSlideIds }
+        val order = document.slides.withIndex().filter { !it.value.skipped }
+        val targets = order.filter { it.value.id in stillBySlide && (targetSlideIds == null || it.value.id in targetSlideIds) }
         val checks = evaluator.battery.checks.filter { runs(it.inputKind, brief != null, guide != null) }
         val total = checks.size * targets.size
         var done = 0
@@ -99,7 +99,8 @@ object DocumentDeckVisualInsights {
                     VisualCheckInputKind.StillSequence -> {
                         val prev = order.getOrNull(pos - 1)?.value?.id
                         val next = order.getOrNull(pos + 1)?.value?.id
-                        if (prev == null || next == null) null else listOf(prev, slide.id, next).map { stillBySlide.getValue(it) }
+                        // A neighbour without a still cannot be judged, and the slide after it is not next to this one.
+                        listOf(prev, slide.id, next).mapNotNull { stillBySlide[it] }.takeIf { it.size == 3 }
                     }
                 }
                 if (slideStills != null) {

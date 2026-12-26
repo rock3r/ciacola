@@ -11,11 +11,9 @@ internal object DeckLoupeValidation {
         addr: String,
         issues: MutableList<DocumentIssue>,
     ) {
-        val zoom = loupe.zoom
-        if (zoom != null && zoom <= 0.0) {
-            issues += loadError("INVALID_LOUPE_ZOOM", addr, "Loupe zoom must be > 0, got $zoom.")
-        }
-        validateLoupeModeFields(loupeNode, loupe, addr, issues)
+        val states = loupeStates(loupeNode, loupe, addr)
+        validateValues(loupeNode, listOf(LoupeState(loupe, beat = null, addr)) + states, issues)
+        if (hasKnownMode(loupe)) validateLoupeModeFields(loupeNode, loupe, states, addr, issues)
         if (loupe.target == loupeNode.id) {
             issues += loadError("LOUPE_TARGET_SELF", addr, "Loupe '${loupeNode.id}' cannot target itself.")
             return
@@ -37,41 +35,82 @@ internal object DeckLoupeValidation {
         }
     }
 
+    private fun hasKnownMode(loupe: LoupePayload): Boolean = loupe.mode == null || loupe.mode in LoupeModes.ALL
+
     /**
-     * Glass/callout field checks: unknown enum values are errors, fields that only one mode reads
-     * are warnings (they would be silently ignored), and glass numbers must be usable.
+     * Reports the values that cannot be drawn in [states], the first of which is the loupe as it is stored. Each
+     * wrong value is reported once, for the first state that has it. Only a stored zoom stops the deck from loading.
      */
+    private fun validateValues(loupeNode: NodeSpec, states: List<LoupeState>, issues: MutableList<DocumentIssue>) {
+        val reported = HashSet<String>()
+        states.forEachIndexed { index, state ->
+            for ((code, message) in wrongValues(loupeNode.id, state.loupe)) {
+                if (!reported.add(message)) continue
+                issues += DocumentIssue(
+                    severity = if (index == 0 && code == "INVALID_LOUPE_ZOOM") IssueSeverity.LoadError else IssueSeverity.LintError,
+                    code = code,
+                    address = state.address,
+                    message = message,
+                    nodeId = loupeNode.id,
+                    beat = state.beat,
+                )
+            }
+        }
+    }
+
+    /** The code and the message for each value of [loupe] that cannot be drawn. */
+    private fun wrongValues(id: String, loupe: LoupePayload): List<Pair<String, String>> = buildList {
+        val zoom = loupe.zoom
+        if (zoom != null && zoom <= 0.0) add("INVALID_LOUPE_ZOOM" to "Loupe zoom must be > 0, got $zoom.")
+        if (!hasKnownMode(loupe)) {
+            add("INVALID_LOUPE_MODE" to "Loupe '$id' mode must be one of ${LoupeModes.ALL.joinToString()}, got '${loupe.mode}'.")
+            return@buildList
+        }
+        if (loupe.shape != null && loupe.shape !in LoupeShapes.ALL) {
+            add("INVALID_LOUPE_SHAPE" to "Loupe '$id' shape must be one of ${LoupeShapes.ALL.joinToString()}, got '${loupe.shape}'.")
+        }
+        if (loupe.bitmapSampling != null && loupe.bitmapSampling !in LoupeBitmapSampling.ALL) {
+            add(
+                "INVALID_LOUPE_BITMAP_SAMPLING" to
+                    "Loupe '$id' bitmapSampling must be one of ${LoupeBitmapSampling.ALL.joinToString()}, got '${loupe.bitmapSampling}'.",
+            )
+        }
+        if (!loupe.isGlass) return@buildList
+        loupe.lift?.let { if (!(it in 0.0..1.0)) add("INVALID_LOUPE_LIFT" to "Loupe '$id' lift must be in 0..1, got $it.") }
+        for ((name, value) in listOf(
+            "size" to loupe.size,
+            "aspectRatio" to loupe.aspectRatio,
+            "maxZoom" to loupe.maxZoom,
+            "baseSize" to loupe.baseSize,
+        )) {
+            if (value != null && (!(value > 0.0) || value.isInfinite())) {
+                add("INVALID_LOUPE_GEOMETRY" to "Loupe '$id' $name must be a finite number > 0, got $value.")
+            }
+        }
+        loupe.cornerRadius?.let {
+            if (it < 0.0 || it.isInfinite()) {
+                add("INVALID_LOUPE_GEOMETRY" to "Loupe '$id' cornerRadius must be a finite number >= 0, got $it.")
+            }
+        }
+        loupe.thickness?.let { if (!(it in 0.0..1.0)) add("INVALID_LOUPE_OPTICS" to "Loupe '$id' thickness must be in 0..1, got $it.") }
+        loupe.ior?.let {
+            if (!(it >= 1.0) || it.isInfinite()) add("INVALID_LOUPE_OPTICS" to "Loupe '$id' ior must be a finite number >= 1, got $it.")
+        }
+        loupe.dispersion?.let {
+            if (!(it >= 0.0) || it.isInfinite()) {
+                add("INVALID_LOUPE_OPTICS" to "Loupe '$id' dispersion must be a finite number >= 0, got $it.")
+            }
+        }
+    }
+
+    /** Fields that only the other mode or shape reads are warnings, because they would be silently ignored. */
     private fun validateLoupeModeFields(
         loupeNode: NodeSpec,
         loupe: LoupePayload,
+        states: List<LoupeState>,
         addr: String,
         issues: MutableList<DocumentIssue>,
     ) {
-        val mode = loupe.mode
-        if (mode != null && mode !in LoupeModes.ALL) {
-            issues += lintError(
-                "INVALID_LOUPE_MODE",
-                addr,
-                "Loupe '${loupeNode.id}' mode must be one of ${LoupeModes.ALL.joinToString()}, got '$mode'.",
-            )
-            return
-        }
-        if (loupe.shape != null && loupe.shape !in LoupeShapes.ALL) {
-            issues += lintError(
-                "INVALID_LOUPE_SHAPE",
-                addr,
-                "Loupe '${loupeNode.id}' shape must be one of ${LoupeShapes.ALL.joinToString()}, got '${loupe.shape}'.",
-            )
-        }
-        if (loupe.bitmapSampling != null && loupe.bitmapSampling !in LoupeBitmapSampling.ALL) {
-            issues += lintError(
-                "INVALID_LOUPE_BITMAP_SAMPLING",
-                addr,
-                "Loupe '${loupeNode.id}' bitmapSampling must be one of ${LoupeBitmapSampling.ALL.joinToString()}, " +
-                    "got '${loupe.bitmapSampling}'.",
-            )
-        }
-        val states = loupeStates(loupeNode, loupe, addr)
         validateZoomCeiling(loupeNode, states, issues)
         // A field that a change puts to use is not ignored, so only one that no state uses is reported.
         val wrongModeFields = if (states.any { it.loupe.isGlass != loupe.isGlass }) {
@@ -123,48 +162,6 @@ internal object DeckLoupeValidation {
                     addr,
                     "Loupe '${loupeNode.id}' is a circle, which ignores ${rectOnly.joinToString()}. " +
                         "Set \"shape\": \"roundedRect\" to use them.",
-                )
-            }
-        }
-        if (!loupe.isGlass) return
-        loupe.lift?.let { lift ->
-            if (!(lift in 0.0..1.0)) {
-                issues += lintError("INVALID_LOUPE_LIFT", addr, "Loupe '${loupeNode.id}' lift must be in 0..1, got $lift.")
-            }
-        }
-        for ((name, value) in listOf(
-            "size" to loupe.size,
-            "aspectRatio" to loupe.aspectRatio,
-            "maxZoom" to loupe.maxZoom,
-            "baseSize" to loupe.baseSize,
-        )) {
-            if (value != null && (!(value > 0.0) || value.isInfinite())) {
-                issues += lintError("INVALID_LOUPE_GEOMETRY", addr, "Loupe '${loupeNode.id}' $name must be a finite number > 0, got $value.")
-            }
-        }
-        if (loupe.cornerRadius != null && (loupe.cornerRadius < 0.0 || loupe.cornerRadius.isInfinite())) {
-            issues += lintError(
-                "INVALID_LOUPE_GEOMETRY",
-                addr,
-                "Loupe '${loupeNode.id}' cornerRadius must be a finite number >= 0, got ${loupe.cornerRadius}.",
-            )
-        }
-        loupe.thickness?.let { t ->
-            if (!(t in 0.0..1.0)) {
-                issues += lintError("INVALID_LOUPE_OPTICS", addr, "Loupe '${loupeNode.id}' thickness must be in 0..1, got $t.")
-            }
-        }
-        loupe.ior?.let { ior ->
-            if (!(ior >= 1.0) || ior.isInfinite()) {
-                issues += lintError("INVALID_LOUPE_OPTICS", addr, "Loupe '${loupeNode.id}' ior must be a finite number >= 1, got $ior.")
-            }
-        }
-        loupe.dispersion?.let { dispersion ->
-            if (!(dispersion >= 0.0) || dispersion.isInfinite()) {
-                issues += lintError(
-                    "INVALID_LOUPE_OPTICS",
-                    addr,
-                    "Loupe '${loupeNode.id}' dispersion must be a finite number >= 0, got $dispersion.",
                 )
             }
         }

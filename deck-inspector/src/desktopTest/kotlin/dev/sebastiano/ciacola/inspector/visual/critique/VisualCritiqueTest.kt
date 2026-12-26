@@ -320,6 +320,28 @@ class VisualCritiqueTest {
     }
 
     @Test
+    fun `pacing is not judged across a slide that has no still`() = withTempDir { root ->
+        runBlocking {
+            val doc = deck("a", "b", "c", "d")
+            val theme = DocumentThemeResolver.resolveActiveThemeName(doc)
+            val eval = evaluator(root, FakeVisualClient(deckProblems = setOf(VisualCritiqueCheckIds.PACING to "c")))
+            eval.calibrate(config)
+            suspend fun pacing(stills: List<CapturedStill>) = DocumentDeckVisualInsights.evaluate(
+                document = doc,
+                themeName = theme,
+                stills = stills,
+                config = config,
+                evaluator = eval,
+                specimens = DeckSpecimenRegistry.Empty,
+            ).map { it.slideId to it.code }
+
+            val stills = stillsFor(root, doc, theme)
+            assertEquals(listOf("c" to VisualCritiqueCheckIds.PACING), pacing(stills))
+            assertEquals(emptyList(), pacing(stills.filter { it.key.slideId != "b" }), "a and c do not follow each other")
+        }
+    }
+
+    @Test
     fun `fingerprints follow the slide and its neighbours for pacing`() {
         // A slide's render key already covers its adjacent beats, so edit a slide two steps away:
         // only the pacing check, which also looks at that neighbour, must notice.

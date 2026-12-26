@@ -400,7 +400,8 @@ scripts/ciacola-cli lint --deck=foundation
 # If no GPU context is available, the check uses raster and says why in `playbackBackendFallback`.
 scripts/ciacola-cli lint --deck=foundation --playback-check --playback-backend=gpu --json
 
-# Verify that rewritten slide copy preserves technical rules and caveats
+# Verify that rewritten slide copy preserves technical rules and caveats. A value is text, or a file after @.
+# Text that itself starts with @ takes two: --before="@@Composable functions can run in any order."
 scripts/ciacola-cli verify-rewrite --before=@before.txt --after=@after.txt --json
 
 # Manage <deckId>.insights-ignores.json suppressions headlessly.

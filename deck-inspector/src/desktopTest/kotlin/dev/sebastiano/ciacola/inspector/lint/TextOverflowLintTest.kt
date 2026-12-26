@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.inspector.lint
 
 import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.CodePayload
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.Fill
@@ -45,6 +46,26 @@ class TextOverflowLintTest {
             ),
         ),
     )
+
+    @Test
+    fun `text and code that do not fit are reported in each theme`() = runBlocking {
+        val code = NodeSpec(
+            id = "code",
+            frame = FrameSpec(x = 700.0, y = 80.0, w = 80.0, h = 40.0),
+            code = CodePayload(value = "fun main() = println(1)\nfun other() = println(2)", language = "kotlin"),
+        )
+        val slide = doc.slides.single()
+        val twoThemes = doc.copy(
+            themes = doc.themes + ("light" to DeckThemeSpec(preset = "keynoteLight")),
+            slides = listOf(slide.copy(background = null, beats = listOf(BeatSpec()), nodes = listOf(slide.nodes.first(), code))),
+        )
+        DocumentDeckLintEngine().use { engine ->
+            val issues = engine.lintFullDeck(twoThemes, themeNames = listOf("dark", "light")).issues
+            for (rule in listOf(DocumentTextOverflowLint.CODE, "CODE_NATURAL_SIZE_EXCEEDS_BOX")) {
+                assertEquals(listOf("dark", "light"), issues.filter { it.code == rule }.map { it.themeName }, rule)
+            }
+        }
+    }
 
     @Test
     fun `a fixed-height frame with too much text gets one warning, and the others get none`() = runBlocking {

@@ -43,7 +43,8 @@ class SlideStillCaptureCoordinator(
 
     /**
      * Renders every changed still for [document] and returns the stills a critique pass should
-     * read. Cancellable between stills; [onProgress] receives `(done, total)` after each one.
+     * read. Cancellable between stills; [onProgress] receives `(done, total)` after each one. A still that
+     * cannot be drawn is in [VisualCaptureResult.failed]; when there is no still at all, its error is thrown.
      */
     suspend fun capture(
         document: DeckDocument,
@@ -90,13 +91,26 @@ class SlideStillCaptureCoordinator(
         onProgress(0, total)
         var done = 0
         val fresh = HashSet<SlideStillKey>()
+        val failed = LinkedHashMap<SlideStillKey, Exception>()
         val byTheme = plan.toCapture.groupBy { it.key.themeName }
         for ((theme, themeTargets) in byTheme) {
-            currentCoroutineContext().ensureActive()
-            rendererFactory.open(document, theme, request.width, request.height).use { session ->
+            var session: SlideStillRenderSession? = null
+            try {
                 for (target in themeTargets) {
                     currentCoroutineContext().ensureActive()
-                    val png = session.renderPng(target.sceneIndex, target.key.beatIndex)
+                    val png = try {
+                        val open = session ?: rendererFactory.open(document, theme, request.width, request.height).also { session = it }
+                        open.renderPng(target.sceneIndex, target.key.beatIndex)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        // A slide that crashed stops its session, so the next slide gets a new one.
+                        session?.close()
+                        session = null
+                        failed[target.key] = e
+                        onProgress(done + failed.size, total)
+                        continue
+                    }
                     // Checked again so a cancel during a slow render never records a new still.
                     currentCoroutineContext().ensureActive()
                     val name = store.writePng(target, png)
@@ -110,8 +124,10 @@ class SlideStillCaptureCoordinator(
                     // Persist after every still so a later cancel keeps all completed work.
                     persist()
                     done++
-                    onProgress(done, total)
+                    onProgress(done + failed.size, total)
                 }
+            } finally {
+                session?.close()
             }
         }
         // Also records removed slides and size changes when nothing needed rendering.
@@ -137,6 +153,8 @@ class SlideStillCaptureCoordinator(
                     freshlyCaptured = target.key in fresh,
                 )
             }
+        // Without any picture there is nothing to look at.
+        if (all.isEmpty()) failed.values.firstOrNull()?.let { throw it }
         return VisualCaptureResult(
             plan = plan,
             critiqueStills = all.filter { it.key.slideId in critiqueSet },
@@ -144,6 +162,7 @@ class SlideStillCaptureCoordinator(
             reusedCount = plan.reused.size,
             allStills = all,
             assetFingerprints = frozenFingerprints,
+            failed = failed.mapValues { (_, error) -> error.message ?: error::class.simpleName.orEmpty() },
         )
     }
 
