@@ -370,8 +370,8 @@ internal fun TimelineAnimaticSyncEffects(
     // rebuild lands, this effect restarts with the new animatic and finds the same jump.
     LaunchedEffect(animatic, timelineController, paused, pendingSlideJump) {
         if (paused || pendingSlideJump == null) return@LaunchedEffect
-        snapshotFlow { pendingSlideJump.slideId }.collect { slideId ->
-            if (slideId != null) applySlideJump(slideId, pendingSlideJump, timelineController, animatic)
+        snapshotFlow { pendingSlideJump.request }.collect { request ->
+            if (request != null) applySlideJump(request, pendingSlideJump, timelineController, animatic)
         }
     }
     LaunchedEffect(animatic, timelineController, paused) {
@@ -384,7 +384,7 @@ internal fun TimelineAnimaticSyncEffects(
                 timelineController.isTimelineSeekInFlight ||
                 isApplyingScrub ||
                 hasPendingScrubRequest ||
-                pendingSlideJump?.slideId != null ||
+                pendingSlideJump?.request != null ||
                 animatic.scrubSettling
             TimelineStageSyncKey(
                 stateIdx = animatic.activeFromStateIndex,
@@ -465,7 +465,7 @@ internal fun TimelineAnimaticSyncEffects(
                 timelineController.isTimelineSeekInFlight ||
                 isApplyingScrub ||
                 hasPendingScrubRequest ||
-                pendingSlideJump?.slideId != null ||
+                pendingSlideJump?.request != null ||
                 animatic.scrubSettling
             timelineController.snapshot.snapshot.takeUnless { busy }
         }.collect { snap ->
@@ -817,17 +817,28 @@ internal fun loopTimelineScrubMillis(
 
 /** A slide to show once the stage's animatic has caught up with the structural edit that made it. */
 internal class PendingSlideJump {
-    var slideId: String? by mutableStateOf(null)
+    /** One request to show Build Step [beat] of a slide. Each one is a new object, so a later request for the same slide counts too. */
+    class Request(val slideId: String, val beat: Int)
 
-    /** The Build Step to land on; set it before [slideId], which starts the jump. */
-    var beat: Int = 0
+    var request: Request? by mutableStateOf(null)
+        private set
+
+    /** Asks for a jump. It takes the place of one that is still pending. */
+    fun request(slideId: String, beat: Int = 0) {
+        request = Request(slideId, beat)
+    }
+
+    /** Ends [done], and leaves a request that came after it. */
+    fun finish(done: Request) {
+        if (request === done) request = null
+    }
 }
 
 /** Frames to wait for an edit's storyboard rebuild before moving the stage anyway. */
 private const val SLIDE_JUMP_MAX_WAIT_FRAMES = 10
 
 private suspend fun applySlideJump(
-    slideId: String,
+    request: PendingSlideJump.Request,
     jump: PendingSlideJump,
     timelineController: DocumentTimelineController,
     animatic: Animatic,
@@ -842,18 +853,20 @@ private suspend fun applySlideJump(
         withFrameNanos { }
         frames++
     }
+    // A second Undo can ask for another slide during the wait or the jump: that request comes next.
+    if (jump.request !== request) return
+    val slideId = request.slideId
     val sceneIdx = timelineController.store.document.slides.filter { !it.skipped }.indexOfFirst { it.id == slideId }
     if (sceneIdx >= 0) {
         val lastFrame = animatic.storyboard.scenes.getOrNull(sceneIdx)?.frames?.lastIndex ?: 0
-        val beat = jump.beat.coerceIn(0, lastFrame.coerceAtLeast(0))
+        val beat = request.beat.coerceIn(0, lastFrame.coerceAtLeast(0))
         timelineController.updatePresentedLocation(slideId, sceneIdx, beat)
         // The stage's own slide jump (the one ⌘→ uses), not a seek to the slide's start time: that
         // time is also the end of the previous slide, and resolves to its last build. The
         // stage-to-timeline sync then moves the playhead to the slide.
         animatic.jumpTo(Storyboard.Index(sceneIdx, beat))
     }
-    jump.slideId = null
-    jump.beat = 0
+    jump.finish(request)
 }
 
 private fun playingSlideCount(timelineController: DocumentTimelineController): Int =
