@@ -23,7 +23,7 @@ import org.jetbrains.jewel.foundation.shortcut.JewelAction
 @Composable
 internal fun MenuScope.ClipboardItems(workspace: StudioWorkspaceController) {
     val element = workspace.elementController
-    val canEdit = workspace.mode == StudioMode.Edit && workspace.isElementPickingEnabled &&
+    val canEdit = workspace.mode == StudioMode.Edit && workspace.isElementPickingEnabled && !workspace.isStageCoveredByOverview &&
         !workspace.isTextEditingActive && !workspace.isKeyboardCapturedBySpecimen
     val writable = canEdit && !workspace.store.isReadOnly
     val hasSelection = element.selectedNodeIds.isNotEmpty()
