@@ -289,7 +289,7 @@ private fun DocumentSpringCurveControls(
                 )
             },
             onValueChangeFinished = dampingDrag::finish,
-            modifier = Modifier.fillMaxWidth().testTag("ciacola-inspector-damping-slider"),
+            modifier = Modifier.fillMaxWidth().endsWithKeyFocus(dampingDrag).testTag("ciacola-inspector-damping-slider"),
         )
 
         InspectorNumberField(
@@ -316,7 +316,7 @@ private fun DocumentSpringCurveControls(
                 onCurveChanged(curve.copy(stiffness = snapped), true)
             },
             onValueChangeFinished = stiffnessDrag::finish,
-            modifier = Modifier.fillMaxWidth().testTag("ciacola-inspector-stiffness-slider"),
+            modifier = Modifier.fillMaxWidth().endsWithKeyFocus(stiffnessDrag).testTag("ciacola-inspector-stiffness-slider"),
         )
         val settleMs = CurveEvaluator.springSettleDurationMs(clampedDamping, clampedStiffness)
         InfoText("Estimated settle: ~${settleMs}ms")

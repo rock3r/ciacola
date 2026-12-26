@@ -603,6 +603,7 @@ private fun OpacityRow(controller: DocumentElementInspectorController, targets: 
         valueText = shared?.let { InspectorNumberFormat.Percent.format(it * 100) } ?: MIXED_VALUE_PLACEHOLDER,
         valueUnit = if (shared != null) InspectorNumberFormat.Percent.unit else "",
         tagPrefix = "doc-opacity",
+        editTarget = controller.nodeEditTarget(targets.map { it.id }),
         modified = modified,
         onReset = { controller.resetPropertyAtCurrentBeat("Reset opacity", listOf("opacity")) },
         onGestureStart = { controller.beginGesture("Adjust opacity") },

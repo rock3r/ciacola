@@ -709,7 +709,7 @@ private fun LoopPeriodInspectorSection(
                     controller.setLoopPeriodMs(ref.loopId, snapped, useActiveGesture = true)
                 },
                 onValueChangeFinished = periodDrag::finish,
-                modifier = Modifier.weight(1f).testTag("ciacola-loop-period-slider-${ref.loopId}"),
+                modifier = Modifier.weight(1f).endsWithKeyFocus(periodDrag).testTag("ciacola-loop-period-slider-${ref.loopId}"),
             )
             InspectorNumberField(
                 label = "",
@@ -732,17 +732,20 @@ private fun LoopPeriodInspectorSection(
         val pauseSliderMax = maxPauseMs.coerceAtLeast(50L).toFloat()
         val pauseScrub = rememberNumberScrubLink()
         InspectorRow("Pause", labelStyle = studioLabelStyle(), labelModifier = Modifier.numberScrubLabel(pauseScrub)) {
+            val shownPause = ref.effectivePauseMs.toFloat().coerceIn(0f, pauseSliderMax)
             Slider(
-                value = ref.effectivePauseMs.toFloat().coerceIn(0f, pauseSliderMax),
+                value = shownPause,
                 valueRange = 0f..pauseSliderMax,
                 enabled = maxPauseMs > 0L && LocalInspectorEnabled.current,
                 onValueChange = { raw ->
                     if (!pauseDrag.onChange()) return@Slider
-                    val snapped = ((raw / 50f).roundToInt() * 50L).coerceIn(0L, maxPauseMs)
+                    // In a short loop, 1% of the range rounds back to the same pause, so a key moves a whole step.
+                    val moved = pauseDrag.keys.atLeastOneStep(raw, shownPause, step = 50f)
+                    val snapped = ((moved / 50f).roundToInt() * 50L).coerceIn(0L, maxPauseMs)
                     controller.setLoopPauseMs(ref.loopId, snapped, useActiveGesture = true)
                 },
                 onValueChangeFinished = pauseDrag::finish,
-                modifier = Modifier.weight(1f).testTag("ciacola-loop-pause-slider-${ref.loopId}"),
+                modifier = Modifier.weight(1f).endsWithKeyFocus(pauseDrag).testTag("ciacola-loop-pause-slider-${ref.loopId}"),
             )
             InspectorNumberField(
                 label = "",

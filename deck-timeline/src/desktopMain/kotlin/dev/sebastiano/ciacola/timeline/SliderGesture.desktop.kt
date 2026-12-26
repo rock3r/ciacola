@@ -5,8 +5,11 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Modifier
 import dev.sebastiano.ciacola.ui.EditDrag
 import dev.sebastiano.ciacola.ui.EditDrags
+import dev.sebastiano.ciacola.ui.SliderKeys
+import dev.sebastiano.ciacola.ui.endsKeyEditOnFocusLoss
 
 /**
  * One slider drag as one edit transaction: [onChange] begins it on the first value change, and
@@ -18,6 +21,9 @@ import dev.sebastiano.ciacola.ui.EditDrags
  */
 internal class SliderGesture(private val onBegin: State<() -> Unit>, private val onCommit: State<() -> Unit>) {
     private var drag: EditDrag? = null
+
+    /** The slider's keys, once the slider has [endsWithKeyFocus]. */
+    val keys: SliderKeys = SliderKeys()
 
     /**
      * Call from the slider's `onValueChange`, before applying the value. Returns `false` when the
@@ -39,6 +45,13 @@ internal class SliderGesture(private val onBegin: State<() -> Unit>, private val
         if (!current.cancelled) onCommit.value()
     }
 }
+
+/**
+ * Ends [gesture] when the slider or its window loses focus with a slider key still down. Every
+ * slider with a [SliderGesture] needs it.
+ */
+internal fun Modifier.endsWithKeyFocus(gesture: SliderGesture): Modifier =
+    endsKeyEditOnFocusLoss(gesture.keys, gesture::finish)
 
 /** A [SliderGesture] for the slider editing [target]; a new [target] starts a new gesture. */
 @Composable

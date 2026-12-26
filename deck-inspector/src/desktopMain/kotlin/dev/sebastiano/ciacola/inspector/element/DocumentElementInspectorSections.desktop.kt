@@ -497,6 +497,7 @@ internal fun DocumentTextSection(
             modifiedTags = modifiedAxes,
             mixedTags = mixedAxes,
             tagPrefix = "doc-text",
+            editTarget = controller.nodeEditTarget(textTargets.map { it.id }),
             onGestureStart = { _, label -> controller.beginGesture("Adjust text $label") },
             onChange = { tag, value ->
                 controller.applyPatchAtCurrentBeat(

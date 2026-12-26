@@ -60,8 +60,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
 import dev.bnorm.storyboard.Storyboard
+import dev.sebastiano.ciacola.ui.SliderKeys
 import dev.sebastiano.ciacola.ui.StudioCompositionProbe
 import dev.sebastiano.ciacola.ui.WindowRelativeWidth
+import dev.sebastiano.ciacola.ui.endsKeyEditOnFocusLoss
 import dev.sebastiano.ciacola.ui.measureWindowInset
 import dev.sebastiano.ciacola.ui.rememberWindowWidthClass
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltip
@@ -804,7 +806,7 @@ private fun ZoomSlider(
         0f
     }
     var zoomDragging by remember(surface) { mutableStateOf(false) }
-    var zoomHadFocus by remember(surface) { mutableStateOf(false) }
+    val zoomKeys = remember(surface) { SliderKeys() }
     var localZoomValue by remember(surface) { mutableFloatStateOf(sliderValue) }
     LaunchedEffect(sliderValue, zoomDragging) { if (!zoomDragging) localZoomValue = sliderValue }
     Slider(
@@ -822,14 +824,7 @@ private fun ZoomSlider(
             .width(84.dp)
             // The focused slider moves with the arrows, so the window's playhead arrows leave them to it.
             .keepsPlayheadArrows()
-            .onFocusChanged { focusState ->
-                if (focusState.hasFocus) {
-                    zoomHadFocus = true
-                } else if (zoomHadFocus) {
-                    zoomHadFocus = false
-                    zoomDragging = false
-                }
-            }
+            .endsKeyEditOnFocusLoss(zoomKeys) { zoomDragging = false }
             .testTag("ciacola-timeline-zoom-slider"),
     )
 }
