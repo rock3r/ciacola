@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.timeline
 
+import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.BuildEffectDeclaration
 import dev.sebastiano.ciacola.document.BuildEffectRegistry
@@ -8,13 +9,16 @@ import dev.sebastiano.ciacola.document.ChartPayload
 import dev.sebastiano.ciacola.document.ChartSeries
 import dev.sebastiano.ciacola.document.ChartType
 import dev.sebastiano.ciacola.document.Curve
+import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeliveryBy
 import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
+import dev.sebastiano.ciacola.document.SegmentPlanner
 import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.document.ShapePayload
+import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.Stagger
 import dev.sebastiano.ciacola.document.StrokeSpec
 import dev.sebastiano.ciacola.document.TextPayload
@@ -91,6 +95,30 @@ class BuildEffectSwitchTest {
         for ((build, durationMs) in kept) {
             assertEquals(durationMs, BuildEffectEdits.withEffect(build, BuildEffectEdits.Kind.Enter, decl("fadeMove"), text).durationMs, "typed by the author")
         }
+    }
+
+    @Test
+    fun `an instant effect picked in place of another one does not wait`() {
+        val change = Build.Change(beat = 1, set = buildJsonObject { put("opacity", 0.3) }, durationMs = 400)
+        for (kind in listOf(BuildEffectEdits.Kind.Enter, BuildEffectEdits.Kind.Exit)) {
+            fun switched(from: Build) = BuildEffectEdits.withEffect(from, kind, decl("appear"), text).durationMs
+            assertEquals(0, switched(Build.Exit(beat = 1, effect = "dissolve", durationMs = decl("dissolve").defaultDurationMs)), "$kind")
+            assertEquals(0, switched(Build.Exit(beat = 1, effect = "dissolve", durationMs = 1200)), "$kind")
+            assertEquals(0, switched(change), "$kind from a Change")
+            assertEquals(300, switched(Build.Exit(beat = 1, effect = "appear", durationMs = 300)), "$kind, still the same effect")
+        }
+    }
+
+    @Test
+    fun `an instant effect does not keep a spring, which sets its own length`() {
+        fun exitMs(curve: Curve): Int {
+            val dissolve = Build.Exit(beat = 1, effect = "dissolve", durationMs = 500, curve = curve)
+            val exit = BuildEffectEdits.withEffect(dissolve, BuildEffectEdits.Kind.Exit, decl("appear"), text)
+            val slide = SlideSpec(id = "s", beats = listOf(BeatSpec(), BeatSpec()), nodes = listOf(text.copy(builds = listOf(exit))))
+            return SegmentPlanner.planSegment(DeckDocument(id = "d", slides = listOf(slide)), "s", beat = 1).tracks.single().durationMs
+        }
+        assertEquals(0, exitMs(Curve.Spring(0.8, 420.0)))
+        assertEquals(0, exitMs(curve))
     }
 
     @Test
