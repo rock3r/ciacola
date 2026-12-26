@@ -35,6 +35,9 @@ class CodeChangeValidationTest {
         assertEquals(warning, issuesOf(code(1, lines), code(1, value)))
         assertEquals(warning, issuesOf(code(1, value), code(1, lines)))
 
+        val language = "language" to JsonPrimitive("java")
+        assertEquals(warning, issuesOf(code(1, language), code(1, value)), "the language belongs to the code")
+
         assertEquals(emptyList(), issuesOf(code(1, lines, value)), "one animation")
         assertEquals(emptyList(), issuesOf(code(1, lines), code(2, value)), "two steps")
         val fade = Build.Change(beat = 1, set = JsonObject(mapOf("opacity" to JsonPrimitive(0.5))))

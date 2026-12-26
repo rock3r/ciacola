@@ -24,11 +24,16 @@ data class DiffContents(val rows: List<List<State>>)
 /**
  * Builds a presentation for a group of slides that contain code [codeBlocks].
  */
-fun buildDiffList(codeBlocks: List<CodeBlock>, language: Language): List<DiffContents> {
+fun buildDiffList(codeBlocks: List<CodeBlock>, language: Language): List<DiffContents> =
+    buildDiffList(codeBlocks, languages = List(codeBlocks.size) { language })
+
+/** The same, for blocks that each have a language of their own: one of [languages] for each of [codeBlocks]. */
+fun buildDiffList(codeBlocks: List<CodeBlock>, languages: List<Language>): List<DiffContents> {
+    require(codeBlocks.size == languages.size) { "${codeBlocks.size} code blocks need as many languages, not ${languages.size}" }
     if (codeBlocks.isEmpty()) return emptyList()
     val keys = Keys()
     val diffResult = mutableListOf<DiffContents>()
-    val parsed = codeBlocks.map { snippet -> parse(code = snippet.code(), language) }
+    val parsed = codeBlocks.zip(languages) { snippet, language -> parse(code = snippet.code(), language) }
     // Assign keys for all the tokens we see in the first slide.
     // For every subsequent match, we propagate the existing token ids.
     // New ids are only generated when we see new inserts.

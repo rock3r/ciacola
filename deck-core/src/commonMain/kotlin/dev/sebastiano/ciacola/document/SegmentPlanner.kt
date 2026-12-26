@@ -588,7 +588,7 @@ object SegmentPlanner {
                     fallbackDurationMs = themeMotion?.durationMs ?: DEFAULT_DURATION_MS,
                 )
 
-                // Code value or highlightLines change uses warpSchedule(tokenDurationMs, reducedMotion = false).
+                // A change of the code, its language or its highlighted lines uses warpSchedule(tokenDurationMs, reducedMotion = false).
                 if (node.kind == NodeKind.Code && isCodeWarpChange(build.set)) {
                     val ws = warpSchedule(requestedDurationMs, reducedMotion = false)
                     return TrackPlan(
@@ -1031,9 +1031,10 @@ object SegmentPlanner {
         else -> StaggerShaping.delayMs(stagger, ranks[nodeId] ?: 0, (ranks.values.maxOrNull() ?: 0) + 1)
     }
 
+    /** Whether [setObj] changes what a code card shows: the code, its language or the highlighted lines. */
     internal fun isCodeWarpChange(setObj: JsonObject): Boolean {
         val codeObj = setObj["code"] as? JsonObject ?: return false
-        return "value" in codeObj || "highlightLines" in codeObj
+        return "value" in codeObj || "language" in codeObj || "highlightLines" in codeObj
     }
 
     internal fun defaultTransitionCurve(type: TransitionType): Curve = when (type) {

@@ -3,8 +3,8 @@ package dev.sebastiano.ciacola.document
 import kotlinx.serialization.json.JsonObject
 
 /**
- * Lint for a code node whose code or highlighted lines change more than once on a beat. The card shows
- * one code state per beat, so all of it changes with the first of these builds.
+ * Lint for a code node whose code, language or highlighted lines change more than once on a beat. The card
+ * shows one code state per beat, so all of it changes with the first of these builds.
  *
  * `CODE_CHANGES_PLAY_TOGETHER`: put them in one `change`. Two `value` changes on a beat are already the
  * error `CODE_MULTIPLE_VALUE_CHANGES_ON_BEAT`, so such a beat gets no warning.
@@ -22,7 +22,7 @@ internal object CodeChangeValidation {
                 IssueSeverity.LintWarning,
                 "CODE_CHANGES_PLAY_TOGETHER",
                 build.id?.let { "$addr#$it" } ?: "$addr#builds[$index]",
-                "The ${changes.size} changes to the code or highlighted lines of '${node.id}' on beat $beat play together, " +
+                "The ${changes.size} changes to the code, language or highlighted lines of '${node.id}' on beat $beat play together, " +
                     "with the timing of the first. Put them in one 'change' build, or on separate beats.",
             )
         }
