@@ -98,6 +98,13 @@ internal data class SyncMeta(
     val newHash: String,
 )
 
+/**
+ * Whether [copy], from [DeckFileSync.listRecoveryCopies], is in the folder that older versions shared
+ * between all decks with the same file name. It can be a copy of another deck.
+ */
+fun isSharedRecoveryCopy(copy: Path, recoveryRootDir: Path, targetFile: Path): Boolean =
+    copy.parent == SyncFilesHelper.sharedRecoveryDir(recoveryRootDir, targetFile)
+
 internal object SyncFilesHelper {
     val syncJson = Json {
         ignoreUnknownKeys = false
@@ -208,10 +215,20 @@ internal object SyncFilesHelper {
         }
     }
 
+    /** The recovery folder of one deck file. The hash of its full path keeps decks with the same file name apart. */
     fun deckRecoveryDir(recoveryRootDir: Path, targetFile: Path): Path {
-        val deckId = targetFile.fileName.toString().removeSuffix(".deck.json").ifBlank { "deck" }
-        return recoveryRootDir.resolve(deckId)
+        val fullPath = targetFile.toAbsolutePath().normalize().toString()
+        val pathHash = sha256Hex(fullPath.toByteArray(StandardCharsets.UTF_8)).take(RECOVERY_PATH_HASH_LENGTH)
+        return recoveryRootDir.resolve("${recoveryName(targetFile)}-$pathHash")
     }
+
+    /** The folder that older versions used: every deck with this file name has its copies there. Never written now. */
+    fun sharedRecoveryDir(recoveryRootDir: Path, targetFile: Path): Path = recoveryRootDir.resolve(recoveryName(targetFile))
+
+    private fun recoveryName(targetFile: Path): String =
+        targetFile.fileName.toString().removeSuffix(".deck.json").ifBlank { "deck" }
+
+    private const val RECOVERY_PATH_HASH_LENGTH = 8
 
     fun writeRecoveryCopy(
         recoveryRootDir: Path,
@@ -231,11 +248,12 @@ internal object SyncFilesHelper {
         Result.failure(e)
     }
 
-    fun listRecoveryCopies(recoveryRootDir: Path, targetFile: Path): List<Path> {
-        val dir = deckRecoveryDir(recoveryRootDir, targetFile)
-        if (!Files.isDirectory(dir)) return emptyList()
-        return Files.list(dir).use { stream -> stream.filter { Files.isRegularFile(it) }.sorted().toList() }
-    }
+    /** The copies of this deck, then those in the older [sharedRecoveryDir]. */
+    fun listRecoveryCopies(recoveryRootDir: Path, targetFile: Path): List<Path> =
+        listOf(deckRecoveryDir(recoveryRootDir, targetFile), sharedRecoveryDir(recoveryRootDir, targetFile)).flatMap { dir ->
+            if (!Files.isDirectory(dir)) return@flatMap emptyList()
+            Files.list(dir).use { stream -> stream.filter { Files.isRegularFile(it) }.sorted().toList() }
+        }
 
     fun cleanupBeforeExchange(
         journalFile: Path,

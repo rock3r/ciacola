@@ -40,7 +40,10 @@ App-wide state lives outside the workspace in OS-native directories resolved by 
 | Linux (XDG) | `$XDG_CONFIG_HOME/ciacola` (`~/.config/ciacola`) | `$XDG_CACHE_HOME/ciacola` (`~/.cache/ciacola`) | `$XDG_STATE_HOME/ciacola/logs` (`~/.local/state/ciacola/logs`) | `$XDG_DATA_HOME/ciacola` (`~/.local/share/ciacola`) |
 | Windows | `%APPDATA%\Ciacola` | `%LOCALAPPDATA%\Ciacola\cache` | `%LOCALAPPDATA%\Ciacola\logs` | `%LOCALAPPDATA%\Ciacola\data` |
 
-`recoveryDir` is `<dataDir>/recovery` and holds `DeckFileSync` recovery copies. Studio keeps its
+`recoveryDir` is `<dataDir>/recovery` and holds `DeckFileSync` recovery copies, in one folder for
+each deck file: `<file name>-<path hash>/`. The hash of the full path keeps two decks with the same
+file name apart. Earlier releases used `<file name>/` for both decks. Studio still lists the copies in
+that folder, marked as possibly from another deck, and no longer writes there. Studio keeps its
 session and layout preferences (`session.json`, `StudioSessionStore`) and the review settings
 (`review-config.json`, `ReviewCommentStore`) in `<configDir>/storyboards/<folder>-<hash>/`. There is
 one such folder for each `.storyboard/` folder, and one for each per-deck review folder, so two

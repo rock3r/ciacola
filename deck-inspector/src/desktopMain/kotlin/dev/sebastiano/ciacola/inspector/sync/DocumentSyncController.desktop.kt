@@ -15,6 +15,7 @@ import dev.sebastiano.ciacola.document.QuarantineKind
 import dev.sebastiano.ciacola.document.RecoveryNotice
 import dev.sebastiano.ciacola.document.SyncState
 import dev.sebastiano.ciacola.document.WriteFailure
+import dev.sebastiano.ciacola.document.isSharedRecoveryCopy
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.coroutines.CoroutineContext
@@ -28,6 +29,9 @@ import kotlinx.coroutines.launch
 enum class RecoverySource(val label: String) {
     Quarantine("Quarantine"),
     AppDataRecovery("App-Data Recovery"),
+
+    /** From the folder that older versions used for every deck with this file name. */
+    SharedAppDataRecovery("App-Data Recovery, maybe from another deck with this file name"),
 }
 
 @Immutable
@@ -333,7 +337,8 @@ class DocumentSyncController(
 
     /**
      * Lists recoverable copies from BOTH `quarantine/` beside the deck AND the app-data recovery
-     * directory (`…/ciacola/recovery/<deckId>/`), newest first.
+     * directory (`…/ciacola/recovery/<file name>-<path hash>/`), newest first. The copies in the older
+     * `<file name>/` folder are listed too, as [RecoverySource.SharedAppDataRecovery].
      */
     suspend fun refreshRecoveryEntries(includeDismissedQuarantine: Boolean = false): List<RecoveryCopyEntry> {
         val quarantined = fileSync.listQuarantineEntries(includeDismissed = includeDismissedQuarantine)
@@ -351,11 +356,12 @@ class DocumentSyncController(
             }
         val appData = fileSync.listRecoveryCopies().map { path ->
             val modified = runCatching { Files.getLastModifiedTime(path).toMillis() }.getOrDefault(0L)
+            val shared = isSharedRecoveryCopy(path, fileSync.recoveryRootDir, fileSync.targetFile)
             RecoveryCopyEntry(
-                id = "recovery:${path.fileName}",
+                id = if (shared) "recovery-shared:${path.fileName}" else "recovery:${path.fileName}",
                 label = path.fileName.toString(),
                 path = path,
-                source = RecoverySource.AppDataRecovery,
+                source = if (shared) RecoverySource.SharedAppDataRecovery else RecoverySource.AppDataRecovery,
                 modifiedMillis = modified,
                 quarantineEntry = null,
             )
