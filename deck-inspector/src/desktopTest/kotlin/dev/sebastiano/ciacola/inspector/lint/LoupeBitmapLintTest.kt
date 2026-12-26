@@ -8,6 +8,7 @@ import dev.sebastiano.ciacola.document.LoupeGlass
 import dev.sebastiano.ciacola.document.LoupePayload
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlideSpec
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
@@ -118,5 +119,62 @@ class LoupeBitmapLintTest {
         assertEquals(0.5, DocumentLoupeLint.displayScale(node, null, 800, 400))
         assertEquals(1.0, DocumentLoupeLint.displayScale(node, "cover", 800, 400))
         assertEquals(1.0, DocumentLoupeLint.displayScale(NodeSpec(id = "bare", image = ImagePayload(src = "x")), null, 800, 400))
+    }
+
+    private fun loupeChange(beat: Int, patch: JsonObjectBuilder.() -> Unit) =
+        Build.Change(beat = beat, set = buildJsonObject { putJsonObject("loupe", patch) })
+
+    private fun highestZoom(loupe: LoupePayload, vararg builds: Build): Double =
+        DocumentLoupeLint.highestZoom(slide(loupe, builds.toList()).nodes.single())
+
+    // big.png holds up to 4x here.
+    private val glass = LoupePayload(target = "big.png", mode = "glass", zoom = 2.0)
+    private val nearest = glass.copy(bitmapSampling = "nearest")
+
+    @Test
+    fun `a lens that shows the pixels on purpose is not flagged`() {
+        assertEquals(emptyList(), lint(slide(LoupePayload(target = "small.png", mode = "glass", maxZoom = 4.0, bitmapSampling = "nearest"))))
+        assertEquals(emptyList(), lint(slide(nearest, listOf(loupeChange(1) { put("zoom", 6.0) }))))
+        assertEquals(1, lint(slide(glass.copy(bitmapSampling = "smooth"), listOf(loupeChange(1) { put("zoom", 6.0) }))).size)
+    }
+
+    @Test
+    fun `a lens that becomes smooth is flagged for the zoom it then has`() {
+        val smoothAndCloser = loupeChange(1) { put("bitmapSampling", "smooth"); put("zoom", 6.0) }
+        assertTrue("up to 6×" in lint(slide(nearest, listOf(smoothAndCloser))).single().detail)
+        // Only the pixel view is close, and the lens moves out before it is smooth.
+        val smoothAndFarther = loupeChange(1) { put("bitmapSampling", "smooth"); put("zoom", 2.0) }
+        assertEquals(emptyList(), lint(slide(nearest.copy(zoom = 6.0), listOf(smoothAndFarther))))
+        assertEquals(2.0, highestZoom(nearest, loupeChange(1) { put("zoom", 6.0) }, smoothAndFarther))
+    }
+
+    @Test
+    fun `a lens keeps the sampling of the step before while a step plays`() {
+        val toNearest = loupeChange(1) { put("bitmapSampling", "nearest") }
+        assertEquals(6.0, highestZoom(glass, toNearest, loupeChange(1) { put("zoom", 6.0) }), "The lens is smooth while it zooms in")
+        assertEquals(2.0, highestZoom(glass, toNearest, loupeChange(2) { put("zoom", 6.0) }))
+    }
+
+    @Test
+    fun `a zoom above the default maxZoom is reported as the zoom that draws`() {
+        val lens = glass.copy(zoom = 12.0)
+        assertEquals(8.0, highestZoom(lens))
+        assertTrue("up to 8×" in lint(slide(lens)).single().detail)
+        assertEquals(12.0, highestZoom(lens.copy(maxZoom = 12.0)))
+    }
+
+    @Test
+    fun `a change that does not decode does not stop the check`() {
+        assertEquals(5.0, highestZoom(glass.copy(zoom = 5.0), loupeChange(1) { put("zoom", "wide") }))
+    }
+
+    @Test
+    fun `the changes of the first step count together`() {
+        // The zoom of 6 never draws: the changes of beat 0 do not play one after the other.
+        assertEquals(2.0, highestZoom(glass, loupeChange(0) { put("zoom", 6.0) }, loupeChange(0) { put("zoom", 2.0) }))
+        assertEquals(2.0, highestZoom(glass.copy(zoom = 6.0), loupeChange(0) { put("zoom", 2.0) }))
+        assertEquals(6.0, highestZoom(glass, loupeChange(0) { put("zoom", 6.0) }))
+        // On a later beat each change plays.
+        assertEquals(6.0, highestZoom(glass, loupeChange(1) { put("zoom", 6.0) }, loupeChange(1) { put("zoom", 2.0) }))
     }
 }

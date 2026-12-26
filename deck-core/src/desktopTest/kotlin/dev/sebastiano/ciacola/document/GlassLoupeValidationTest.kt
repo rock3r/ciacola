@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.document
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.test.Test
@@ -198,5 +199,105 @@ class GlassLoupeValidationTest {
 
         val badLift = issuesFor(LoupePayload(target = "target", mode = "glass", maxZoom = 4.0, lift = 1.5))
         assertTrue(badLift.any { it.code == "INVALID_LOUPE_LIFT" }, "$badLift")
+    }
+
+    private fun loupeChange(beat: Int, id: String? = null, patch: JsonObjectBuilder.() -> Unit) =
+        Build.Change(id = id, beat = beat, set = buildJsonObject { put("loupe", buildJsonObject(patch)) })
+
+    private fun zoomIssues(loupe: LoupePayload, vararg builds: Build) =
+        issuesFor(loupe, builds.toList()).filter { it.code == "LOUPE_ZOOM_ABOVE_MAX" }
+
+    private fun wrongModeIssues(loupe: LoupePayload, vararg builds: Build) =
+        issuesFor(loupe, builds.toList()).filter { it.code == "LOUPE_FIELD_WRONG_MODE" }
+
+    @Test
+    fun `a zoom above an explicit maxZoom on the first step names no step`() {
+        val issue = zoomIssues(LoupePayload(target = "target", mode = "glass", zoom = 6.0, maxZoom = 4.0)).single()
+        assertEquals("s0/lens", issue.address)
+        assertEquals("Loupe 'lens' zoom 6.0 is above its maxZoom 4.0; it renders at 4.0.", issue.message)
+    }
+
+    @Test
+    fun `a zoom above the default maxZoom warns and names the default`() {
+        val issue = zoomIssues(LoupePayload(target = "target", mode = "glass", zoom = 12.0)).single()
+        assertTrue("the default maxZoom 8.0" in issue.message, issue.message)
+        assertEquals(emptyList(), zoomIssues(LoupePayload(target = "target", mode = "glass", zoom = 8.0)))
+        assertEquals(emptyList(), zoomIssues(LoupePayload(target = "target", mode = "glass", zoom = 12.0, maxZoom = 12.0)))
+        // A callout has no maximum.
+        assertEquals(emptyList(), zoomIssues(LoupePayload(target = "target", zoom = 12.0)))
+    }
+
+    @Test
+    fun `a change that takes the zoom above maxZoom warns at the change`() {
+        val lens = LoupePayload(target = "target", mode = "glass", zoom = 2.0, maxZoom = 4.0)
+        val issue = zoomIssues(lens, loupeChange(1) { put("zoom", 3.0) }, loupeChange(2) { put("zoom", 6.0) }).single()
+        assertEquals("s0/lens#builds[1]", issue.address)
+        assertTrue("zoom 6.0 on beat 2 is above its maxZoom 4.0" in issue.message, issue.message)
+        assertEquals("s0/lens#closer", zoomIssues(lens, loupeChange(1, id = "closer") { put("zoom", 6.0) }).single().address)
+        // The zoom stays and the maximum comes down.
+        assertEquals("s0/lens#builds[0]", zoomIssues(lens, loupeChange(1) { put("maxZoom", 1.5) }).single().address)
+        // Both go up together.
+        assertEquals(emptyList(), zoomIssues(lens, loupeChange(1) { put("zoom", 6.0); put("maxZoom", 6.0) }))
+    }
+
+    @Test
+    fun `a loupe has at most one zoom warning, for the first step that is too high`() {
+        val lens = LoupePayload(target = "target", mode = "glass", zoom = 6.0, maxZoom = 4.0)
+        assertEquals("s0/lens", zoomIssues(lens, loupeChange(1) { put("zoom", 7.0) }).single().address)
+        val later = zoomIssues(lens.copy(zoom = 2.0), loupeChange(2) { put("zoom", 7.0) }, loupeChange(1) { put("zoom", 6.0) }).single()
+        assertEquals("s0/lens#builds[1]", later.address, "Beat 1 comes first, also when it is later in the list")
+    }
+
+    @Test
+    fun `a callout that becomes a glass loupe is checked for its zoom`() {
+        val issue = zoomIssues(LoupePayload(target = "target", zoom = 12.0), loupeChange(1) { put("mode", "glass") }).single()
+        assertEquals("s0/lens#builds[0]", issue.address)
+    }
+
+    @Test
+    fun `a shape field that a later step uses is not flagged`() {
+        val circle = LoupePayload(target = "target", mode = "glass", cornerRadius = 12.0, aspectRatio = 2.0)
+        assertEquals(emptyList(), wrongModeIssues(circle, loupeChange(1) { put("shape", "roundedRect") }))
+        // A change of something else leaves the lens a circle.
+        assertTrue("cornerRadius, aspectRatio" in wrongModeIssues(circle, loupeChange(1) { put("zoom", 3.0) }).single().message)
+    }
+
+    @Test
+    fun `a mode field that a later step uses is not flagged`() {
+        val toGlass = loupeChange(1) { put("mode", "glass") }
+        val callout = LoupePayload(target = "target", size = 300.0, anchor = Vec2(1.0, 2.0))
+        assertEquals(emptyList(), wrongModeIssues(callout, toGlass))
+        assertEquals(1, wrongModeIssues(callout, loupeChange(1) { put("zoom", 3.0) }).size)
+
+        val glass = LoupePayload(target = "target", mode = "glass", align = "centerEnd")
+        assertEquals(emptyList(), wrongModeIssues(glass, loupeChange(1) { put("mode", "callout") }))
+        assertEquals(1, wrongModeIssues(glass, loupeChange(1) { put("zoom", 3.0) }).size)
+
+        // The lens becomes glass but never a rounded rectangle.
+        val rounded = LoupePayload(target = "target", cornerRadius = 12.0)
+        assertTrue("is a circle" in wrongModeIssues(rounded, toGlass).single().message)
+        assertEquals(emptyList(), wrongModeIssues(rounded, loupeChange(1) { put("mode", "glass"); put("shape", "roundedRect") }))
+    }
+
+    @Test
+    fun `a change that does not decode does not stop the loupe checks`() {
+        val bad = loupeChange(1) { put("zoom", "wide") }
+        val issues = issuesFor(LoupePayload(target = "target", mode = "glass", cornerRadius = 12.0, zoom = 6.0, maxZoom = 4.0), listOf(bad))
+        assertEquals(setOf("LOUPE_ZOOM_ABOVE_MAX", "LOUPE_FIELD_WRONG_MODE"), issues.map { it.code }.toSet())
+    }
+
+    @Test
+    fun `the changes of the first step count together`() {
+        val lens = LoupePayload(target = "target", mode = "glass", zoom = 2.0, maxZoom = 4.0)
+        // The zoom of 6 never draws: the changes of beat 0 do not play one after the other.
+        assertEquals(emptyList(), zoomIssues(lens, loupeChange(0) { put("zoom", 6.0) }, loupeChange(0) { put("zoom", 2.0) }))
+        assertEquals("s0/lens", zoomIssues(lens, loupeChange(0) { put("zoom", 6.0) }).single().address)
+        // On a later beat each change plays, so a zoom in between does draw.
+        assertEquals("s0/lens#builds[0]", zoomIssues(lens, loupeChange(1) { put("zoom", 6.0) }, loupeChange(1) { put("zoom", 2.0) }).single().address)
+
+        val rounded = LoupePayload(target = "target", mode = "glass", cornerRadius = 12.0)
+        val backToCircle = arrayOf(loupeChange(0) { put("shape", "roundedRect") }, loupeChange(0) { put("shape", "circle") })
+        assertEquals(1, wrongModeIssues(rounded, *backToCircle).size)
+        assertEquals(emptyList(), wrongModeIssues(rounded, loupeChange(0) { put("shape", "roundedRect") }))
     }
 }

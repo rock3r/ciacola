@@ -71,7 +71,12 @@ internal object DeckLoupeValidation {
                     "got '${loupe.bitmapSampling}'.",
             )
         }
-        val wrongModeFields = if (loupe.isGlass) {
+        val states = loupeStates(loupeNode, loupe, addr)
+        validateZoomCeiling(loupeNode, states, issues)
+        // A field that a change puts to use is not ignored, so only one that no state uses is reported.
+        val wrongModeFields = if (states.any { it.loupe.isGlass != loupe.isGlass }) {
+            emptyList()
+        } else if (loupe.isGlass) {
             listOfNotNull(
                 "align".takeIf { loupe.align != null },
                 "diameter".takeIf { loupe.diameter != null },
@@ -106,8 +111,8 @@ internal object DeckLoupeValidation {
                 "Loupe '${loupeNode.id}' is a $modeName loupe, which ignores ${wrongModeFields.joinToString()}. $hint",
             )
         }
-        if (!loupe.isGlass) return
-        if (loupe.shape != LoupeShapes.ROUNDED_RECT) {
+        val glassStates = states.filter { it.loupe.isGlass }
+        if (glassStates.isNotEmpty() && glassStates.none { it.loupe.shape == LoupeShapes.ROUNDED_RECT }) {
             val rectOnly = listOfNotNull(
                 "cornerRadius".takeIf { loupe.cornerRadius != null },
                 "aspectRatio".takeIf { loupe.aspectRatio != null },
@@ -121,6 +126,7 @@ internal object DeckLoupeValidation {
                 )
             }
         }
+        if (!loupe.isGlass) return
         loupe.lift?.let { lift ->
             if (!(lift in 0.0..1.0)) {
                 issues += lintError("INVALID_LOUPE_LIFT", addr, "Loupe '${loupeNode.id}' lift must be in 0..1, got $lift.")
@@ -162,14 +168,43 @@ internal object DeckLoupeValidation {
                 )
             }
         }
-        val maxZoom = loupe.maxZoom
-        val zoom = loupe.zoom
-        if (maxZoom != null && maxZoom > 0.0 && zoom != null && zoom > maxZoom) {
-            issues += lintWarning(
-                "LOUPE_ZOOM_ABOVE_MAX",
-                addr,
-                "Loupe '${loupeNode.id}' zoom ${loupe.zoom} is above its maxZoom $maxZoom; it renders at $maxZoom.",
+    }
+
+    /** The settings of a loupe on its first beat ([beat] is `null`) or after a change build on a later [beat]. */
+    private class LoupeState(val loupe: LoupePayload, val beat: Int?, val address: String)
+
+    /**
+     * [loupe] as it rests on the first beat, then after each later change build that sets something on it, in
+     * the order they play. The changes of beat 0 do not play: together they are how the loupe starts.
+     */
+    private fun loupeStates(loupeNode: NodeSpec, loupe: LoupePayload, addr: String): List<LoupeState> {
+        val changes = loupeNode.builds.withIndex().filter { (_, build) -> build is Build.Change && build.beat > 0 && "loupe" in build.set }
+        val atStart = runCatching { JsonMergePatch.resolveNodeAtBeat(loupeNode, 0).loupe }.getOrNull() ?: loupe
+        return listOf(LoupeState(atStart, beat = null, addr)) + changes.sortedBy { it.value.beat }.mapNotNull { (index, build) ->
+            // A change that does not decode has its own error (`SET_INVALID_PATCH`).
+            val changed = runCatching { JsonMergePatch.resolveNodeAfterBuild(loupeNode, index).loupe }.getOrNull() ?: return@mapNotNull null
+            LoupeState(changed, build.beat, build.id?.let { "$addr#$it" } ?: "$addr#builds[$index]")
+        }
+    }
+
+    /** Warns once, for the first state whose own zoom is above the ceiling that the lens stops at. */
+    private fun validateZoomCeiling(loupeNode: NodeSpec, states: List<LoupeState>, issues: MutableList<DocumentIssue>) {
+        for (state in states) {
+            val loupe = state.loupe
+            val zoom = loupe.zoom ?: continue
+            val ceiling = loupe.resolvedMaxZoom
+            if (!loupe.isGlass || !(ceiling > 0.0) || zoom <= ceiling) continue
+            val where = state.beat?.let { " on beat $it" }.orEmpty()
+            val limit = if (loupe.maxZoom != null) "its maxZoom $ceiling" else "the default maxZoom $ceiling"
+            issues += DocumentIssue(
+                severity = IssueSeverity.LintWarning,
+                code = "LOUPE_ZOOM_ABOVE_MAX",
+                address = state.address,
+                message = "Loupe '${loupeNode.id}' zoom $zoom$where is above $limit; it renders at $ceiling.",
+                nodeId = loupeNode.id,
+                beat = state.beat,
             )
+            return
         }
     }
 
