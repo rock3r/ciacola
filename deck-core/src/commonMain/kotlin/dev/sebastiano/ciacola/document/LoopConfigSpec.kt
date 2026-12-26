@@ -59,7 +59,8 @@ enum class LoopStartAnchor {
  * When a loop starts on its slide: [delayMs] after [after]. Persisted as `loopConfigs[loopId].start`,
  * for example `{ "after": "transition", "delayMs": 300 }` or `{ "after": "beat", "beat": 1 }`.
  *
- * - Before its start the loop holds its first frame.
+ * - Before its start the loop holds its first frame, also in stills (image, PDF, thumbnails). A still
+ *   has no clock, so it does not apply [delayMs]: from the anchor on it shows the running loop.
  * - A loop that is already running when its slide starts to appear (a shared loop carried over from
  *   the previous slide) keeps running; the start applies where the loop starts.
  * - Stepping back on the slide to before the start resets the loop to its first frame.

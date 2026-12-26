@@ -34,3 +34,19 @@ internal fun LoopStartSpec.isReached(segment: DocSegment, slides: List<SlideSpec
         segment.reachedBeat() >= (anchorBeat ?: 0).coerceAtMost(lastBeat)
     }
 }
+
+/**
+ * Whether [loopId] already runs when [slideId] starts to appear, in a deck that plays in order: the
+ * slide that plays before it shows the same shared loop on its last beat, where every start is reached.
+ * The start then does not apply on [slideId].
+ */
+internal fun DeckDocument.carriesLoopInto(slideId: String, loopId: String): Boolean {
+    val played = slides.filterNot { it.skipped }
+    val previous = played.getOrNull(played.indexOfFirst { it.id == slideId } - 1) ?: return false
+    val shown = ZoomNavigation.resolveReprise(previous, slides.associateBy { it.id })
+    val lastBeat = shown.beats.lastIndex.coerceAtLeast(0)
+    // The id of a shared loop is "specimen/name".
+    val specimenRef = loopId.substringBeforeLast('/')
+    return SegmentStaggerOrdering.flattenSlideNodes(shown.nodes.map { JsonMergePatch.resolveNodeAtBeat(it, lastBeat) })
+        .any { it.node.specimen?.ref == specimenRef }
+}
