@@ -4,10 +4,17 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.*
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
+import kotlin.math.ceil
 
+/**
+ * Lays out [content] at [size] pixels and scales it to fit the space it gets, on whole pixels: a side
+ * that would end inside a pixel is rounded up, or that pixel would show what is behind the content. The
+ * content then goes past the other side by a fraction of a pixel, half of it at each end.
+ */
 @Composable
 internal fun FixedSize(
     size: IntSize,
@@ -33,33 +40,27 @@ internal class FixedSizeMeasurePolicy(private val size: IntSize) : MeasurePolicy
         val maxWidth = constraints.maxWidth
         val maxHeight = constraints.maxHeight
 
-        val widthScale = maxWidth.toFloat() / constantWidth
-        val heightScale = maxHeight.toFloat() / constantHeight
-
-        val placeableScale: Float
         val layoutWidth: Int
         val layoutHeight: Int
-        if (widthScale < heightScale) {
-            placeableScale = widthScale
+        // Compared as whole numbers, so that the rounded side never exceeds the space.
+        if (maxWidth.toLong() * constantHeight < maxHeight.toLong() * constantWidth) {
             layoutWidth = maxWidth
-            layoutHeight = maxWidth * constantHeight / constantWidth
+            layoutHeight = ceil(maxWidth.toDouble() * constantHeight / constantWidth).toInt()
         } else {
-            placeableScale = heightScale
-            layoutWidth = maxHeight * constantWidth / constantHeight
+            layoutWidth = ceil(maxHeight.toDouble() * constantWidth / constantHeight).toInt()
             layoutHeight = maxHeight
         }
+        val scale = maxOf(layoutWidth.toFloat() / constantWidth, layoutHeight.toFloat() / constantHeight)
 
         val fixedConstraints = Constraints.fixed(size.width, size.height)
         val placeable = measurables[0].measure(fixedConstraints)
         return layout(layoutWidth, layoutHeight) {
-            // Compensate for the placeable being scaled.
-            val xDrift = (layoutWidth - constantWidth) / 2
-            val yDrift = (layoutHeight - constantHeight) / 2
-
-            // Place and scale the placeable
-            placeable.placeWithLayer(xDrift, yDrift) {
-                scaleX = placeableScale
-                scaleY = placeableScale
+            placeable.placeWithLayer(0, 0) {
+                transformOrigin = TransformOrigin(0f, 0f)
+                scaleX = scale
+                scaleY = scale
+                translationX = (layoutWidth - constantWidth * scale) / 2
+                translationY = (layoutHeight - constantHeight * scale) / 2
             }
         }
     }
