@@ -18,6 +18,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
+import dev.sebastiano.ciacola.document.DeckClipControls
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.InsertElementKind
 import dev.sebastiano.ciacola.document.render.DocumentKeyboardCaptureController
@@ -209,13 +210,17 @@ class StudioWorkspaceController(
      * The Studio mode. Every change closes and restores the surfaces of the modes ([modeSurfaces]).
      * Setting Present runs Clean Show Mode each time, even when Studio is already in Present.
      * A key press that starts or stops presenting does nothing more while it is held.
+     * The animated images on the slide start again with each show, and once more in Studio after it.
      */
     var mode: StudioMode
         get() = modeState
         private set(value) {
             val previous = modeState
             modeState = value
-            if ((previous == StudioMode.Present) != (value == StudioMode.Present)) keyPresses.spendCurrentPress()
+            if ((previous == StudioMode.Present) != (value == StudioMode.Present)) {
+                keyPresses.spendCurrentPress()
+                DeckClipControls.requestRestart()
+            }
             modeSurfaces.onModeChanged(previous, value)
             if (value == StudioMode.Present) modeSurfaces.cleanShow()
         }
@@ -482,6 +487,8 @@ class StudioWorkspaceController(
     internal fun syncFullscreenPresenting(fullscreen: Boolean) {
         if (isFullscreenPresenting == fullscreen) return
         isFullscreenPresenting = fullscreen
+        // From Edit or Review the stage then plays as in Present, and a paused image must not stay paused after it.
+        if (mode != StudioMode.Present) DeckClipControls.requestRestart()
         if (fullscreen) {
             timelineController.stopPlayOncePreview() // As in switchMode.
             keyboardController?.exitInteractive()
