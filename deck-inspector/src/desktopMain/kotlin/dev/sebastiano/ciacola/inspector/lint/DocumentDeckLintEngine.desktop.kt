@@ -13,9 +13,9 @@ import dev.sebastiano.ciacola.document.SegmentPlanner
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.imageSources
 import dev.sebastiano.ciacola.document.render.DocumentImageReloads
+import dev.sebastiano.ciacola.document.render.createDocumentFontResolver
 import dev.sebastiano.ciacola.document.zoomedSlides
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
-import dev.sebastiano.ciacola.inspector.element.documentFontAxisCatalog
 import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreStore
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintAssets.buildAssetExistsFn
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintAssets.checkBounds
@@ -729,7 +729,7 @@ class DocumentDeckLintEngine(
         var restingLaidOut: List<LaidOutNode> = emptyList()
         val restingBeatIndex = (beatCount - 1).coerceAtLeast(0)
         val textOverflow = DocumentTextOverflowLint(document, slide, slideIndex, themeName, lintFontsDir(deckDir, assetsDir))
-        val fonts = documentFontAxisCatalog({ document }, { lintFontsDir(deckDir, assetsDir) })
+        val fonts = createDocumentFontResolver(document, lintFontsDir(deckDir, assetsDir)?.toAbsolutePath()?.toString())
 
         for (beat in 0 until beatCount) {
             currentCoroutineContext().ensureActive()

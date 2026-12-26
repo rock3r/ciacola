@@ -96,10 +96,20 @@ class ContrastTextSizeTest {
             TextPayload(value = RichTextValue.Plain("Label"), font = font, size = 40.0, color = grey, weight = weight, axes = mapOf("wght" to axis))
         for (font in listOf("Nanum Pen Script", "Not In This Deck")) {
             assertReadable(false, text(font, weight = 400, axis = 700.0), "regular $font")
-            assertReadable(true, text(font, weight = 700, axis = 400.0), "bold $font")
         }
+        assertReadable(true, text("Not In This Deck", weight = 700, axis = 400.0), "bold in a font that is not known")
         val word = TextRun("Label", font = "Nanum Pen Script", axes = mapOf("wght" to 700.0))
         assertReadable(false, TextPayload(value = runs(word), font = "Fredoka", size = 40.0, color = grey, weight = 400), "a word in another font")
+    }
+
+    @Test
+    fun `text is not bold in a font that has no bold`() {
+        // Nanum Pen Script has only the weight 400, and Fredoka has all of them up to 700.
+        fun text(font: String, value: RichTextValue, weight: Int = 700) = TextPayload(value = value, font = font, size = 40.0, color = grey, weight = weight)
+        assertReadable(false, text("Nanum Pen Script", RichTextValue.Plain("Label")), "plain text")
+        assertReadable(false, text("Fredoka", runs(TextRun("Label", font = "Nanum Pen Script", weight = 700)), weight = 400), "a word with a font and a weight")
+        assertReadable(false, text("Nanum Pen Script", runs(TextRun("Label", font = "Fredoka"))), "a word takes the weight that its text is drawn at")
+        assertReadable(true, text("Fredoka", RichTextValue.Plain("Label")), "text in a font that has a bold")
     }
 
     @Test

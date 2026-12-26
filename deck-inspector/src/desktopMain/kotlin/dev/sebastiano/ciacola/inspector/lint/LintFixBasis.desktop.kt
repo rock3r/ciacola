@@ -6,9 +6,9 @@ import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.render.createDocumentFontResolver
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.element.DocumentElementArrangeOps
-import dev.sebastiano.ciacola.inspector.element.documentFontAxisCatalog
 import dev.sebastiano.ciacola.inspector.element.textFrameOverflow
 import java.nio.file.Path
 
@@ -123,7 +123,7 @@ internal class LintFixBasis(
         // Text that does not show on this step any more is not hard to read.
         val entry = laidOut.firstOrNull { it.node.id == issue.nodeId } ?: return LintFindingNow.Solved
         val theme = DocumentThemeResolver.resolveThemeSpec(document, issue.themeName)
-        val fonts = documentFontAxisCatalog({ document }, { fontsDir })
+        val fonts = createDocumentFontResolver(document, fontsDir?.toAbsolutePath()?.toString())
         return when (val decision = DocumentDeckLintLayout.evaluateStaticContrast(entry, laidOut, slide, document, theme, fonts)) {
             is StaticContrastDecision.Eligible ->
                 if (decision.ratio < decision.requiredRatio) {

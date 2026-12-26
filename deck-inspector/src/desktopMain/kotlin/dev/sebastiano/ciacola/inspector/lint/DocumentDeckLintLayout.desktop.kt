@@ -4,8 +4,8 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import dev.sebastiano.ciacola.core.fonts.DeckFontResolver
 import dev.sebastiano.ciacola.core.fonts.FontAxes
-import dev.sebastiano.ciacola.core.fonts.FontAxisCatalog
 import dev.sebastiano.ciacola.document.CodePayload
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.ContainerPayload
@@ -275,7 +275,7 @@ internal object DocumentDeckLintLayout {
         slide: SlideSpec,
         document: DeckDocument,
         themeSpec: DeckThemeSpec,
-        fonts: FontAxisCatalog = FontAxisCatalog.Empty,
+        fonts: DeckFontResolver? = null,
     ): StaticContrastDecision {
         val textPayload = entry.node.text
             ?: return StaticContrastDecision.Unknown("Not a text node.")
@@ -900,8 +900,7 @@ internal object DocumentDeckLintLayout {
     /**
      * The colors that [text] is drawn in, one for each different pair of text color and highlight, and
      * for each contrast that its runs need.
-     * [fallback] is used when no run is visible. Without [fonts] the needed contrast can be wrong where a
-     * run has a `wght` axis.
+     * [fallback] is used when no run is visible. Without [fonts], each run counts at the weight that it asks for.
      */
     fun drawnTextColors(
         text: TextPayload,
@@ -909,7 +908,7 @@ internal object DocumentDeckLintLayout {
         slide: SlideSpec,
         document: DeckDocument,
         themeSpec: DeckThemeSpec,
-        fonts: FontAxisCatalog = FontAxisCatalog.Empty,
+        fonts: DeckFontResolver? = null,
     ): List<DrawnTextColor> {
         val style = DocumentThemeResolver.resolveTypographyRole(text.style, themeSpec)
         fun requiredRatioOf(run: TextRun) = requiredContrast(text, run, style, themeSpec, fonts)
@@ -928,25 +927,25 @@ internal object DocumentDeckLintLayout {
 
     /**
      * The contrast that [run] of [text] needs at the size and weight that it is drawn at. As when it is drawn,
-     * a `wght` axis sets the weight only in a font that has that axis.
+     * a run without a weight of its own takes the one that the text is drawn at.
      */
     private fun requiredContrast(
         text: TextPayload,
         run: TextRun,
         style: ResolvedTypographyStyle,
         themeSpec: DeckThemeSpec,
-        fonts: FontAxisCatalog,
+        fonts: DeckFontResolver?,
     ): Float {
         // Document units are 2x Compose dp/sp, so convert to sp for WCAG large-text threshold.
         val sizeSp = ((run.size ?: text.size ?: style.size) / 2.0).toFloat()
         val styleAxes = text.style?.let { themeSpec.typography[it]?.axes }.orEmpty()
-        val axes = FontAxes.merge(FontAxes.merge(styleAxes, text.axes, text.weight), run.axes, run.weight)
-        val available = if (FontAxes.WEIGHT in axes) {
-            fonts.axesFor(run.font ?: text.font ?: style.font, run.italic ?: text.italic ?: style.italic)
-        } else {
-            emptyList()
-        }
-        val weight = FontAxes.resolve(axes, available).applied[FontAxes.WEIGHT] ?: (run.weight ?: text.weight ?: style.weight).toFloat()
+        val textAxes = FontAxes.merge(styleAxes, text.axes, text.weight)
+        val textFont = text.font ?: style.font
+        val textItalic = text.italic ?: style.italic
+        fun drawnWeight(font: String?, weight: Int, axes: Map<String, Double>, italic: Boolean) =
+            if (font == null) weight else fonts?.drawnWeight(font, weight, axes, italic) ?: weight
+        val textWeight = drawnWeight(textFont, text.weight ?: style.weight, textAxes, textItalic)
+        val weight = drawnWeight(run.font ?: textFont, run.weight ?: textWeight, FontAxes.merge(textAxes, run.axes, run.weight), run.italic ?: textItalic)
         val isBold = weight >= 700
         return if (sizeSp >= WCAG_LARGE_TEXT_SP || (isBold && sizeSp >= WCAG_LARGE_BOLD_TEXT_SP)) WCAG_LARGE_TEXT_RATIO else WCAG_NORMAL_TEXT_RATIO
     }
