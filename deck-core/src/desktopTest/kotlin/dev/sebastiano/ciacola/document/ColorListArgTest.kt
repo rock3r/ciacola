@@ -26,6 +26,7 @@ class ColorListArgTest {
         )
         assertEquals(listOf(ColorListArg.Entry.Custom(Color(0x80FF9F0A)), red), ColorListArg.parse(" #80ff9f0a ,#FF0000 "))
         assertEquals(listOf(accent, ColorListArg.Entry.Invalid("not a colour"), ColorListArg.Entry.Invalid("#12")), ColorListArg.parse("accent, not a colour, #12"))
+        assertEquals(listOf(accent, ColorListArg.Entry.Invalid("#F80")), ColorListArg.parse("accent, #F80"), "the stage does not draw it")
         assertEquals(emptyList(), ColorListArg.parse(null))
         assertEquals(emptyList(), ColorListArg.parse("  "))
     }

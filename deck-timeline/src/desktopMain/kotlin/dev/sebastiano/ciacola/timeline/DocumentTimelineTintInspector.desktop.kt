@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.BuildEffectRegistry
+import dev.sebastiano.ciacola.document.ColorLiterals
 import dev.sebastiano.ciacola.document.ParamResolver
 import dev.sebastiano.ciacola.document.ParamSpec
 import kotlinx.serialization.json.JsonPrimitive
@@ -54,9 +55,12 @@ internal object DocumentTimelineTintEdits {
     /** The colour that [spec] plays when it is not set, as the author would type it. */
     fun unsetColor(spec: ParamSpec.ColorParam): String = spec.themeToken ?: "#%06X".format(spec.defaultValue.toArgb() and 0xFFFFFF)
 
-    /** [text] as a colour argument (`#RRGGBB`, `#AARRGGBB` or a theme token), or `null` when it is neither. */
+    /**
+     * [text] as a colour argument (`#RRGGBB`, `#AARRGGBB` or a theme token), or `null` when it is
+     * neither. A short hex becomes a long one.
+     */
     fun normalize(text: String): String? {
-        val trimmed = text.trim()
+        val trimmed = ColorLiterals.withLongHex(text).trim()
         if (trimmed.isEmpty()) return null
         if (trimmed.startsWith('#')) return trimmed.uppercase().takeIf { ParamResolver.parseHexColorOrNull(it) != null }
         return trimmed.takeIf { TOKEN.matches(it) }

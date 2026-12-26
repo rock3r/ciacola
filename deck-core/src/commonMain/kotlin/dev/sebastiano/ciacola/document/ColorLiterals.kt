@@ -7,6 +7,16 @@ import androidx.compose.ui.graphics.Color
  * swatches both parse literals here, so they always agree on what a literal means.
  */
 object ColorLiterals {
+    /**
+     * [raw] with a short `#RGB` or `#ARGB` written as `#RRGGBB` or `#AARRGGBB`; any other text comes
+     * back as it is. The colour arguments of effects are read only in the long form.
+     */
+    fun withLongHex(raw: String): String {
+        val text = raw.trim()
+        if (!text.startsWith('#') || text.length !in 4..5) return raw
+        return "#" + text.drop(1).map { "$it$it" }.joinToString("")
+    }
+
     /** Parses `#RGB`, `#ARGB`, `#RRGGBB`, `#AARRGGBB`, `rgb(...)`, or `rgba(...)` color literals. */
     fun parse(raw: String): Color? {
         val s = raw.trim()
