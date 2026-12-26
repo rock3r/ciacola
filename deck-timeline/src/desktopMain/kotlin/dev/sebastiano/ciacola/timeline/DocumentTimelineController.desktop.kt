@@ -627,10 +627,12 @@ class DocumentTimelineController(
 
     // ── Loop Sub-Composition Scrubbing ───────────────────────────────────────────────────────────
 
+    /** Opens the timeline of [loopId], on a slide and a build step that show it (see [showLoopOnStage]). */
     fun enterLoopSubComp(loopId: String) {
         val ref = snapshot.trackRefsByTrackId["doc:loop:$loopId"] as? DocumentTimelineTrackRef.LoopTrackBar
             ?: return
         isPlaying = false
+        showLoopOnStage(ref)
         selection = DocumentTimelineSelection.Loop(loopId)
         activeSubCompLoopId = loopId
         subCompositionScrubMillis = (subCompositionScrubMillis ?: 0L).coerceIn(0L, ref.effectivePeriodMs.coerceAtLeast(1L))
