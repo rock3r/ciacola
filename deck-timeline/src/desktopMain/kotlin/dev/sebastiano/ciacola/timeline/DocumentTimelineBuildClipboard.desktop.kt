@@ -13,6 +13,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.core.fonts.FontAxisCatalog
+import dev.sebastiano.ciacola.document.AxisEffects
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.BuildEffectRegistry
 import dev.sebastiano.ciacola.document.DeckDocument
@@ -22,6 +24,7 @@ import dev.sebastiano.ciacola.document.LoupeBuilds
 import dev.sebastiano.ciacola.document.LoupeGlass
 import dev.sebastiano.ciacola.document.ManualStart
 import dev.sebastiano.ciacola.document.ManualStarts
+import dev.sebastiano.ciacola.document.MotionChannelNames
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.PieceDelivery
@@ -64,7 +67,8 @@ data class BuildPasteResult(val pasted: Int, val skipped: List<String>)
  * Pasted builds lose their `id` and `after` (they named the source's builds), keep their beat
  * (clamped to the target slide's beats), drop manual stagger offsets (they named the source's
  * pieces), fall back to `by: whole` when the target cannot split into that unit, and are left out
- * when their effect does not play on the target (for example `keyboard` on a shape, `wipe` on a loupe). Exits
+ * when their effect does not play on the target (for example `keyboard` on a shape, `wipe` on a loupe,
+ * `weightPulse` on a text whose font has no weight axis). Exits
  * and emphasis may land on the first beat: the slide's entrance plays them like any later step.
  * Changes are never copied, so none can land on the first beat, where a change is the resting look.
  *
@@ -92,12 +96,18 @@ internal object DocumentTimelineBuildClipboard {
         return CopiedBuilds(slideId, node.id, copiedIndices.map { node.builds[it] }, copiedStarts.toMap())
     }
 
+    /**
+     * Pastes [copied] onto the node. [catalog] tells which axes the fonts of the target have, and
+     * [themeName] is the theme that the deck is shown in, which can set those fonts.
+     */
     fun paste(
         doc: DeckDocument,
         slideId: String,
         nodeId: String,
         copied: CopiedBuilds,
         effects: BuildEffectRegistry = BuildEffectRegistry.Standard,
+        themeName: String? = null,
+        catalog: FontAxisCatalog = FontAxisCatalog.Empty,
     ): Pair<DeckDocument, BuildPasteResult> {
         val slide = doc.slides.firstOrNull { it.id == slideId } ?: return doc to BuildPasteResult(0, emptyList())
         val lastBeat = slide.beats.lastIndex.coerceAtLeast(0)
@@ -105,7 +115,7 @@ internal object DocumentTimelineBuildClipboard {
         val skipped = ArrayList<String>()
         // The index in the copy of each adapted build. Each one is a new object, so equal builds stay apart.
         val copiedIndexOf = IdentityHashMap<Build, Int>()
-        val adapted = copied.builds.mapIndexedNotNull { index, build ->
+        val playable = copied.builds.mapIndexedNotNull { index, build ->
             val effectId = when (build) {
                 is Build.Enter -> build.effect
                 is Build.Exit -> build.effect
@@ -125,6 +135,9 @@ internal object DocumentTimelineBuildClipboard {
                 return@mapIndexedNotNull null
             }
             pasted.also { copiedIndexOf[it] = index }
+        }
+        val adapted = withoutStillAxisEffects(target, playable, skipped) { node, build ->
+            axisReason(doc, themeName, node, build, effects, catalog)
         }
         if (adapted.isEmpty()) return doc to BuildPasteResult(0, skipped)
         // Remove the target's own effect builds the way deleting them does, so builds that waited
@@ -164,6 +177,55 @@ internal object DocumentTimelineBuildClipboard {
             }
         }
         return next to BuildPasteResult(adapted.size, skipped)
+    }
+
+    /**
+     * [pasted] without the builds that have a [reason] to be left out, which goes into [skipped]. [reason]
+     * gets the element as it stands when the build plays: a Change of the target before it can set another font.
+     */
+    private fun withoutStillAxisEffects(
+        target: NodeSpec,
+        pasted: List<Build>,
+        skipped: MutableList<String>,
+        reason: (NodeSpec, Build) -> String?,
+    ): List<Build> {
+        val retained = target.builds.filterNot(::isEffect)
+        var left = pasted
+        while (true) {
+            val merged = target.copy(builds = mergeIntoSequence(target.builds, retained, left))
+            var still: Build? = null
+            for ((index, build) in merged.builds.withIndex()) {
+                if (!isEffect(build)) continue
+                skipped += reason(EffectAvailability.nodeForPicker(merged, index), build) ?: continue
+                still = build
+                break
+            }
+            if (still == null) return left
+            // The builds after it can move up, to before a Change of the font, so they are checked again.
+            left = left.filterNot { it === still }
+        }
+    }
+
+    /**
+     * Why the font axis effect of [build] shows nothing on [node], or `null` when it plays or can play: the
+     * rule of the effect picker ([EffectAvailability.unavailableReason]), but one face that can
+     * have the axis keeps the effect. An enter or an exit always shows or hides the element, so only an emphasis can show nothing.
+     */
+    private fun axisReason(
+        doc: DeckDocument,
+        themeName: String?,
+        node: NodeSpec,
+        build: Build,
+        effects: BuildEffectRegistry,
+        catalog: FontAxisCatalog,
+    ): String? {
+        if (build !is Build.Emphasis || build.effect !in AxisEffects.AXIS_ONLY_IDS) return null
+        // The author can add a channel to the effect, such as a rotation. The text then moves with any font.
+        val ownAxis = MotionChannelNames.axis(AxisEffects.requiredAxis(build.effect, build.args).orEmpty())
+        if (build.channels.keys.any { it != ownAxis }) return null
+        val decl = effects.find(build.effect) ?: return null
+        return EffectAvailability.unavailableReason(doc, themeName, node, decl, catalog, build.args, lenient = true)
+            ?.let { "'${build.effect}' is $it" }
     }
 
     private fun isEffect(b: Build) = b is Build.Enter || b is Build.Exit || b is Build.Emphasis
@@ -259,7 +321,9 @@ internal fun DocumentTimelineController.pasteBuildsOntoInspectedNode(): BuildPas
     if (store.isReadOnly || (slideId == copied.sourceSlideId && nodeId == copied.sourceNodeId)) return null
     var result: BuildPasteResult? = null
     applyDocumentMutation("Paste builds", useActiveGesture = false) { doc ->
-        val (next, r) = DocumentTimelineBuildClipboard.paste(doc, slideId, nodeId, copied)
+        val (next, r) = DocumentTimelineBuildClipboard.paste(
+            doc, slideId, nodeId, copied, themeName = activeThemeName, catalog = fontAxisCatalog,
+        )
         result = r
         next
     }

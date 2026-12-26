@@ -8,6 +8,7 @@ import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.LoupeBuilds
 import dev.sebastiano.ciacola.document.NodeSpec
+import kotlinx.serialization.json.JsonElement
 
 /**
  * Which effects the effect browser offers disabled for an element: an effect that drives a variable
@@ -16,18 +17,24 @@ import dev.sebastiano.ciacola.document.NodeSpec
  */
 internal object EffectAvailability {
 
-    /** Why [decl] cannot play on [node] under [themeName], or `null` when it can. */
+    /**
+     * Why [decl] cannot play on [node] under [themeName], or `null` when it can. [args] are the arguments of
+     * an existing build, which can name another axis than the default one. See
+     * [AxisEffects.unavailableReason] for a [lenient] answer.
+     */
     fun unavailableReason(
         doc: DeckDocument,
         themeName: String?,
         node: NodeSpec?,
         decl: BuildEffectDeclaration,
         catalog: FontAxisCatalog,
+        args: Map<String, JsonElement>? = null,
+        lenient: Boolean = false,
     ): String? {
         if (decl.id !in AxisEffects.IDS) return null
         val theme = doc.themes[themeName ?: doc.defaultTheme] ?: doc.themes.values.firstOrNull()
         val faces = node?.let { AxisEffects.textFaces(it, theme) }.orEmpty()
-        return AxisEffects.unavailableReason(decl.id, faces, catalog)
+        return AxisEffects.unavailableReason(decl.id, faces, catalog, args, lenient)
     }
 
     /**
