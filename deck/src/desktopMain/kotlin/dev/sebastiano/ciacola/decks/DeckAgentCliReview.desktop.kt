@@ -7,7 +7,11 @@ import dev.sebastiano.ciacola.forExternalFile
 import dev.sebastiano.ciacola.review.ReviewCommentStatus
 import dev.sebastiano.ciacola.review.ReviewQueueFile
 import dev.sebastiano.ciacola.studio.storyboardDirForDeck
+import dev.sebastiano.ciacola.studio.studioSessionStore
+import java.nio.file.Files
 import java.nio.file.Path
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /** Accepts the subset of statuses an agent may set on a comment it has acted on. */
 internal fun parseReviewStatus(raw: String): ReviewCommentStatus =
@@ -71,29 +75,55 @@ internal fun reviewDeckIdFor(deckArg: String): String {
  * [storyboardDirArg] is the `.storyboard` root, not the directory holding `*.deck.json` files —
  * those are two different things and `--dir` means the latter.
  */
-internal fun reviewDirFor(storyboardDirArg: String?, deckId: String): Path {
-    val root = storyboardDirArg?.takeIf { it.isNotEmpty() }
+internal fun reviewDirFor(storyboardDirArg: String?, deckId: String): Path =
+    storyboardDirForDeck(storyboardRootFor(storyboardDirArg), reviewDeckIdFor(deckId))
+
+private fun storyboardRootFor(storyboardDirArg: String?): Path =
+    storyboardDirArg?.takeIf { it.isNotEmpty() }
         ?.let { Path.of(it).toAbsolutePath().normalize() }
         ?: resolveDefaultStoryboardDir()
-    return storyboardDirForDeck(root, reviewDeckIdFor(deckId))
+
+/**
+ * Why no deck can ever queue a comment for [deckArg], or `null` when one can. A deck without comments
+ * has no queue file yet, so it counts when it is in the decks folder, when [deckArg] is its file, or
+ * when Studio has it open, which can be a file from anywhere.
+ */
+private fun missingDeckError(storyboardDirArg: String?, deckArg: String, reviewDir: Path): String? {
+    if (Files.exists(reviewDir.resolve(DeckReviewCli.COMMENTS_FILE_NAME))) return null
+    if (studioSessionStore(storyboardRootFor(storyboardDirArg)).load().activeDeckId == reviewDeckIdFor(deckArg)) return null
+    return runCatching { DeckAgentCli.locateDeck(deckArg.trim(), dirArg = null) }.exceptionOrNull()?.message
 }
 
 /**
- * Turns an unreadable queue into the dedicated exit code and one sentence naming the file.
+ * Turns an unreadable queue into the dedicated exit code and one sentence naming the file, or a JSON
+ * object on stdout when the command was asked for JSON.
  *
  * Lives here rather than in `DeckAgentCli` only because that file is within a few lines of the
  * repository's god-file limit.
  */
-private fun guardQueue(block: () -> Int): Int =
+private fun guardQueue(jsonOutput: Boolean = false, block: () -> Int): Int =
     try {
         block()
     } catch (e: ReviewQueueFile.Unreadable) {
-        System.err.println(e.message)
+        if (jsonOutput) {
+            val report = buildJsonObject {
+                put("ok", false)
+                put("error", e.message)
+            }
+            println(DeckAgentCli.prettyJson.encodeToString(report))
+        } else {
+            System.err.println(e.message)
+        }
         DeckReviewCli.EXIT_UNREADABLE
     }
 
 internal fun runReviewWaitMode(storyboardDirArg: String?, deckId: String, timeoutMillis: Long): Int {
     val dir = reviewDirFor(storyboardDirArg, deckId)
+    missingDeckError(storyboardDirArg, deckId, dir)?.let { problem ->
+        System.err.println("Error: $problem")
+        System.err.println("For a deck outside the decks folder, give its file: --deck=<file.deck.json>")
+        return 1
+    }
     return guardQueue {
         DeckReviewCli.runWait(
             commentsFile = dir.resolve(DeckReviewCli.COMMENTS_FILE_NAME),
@@ -131,7 +161,7 @@ internal fun runReviewExportMode(
     jsonOutput: Boolean,
 ): Int {
     val dir = reviewDirFor(storyboardDirArg, deckId)
-    return guardQueue {
+    return guardQueue(jsonOutput) {
         DeckReviewCli.runExport(
             commentsFile = dir.resolve(DeckReviewCli.COMMENTS_FILE_NAME),
             takenFile = dir.resolve(DeckReviewCli.TAKEN_FILE_NAME),

@@ -49,6 +49,9 @@ import org.jetbrains.skia.ImageInfo
 internal const val FFMPEG_MISSING_MESSAGE =
     "MP4 export requires ffmpeg on PATH (e.g. 'brew install ffmpeg')."
 
+private const val FFMPEG_BROKEN_MESSAGE =
+    "MP4 export cannot run: ffmpeg is installed but does not work. Run 'ffmpeg -version' in a terminal to see why."
+
 private const val DEFAULT_FPS = 60
 private const val DEFAULT_BEAT_HOLD_MILLIS = 400L
 private const val MAX_LAYOUT_SETTLE_PASSES = 3
@@ -96,7 +99,7 @@ data class BeatExportSpan(
     val endSeconds: Double get() = endFrameExclusive.toDouble() / fps
 }
 
-private class MissingFfmpegException : IOException(FFMPEG_MISSING_MESSAGE)
+private class FfmpegUnavailableException(override val message: String) : IOException(message)
 
 class StoryboardVideoExporter(
     private val coordinator: ExportCoordinator = ExportCoordinator(),
@@ -144,7 +147,7 @@ class StoryboardVideoExporter(
             // those of the requested deck, so they are read before anything here waits.
             val holdFramesPerBeat = holdFramesPerBeat(storyboard)
             if (!ffmpegChecker()) {
-                throw MissingFfmpegException()
+                throw FfmpegUnavailableException(FFMPEG_MISSING_MESSAGE)
             }
             val path = chooseTarget(exportFileName(storyboard.title))
             if (path != null) {
@@ -171,14 +174,14 @@ class StoryboardVideoExporter(
         coordinator.runExclusive(kind = "MP4", failureMessage = ::failureMessage) { updateStatus ->
             val holdFramesPerBeat = holdFramesPerBeat(storyboard)
             if (!ffmpegChecker()) {
-                throw MissingFfmpegException()
+                throw FfmpegUnavailableException(FFMPEG_MISSING_MESSAGE)
             }
             OffscreenSceneThread.run { exportAsMp4Locked(storyboard, path, holdFramesPerBeat, updateStatus) }
         }
     }
 
     private fun failureMessage(e: Throwable): String = when (e) {
-        is MissingFfmpegException -> FFMPEG_MISSING_MESSAGE
+        is FfmpegUnavailableException -> e.message
         else -> "MP4 export failed: ${exportErrorDetail(e)}"
     }
 
@@ -502,10 +505,14 @@ internal fun transitionFramesForDurationNanos(durationNanos: Long, fps: Int): In
     return total.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 }
 
-internal suspend fun defaultCheckFfmpegAvailable(): Boolean =
-    runInterruptible(Dispatchers.IO) {
+/** Whether ffmpeg runs. Throws when it is installed and does not, so that nobody is told to install it again. */
+internal suspend fun defaultCheckFfmpegAvailable(
+    searchPath: String? = System.getenv("PATH"),
+    fallbackDirs: List<String> = HOMEBREW_BIN_DIRS,
+): Boolean {
+    val works = runInterruptible(Dispatchers.IO) {
         try {
-            val process = ProcessBuilder(findFfmpeg(), "-version")
+            val process = ProcessBuilder(findFfmpeg(searchPath, fallbackDirs), "-version")
                 .redirectErrorStream(true)
                 .start()
             process.inputStream.use { it.readBytes() }
@@ -520,6 +527,9 @@ internal suspend fun defaultCheckFfmpegAvailable(): Boolean =
             false
         }
     }
+    if (!works && installedFfmpeg(searchPath, fallbackDirs) != null) throw FfmpegUnavailableException(FFMPEG_BROKEN_MESSAGE)
+    return works
+}
 
 /**
  * [VideoFrameSink] that pipes RGBA frames into `ffmpeg` and writes an H.264 MP4 to [outputPath].

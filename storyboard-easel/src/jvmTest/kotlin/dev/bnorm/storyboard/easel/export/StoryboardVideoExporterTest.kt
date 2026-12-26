@@ -99,6 +99,29 @@ class StoryboardVideoExporterTest {
     }
 
     @Test
+    fun anInstalledFfmpegThatDoesNotWorkIsNotReportedAsMissing() = runTest {
+        val dir = Files.createTempDirectory("video-export-broken-ffmpeg")
+        try {
+            // One that stops with an error, and one that cannot start at all.
+            for (script in listOf("#!/bin/sh\nexit 1\n", "#!/no/such/interpreter\n")) {
+                val ffmpeg = Files.writeString(dir.resolve("ffmpeg"), script)
+                assertTrue(ffmpeg.toFile().setExecutable(true))
+                val exporter = StoryboardVideoExporter(
+                    ffmpegChecker = { defaultCheckFfmpegAvailable(searchPath = "", fallbackDirs = listOf(dir.toString())) },
+                    sinkFactory = { _, _, _, _ -> RecordingVideoSink() },
+                )
+                exporter.exportAsMp4(animatedDeck, dir.resolve("out.mp4"))
+
+                val message = assertIs<ExportStatus.Failed>(exporter.status).message
+                assertTrue("ffmpeg is installed but does not work" in message, message)
+                assertFalse(dir.toString() in message, message)
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun missingFfmpegFailsImmediatelyWithActionableMessage() = runTest {
         val dir = Files.createTempDirectory("video-export-missing-ffmpeg")
         try {

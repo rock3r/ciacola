@@ -142,7 +142,7 @@ The Studio shell organizes deck editing around three modes in the centered App B
 - In `Review` mode, press **`C`** or **`⇧⌘M`** (`Ctrl+Shift+M`) to pin a comment at the selected element. In the comment composer, **`⌘↩`** (`Ctrl+Enter`) sends and **`⇧⌘↩`** (`Ctrl+Shift+Enter`) queues.
 - To ask your coding agent to change one element from any mode, right-click it on the stage or in Layers and choose **Ask Agent…**, use **Edit → Ask Agent…**, or press **`⌥⌘M`** (`Ctrl+Alt+M`). The comment composer opens, aimed at that element.
 - A dot in the App Bar shows your agent's status. Green means listening, blue means working, grey means seen earlier, an empty circle means no agent has connected, and red means a request needs your attention. Hover the dot for the status, such as **Agent working on 1 request** or **No agent, 1 waiting**, and an explanation. Click it to ask the agent, copy a setup prompt that gets an agent listening, or open the Review panel.
-- The status is real. While `review-wait` runs, it rewrites `.storyboard/decks/<deckId>/review-agent-heartbeat.json` every 15 seconds. When it returns, it marks itself as not listening. `review-resolve` also counts as a sign of life. The `beatIndex` and `startsOnBeatIndex` that `review-wait` prints count from 0, like `--beat` and `--beats`. Studio shows the agent as listening only when that file says so and is less than 45 seconds old.
+- The status is real. While `review-wait` runs, it rewrites `.storyboard/decks/<deckId>/review-agent-heartbeat.json` every 15 seconds. When it returns, it marks itself as not listening. It exits with code 3 on a timeout, and with code 1 at once when the deck does not exist. A deck without comments is fine: it waits. `review-resolve` also counts as a sign of life. The `beatIndex` and `startsOnBeatIndex` that `review-wait` prints count from 0, like `--beat` and `--beats`. Studio shows the agent as listening only when that file says so and is less than 45 seconds old.
 - Progress shows in place. The pin changes state, and the agent status counts the request. Studio shows a banner along the top of the stage only when a send or a save fails.
 - Click a pin to see its status, your comment, and the agent's reply. The copy icon copies a prompt for the agent. The **More** menu holds the less common actions (Send now, Mark as applied, Take back from agent, Discard). A button appears only for the obvious next step: **Resolve** once a comment is applied, or **Retry** after a send failed. Each comment card in the Review panel follows the same rule, and the panel's toolbar holds **Send now** for every waiting comment. The agent's conversation ID is under the **Agent connection** toggle in the panel's toolbar.
 - Open the companion Review feed window with **`F4`** (`⌥⇧⌘C` on macOS, or **View ▸ Review Panel**) to triage comments, copy structured prompts, or dispatch them via `agentapi`.
@@ -448,7 +448,7 @@ directory.
 - `capture-request <file.json>` runs a JSON capture request instead, with any mix of frames and
   videos. The format is `CaptureRequest` in `deck/src/desktopMain/kotlin/dev/sebastiano/ciacola/capture/`.
 - `export-video` and `render-slides` are unchanged. Videos need `ffmpeg` on `PATH` or
-  in Homebrew's folder.
+  in Homebrew's folder. When it is there but does not work, the error says so.
 
 #### Fonts from the command line
 
