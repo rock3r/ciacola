@@ -261,6 +261,7 @@ private fun ThemeTypeRoleEditor(
             valueRange = 10f..240f,
             valueText = formatTypeSize(resolved.size),
             tagPrefix = "doc-theme-typo-size",
+            editTarget = controller.activeThemeName to role,
             modified = resolved.size != base.size,
             onReset = if (writable) ({ controller.updateTypographyRole(role) { it.copy(size = null) } }) else null,
             onGestureStart = { controller.beginGesture("Adjust typography $role size") },
@@ -323,6 +324,7 @@ private fun ThemeTypeRoleEditor(
             // The Weight slider stands in for the picker, so it also shows and resets the role's own `weight`.
             modifiedTags = if (roleOverride?.weight != null) ownAxes.keys + FontAxes.WEIGHT else ownAxes.keys,
             tagPrefix = "doc-theme-typo",
+            editTarget = controller.activeThemeName to role,
             onGestureStart = { _, label -> controller.beginGesture("Adjust typography $role $label") },
             onChange = { tag, value ->
                 controller.updateTypographyRole(role, useActiveGesture = true) { it.copy(axes = it.axes + (tag to value)) }

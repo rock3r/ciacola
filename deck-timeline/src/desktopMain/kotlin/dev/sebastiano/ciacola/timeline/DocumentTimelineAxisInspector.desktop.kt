@@ -234,7 +234,7 @@ private fun AxisSliderRow(
                     if (snapped != value) onChange(snapped)
                 },
                 onValueChangeFinished = drag::finish,
-                modifier = Modifier.weight(1f).testTag("ciacola-$tag-slider"),
+                modifier = Modifier.weight(1f).endsWithKeyFocus(drag).testTag("ciacola-$tag-slider"),
             )
             Text(
                 text = fmt(value),

@@ -124,7 +124,7 @@ internal fun DocumentElementInspectorController.textAxisModels(
  * the range and default in a tooltip (never the OpenType tag, #180). Renders nothing for static
  * fonts. Each drag runs inside one gesture
  * ([onGestureStart] / [onGestureEnd]) so it commits as a single undo step. An axis in [mixedTags] has
- * different values in the selected texts: its row reads `Mixed`.
+ * different values in the selected texts: its row reads `Mixed`. [editTarget] is what the rows edit.
  */
 @Composable
 internal fun FontAxisSliders(
@@ -137,6 +137,7 @@ internal fun FontAxisSliders(
     onGestureEnd: () -> Unit,
     onReset: (tag: String) -> Unit,
     mixedTags: Set<String> = emptySet(),
+    editTarget: Any? = null,
 ) {
     val models = fontAxisSliderModels(axes, values, modifiedTags)
     if (models.isEmpty()) return
@@ -159,6 +160,7 @@ internal fun FontAxisSliders(
                         if (mixed || snapped != model.value) onChange(model.tag, snapped)
                     },
                     onGestureEnd = onGestureEnd,
+                    editTarget = editTarget,
                 )
             }
         }

@@ -731,6 +731,7 @@ private fun ThemeMotionEditorSection(controller: DocumentThemeInspectorControlle
             valueRange = 50f..2000f,
             valueText = "$durationMs ms",
             tagPrefix = "doc-theme-motion-duration",
+            editTarget = controller.activeThemeName,
             modified = motion?.durationMs != null,
             onReset = if (controller.store.isReadOnly) null else ({ controller.resetMotionDefaultDuration() }),
             onGestureStart = { controller.beginGesture("Adjust theme default duration") },

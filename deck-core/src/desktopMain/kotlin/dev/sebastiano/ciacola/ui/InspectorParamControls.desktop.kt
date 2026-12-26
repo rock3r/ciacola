@@ -145,6 +145,10 @@ fun ModifiedDot(
  * Esc or Undo can roll the gesture back while the button is still down ([EditDrags]). The slider
  * then shows the caller's value again, the rest of the drag changes nothing, and the release does
  * not call [onGestureEnd].
+ *
+ * A key edit also ends when the slider or its window loses focus ([endsKeyEditOnFocusLoss]), and an
+ * open edit ends when [editTarget], what the row edits, changes: a key held while another element is
+ * selected must not write the first element's value to the second.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -162,14 +166,16 @@ fun CompactSliderRow(
     labelWidth: Dp = 72.dp,
     valueUnit: String = "",
     dragValueText: ((Float) -> String)? = null,
+    editTarget: Any? = null,
 ) {
     val clampedExternal = value.coerceIn(valueRange.start, valueRange.endInclusive)
-    var drag by remember(tagPrefix) { mutableStateOf<EditDrag?>(null) }
-    var pointerPressed by remember(tagPrefix) { mutableStateOf(false) }
+    var drag by remember(tagPrefix, editTarget) { mutableStateOf<EditDrag?>(null) }
+    var pointerPressed by remember(tagPrefix, editTarget) { mutableStateOf(false) }
+    val keys = remember { SliderKeys() }
     val interactions = remember(tagPrefix) { DragTrackingInteractionSource() }
     // The drag's own value. At rest the slider shows the caller's value, read here and in the
     // change callback, so composition never writes this state back (#228).
-    var local by remember(tagPrefix) { mutableFloatStateOf(clampedExternal) }
+    var local by remember(tagPrefix, editTarget) { mutableFloatStateOf(clampedExternal) }
     val latestExternal by rememberUpdatedState(clampedExternal)
     StudioCompositionProbe.composed(StudioCompositionProbe.CompactSliderRow)
     val latestStart by rememberUpdatedState(onGestureStart)
@@ -181,7 +187,7 @@ fun CompactSliderRow(
         EditDrags.end(ended)
         if (!ended.cancelled) latestEnd()
     }
-    DisposableEffect(tagPrefix) {
+    DisposableEffect(tagPrefix, editTarget) {
         onDispose { endDrag() }
     }
     val live = drag?.takeUnless { it.cancelled } != null
@@ -217,7 +223,7 @@ fun CompactSliderRow(
             modifier = Modifier
                 .weight(1f)
                 .height(InspectorTokens.RowHeight)
-                .pointerInput(tagPrefix) {
+                .pointerInput(tagPrefix, editTarget) {
                     awaitEachGesture {
                         awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                         pointerPressed = true
@@ -234,6 +240,7 @@ fun CompactSliderRow(
                         }
                     }
                 }
+                .endsKeyEditOnFocusLoss(keys) { if (!pointerPressed) endDrag() }
                 .testTag("ciacola-$tagPrefix-slider"),
         )
         InspectorNumberText(
