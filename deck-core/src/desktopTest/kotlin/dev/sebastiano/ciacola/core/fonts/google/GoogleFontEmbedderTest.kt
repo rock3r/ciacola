@@ -225,7 +225,8 @@ class GoogleFontEmbedderTest {
         for (style in listOf("subheading", "body", "bodyEmphasis", "callout", "cardTitle", "cardBody", "caption")) {
             assertEquals("Inter", typography.getValue(style).font)
         }
-        for (style in listOf("code", "codeEmphasis", "codeCompact")) assertEquals("Test Mono", typography.getValue(style).font)
+        for (style in listOf("code", "codeEmphasis")) assertEquals("Test Mono", typography.getValue(style).font)
+        assertFalse("codeCompact" in typography, "compact code uses the font of Code")
         assertEquals(72.0, typography.getValue("title").size)
         assertEquals(1, store.undoHistoryLabels().size)
         store.undo()

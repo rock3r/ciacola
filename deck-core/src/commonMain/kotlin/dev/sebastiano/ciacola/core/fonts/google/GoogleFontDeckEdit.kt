@@ -2,10 +2,18 @@ package dev.sebastiano.ciacola.core.fonts.google
 
 import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
 import dev.sebastiano.ciacola.core.fonts.DeckFontFamilyChoices
+import dev.sebastiano.ciacola.core.fonts.FontAxisCatalog
 import dev.sebastiano.ciacola.core.fonts.pairing.FontRole
+import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckFontRename
+import dev.sebastiano.ciacola.document.FontChange
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextStyleOverride
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 /**
  * The document half of embedding Google Fonts: a pure change to a [DeckDocument] that the embedder
@@ -19,7 +27,7 @@ object GoogleFontDeckEdit {
      *
      * - Display: `hero`, `title`, `heading`.
      * - Body: `subheading`, `body`, `bodyEmphasis`, `callout`, `cardTitle`, `cardBody`, `caption`.
-     * - Code: `code`, `codeEmphasis`, `codeCompact`.
+     * - Code: `code`, `codeEmphasis`, `codeCompact`. See [apply] for how `codeCompact` gets the font.
      */
     val ROLE_STYLES: Map<FontRole, List<String>> = mapOf(
         FontRole.Display to listOf("hero", "title", "heading"),
@@ -38,6 +46,13 @@ object GoogleFontDeckEdit {
      * system font's `fallback`, a theme role, a text font or a Font cycle, is renamed to the new
      * family, because references match declarations by exact name.
      *
+     * A role keeps its weight, and the variable axes that its new font has too ([FontChange]).
+     * [catalog] knows the axes of the fonts that are loaded.
+     *
+     * Compact code uses the font of `code`, so `codeCompact` gets no font of its own and follows a later
+     * change of `code`. Only code cards do that. When a text in the deck has the `codeCompact` style,
+     * the role gets the font too, or that text would go back to the theme's default font.
+     *
      * [themeName] defaults to the deck's default theme, or to its only theme. Throws
      * [IllegalArgumentException] when [roles] is not empty and there is no such theme, or when a
      * role names a family the deck does not declare after the edit.
@@ -47,6 +62,7 @@ object GoogleFontDeckEdit {
         declarations: Map<String, List<DeckFontDeclaration>>,
         roles: Map<FontRole, String> = emptyMap(),
         themeName: String? = null,
+        catalog: FontAxisCatalog = FontAxisCatalog.Empty,
     ): DeckDocument {
         val replaced = declarations.keys
         val kept = document.fonts.filter { face -> replaced.none { DeckFontFamilyChoices.sameFamily(it, face.family) } }
@@ -73,12 +89,25 @@ object GoogleFontDeckEdit {
         requireNotNull(theme) {
             if (target == null) "The deck has no default theme to apply the fonts to." else "The deck has no theme named '$target'."
         }
-        val typography = theme.typography.toMutableMap()
+        val compactFollowsCode = document.slides.none { it.hasCompactCodeText() }
+        var typography = theme.typography
         for ((role, family) in roles) {
             for (style in ROLE_STYLES.getValue(role)) {
-                typography[style] = (typography[style] ?: TextStyleOverride()).copy(font = family)
+                val follows = style == FontChange.CODE_COMPACT && compactFollowsCode
+                typography = FontChange.setRoleFont(typography, style, family.takeUnless { follows }, fonts, catalog)
+                if (follows && typography[style] == TextStyleOverride()) typography = typography - style
             }
         }
         return withFonts.copy(themes = withFonts.themes + (target to theme.copy(typography = typography)))
+    }
+
+    /** Whether a text on this slide has the `codeCompact` style, from the start, after a build or in a reprise. */
+    private fun SlideSpec.hasCompactCodeText(): Boolean {
+        fun JsonObject.setsCompact(): Boolean =
+            ((this["text"] as? JsonObject)?.get("style") as? JsonPrimitive)?.contentOrNull == FontChange.CODE_COMPACT
+        fun NodeSpec.usesCompact(): Boolean = text?.style == FontChange.CODE_COMPACT ||
+            builds.any { it is Build.Change && it.set.setsCompact() } ||
+            children.any { it.usesCompact() }
+        return nodes.any { it.usesCompact() } || overrides.values.any { it.setsCompact() }
     }
 }

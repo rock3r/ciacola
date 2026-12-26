@@ -328,6 +328,10 @@ internal fun DocumentTextSection(
         val deckFamilies = remember(deckFonts) { DeckFontFamilyChoices.declaredFamilies(deckFonts) }
         val sheets = controller.fontSheets.takeIf { LocalInspectorEnabled.current }
         val mixedFont = mixed { it.font }
+        fun sheetTarget() = controller.textFontSheetTarget(
+            textPayload.style,
+            family = textPayload.font ?: DocumentThemeResolver.resolveTextStyle(textPayload.style, themeSpec).font,
+        )
         InspectorLabeledRow("Font") {
             InspectorMenuComboBox(
                 labelContent = { Text(if (mixedFont) MIXED_VALUE_PLACEHOLDER else textPayload.font ?: THEME_DEFAULT_FONT, style = inspectorBodyStyle()) },
@@ -344,9 +348,9 @@ internal fun DocumentTextSection(
                             controller.setTextFont(family, declare)
                         },
                         tagPrefix = "ciacola-doc-text-font-item",
-                        onBrowseGoogleFonts = sheets?.let { { it.browseGoogleFonts(controller.textFontSheetTarget(textPayload.style)) } },
+                        onBrowseGoogleFonts = sheets?.let { { it.browseGoogleFonts(sheetTarget()) } },
                         browseGoogleFontsLabel = BROWSE_GOOGLE_FONTS_LABEL,
-                        onPairFonts = sheets?.let { { it.pairFonts(controller.textFontSheetTarget(textPayload.style)) } },
+                        onPairFonts = sheets?.let { { it.pairFonts(sheetTarget()) } },
                     )
                 },
             )

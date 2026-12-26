@@ -121,7 +121,8 @@ The Studio shell organizes deck editing around three modes in the centered App B
 - **`Deck Theme` (`F7`):** opens the Deck Theme dialog, a window of its own, to switch themes (e.g. Dark / Light), edit semantic theme colors and typography roles (including per-role variable font axes), configure theme motion defaults, manage slide palettes, or copy themes from another `.deck.json`. Studio remembers the theme that you pick for each deck. A copy that you open with `Open .deck.json…` keeps its own pick. Until you pick one, the deck opens with its default theme.
 - **Copying themes from another deck:** a copied theme replaces the theme of this deck that has the same name. A copied palette never replaces one: when this deck has another palette with that name, the copy gets a new name, such as `Paper 2`, so slides that use this deck's palette do not change. The dialog names the replaced themes and the renamed palettes.
 - **Deck ▸ Theme ▸ Motion menu:** choose **`Follow System`**, **`Always Full Motion`** or **`Always Reduced Motion`** (also controllable on launch via `CIACOLA_REDUCE_MOTION=true|false`). **View ▸ Reduced Motion** switches between the two `Always` choices. Reduced motion changes only how slides play: the Timeline and the `Animate` inspector still show and edit the timing saved in the deck. **View ▸ Pause Ambient Loops** pauses ambient loops.
-- **Font of compact code:** code with the `Compact` fit uses the font and the variable axes of the `Code` role until `Code Compact` sets its own. The `Type` tab shows that font, and the font menu marks it `(from Code)`. The size never comes from `Code`.
+- **Font of compact code:** code with the `Compact` fit uses the font and the variable axes of the `Code` role until `Code Compact` sets its own. The `Type` tab shows that font, and the font menu marks it `(from Code)`. The size never comes from `Code`. A font pairing sets the font of `Code` and leaves `Code Compact` without its own font. It sets both only when a text in the deck uses the `Code Compact` style.
+- **A new font keeps the weight:** when you change the font of a theme role, or of a text, its own variable axes stay if the new font has them. Other axes go away. If the new font has no `Weight` axis, the value of that axis becomes the `Weight` of the role or the text.
 
 ### Copying animations between elements
 - **Animation Painter:** in the `Animate` inspector, **`Copy Animations`** (`⇧⌘C` / `Ctrl+Shift+C`) takes the inspected element's enter, exit and emphasis animations, with their effects, args, channels, delivery, stagger, timing and repeats. Select another element and **`Paste Animations`** (`⇧⌘V` / `Ctrl+Shift+V`) to replace its enter, exit and emphasis animations with them, as one undoable step; its `change`, playback and particle animations stay.
@@ -484,8 +485,9 @@ scripts/ciacola-cli font-embed --deck=talk --display=Fraunces --body="Source Ser
   `fonts/<slug>/` in the deck's assets folder, adds the faces to the deck's `fonts`, and writes the deck in
   canonical form. If that folder holds other files, it uses `<slug>-<revision>/`. With
   `--apply-theme`, Display sets `hero`, `title` and `heading`; Body sets `subheading`, `body`,
-  `bodyEmphasis`, `callout`, `cardTitle`, `cardBody` and `caption`; Code sets `code`,
-  `codeEmphasis` and `codeCompact`. The theme is `--theme`, or the deck's default theme.
+  `bodyEmphasis`, `callout`, `cardTitle`, `cardBody` and `caption`; Code sets `code`
+  and `codeEmphasis`. `codeCompact` then uses the font of `code`; it gets the font itself only when a
+  text in the deck has the `codeCompact` style. The theme is `--theme`, or the deck's default theme.
 - An unknown family, a font file that is missing or unreadable, or a bad value prints
   `Error: ...` and exits with code 1. `font-embed` checks the families and the theme before it
   downloads anything.

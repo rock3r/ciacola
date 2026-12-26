@@ -131,6 +131,14 @@ fun interface FontAxisCatalog {
     /** Axes of [familyName]'s face for [italic], or an empty list for static or unknown fonts. */
     fun axesFor(familyName: String?, italic: Boolean): List<VariationAxisRange>
 
+    /**
+     * The axes of [familyName]'s face for [italic], empty for a font that is known to have none, or
+     * `null` when the catalog does not know the font. [axesFor] is empty in both cases, so a catalog
+     * that can tell them apart overrides this.
+     */
+    fun knownAxesFor(familyName: String?, italic: Boolean): List<VariationAxisRange>? =
+        axesFor(familyName, italic).ifEmpty { null }
+
     companion object {
         val Empty: FontAxisCatalog = FontAxisCatalog { _, _ -> emptyList() }
     }
