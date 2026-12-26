@@ -116,7 +116,7 @@ private data class PinnedRow(val key: String, val query: String)
  * picker that opens it. One row is active: it is highlighted, its tile plays, and Enter applies it.
  * The list opens scrolled to the current choice, with that row active. The pointer and `↑`/`↓`
  * both move the active row. Typing filters ([groupsFor] gets the query) and makes the first match
- * active. Esc closes. Once the pointer or the keys moved the active row and it stays the same for
+ * active. When the query or [listKey] (what else picks the choices) changes, the list scrolls to the active row. Esc closes. Once the pointer or the keys moved the active row and it stays the same for
  * [STAGE_PREVIEW_SETTLE_MS], it also plays on stage through [stagePreview]
  * ([DocumentTimelineController.stagePreview]); a new row restarts it from the beginning. The stage
  * preview ends when the popup closes. Picking closes the popup, then calls [onPick] once.
@@ -134,6 +134,7 @@ internal fun <T> PreviewBrowserPopup(
     onPick: (T) -> Unit,
     onDismiss: () -> Unit,
     searchPlaceholder: String,
+    listKey: Any? = null,
     header: (@Composable () -> Unit)? = null,
     footer: (@Composable () -> Unit)? = null,
 ) {
@@ -153,12 +154,12 @@ internal fun <T> PreviewBrowserPopup(
     val active = previewBrowserActiveChoice(choices, pinned?.takeIf { it.query == query }?.key, query)
     // The stage shows the deck until the pointer or the keys move the active row.
     var moved by remember { mutableStateOf(false) }
-    // A new search can make a row active that is out of view (the first match): scroll to it, so
-    // Enter never applies a row the list does not show.
-    // The list already opens on the active row, so only later query changes need a reveal. The
+    // A new search or another list can make a row active that is out of view (the first match): scroll
+    // to it, so Enter never applies a row the list does not show.
+    // The list already opens on the active row, so only later changes need a reveal. The
     // flag is one-shot: clearing a search back to the opening query must still reveal the row.
     val opening = remember { booleanArrayOf(true) }
-    LaunchedEffect(query) {
+    LaunchedEffect(query, listKey) {
         // A pin belongs to the search it was made in. Drop it for good once the search changes, so
         // going back to that search makes its first match active, not the old pin. (Until this
         // runs, the query check above already ignores the old pin.)
