@@ -441,7 +441,9 @@ internal object DeckStructureAuthoringEdits {
         }
         // Code changes of later steps can now share the last one.
         val folded = MergedCodeChanges.fold(updated, slideId, lastStep)
-        return settings.addLoopsTo(folded, slideId, copyIds, lastStep) to createdIds
+        val withLoops = settings.addLoopsTo(folded, slideId, copyIds, lastStep)
+        if (!keepReservedIds) return withLoops to createdIds
+        return settings.putBackOn(withLoops, copyIds.filter { (old, new) -> old == new }.keys) to createdIds
     }
 
     fun insertSlide(

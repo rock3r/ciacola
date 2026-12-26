@@ -102,7 +102,9 @@ class CopyFromContainerTest {
             assertTrue(DocumentElementArrangeOps.pasteNodes(c), name)
 
             val pasted = c.store.document.slides.single().nodes.last()
-            assertEquals(FrameSpec(x = 524.0, y = 124.0, w = 200.0, h = 40.0), pasted.frame, name)
+            // A copy goes next to its original. After a cut the place is free.
+            val shift = if (name == "Copy") 24.0 else 0.0
+            assertEquals(FrameSpec(x = 500.0 + shift, y = 100.0 + shift, w = 200.0, h = 40.0), pasted.frame, name)
         }
     }
 

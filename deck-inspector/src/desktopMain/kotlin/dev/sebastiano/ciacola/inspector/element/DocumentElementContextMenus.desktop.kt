@@ -49,6 +49,8 @@ internal object DocumentElementAuthoringOps {
         val pasteCountsBySlideId: Map<String, Int> = emptyMap(),
         /** Whether the nodes were cut: their first paste on the same slide is still the same elements. */
         val isCut: Boolean = false,
+        /** The elements that a paste last put in the place of the cut ones, on the slide of the cut. */
+        val putBackIds: Set<String> = emptySet(),
     )
 
     private val nodeClipboards = WeakHashMap<DeckDocumentStore, NodeClipboard>()
@@ -338,10 +340,15 @@ internal object DocumentElementAuthoringOps {
         saveTypedValues(controller)
         controller.yieldStageSession()
         val prevCount = clipboard.pasteCountsBySlideId[slide.id] ?: 0
-        val nextCount = prevCount + 1
         val sameSlide = clipboard.sourceSlideId == slide.id
+        // While nothing is in the place of the cut elements, a paste on their slide goes there.
+        val inPlaceIds = idsInTreeOrder(clipboard.nodes.filter { it.id !in clipboard.markIds }) + clipboard.putBackIds
+        val goesBack = clipboard.isCut && sameSlide && idsInTreeOrder(slide.nodes).none { it in inPlaceIds }
+        // Only the first paste brings the same elements back, with their ids and settings. Later ones are copies.
+        val isSameElement = goesBack && clipboard.putBackIds.isEmpty()
+        val nextCount = if (goesBack) prevCount else prevCount + 1
         // Same-slide shortcut paste offsets on every paste; cross-slide lands once cleanly then cascades +24 per repeat.
-        val stepMultiplier = if (sameSlide) nextCount else prevCount
+        val stepMultiplier = if (goesBack) 0 else if (sameSlide) nextCount else prevCount
         val stepOffset = if (targetStagePoint == null) 24.0 * stepMultiplier else 0.0
         val stagePt = targetStagePoint?.let { it.x.toDouble() to it.y.toDouble() }
         var createdIds: List<String> = emptyList()
@@ -357,7 +364,7 @@ internal object DocumentElementAuthoringOps {
             targetStagePoint = stagePt,
             sourceSlideId = clipboard.sourceSlideId,
             reservedIds = reservedIds,
-            keepReservedIds = clipboard.isCut && sameSlide && prevCount == 0,
+            keepReservedIds = isSameElement,
             targetBeat = controller.activeBeat,
             drawnFrames = clipboard.drawnFrames,
             settings = clipboard.settings,
@@ -377,6 +384,7 @@ internal object DocumentElementAuthoringOps {
             synchronized(nodeClipboards) {
                 nodeClipboards[controller.store] = clipboard.copy(
                     pasteCountsBySlideId = clipboard.pasteCountsBySlideId + (slide.id to nextCount),
+                    putBackIds = if (goesBack) createdIds.toSet() else clipboard.putBackIds,
                 )
             }
             controller.selectNodes(createdIds.toSet(), primaryId = createdIds.first())

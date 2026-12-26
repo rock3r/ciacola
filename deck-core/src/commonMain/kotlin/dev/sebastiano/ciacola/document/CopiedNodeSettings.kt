@@ -1,9 +1,13 @@
 package dev.sebastiano.ciacola.document
 
+import kotlinx.serialization.json.JsonObject
+
 /**
  * What a slide and the deck keep for copied elements outside the elements themselves, by the old ids:
  * the start that the author gave a build by hand (`beats[].stagger.manual`), and the settings of the
- * elements' own loops (`loopPeriodsMs` and `loopConfigs`). See [DeckStructureEdits.copiedNodeSettings].
+ * elements' own loops (`loopPeriodsMs` and `loopConfigs`). For an element that a cut removes and a paste
+ * brings back, also what the transitions and the return slides around it keep ([putBackOn]).
+ * See [DeckStructureEdits.copiedNodeSettings].
  */
 class CopiedNodeSettings private constructor(
     private val slideId: String,
@@ -11,7 +15,17 @@ class CopiedNodeSettings private constructor(
     private val starts: Map<String, Map<Int, ManualStart>>,
     private val loopPeriodsMs: Map<String, Long>,
     private val loopConfigs: Map<String, LoopConfigSpec>,
+    /** By the id of the slide that keeps them. */
+    private val around: Map<String, SettingsAround> = emptyMap(),
 ) {
+    /** What one slide keeps for the elements: on its transition ([text], [elements], [delays]) and as [overrides]. */
+    private class SettingsAround(
+        val text: Map<String, TextMorphSpec>,
+        val elements: Map<String, MagicMoveElementSpec>,
+        val delays: Map<String, Int>,
+        val overrides: Map<String, JsonObject>,
+    )
+
     /**
      * The manual delays of the [pasted] elements, by build step and new id. [originals] are the elements
      * as they were copied, [copyIds] has the new id of each one that was pasted, and [lastStep] is the
@@ -72,6 +86,34 @@ class CopiedNodeSettings private constructor(
         )
     }
 
+    /**
+     * [document] with the settings that [withoutSettingsOf] removed for [backIds], the elements that are
+     * on their slide again with their own ids. A setting that the deck has by now stays as it is.
+     */
+    internal fun putBackOn(document: DeckDocument, backIds: Set<String>): DeckDocument {
+        if (around.isEmpty() || backIds.isEmpty()) return document
+        val places = ShowingSlides(document, slideId)
+        fun <V> Map<String, V>.withBack(saved: Map<String, V>): Map<String, V> =
+            this + saved.filterKeys { it in backIds && it !in this }
+        return document.copy(
+            slides = document.slides.map { slide ->
+                val saved = around[slide.id] ?: return@map slide
+                val shows = slide.id in places.showing
+                val leadsInto = slide.id in places.leadingInto
+                val transition = slide.transition?.let { t ->
+                    val manual = t.stagger?.manual.orEmpty()
+                    val delays = if (shows || leadsInto) manual.withBack(saved.delays) else manual
+                    t.copy(
+                        text = if (leadsInto) t.text.withBack(saved.text) else t.text,
+                        elements = if (leadsInto) t.elements.withBack(saved.elements) else t.elements,
+                        stagger = if (delays == manual) t.stagger else (t.stagger ?: Stagger()).copy(manual = delays),
+                    )
+                }
+                slide.copy(transition = transition, overrides = if (shows) slide.overrides.withBack(saved.overrides) else slide.overrides)
+            },
+        )
+    }
+
     companion object {
         /** No settings. */
         val None: CopiedNodeSettings = CopiedNodeSettings("", emptyMap(), emptyMap(), emptyMap())
@@ -88,7 +130,21 @@ class CopiedNodeSettings private constructor(
                 starts = nodes.associate { it.id to ManualStarts.of(document, slideId, it) }.filterValues { it.isNotEmpty() },
                 loopPeriodsMs = document.loopPeriodsMs.copiedLoops(slideId, slideId) { id -> id.takeIf { it in copiedIds } },
                 loopConfigs = document.loopConfigs.copiedLoops(slideId, slideId) { id -> id.takeIf { it in copiedIds } },
+                around = settingsAround(document, slideId, copiedIds),
             )
+        }
+
+        private fun settingsAround(document: DeckDocument, slideId: String, ids: Set<String>): Map<String, SettingsAround> {
+            val places = ShowingSlides(document, slideId)
+            return document.slides.filter { it.id in places.showing || it.id in places.leadingInto }.associate { slide ->
+                val transition = slide.transition
+                slide.id to SettingsAround(
+                    text = transition?.text.orEmpty().filterKeys { it in ids },
+                    elements = transition?.elements.orEmpty().filterKeys { it in ids },
+                    delays = transition?.stagger?.manual.orEmpty().filterKeys { it in ids },
+                    overrides = slide.overrides.filterKeys { it in ids },
+                )
+            }
         }
     }
 }
