@@ -54,6 +54,7 @@ internal data class TableLook(
  * The look of [table] in [theme]: every colour defaults to a theme role (text `foreground`, header
  * `surface`, bands `surface` at half opacity, rules `border`), so the table follows light and dark
  * themes and palette changes. Text sizes are in slide units, which are layout pixels on the stage.
+ * The font is the theme's `body` font ([inBodyRoleFont]), at Normal weight and at Bold in headers.
  */
 internal fun tableLook(table: TablePayload, theme: DeckTheme, colors: DocumentColorResolver, density: Density): TableLook {
     val c = theme.colors
@@ -74,8 +75,8 @@ internal fun tableLook(table: TablePayload, theme: DeckTheme, colors: DocumentCo
         ),
     )
     return TableLook(
-        text = base.copy(fontWeight = FontWeight.Normal),
-        headerText = base.copy(fontWeight = FontWeight.Bold),
+        text = colors.inBodyRoleFont(base.copy(fontWeight = FontWeight.Normal)),
+        headerText = colors.inBodyRoleFont(base.copy(fontWeight = FontWeight.Bold)),
         headerFill = colors.resolve(table.headerFill, surface),
         bandFill = colors.resolve(table.bandFill, surface.copy(alpha = surface.alpha * 0.5f)),
         line = colors.resolve(table.lineColor, border),

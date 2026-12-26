@@ -128,6 +128,12 @@ uses. The same applies to a `fontCycle` effect's `fonts`, a system font's `fallb
 with `role: "emoji"` while the deck draws any text. Charts, tables, code, connectors and specimens
 have no font field: they use theme typography roles.
 
+Charts and tables use the `body` role. They take its `font` and its `axes`, and keep their own text
+sizes, weights and colours. Table rows stay regular and table headers stay bold, so a `wght` axis on
+the role does not change them. Chart axis labels set no weight, so they follow `wght`. When
+the theme sets no `body` font, tables use the built-in Inter and charts use the default font of the
+computer.
+
 ---
 
 ## 2. `SlideSpec` & `BeatSpec`
