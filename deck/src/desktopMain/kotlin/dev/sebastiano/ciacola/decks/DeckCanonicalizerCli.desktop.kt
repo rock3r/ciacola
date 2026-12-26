@@ -1,10 +1,12 @@
 package dev.sebastiano.ciacola.decks
 
+import dev.sebastiano.ciacola.DeckEntry
 import dev.sebastiano.ciacola.document.BuildEffectRegistry
 import dev.sebastiano.ciacola.document.CanonicalJson
 import dev.sebastiano.ciacola.document.DeckDecodeResult
 import dev.sebastiano.ciacola.document.IssueSeverity
 import dev.sebastiano.ciacola.document.decodeDeckBytes
+import dev.sebastiano.ciacola.forExternalFile
 import java.io.File
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
@@ -56,9 +58,10 @@ object DeckCanonicalizerCli {
 
         var failed = false
         for (file in deckFiles) {
-            val deckId = file.name.removeSuffix(".deck.json")
-            val specimens = AllDocumentDecks.resolveSpecimensForDeck(deckId)
-            val assetsDir = File(decksDir, "$deckId.assets")
+            val stem = file.name.removeSuffix(".deck.json")
+            val specimens = AllDocumentDecks.resolveSpecimensForDeck(stem)
+            // A renamed deck file keeps its id, and its images can still be in the folder with that id.
+            val assetFolders = setOf("$stem.assets", "${DeckEntry.forExternalFile(file.toPath()).id}.assets")
             val rawBytes = Files.readAllBytes(file.toPath())
             val decoded = decodeDeckBytes(
                 bytes = rawBytes,
@@ -66,10 +69,10 @@ object DeckCanonicalizerCli {
                 effects = BuildEffectRegistry.Standard,
                 assetExists = { src ->
                     val norm = src.removePrefix("/")
-                    File(assetsDir, norm).isFile ||
+                    val classLoader = DeckCanonicalizerCli::class.java.classLoader
+                    assetFolders.any { File(File(decksDir, it), norm).isFile || classLoader.getResource("decks/$it/$norm") != null } ||
                         File(decksDir, norm).isFile ||
-                        DeckCanonicalizerCli::class.java.classLoader.getResource("decks/$deckId.assets/$norm") != null ||
-                        DeckCanonicalizerCli::class.java.classLoader.getResource(norm) != null
+                        classLoader.getResource(norm) != null
                 },
             )
             val success = when (decoded) {

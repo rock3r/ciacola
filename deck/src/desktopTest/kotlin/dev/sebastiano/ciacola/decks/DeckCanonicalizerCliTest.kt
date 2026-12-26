@@ -11,6 +11,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 /** The format command rewrites a deck only while the file is still the one it read. */
@@ -48,6 +49,48 @@ class DeckCanonicalizerCliTest {
         assertEquals(0, format())
         assertContentEquals(canonicalBytes, Files.readAllBytes(deckFile))
         assertEquals(listOf(deckFile), decksDir.listDirectoryEntries(), "a temporary file was left behind")
+    }
+
+    /** A deck file named `talk-2026` whose id is still `talk`, with one image, and no line breaks in its JSON. */
+    private fun writeRenamedDeck(): Path = Files.writeString(
+        decksDir.resolve("talk-2026.deck.json"),
+        """{"format":1,"id":"talk","slides":[{"id":"s1","beats":[{}],"nodes":[""" +
+            """{"id":"photo","frame":{"x":0,"y":0,"w":400,"h":300},"image":{"src":"photo.png"}}]}]}""",
+    )
+
+    private fun writeImage(folder: String) {
+        Files.write(Files.createDirectories(decksDir.resolve(folder)).resolve("photo.png"), byteArrayOf(1))
+    }
+
+    @Test
+    fun formatsARenamedDeckWithItsImagesInTheFolderOfItsId() {
+        val deck = writeRenamedDeck()
+        val before = Files.readString(deck)
+        writeImage("talk.assets")
+
+        assertEquals(0, format())
+
+        assertNotEquals(before, Files.readString(deck), "the deck was not formatted")
+        assertEquals(0, DeckCanonicalizerCli.run(arrayOf("--verify", "--dir=$decksDir")))
+    }
+
+    @Test
+    fun formatsARenamedDeckWithItsImagesInTheFolderOfItsFileName() {
+        writeRenamedDeck()
+        writeImage("talk-2026.assets")
+
+        assertEquals(0, format())
+    }
+
+    @Test
+    fun stillReportsAnImageThatIsInNeitherFolder() {
+        val deck = writeRenamedDeck()
+        val before = Files.readString(deck)
+        writeImage("other.assets")
+
+        assertEquals(1, format())
+
+        assertEquals(before, Files.readString(deck))
     }
 
     @Test
