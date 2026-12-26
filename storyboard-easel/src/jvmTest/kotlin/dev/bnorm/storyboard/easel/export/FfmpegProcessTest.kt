@@ -16,6 +16,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 
 /** Finding ffmpeg and cleaning up after it, with a stand-in for the real program. */
@@ -106,13 +107,44 @@ class FfmpegProcessTest {
         assertEquals("/somewhere/bin/ffmpeg", command.first())
     }
 
-    private fun newSink(process: Process, shutdown: FakeShutdown) = FfmpegVideoFrameSink(
+    /** H.264 needs even sides. Each digit is a pixel, and each group is a row. */
+    @Test
+    fun anOddSideRepeatsTheLastColumnOrRowOfTheFrame() {
+        assertEquals("4x2: 1233 4566", encoded(3, "123456"))
+        assertEquals("2x4: 12 34 56 56", encoded(2, "123456"))
+        assertEquals("4x4: 1233 4566 7899 7899", encoded(3, "123456789"))
+        assertEquals("2x2: 12 34", encoded(2, "1234"), "an even frame stays as it is")
+    }
+
+    /** The size that ffmpeg is told, and the frame that it gets, for a frame of [pixels] that is [width] wide. */
+    private fun encoded(width: Int, pixels: String): String {
+        val command = mutableListOf<String>()
+        val process = FakeProcess()
+        val sink = newSink(process, FakeShutdown(), width, pixels.length / width) { command += it.command() }
+        dir.listDirectoryEntries(".storyboard-export-*.mp4").single().writeText("video")
+        process.exit(0)
+        runBlocking {
+            sink.writeFrame(ByteArray(pixels.length * 4) { pixels[it / 4].code.toByte() })
+            sink.finish()
+        }
+        val size = command[command.indexOf("-s") + 1]
+        val sent = process.input.toByteArray().toList().chunked(4) { pixel -> pixel.distinct().single().toInt().toChar() }
+        return "$size: " + sent.joinToString("").chunked(size.substringBefore('x').toInt()).joinToString(" ")
+    }
+
+    private fun newSink(
+        process: Process,
+        shutdown: FakeShutdown,
+        width: Int = 2,
+        height: Int = 2,
+        onStart: (ProcessBuilder) -> Unit = {},
+    ) = FfmpegVideoFrameSink(
         outputPath = dir.resolve("out.mp4"),
-        width = 2,
-        height = 2,
+        width = width,
+        height = height,
         fps = 30,
         ffmpeg = "ffmpeg",
-        startProcess = { process },
+        startProcess = { process.also { _ -> onStart(it) } },
         onShutdown = shutdown::register,
     )
 
@@ -131,7 +163,7 @@ class FfmpegProcessTest {
     /** Runs until it is destroyed or told to [exit]. */
     private class FakeProcess : Process() {
         private var exitCode: Int? = null
-        private val input = ByteArrayOutputStream()
+        val input = ByteArrayOutputStream()
 
         fun exit(code: Int) {
             exitCode = code

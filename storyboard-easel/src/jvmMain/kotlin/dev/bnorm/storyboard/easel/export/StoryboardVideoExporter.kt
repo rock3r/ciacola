@@ -521,11 +521,14 @@ internal suspend fun defaultCheckFfmpegAvailable(): Boolean =
         }
     }
 
-/** [VideoFrameSink] that pipes RGBA frames into `ffmpeg` and writes an H.264 MP4 to [outputPath]. */
+/**
+ * [VideoFrameSink] that pipes RGBA frames into `ffmpeg` and writes an H.264 MP4 to [outputPath].
+ * H.264 needs even sides, so an odd [width] or [height] grows by one pixel that repeats the frame's edge.
+ */
 class FfmpegVideoFrameSink internal constructor(
     outputPath: Path,
-    width: Int,
-    height: Int,
+    private val width: Int,
+    private val height: Int,
     fps: Int,
     ffmpeg: String,
     startProcess: (ProcessBuilder) -> Process,
@@ -569,7 +572,7 @@ class FfmpegVideoFrameSink internal constructor(
                 "-y",
                 "-f", "rawvideo",
                 "-pix_fmt", "rgba",
-                "-s", "${width}x${height}",
+                "-s", "${width + width % 2}x${height + height % 2}",
                 "-r", fps.toString(),
                 "-i", "-",
                 "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2,$BT709_FILTERS",
@@ -605,10 +608,20 @@ class FfmpegVideoFrameSink internal constructor(
     override suspend fun writeFrame(rgbaBytes: ByteArray) {
         runInterruptible(Dispatchers.IO) {
             try {
-                stdin.write(rgbaBytes)
+                if (width % 2 == 0 && height % 2 == 0) stdin.write(rgbaBytes) else writeEvenFrame(rgbaBytes)
             } catch (e: IOException) {
                 throw encoderFailure(e)
             }
+        }
+    }
+
+    /** Repeats the last column, the last row or both. A black edge would also tint the pixels next to it. */
+    private fun writeEvenFrame(rgbaBytes: ByteArray) {
+        val rowBytes = width * 4
+        for (y in 0 until height + height % 2) {
+            val row = y.coerceAtMost(height - 1) * rowBytes
+            stdin.write(rgbaBytes, row, rowBytes)
+            if (width % 2 != 0) stdin.write(rgbaBytes, row + rowBytes - 4, 4)
         }
     }
 
