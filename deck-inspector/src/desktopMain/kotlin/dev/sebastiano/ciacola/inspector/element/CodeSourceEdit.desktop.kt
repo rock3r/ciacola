@@ -89,8 +89,9 @@ internal fun withHighlightLines(node: NodeSpec, lines: List<Int>, beat: Int, all
 
 /**
  * Where the 0-based [lines] of [before] are in [after]. A line that is still there keeps its mark at
- * its new place, a rewritten line keeps it in place, and a deleted line loses it. A line number past
- * the end of [before] marks nothing, so it stays as it is.
+ * its new place, also with another indentation, as after a block was put around it. A rewritten line
+ * keeps it in place, and a deleted line loses it. A line number past the end of [before] marks
+ * nothing, so it stays as it is.
  */
 internal fun movedLines(lines: List<Int>, before: String, after: String): List<Int> {
     if (lines.isEmpty() || before == after) return lines
@@ -114,28 +115,60 @@ internal fun movedLines(lines: List<Int>, before: String, after: String): List<I
     }
     var end = 0
     while (end < old.size - start && end < new.size - start && old[old.lastIndex - end] == new[new.lastIndex - end]) end++
-    for ((o, n) in commonLines(old.subList(start, old.size - end), new.subList(start, new.size - end))) keep(start + o, start + n)
-    for (offset in end downTo 1) keep(old.size - offset, new.size - offset)
-    keep(old.size, new.size)
+
+    fun keepCommonLines(oldEnd: Int, newEnd: Int, isCompared: (String) -> Boolean, onPair: (Int, Int) -> Unit) {
+        val oldStart = oldNext
+        val newStart = newNext
+        for ((o, n) in commonLines(old.subList(oldStart, oldEnd), new.subList(newStart, newEnd), isCompared)) onPair(oldStart + o, newStart + n)
+    }
+    // Empty lines and lone brackets are all alike, so they only count between the lines that say more.
+    fun keepWithLinesBefore(oldLine: Int, newLine: Int) {
+        keepCommonLines(oldLine, newLine, isCompared = { true }, onPair = ::keep)
+        keep(oldLine, newLine)
+    }
+    keepCommonLines(old.size - end, new.size - end, isCompared = ::hasWords, onPair = ::keepWithLinesBefore)
+    for (offset in end downTo 1) keepWithLinesBefore(old.size - offset, new.size - offset)
+    keepWithLinesBefore(old.size, new.size)
     return lines.mapNotNull { if (it in movedTo.indices) movedTo[it] else it }.distinct()
 }
 
-/** The longest common run of lines of [old] and [new], in order, as pairs of positions. */
-private fun commonLines(old: List<String>, new: List<String>): List<Pair<Int, Int>> {
+/** Whether [line] has more than brackets, punctuation and spaces. */
+private fun hasWords(line: String): Boolean = line.any(Char::isLetterOrDigit)
+
+/** The score of a common line in [commonLines]. It is more than the count of lines that can be compared. */
+private const val COMMON_LINE = 4_096
+
+/**
+ * The most common lines of [old] and [new] that are in the same order, as pairs of positions. The
+ * indentation does not count, but of two ways with as many lines, the one with more equal lines wins.
+ * Only lines that pass [isCompared] take part.
+ */
+private fun commonLines(old: List<String>, new: List<String>, isCompared: (String) -> Boolean): List<Pair<Int, Int>> {
     if (old.isEmpty() || new.isEmpty() || old.size.toLong() * new.size > MAX_COMPARED_LINE_PAIRS) return emptyList()
-    val lengths = Array(old.size + 1) { IntArray(new.size + 1) }
+    val oldTexts = old.map { line -> line.trim().takeIf(isCompared) }
+    val newTexts = new.map { line -> line.trim().takeIf(isCompared) }
+    fun score(o: Int, n: Int): Int = when {
+        oldTexts[o] == null || oldTexts[o] != newTexts[n] -> 0
+        old[o] == new[n] -> COMMON_LINE + 1
+        else -> COMMON_LINE
+    }
+
+    val best = Array(old.size + 1) { IntArray(new.size + 1) }
     for (o in old.indices.reversed()) {
         for (n in new.indices.reversed()) {
-            lengths[o][n] = if (old[o] == new[n]) lengths[o + 1][n + 1] + 1 else maxOf(lengths[o + 1][n], lengths[o][n + 1])
+            val skipped = maxOf(best[o + 1][n], best[o][n + 1])
+            val score = score(o, n)
+            best[o][n] = if (score == 0) skipped else maxOf(skipped, score + best[o + 1][n + 1])
         }
     }
     val pairs = mutableListOf<Pair<Int, Int>>()
     var o = 0
     var n = 0
     while (o < old.size && n < new.size) {
+        val score = score(o, n)
         when {
-            old[o] == new[n] -> pairs += o++ to n++
-            lengths[o + 1][n] >= lengths[o][n + 1] -> o++
+            score > 0 && best[o][n] == score + best[o + 1][n + 1] -> pairs += o++ to n++
+            best[o + 1][n] >= best[o][n + 1] -> o++
             else -> n++
         }
     }
