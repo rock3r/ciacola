@@ -576,6 +576,8 @@ internal fun RenderTravellingChildEntry(
                         } else {
                             null
                         },
+                        // With other elements or sides on the other slide, the payload blends its ends itself.
+                        restDirections = { ctx.magicMoveRestDirections?.of(entry.toNode, isFromSide = false) },
                     )
                 }
                 NodeKind.Code -> WarpCodeAdapter(

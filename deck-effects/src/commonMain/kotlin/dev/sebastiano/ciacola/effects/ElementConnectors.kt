@@ -100,7 +100,11 @@ data class ConnectorEndpoints(
     val endNormal: Offset,
 )
 
-/** Computes endpoints on [fromRect] and [toRect], resolving [ConnectorAnchor.Auto] to facing edges. */
+/**
+ * Computes endpoints on [fromRect] and [toRect], resolving [ConnectorAnchor.Auto] to facing edges.
+ * [direction] goes from the centre of the first element to the centre of the second one and picks those
+ * edges. A line that is on its way passes the direction it has at rest, so its edges do not change.
+ */
 fun resolveConnectorEndpoints(
     fromRect: Rect,
     toRect: Rect,
@@ -108,9 +112,9 @@ fun resolveConnectorEndpoints(
     toAnchor: ConnectorAnchor = ConnectorAnchor.Auto,
     gapPx: Float = 0f,
     layoutDirection: LayoutDirection = LayoutDirection.Ltr,
+    direction: Offset = toRect.center - fromRect.center,
 ): ConnectorEndpoints {
-    val dx = toRect.center.x - fromRect.center.x
-    val dy = toRect.center.y - fromRect.center.y
+    val (dx, dy) = direction
     val horiz = abs(dx) >= abs(dy)
     val resolvedFrom = when {
         fromAnchor != ConnectorAnchor.Auto -> fromAnchor
