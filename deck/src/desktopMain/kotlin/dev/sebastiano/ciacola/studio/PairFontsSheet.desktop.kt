@@ -40,6 +40,7 @@ import dev.sebastiano.ciacola.core.fonts.pairing.PairingRegister
 import dev.sebastiano.ciacola.core.fonts.sheets.FontSheetPreviewDocuments
 import dev.sebastiano.ciacola.core.fonts.sheets.PairFontsState
 import dev.sebastiano.ciacola.core.fonts.sheets.PairFontsSuggestions
+import dev.sebastiano.ciacola.core.fonts.sheets.PairFontsSuggestionsKey
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
@@ -50,6 +51,7 @@ import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorCaptionStyle
 import dev.sebastiano.ciacola.ui.rememberGoogleFontsOffline
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Semaphore
@@ -73,6 +75,8 @@ internal val PairFontsSheetSize = DpSize(900.dp, 640.dp)
  * ones without the companions of earlier rounds. The right column shows the current slide in the
  * selected pairing. `Use pairing` downloads and embeds what the deck needs and sets the theme's
  * Display, Body and Code roles in one undo step. It leaves out a locked role that nobody changed.
+ * After a change to a lock, the style range or Shuffle, the pairings on screen are old until the engine
+ * answers. They stay visible, but nothing uses them: not `Use pairing`, a click on a card, or `Shuffle`.
  *
  * Every preview is drawn by the deck renderer. A candidate family comes from the app's font cache,
  * so nothing is written to the deck until `Use pairing`. Until a family is ready, its preview shows
@@ -91,6 +95,8 @@ internal fun PairFontsSheet(sheets: StudioFontSheets, request: FontSheetRequest.
     }
     var state by remember(request) { mutableStateOf(initial) }
     var suggestions by remember(request) { mutableStateOf<PairFontsSuggestions?>(null) }
+    // The state that [suggestions] answer.
+    var answered by remember(request) { mutableStateOf<PairFontsSuggestionsKey?>(null) }
     var faces by remember { mutableStateOf(emptyMap<String, List<DeckFontDeclaration>>()) }
     var work by remember { mutableStateOf<FontSheetWork>(FontSheetWork.Idle) }
     val scope = rememberCoroutineScope()
@@ -104,19 +110,24 @@ internal fun PairFontsSheet(sheets: StudioFontSheets, request: FontSheetRequest.
     // The candidates download through the font cache. Its HTTP client is built now, off the UI thread, so the first one does not wait for it.
     LaunchedEffect(source) { withContext(Dispatchers.IO) { source?.warmUpDownloads() } }
     // Locks, the style range and Shuffle change the suggestions at once; the engine runs off the UI thread.
-    LaunchedEffect(state.locks, state.options.register, state.options.preferVariable, state.history) {
-        val next = withContext(Dispatchers.Default) { suggester.suggest(state) }
+    LaunchedEffect(state.suggestionsKey) {
+        val asked = state
+        val next = withContext(Dispatchers.Default) { suggester.suggest(asked) }
         suggestions = next
+        answered = asked.suggestionsKey
     }
     val kits = suggestions?.kits.orEmpty()
     // The fonts each preview needs: from the deck, the bundled files or the app's font cache.
     // The ones that failed offline are fetched again when the network is back.
-    LaunchedEffect(kits, state.families, offline) {
+    val files = rememberDeckFontFiles(sheets)
+    LaunchedEffect(kits, state.families, offline, files) {
         val wanted = (kits.flatMap { suggester.familiesOf(it).values } + state.families.values).distinct()
         val declared = DeckFontFamilyChoices.declaredFamilies(document.fonts)
         val permits = Semaphore(PREVIEW_DOWNLOADS)
         for (family in wanted) {
-            if (DeckFontFamilyChoices.isDeclared(family, declared) || faces.keys.any { DeckFontFamilyChoices.sameFamily(it, family) }) continue
+            // A declared family that needs files gets them with Use pairing, so its preview shows them too.
+            val loads = DeckFontFamilyChoices.isDeclared(family, declared) && !files.needsFiles(family)
+            if (loads || faces.keys.any { DeckFontFamilyChoices.sameFamily(it, family) }) continue
             val bundled = bundledFaces(family)
             if (bundled.isNotEmpty()) {
                 faces = faces + (family to bundled)
@@ -133,20 +144,33 @@ internal fun PairFontsSheet(sheets: StudioFontSheets, request: FontSheetRequest.
         }
     }
 
-    val selectedKit = kits.getOrNull(state.selected)
+    val previewFaces = remember(sheets, faces, files) { sheets.facesWithLoadingOnes(faces, files) }
+
+    val isCurrent = answered == state.suggestionsKey
+    // Old pairings turn the buttons off only after a moment, so a quick answer makes nothing blink.
+    var isWaiting by remember(request) { mutableStateOf(false) }
+    LaunchedEffect(isCurrent) {
+        if (!isCurrent) delay(OLD_PAIRINGS_GRACE_MILLIS)
+        isWaiting = !isCurrent
+    }
+    val shownKit = kits.getOrNull(state.selected)
+    val selectedKit = shownKit.takeIf { isCurrent }
     // The open roles' dropdowns show the selected pairing, so the bar names what Use pairing applies.
     LaunchedEffect(selectedKit, state.picked) {
         if (selectedKit != null) state = state.showingKit(suggester.familiesOf(selectedKit))
     }
-    val roles = selectedKit?.let { state.rolesFor(suggester.familiesOf(it)) } ?: state.families
+    // Without a pairing for this state, the audition shows the fonts that the bar shows.
+    val kitFamilies = selectedKit?.let(suggester::familiesOf) ?: state.families
+    val roles = state.rolesFor(kitFamilies)
     // What Use pairing sets, and so what the audition shows: a locked role that nobody changed stays as the deck has it.
-    val applied = selectedKit?.let { state.appliedRoles(suggester.familiesOf(it)) } ?: roles
+    val applied = state.appliedRoles(kitFamilies)
     val config = remember(sheets.deckDir, sheets.themeName, source) { sheets.renderConfig() }
     val busy = work is FontSheetWork.Working
 
     fun usePairing() {
-        if (busy || selectedKit == null) return
-        val chosen = applied
+        // The state can be newer than this composition, so it is read again.
+        if (busy || selectedKit == null || answered != state.suggestionsKey) return
+        val chosen = state.appliedRoles(suggester.familiesOf(selectedKit))
         scope.launch {
             val names = chosen.values.distinct().joinToString(", ")
             val done = sheets.runSheetWork(names, "Could not use this pairing", { work = it }) { progress ->
@@ -167,7 +191,7 @@ internal fun PairFontsSheet(sheets: StudioFontSheets, request: FontSheetRequest.
             OutlinedButton(onClick = sheets::close, modifier = Modifier.testTag(FontSheetTags.PAIR_CANCEL)) { Text("Cancel") }
             DefaultButton(
                 onClick = ::usePairing,
-                enabled = selectedKit != null && !busy,
+                enabled = shownKit != null && !isWaiting && !busy,
                 modifier = Modifier.testTag(FontSheetTags.PAIR_USE),
             ) { Text("Use pairing") }
         },
@@ -186,14 +210,14 @@ internal fun PairFontsSheet(sheets: StudioFontSheets, request: FontSheetRequest.
                     when {
                         suggestions == null -> InfoLine("Finding pairings…", FontSheetTags.PAIR_MESSAGE)
                         message != null -> InfoLine(message, FontSheetTags.PAIR_MESSAGE)
-                        else -> KitGrid(kits, state.selected, document, faces, config, sheets.themeName, suggester::familiesOf) {
-                            state = state.select(it)
+                        else -> KitGrid(kits, state.selected, document, previewFaces, config, sheets.themeName, suggester::familiesOf) {
+                            if (answered == state.suggestionsKey) state = state.select(it)
                         }
                     }
                     Spacer(Modifier.weight(1f))
                     OutlinedButton(
-                        onClick = { state = state.shuffled(kits) },
-                        enabled = kits.isNotEmpty() && !busy,
+                        onClick = { if (answered == state.suggestionsKey) state = state.shuffled(kits) },
+                        enabled = kits.isNotEmpty() && !isWaiting && !busy,
                         modifier = Modifier.testTag(FontSheetTags.PAIR_SHUFFLE),
                     ) { Text("Shuffle") }
                 }
@@ -201,10 +225,10 @@ internal fun PairFontsSheet(sheets: StudioFontSheets, request: FontSheetRequest.
                     document = document,
                     roles = roles,
                     applied = applied,
-                    faces = faces,
+                    faces = previewFaces,
                     config = config,
                     sheets = sheets,
-                    kit = selectedKit.takeIf { state.options.showDetails },
+                    kit = shownKit.takeIf { state.options.showDetails },
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                 )
             }
@@ -395,6 +419,9 @@ private fun Audition(
 private val KIT_WIDTH = 160.dp
 private val KIT_COLUMN_WIDTH = 340.dp
 private val ROLE_DROPDOWN_WIDTH = 150.dp
+
+/** How long pairings of an earlier state leave the buttons on, in milliseconds. A click does nothing in that time. */
+private const val OLD_PAIRINGS_GRACE_MILLIS = 150L
 
 /** At most this many preview families download at once. */
 private const val PREVIEW_DOWNLOADS = 3
