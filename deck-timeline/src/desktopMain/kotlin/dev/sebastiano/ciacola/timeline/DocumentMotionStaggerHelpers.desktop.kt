@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.ChartDelivery
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.DataDelivery
 import dev.sebastiano.ciacola.document.DeliveryBy
@@ -721,9 +722,20 @@ internal fun pieceStaggerOf(build: Build): Stagger? = when (build) {
 }
 
 /**
+ * [deliverySummaryLabel] for the pieces in [slots], as they play. The axes of a chart are not one of its
+ * series, sets or values, so they do not count. Pieces that all start at the same time play together,
+ * whatever the stagger is: Appear takes no time, so its pieces do not wait for each other.
+ */
+internal fun deliverySummaryLabel(slots: List<Slot>, by: DeliveryBy, stagger: Stagger?, startTogether: Boolean = false): String {
+    val pieces = if (DataDelivery.isDataUnit(by)) slots.filter { it.address != ChartDelivery.AXES } else slots
+    val sameStart = pieces.distinctBy { it.startMs }.size <= 1
+    return deliverySummaryLabel(pieces.size, by, stagger, startTogether || sameStart)
+}
+
+/**
  * `5 words · together` or `5 words · 40ms cascade` for a build delivered [by] pieces. Chart and
  * table pieces with no stagger each wait for the one before: `5 rows · one after another`.
- * With [startTogether] the order gives all pieces one start, whatever the stagger is.
+ * With [startTogether] all pieces have one start, whatever the stagger is.
  */
 internal fun deliverySummaryLabel(count: Int, by: DeliveryBy, stagger: Stagger?, startTogether: Boolean = false): String {
     val one = count == 1
@@ -742,7 +754,7 @@ internal fun deliverySummaryLabel(count: Int, by: DeliveryBy, stagger: Stagger?,
     val ms = if (startTogether) 0 else stagger?.ms ?: 0
     return when {
         ms > 0 -> "$count $unit · ${ms}ms cascade"
-        count > 1 && stagger?.totalMs == null && DataDelivery.isDataUnit(by) -> "$count $unit · one after another"
+        !startTogether && count > 1 && stagger?.totalMs == null && DataDelivery.isDataUnit(by) -> "$count $unit · one after another"
         else -> "$count $unit · together"
     }
 }

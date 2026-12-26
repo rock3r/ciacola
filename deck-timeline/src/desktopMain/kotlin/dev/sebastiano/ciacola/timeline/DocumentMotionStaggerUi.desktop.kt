@@ -599,7 +599,7 @@ fun IntraTextFragmentStaggerEditor(
     }
     val startTogether = fromTopTogether && stagger?.order == StaggerOrder.TopToBottom
     val summary = if (deliveryBuild != null) {
-        deliverySummaryLabel(slots.size, BuildEffectEdits.byOf(deliveryBuild), stagger, startTogether)
+        deliverySummaryLabel(slots, BuildEffectEdits.byOf(deliveryBuild), stagger, startTogether)
     } else {
         fragmentSummaryLabel(slots.size, morphSpec?.by, stagger, startTogether)
     }
