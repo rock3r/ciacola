@@ -1,11 +1,14 @@
 package dev.sebastiano.ciacola.studio
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.assertTextContains
@@ -53,6 +56,7 @@ import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.timeline.DocumentTimelineWindow
 import dev.sebastiano.ciacola.ui.AuthoringTextInputFocusTracker
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import dev.sebastiano.ciacola.ui.LocalAuthoringTextInputTracker
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotSame
@@ -135,6 +139,7 @@ class StageKeepsSlideOnReloadTest {
         mode: StudioMode = StudioMode.Edit,
         session: DeckSessionNavigationController? = null,
         withPresenter: Boolean = false,
+        withNotesPanel: Boolean = false,
     ): DeckDocumentStore {
         val store = DeckDocumentStore(DeckDocument(id = "reload", title = "Reload", slides = slides), initialLoad = DeckLoadState.Loaded)
         val lintController = DocumentDeckLintController(store = store, specimens = DeckSpecimenRegistry.Empty)
@@ -174,6 +179,7 @@ class StageKeepsSlideOnReloadTest {
             }
             Box(Modifier.size(960.dp, 540.dp)) { Easel(animatic) }
             if (withPresenter) Presenter(store)
+            if (withNotesPanel) NotesPanel(store)
         }
         settle()
         if (mode != StudioMode.Edit) {
@@ -215,6 +221,19 @@ class StageKeepsSlideOnReloadTest {
             }
             presenterNotes += window.controller.resolvedCurrentNotes().sceneTitle
             presenterTargets += window.controller.currentNoteTarget()?.slideId
+        }
+    }
+
+    /** Studio's Speaker Notes, placed as the inspector places them. */
+    @Composable
+    private fun NotesPanel(store: DeckDocumentStore) {
+        CompositionLocalProvider(LocalAuthoringTextInputTracker provides remember { AuthoringTextInputFocusTracker() }) {
+            CiacolaJewelTheme(isDark = true) {
+                Column(Modifier.size(360.dp, 400.dp)) {
+                    val element = workspace.elementController
+                    StudioSpeakerNotesPanel(store = store, slideId = element.activeSlideId, beatIndex = element.activeBeat)
+                }
+            }
         }
     }
 
@@ -486,6 +505,97 @@ class StageKeepsSlideOnReloadTest {
         assertEquals(before, store.notesOfB())
         runOnIdle { workspace.redo() }
         assertEquals(before.toMutableList().also { it[3] = "Typed" }, store.notesOfB())
+    }
+
+    /** Undo and Redo of the typed note show step [beatIndex] of "b", where the note is. */
+    private fun ComposeUiTest.assertHistoryShowsTheNote(store: DeckDocumentStore, beatIndex: Int, elsewhere: Storyboard.Index) {
+        val typed = store.notesOfB()
+        runOnIdle { workspace.undo() }
+        settle()
+        assertEquals(listOf("Note 1", "Note 2", "Note 3", "Note 4"), store.notesOfB())
+        assertEquals(1 to beatIndex, animatic.presentedLocation(), "Undo shows the step of the note")
+
+        goTo(elsewhere.sceneIndex, elsewhere.frameIndex)
+        runOnIdle { workspace.redo() }
+        settle()
+        assertEquals(typed, store.notesOfB())
+        assertEquals(1 to beatIndex, animatic.presentedLocation(), "Redo shows it too")
+    }
+
+    /** Presents from [start], types a note on step 3 of "b" and steps on, then goes back to Edit. */
+    private fun assertUndoShowsANoteTypedWhilePresenting(start: Storyboard.Index) = runComposeUiTest {
+        val store = showStudio(slides = numberedNotes(), withPresenter = true)
+        goTo(start.sceneIndex, start.frameIndex)
+        runOnIdle { workspace.switchMode(StudioMode.Present) }
+        settle()
+        goTo(sceneIndex = 1, beatIndex = 2)
+        typeNote("Typed")
+        runOnIdle { presenter.step(scope, AdvanceDirection.Forward) }
+        settle()
+        assertEquals(listOf("Note 1", "Note 2", "Typed", "Note 4"), store.notesOfB(), "the step saves the note")
+        runOnIdle { workspace.switchMode(StudioMode.Edit) }
+        settle()
+
+        assertHistoryShowsTheNote(store, beatIndex = 2, elsewhere = Storyboard.Index(3, 0))
+    }
+
+    // Studio does not follow the stage while presenting, so its own place is still where the show began.
+    @Test
+    fun `undo shows the step of a note typed while presenting from another slide`() =
+        assertUndoShowsANoteTypedWhilePresenting(start = Storyboard.Index(0, 0))
+
+    @Test
+    fun `undo shows the step of a note typed while presenting from another step of its slide`() =
+        assertUndoShowsANoteTypedWhilePresenting(start = Storyboard.Index(1, 0))
+
+    // A click on a slide in the timeline moves Studio's place at once, before the Presenter window can save.
+    @Test
+    fun `undo shows the step of a Presenter note that a click in the timeline saved`() = runComposeUiTest {
+        val store = showStudio(slides = numberedNotes(), withPresenter = true)
+        goTo(sceneIndex = 1, beatIndex = 2)
+        typeNote("Typed")
+
+        runOnIdle {
+            val timeline = workspace.timelineController
+            timeline.seekToMs(timeline.snapshot.snapshot.slides.first { it.sceneIndex == 3 }.startMs, allowCrossSlide = true)
+        }
+        settle()
+        assertEquals(false, presenter.isEditingNotes, "the move saves the note")
+        assertEquals(listOf("Note 1", "Note 2", "Typed", "Note 4"), store.notesOfB())
+
+        assertHistoryShowsTheNote(store, beatIndex = 2, elsewhere = Storyboard.Index(0, 0))
+    }
+
+    // The notes field saves when it goes away, which is after Studio's place moved to the next step.
+    @Test
+    fun `undo shows the step of a Speaker Notes edit that timeline playback saved`() = runComposeUiTest {
+        val store = showStudio(slides = numberedNotes(), withNotesPanel = true)
+        goTo(sceneIndex = 1, beatIndex = 1)
+        val timeline = workspace.timelineController
+        val element = workspace.elementController
+        fun onTheStep() = element.activeSlideId == "b" && element.activeBeat == 1
+        fun type(text: String) = onNodeWithTag(SpeakerNotesPanelTags.FIELD, useUnmergedTree = true).performTextReplacement(text)
+        onNodeWithTag(SpeakerNotesPanelTags.FIELD, useUnmergedTree = true).performClick()
+        mainClock.advanceTimeByFrame()
+        var letters = 1
+        type("x")
+        mainClock.advanceTimeByFrame()
+        runOnIdle {
+            timeline.playCurrentSlideOnly = false
+            timeline.togglePlayback()
+        }
+        // The author keeps typing, with no pause that would save, until playback leaves the step.
+        mainClock.advanceTimeBy(100)
+        while (onTheStep() && letters < 100) {
+            type("x".repeat(++letters))
+            mainClock.advanceTimeBy(100)
+        }
+        assertEquals(false, onTheStep(), "playback left the step")
+        runOnIdle { if (timeline.isPlaying) timeline.togglePlayback() }
+        settle()
+        assertEquals(listOf("Note 1", "x".repeat(letters), "Note 3", "Note 4"), store.notesOfB())
+
+        assertHistoryShowsTheNote(store, beatIndex = 1, elsewhere = Storyboard.Index(3, 0))
     }
 
     @Test

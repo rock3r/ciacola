@@ -174,6 +174,35 @@ class StudioUndoShowsTheChangeTest {
         assertEquals(made, ws.store.redoTarget, "Redo keeps where the edit was made")
     }
 
+    @Test
+    fun `undoing a note saved on the step on stage keeps the selection`() {
+        val ws = workspace()
+        ws.goTo(BEATS, beat = 1)
+        ws.elementController.selectNode(EYEBROW)
+        assertTrue(saveSpeakerNote(ws.store, BEATS, 1, "A new note"))
+
+        assertTrue(ws.undo())
+
+        assertEquals(BEATS, ws.elementController.activeSlideId)
+        assertEquals(1, ws.elementController.activeBeat)
+        assertEquals(setOf(EYEBROW), ws.elementController.selectedNodeIds)
+    }
+
+    @Test
+    fun `undoing a note saved for another slide selects nothing there`() {
+        val ws = workspace()
+        ws.goTo(OTHER)
+        ws.elementController.selectNode(OTHER_EYEBROW)
+        assertTrue(saveSpeakerNote(ws.store, BEATS, 2, "A new note"))
+        assertEquals(HistoryTarget(slideId = BEATS, beat = 2, nodeIds = emptySet()), ws.store.undoTarget)
+
+        assertTrue(ws.undo())
+
+        assertEquals(BEATS, ws.elementController.activeSlideId)
+        assertEquals(2, ws.elementController.activeBeat)
+        assertEquals(emptySet(), ws.elementController.selectedNodeIds)
+    }
+
     private companion object {
         const val BEATS = "beats"
         const val EYEBROW = "s1:eyebrow"
