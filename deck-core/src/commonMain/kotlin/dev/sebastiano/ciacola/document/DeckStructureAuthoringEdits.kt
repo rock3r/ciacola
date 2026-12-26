@@ -17,6 +17,12 @@ internal object DeckStructureAuthoringEdits {
 
     private val MARK_RANGE_KEYS = setOf("start", "end")
 
+    /** How far, right and down, a new element goes from one that is already at its place. The same as for a paste. */
+    private const val INSERT_SHIFT = 24.0
+
+    /** About the height of a new text box, which stores none: it is centered as if it had this one. */
+    private const val NEW_TEXT_HEIGHT = 80.0
+
     fun findNodeReferences(slide: SlideSpec, nodeId: String): NodeReferenceReport {
         val connectors = mutableListOf<String>()
         val loupes = mutableListOf<String>()
@@ -277,9 +283,9 @@ internal object DeckStructureAuthoringEdits {
             }
             val id = nextUniqueId(prefix, usedIds)
             createdId = id
-            val cx = centerX ?: (document.stage.width / 2.0)
-            val cy = centerY ?: (document.stage.height / 2.0)
-            val node = when (kind) {
+            val stageX = centerX ?: (document.stage.width / 2.0)
+            val stageY = centerY ?: (document.stage.height / 2.0)
+            fun nodeAt(cx: Double, cy: Double) = when (kind) {
                 InsertElementKind.Text -> NodeSpec(
                     id = id,
                     frame = FrameSpec(x = snapToHalf(cx - 240.0), y = snapToHalf(cy - 40.0), w = 480.0),
@@ -296,9 +302,36 @@ internal object DeckStructureAuthoringEdits {
                     image = ImagePayload(src = resolvedImageSrc!!, fit = "contain"),
                 )
             }
+            val centered = nodeAt(stageX, stageY)
+            // An element inserted at a point stays there.
+            val node = if (centerX != null || centerY != null) {
+                centered
+            } else {
+                firstFreePlace(centered, slide.nodes, document.stage) { shift -> nodeAt(stageX + shift, stageY + shift) }
+            }
             slide.copy(nodes = slide.nodes + node)
         }
         return updated to createdId
+    }
+
+    /**
+     * [centered], or its first shifted copy that has no element of [nodes] at exactly its position, so that
+     * elements inserted in a row do not cover each other. It is [centered] again when the next place is off the stage.
+     */
+    private fun firstFreePlace(centered: NodeSpec, nodes: List<NodeSpec>, stage: StageSize, shifted: (Double) -> NodeSpec): NodeSpec {
+        val taken = nodes.mapTo(HashSet()) { it.frame.explicitPosition }
+        return generateSequence(0) { it + 1 }
+            .map { shifted(it * INSERT_SHIFT) }
+            .takeWhile { it.isOnStage(stage) }
+            .firstOrNull { it.frame.explicitPosition !in taken }
+            ?: centered
+    }
+
+    private fun NodeSpec.isOnStage(stage: StageSize): Boolean {
+        val frame = frame ?: return false
+        val right = (frame.x ?: 0.0) + (frame.w ?: 0.0)
+        val bottom = (frame.y ?: 0.0) + (frame.h ?: NEW_TEXT_HEIGHT)
+        return right <= stage.width && bottom <= stage.height
     }
 
     fun insertNode(

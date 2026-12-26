@@ -97,7 +97,8 @@ internal fun decimalsOf(step: Double): Int {
 /**
  * One float or int effect argument as a typed numeric field: label (drag it to scrub), the value,
  * and the unit, with the modified dot before the label (click it to reset). A scrub is one gesture;
- * a typed entry or an arrow step is one edit. Typed values outside the range are flagged, not
+ * a typed entry is one edit, and so is a held arrow or a quick run of arrow steps ([InspectorNumberField]).
+ * Typed values outside the range are flagged, not
  * clamped into the document.
  */
 @Composable

@@ -125,6 +125,8 @@ internal class GridProperty(
     /** Drawn in place of the [label] text when set (#201); the [label] still names the property. */
     val labelIcon: IconKey? = null,
     val step: Double = 1.0,
+    /** The smallest change that is saved, when [write] rounds to more than the decimals of [format]. */
+    val smallestStep: Double? = null,
     val tooltip: String? = null,
     /**
      * How the field reads: the decimals it shows and rounds typed and scrubbed values to, and the unit
@@ -185,6 +187,9 @@ internal fun GridProperty.patchFor(
     target: EditTarget,
 ): JsonObject = writeFor?.invoke(controller, value, target) ?: write(value)
 
+/** Positions, sizes and rotation are saved in half units ([snapHalfUnit]). */
+private const val HALF_UNIT = 0.5
+
 private fun framePatch(key: String, value: Double, minimum: Double? = null): JsonObject = buildJsonObject {
     put("frame", buildJsonObject { put(key, snapHalfUnit(minimum?.let { value.coerceAtLeast(it) } ?: value)) })
 }
@@ -241,7 +246,8 @@ private fun bounds(c: DocumentElementInspectorController, t: EditTarget): Rect? 
 
 internal val LayoutXProperty = GridProperty(
     label = "X", accessibleName = "X position", tag = "ciacola-doc-frame-x", undoLabel = "Edit X", keyPath = listOf("frame", "x"), resetAtBase = false,
-    tooltip = "Horizontal position (stage units). Drag to scrub: Shift ×10, Alt ×0.1",
+    tooltip = "Horizontal position (stage units). Drag to scrub: Shift ×10, Alt ×0.1. Saved in steps of 0.5",
+    smallestStep = HALF_UNIT,
     read = { c, t -> bounds(c, t)?.left?.toDouble() },
     write = { framePatch("x", it) },
     writeFor = { c, v, t -> DocumentElementArrangeOps.stagePositionPatch(c, t.id, stageX = v) },
@@ -250,7 +256,8 @@ internal val LayoutXProperty = GridProperty(
 )
 internal val LayoutYProperty = GridProperty(
     label = "Y", accessibleName = "Y position", tag = "ciacola-doc-frame-y", undoLabel = "Edit Y", keyPath = listOf("frame", "y"), resetAtBase = false,
-    tooltip = "Vertical position (stage units). Drag to scrub: Shift ×10, Alt ×0.1",
+    tooltip = "Vertical position (stage units). Drag to scrub: Shift ×10, Alt ×0.1. Saved in steps of 0.5",
+    smallestStep = HALF_UNIT,
     read = { c, t -> bounds(c, t)?.top?.toDouble() },
     write = { framePatch("y", it) },
     writeFor = { c, v, t -> DocumentElementArrangeOps.stagePositionPatch(c, t.id, stageY = v) },
@@ -268,21 +275,21 @@ private val WeightedHProperty = heightProperty(resetClears = true)
 private fun widthProperty(resetClears: Boolean) = GridProperty(
     label = "W", accessibleName = "Width", tag = "ciacola-doc-frame-w", undoLabel = "Edit width", keyPath = listOf("frame", "w"),
     resetAtBase = resetClears, defaultValue = 0.0.takeIf { resetClears },
-    tooltip = "Width (stage units)", range = 1.0..1e6,
+    tooltip = "Width (stage units)", range = 1.0..1e6, smallestStep = HALF_UNIT,
     read = { c, t -> bounds(c, t)?.width?.toDouble() }, write = { framePatch("w", it, minimum = 1.0) },
     frameOffset = { DocumentElementArrangeOps.FrameDelta(dw = it) },
 )
 private fun heightProperty(resetClears: Boolean) = GridProperty(
     label = "H", accessibleName = "Height", tag = "ciacola-doc-frame-h", undoLabel = "Edit height", keyPath = listOf("frame", "h"),
     resetAtBase = resetClears, defaultValue = 0.0.takeIf { resetClears },
-    tooltip = "Height (stage units)", range = 1.0..1e6,
+    tooltip = "Height (stage units)", range = 1.0..1e6, smallestStep = HALF_UNIT,
     read = { c, t -> bounds(c, t)?.height?.toDouble() }, write = { framePatch("h", it, minimum = 1.0) },
     apply = { c, label, values, inGesture, at -> c.setFrameHeights(label, values, inGesture, at) },
     frameOffset = { DocumentElementArrangeOps.FrameDelta(dh = it) },
 )
 internal val LayoutRotationProperty = GridProperty(
     label = "Rotation", labelIcon = InspectorIcons.Rotate, accessibleName = "Rotation", tag = "ciacola-doc-rotation", undoLabel = "Edit rotation", keyPath = listOf("rotation"),
-    tooltip = "Rotation in degrees", defaultValue = 0.0, format = InspectorNumberFormat.Angle,
+    tooltip = "Rotation in degrees", defaultValue = 0.0, format = InspectorNumberFormat.Angle, smallestStep = HALF_UNIT,
     read = { _, t -> t.resolved.rotation }, write = { v -> buildJsonObject { put("rotation", snapHalfUnit(v)) } },
     offsetNode = { node, delta, _ -> turnedOnEachBuild(node, delta) },
 )
@@ -297,7 +304,8 @@ internal val LayoutScaleProperty = GridProperty(
 
 /**
  * Writes absolute [value] to every target in ONE undo step (typed entry), or `start + delta`
- * per target (scrub / arrow step) so mixed selections keep their relative offsets. With **All builds**
+ * per target (scrub / arrow step) so mixed selections keep their relative offsets, each inside the
+ * property's range. With **All builds**
  * on a later build, a scrub or a step moves the value of each build: see [GridPropertyOffset].
  */
 internal class GridPropertyEditor(
@@ -349,7 +357,7 @@ internal class GridPropertyEditor(
 
     fun step(delta: Double) {
         offsetOnEachBuild()?.let { it.apply(delta, useActiveGesture = false); return }
-        applyValues(current().mapValues { (_, v) -> v + delta })
+        applyValues(current().mapValues { (_, v) -> property.range.offset(v, delta) })
     }
 
     fun scrubStart() {
@@ -361,7 +369,7 @@ internal class GridPropertyEditor(
     fun scrub(total: Double) {
         if (scrubStart.isEmpty()) return
         scrubOffset?.let { it.apply(total, useActiveGesture = true); return }
-        applyValues(scrubStart.mapValues { (_, v) -> v + total }, useActiveGesture = true)
+        applyValues(scrubStart.mapValues { (_, v) -> property.range.offset(v, total) }, useActiveGesture = true)
     }
 
     fun scrubEnd() {
@@ -502,6 +510,7 @@ internal fun GridPropertyField(
         labelWidth = property.labelWidth,
         labelIcon = property.labelIcon,
         step = property.step,
+        smallestStep = property.smallestStep,
         range = property.range,
         format = property.format,
         leading = { ModifiedDot(modified = shown.modified, label = property.label, tag = property.tag, onReset = onReset) },

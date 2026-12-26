@@ -28,6 +28,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -88,7 +89,9 @@ import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import org.jetbrains.jewel.foundation.shortcut.shortcut
+import dev.sebastiano.ciacola.document.EditBurst
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.releasesHeldKey
 
 /** Result of parsing what the user typed into an [InspectorNumberField]. */
 sealed interface NumberFieldInput {
@@ -196,7 +199,11 @@ fun InspectorNumberField(
  *   as in any text field; it never scrubs. A field whose label is drawn by its host (an
  *   [InspectorRow] label, say) scrubs from that label through [scrubLink] and
  *   [Modifier.numberScrubLabel].
- * - Stepping: `Up` / `Down` by [step], with the same modifiers.
+ * - Stepping: `Up` / `Down` by [step], with the same modifiers, and at least by [smallestStep]. Each
+ *   step is an edit of its own (`inGesture = false`), but a held arrow, or presses less than a second
+ *   apart, undo in one step: the field makes them in one [EditBurst].
+ * - The host may save another value than the one it gets, for example rounded to half units. After each
+ *   typed entry or step the field shows the value that the host has then.
  * - With [mixed] (the value differs across a multi-selection) the field is empty with a `Mixed`
  *   placeholder: leaving it empty changes nothing, and a typed or stepped value applies to all.
  *
@@ -217,6 +224,9 @@ fun InspectorNumberField(
  * [labelIcon], when set, is drawn in place of the [label] text: a Jewel icon for a field whose short
  * label is a symbol, such as Rotation. The [label] still names the field and is the icon's tooltip
  * when there is no [tooltip]; the icon scrubs as the text label does.
+ *
+ * [smallestStep] is the smallest change that the host saves, when that is more than the last decimal the
+ * field shows. Without it, an `Alt` step would round back to the same value.
  *
  * [accessibleName] is what a screen reader says for the field. It is the [label] unless the caller
  * gives another one, and it is required when the field has no label of its own: a table cell passes
@@ -256,6 +266,7 @@ fun InspectorNumberField(
     maxDigits: Int = DEFAULT_NUMBER_FIELD_DIGITS,
     format: InspectorNumberFormat = InspectorNumberFormat(unit = suffix, decimals = decimals, trimTrailingZeros = trimTrailingZeros),
     labelIcon: IconKey? = null,
+    smallestStep: Double? = null,
 ) {
     // A field with an edit target gets callbacks that stay the same while the target does. A host that
     // recomposes with new callbacks but the same value (each move of a drag elsewhere) then recomposes
@@ -296,6 +307,7 @@ fun InspectorNumberField(
         maxDigits = maxDigits,
         format = format,
         labelIcon = labelIcon,
+        smallestStep = smallestStep,
     )
 }
 
@@ -362,6 +374,7 @@ private fun InspectorNumberFieldContent(
     maxDigits: Int,
     format: InspectorNumberFormat,
     labelIcon: IconKey?,
+    smallestStep: Double?,
 ) {
     require(accessibleName.isNotBlank()) {
         "InspectorNumberField '$tag' has no label, so it needs an accessibleName such as \"Delay, Exit\""
@@ -416,6 +429,15 @@ private fun InspectorNumberFieldContent(
     // (a stage click, a timeline click), and the field can leave the composition before it hears
     // that it lost focus: the edit still goes, once, to the element it was typed for.
     val pending = remember(tag) { PendingEdit() }
+    // Counts the typed entries and steps given to the host. The host can round one to the value it already
+    // had. Then `value` does not change, so this makes the field show what was saved.
+    var saves by remember(tag) { mutableIntStateOf(0) }
+    LaunchedEffect(saves) {
+        if (saves > 0 && !edited) {
+            val text = shown(value)
+            if (!field.text.contentEquals(text)) show(text, selectAll = false)
+        }
+    }
     LaunchedEffect(value, mixed, focused) {
         if (!focused || !edited) {
             val text = shown(value)
@@ -465,6 +487,7 @@ private fun InspectorNumberFieldContent(
                 target(next, false)
             }
             pending.clear()
+            saves++
             true
         }
         else -> {
@@ -500,6 +523,9 @@ private fun InspectorNumberFieldContent(
             show(shown(value), selectAll = true)
         }
     }
+
+    val stepClock = LocalNumberStepClock.current
+    val stepBurst = remember(tag, stepClock) { NumberStepBurst(stepClock) }
 
     // One scrub gesture: start from the value at the press, add scrubUnitsPerDp per dp of drag (times
     // the modifier held at each move), snap to the field's precision.
@@ -668,15 +694,19 @@ private fun InspectorNumberFieldContent(
                             show(field.text.toString(), selectAll = true)
                         }
                         if (focused && !state.isFocused && !commitTyped()) revert()
-                        if (!state.isFocused) selectAllOnNextCaret = false
+                        if (!state.isFocused) {
+                            selectAllOnNextCaret = false
+                            stepBurst.end()
+                        }
                         if (focused != state.isFocused) onFocusChanged(state.isFocused)
                         focused = state.isFocused
                     }
                     // The field owns Up / Down (stepping, by 10 with Shift) and Enter (commit) while
                     // focused, ahead of keymap commands such as the timeline's track traversal.
+                    .releasesHeldKey(stepBurst.held)
                     .claimKeyEvent(matcher = ::isNumberFieldStepKey) { ev ->
                         selectAllOnNextCaret = false
-                        val magnitude = max(step * scrubMultiplier(ev.isShiftPressed, ev.isAltPressed), unit)
+                        val magnitude = max(step * scrubMultiplier(ev.isShiftPressed, ev.isAltPressed), smallestStep ?: unit)
                         val delta = round(if (ev.key == Key.DirectionUp) magnitude else -magnitude)
                         // A step starts from what was typed, and saves both in one change.
                         val typed = typedValue()
@@ -686,8 +716,13 @@ private fun InspectorNumberFieldContent(
                         edited = false
                         pending.clear()
                         val nudge = latestNudge
-                        // A typed value goes to every element, so there is no offset between them to keep.
-                        if (nudge != null && typed == null) nudge(delta, false) else emit(next, inGesture = false)
+                        // The typed value is saved with this step, so an undo must not go back to before it was typed.
+                        if (typed != null) stepBurst.end()
+                        EditBurst.join(stepBurst.keyFor(ev, latestEditTarget)) {
+                            // A typed value goes to every element, so there is no offset between them to keep.
+                            if (nudge != null && typed == null) nudge(delta, false) else emit(next, inGesture = false)
+                        }
+                        saves++
                     }
                     .claimShortcut(EnterStroke) { commitTyped() }
                     // Esc reverts the edit and leaves the field.

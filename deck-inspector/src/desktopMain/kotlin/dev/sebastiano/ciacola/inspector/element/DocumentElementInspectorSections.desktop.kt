@@ -81,6 +81,7 @@ import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.inspectorSecondaryTextColor
 import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -141,6 +142,7 @@ private fun textProperty(
     step: Double,
     emptyPlaceholder: String? = null,
     range: ClosedFloatingPointRange<Double> = -1e6..1e6,
+    writeFor: ((DocumentElementInspectorController, Double, EditTarget) -> JsonObject)? = null,
     read: (EditTarget) -> Double?,
 ) = GridProperty(
     label = label,
@@ -154,8 +156,27 @@ private fun textProperty(
     range = range,
     emptyPlaceholder = emptyPlaceholder,
     read = { _, t -> read(t) },
-    write = { v -> buildJsonObject { put("text", buildJsonObject { put(field, (v * 10).roundToInt() / 10.0) }) } },
+    write = { v -> textPatch(field, (v * 10).roundToInt() / 10.0) },
+    writeFor = writeFor,
 )
+
+private fun textPatch(field: String, value: Double): JsonObject =
+    buildJsonObject { put("text", buildJsonObject { put(field, value) }) }
+
+/** A stored line height under this is a multiplier of the text size, not a length (see [resolveTextMetrics]). */
+internal const val MIN_LINE_HEIGHT_LENGTH = 6.0
+
+/**
+ * Saves the line height [length]. A multiplier on small text can give a length under the minimum of the
+ * field, and a step can leave it there. Saved as a length it would be read as a multiplier, so it stays one.
+ */
+private fun lineHeightPatch(length: Double, size: Double): JsonObject {
+    val rounded = (length * 10).roundToInt() / 10.0
+    if (rounded >= MIN_LINE_HEIGHT_LENGTH) return textPatch("lineHeight", rounded)
+    // Text of size 0 has no multiplier that gives this length.
+    val multiplier = if (size > 0.0) (length / size * 1e4).roundToInt() / 1e4 else MIN_LINE_HEIGHT_LENGTH
+    return textPatch("lineHeight", minOf(multiplier, MIN_LINE_HEIGHT_LENGTH))
+}
 
 /** `true` when 2+ selected text nodes carry different copy (the Text field then reads `Mixed`). */
 internal fun isMixedText(values: List<String?>): Boolean = values.size > 1 && values.distinct().size > 1
@@ -403,7 +424,18 @@ internal fun DocumentTextSection(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val lineHeight = remember(themeSpec, deckTheme) {
                 // `null` is the font's natural line height, shown as Auto.
-                textProperty("Line height", "ciacola-doc-text-line-height", "lineHeight", step = 1.0, emptyPlaceholder = "Auto", range = 0.0..1e6) { t ->
+                textProperty(
+                    "Line height",
+                    "ciacola-doc-text-line-height",
+                    "lineHeight",
+                    step = 1.0,
+                    emptyPlaceholder = "Auto",
+                    range = MIN_LINE_HEIGHT_LENGTH..1e6,
+                    writeFor = { _, v, t ->
+                        val size = t.resolved.text?.let { resolveTextMetrics(it, deckTheme, themeSpec.typography).size } ?: 0.0
+                        lineHeightPatch(v, size)
+                    },
+                ) { t ->
                     t.resolved.text?.let { resolveTextMetrics(it, deckTheme, themeSpec.typography).lineHeight }
                 }
             }
@@ -788,10 +820,10 @@ internal fun DocumentSpecimenParamsSection(
 /**
  * A Design-tab number row for a section's own settings (particles, repeat, loupe): label (drag it to
  * scrub), the value in a number field, and the unit from [format], with the modified dot before the
- * label (click it to reset). A scrub is one gesture and one undo step; a typed entry or an arrow step
- * is one edit. Values outside [range] are flagged, not clamped into the document. Like every number
- * in the Design tab it is a field, not a slider (#504). With [mixed], the selected elements differ and
- * the field shows `Mixed` in place of [value].
+ * label (click it to reset). A scrub is one gesture and one undo step; so is a typed entry, and a
+ * held arrow or a quick run of arrow steps. Values outside [range] are flagged, not clamped into the
+ * document. Like every number in the Design tab it is a field, not a slider (#504). With [mixed], the
+ * selected elements differ and the field shows `Mixed` in place of [value].
  */
 @Composable
 internal fun DocumentNumberControl(
