@@ -104,6 +104,13 @@ class InsightsIgnoreAddChecksTest {
     }
 
     @Test
+    fun `an id that the scope would drop is refused with the scope that uses it`() {
+        assertRefused(add("--scope=deck", "--slide=intro"), "--scope=slide")
+        assertRefused(add("--scope=deck", "--slide=intro", "--node=card"), "--scope=element")
+        assertRefused(add("--scope=slide", "--slide=intro", "--node=card"), "--scope=element")
+    }
+
+    @Test
     fun `with json the refusal is a json error`() {
         val result = add("--slide=2", "--json")
         assertEquals(1, result.code, result.out)

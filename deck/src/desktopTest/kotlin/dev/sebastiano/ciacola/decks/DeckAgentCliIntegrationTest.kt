@@ -693,6 +693,7 @@ class DeckAgentCliIntegrationTest {
                 file.resolve("talk.mp4") to "$file is a file, not a folder",
                 file.resolve("videos/talk.mp4") to "$file is a file, not a folder",
                 tmpDir.resolve("clip.mp4") to "$spansFolder is a folder",
+                tmpDir.resolve("clip.MOV") to "only MP4",
             )
             // An administrator can write to a read-only folder too.
             if (!Files.isWritable(locked)) expected[locked.resolve("talk.mp4")] = "$locked is not writable"
@@ -707,6 +708,17 @@ class DeckAgentCliIntegrationTest {
                 assertTrue(message in err, "--out=$out: $err")
                 assertEquals(1, exit, err)
                 assertEquals(0, drawnFrames, "--out=$out")
+                assertFalse(Files.isDirectory(tmpDir.resolve("clip.MOV")), "made a folder with the name of a video")
+            }
+            // A folder may have a dot in its name, also one that looks like a video.
+            for (out in listOf(Files.createDirectories(tmpDir.resolve("takes.mov")), tmpDir.resolve("talk-v1.2"))) {
+                drawnFrames = 0
+                val (_, err) = captureStderr {
+                    DeckAgentCli.runCli(
+                        arrayOf("--export-video", "--deck=foundation", "--slides=1", "--fps=10", "--size=320x180", "--out=$out"),
+                    )
+                }
+                assertTrue(drawnFrames > 0, "--out=$out: $err")
             }
         } finally {
             DeckAgentCli.videoExporterFactory = prevFactory

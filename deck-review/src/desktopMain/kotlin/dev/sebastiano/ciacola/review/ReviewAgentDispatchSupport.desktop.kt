@@ -441,7 +441,7 @@ private fun stageUnits(comment: SlideReviewComment): String {
 
 private val SAFE_SHELL_ARG_REGEX = Regex("^[A-Za-z0-9_./:@%+=,-]+$")
 
-private fun shellQuote(value: String): String {
+internal fun shellQuote(value: String): String {
     if (value.isNotEmpty() && SAFE_SHELL_ARG_REGEX.matches(value)) {
         return value
     }

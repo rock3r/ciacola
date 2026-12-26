@@ -230,6 +230,7 @@ internal object DeckInsightsCli {
         note: String?,
         jsonOutput: Boolean,
     ): Int {
+        scopeThatDropsAnId(scope, slideId, nodeId)?.let { return emitIgnoreError(jsonOutput, it) }
         val entry = InsightsIgnoreEntry(
             rule = rule,
             scope = scope,
@@ -275,6 +276,18 @@ internal object DeckInsightsCli {
             warning = warning,
             jsonOutput = jsonOutput,
         )
+    }
+
+    /** Why [scope] is not the one for these ids, or `null` when it uses each id that is given. */
+    private fun scopeThatDropsAnId(scope: InsightsIgnoreScope, slideId: String?, nodeId: String?): String? {
+        val name = scope.name.lowercase()
+        return when {
+            scope != InsightsIgnoreScope.Element && !nodeId.isNullOrBlank() ->
+                "scope '$name' does not use --node. To ignore the rule for that element only, use --scope=element."
+            scope == InsightsIgnoreScope.Deck && !slideId.isNullOrBlank() ->
+                "scope 'deck' does not use --slide. To ignore the rule on that slide only, use --scope=slide."
+            else -> null
+        }
     }
 
     /** Whether both entries hide the same findings, whatever their notes say. */

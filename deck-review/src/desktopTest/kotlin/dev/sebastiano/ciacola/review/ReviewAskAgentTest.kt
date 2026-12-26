@@ -152,14 +152,14 @@ class ReviewAskAgentTest {
         val store = ReviewCommentStore(
             storyboardDir = dir,
             workspaceRoot = dir,
-            defaultDeckId = "my-talk",
+            defaultDeckId = "my talk",
             clipboardWriter = { copied += it },
             useWatchService = false,
         )
         try {
             store.copyAgentSetupPrompt()
             val prompt = copied.single()
-            assertTrue(":deck:reviewWait -Pciacola.deck=my-talk" in prompt, prompt)
+            assertTrue(":deck:reviewWait -Pciacola.deck='my talk' -P" in prompt, prompt)
             assertTrue(":deck:reviewResolve" in prompt, prompt)
         } finally {
             store.close()

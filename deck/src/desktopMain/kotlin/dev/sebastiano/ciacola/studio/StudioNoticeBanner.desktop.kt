@@ -8,6 +8,8 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import dev.sebastiano.ciacola.DeckEntry
+import java.nio.file.Path
 import org.jetbrains.jewel.ui.component.DefaultErrorBanner
 import org.jetbrains.jewel.ui.component.DefaultInformationBanner
 import org.jetbrains.jewel.ui.component.DefaultWarningBanner
@@ -42,6 +44,12 @@ internal fun deckOpenFailedMessage(deckTitle: String, error: Throwable): String 
 fun StudioWorkspaceController.showDeckOpenFailed(deckTitle: String, error: Throwable) {
     showNotice(deckOpenFailedMessage(deckTitle, error), StudioNotice.Kind.Error)
 }
+
+/** The deck of the [file] the author chose to open, or `null`, with a banner that says why, when it is not a deck file. */
+fun StudioWorkspaceController.chosenDeckEntry(file: Path): DeckEntry? =
+    externalDeckEntryFor(file) ?: null.also {
+        showNotice("Could not open “${file.fileName}”: the name of a deck file ends in .deck.json.", StudioNotice.Kind.Error)
+    }
 
 /**
  * Stock Jewel banner for [notice], in a fixed place under the App Bar: it moves the panels down

@@ -326,7 +326,7 @@ Studio's splitters never take focus, as in IntelliJ. To resize a panel from the 
 ### From the Menu Bar
 - **File ▸ Export ▸ PDF…:** exports one high-resolution page per Build Step with an invisible selectable Unicode text layer.
 - **File ▸ Export ▸ Video (MP4)…:** exports deterministic 60 fps H.264 video via `ffmpeg` (press `Esc` to cancel an active export).
-- **File ▸ Export ▸ Current Slide as Image…:** saves the slide on stage, at its current Build Step, as one image at the deck's stage size. The file extension picks the format: `.png` (the default) or `.jpg` / `.jpeg`. A JPEG has no transparency, so Studio fills transparent areas with the slide's background color (read from its top-left corner), or with black when that corner is transparent too. The image has no Studio chrome, selection handles or guides. To render chosen slides and Build Steps as PNG files from a script, use `render-slides --slides=N --beats=M` below.
+- **File ▸ Export ▸ Current Slide as Image…:** saves the slide on stage, at its current Build Step, as one image at the deck's stage size. The file extension picks the format: `.png` (the default) or `.jpg` / `.jpeg`. A name of another format, such as `.webp`, is an error. A JPEG has no transparency, so Studio fills transparent areas with the slide's background color (read from its top-left corner), or with black when that corner is transparent too. The image has no Studio chrome, selection handles or guides. To render chosen slides and Build Steps as PNG files from a script, use `render-slides --slides=N --beats=M` below.
 
 ### From the Command Line
 
@@ -405,6 +405,7 @@ scripts/ciacola-cli verify-rewrite --before=@before.txt --after=@after.txt --jso
 
 # Manage <deckId>.insights-ignores.json suppressions headlessly.
 # --slide and --node take ids, not numbers. insights-ignore-add refuses an id that the deck does not have.
+# It also refuses an id that --scope does not use, such as --slide with --scope=deck.
 # If the deck file cannot be read, it saves the ignore and warns that it did not check the ids.
 scripts/ciacola-cli insights-ignore-list --deck=foundation --json
 scripts/ciacola-cli insights-ignore-add --deck=foundation --rule=EMOJI_AS_ICON --scope=slide --slide=highlighted-code
@@ -412,7 +413,7 @@ scripts/ciacola-cli insights-ignore-add --deck=foundation --rule=EMOJI_AS_ICON -
 # Render PNG stills + manifest.json headlessly
 scripts/ciacola-cli render-slides --deck=foundation --out=build/stills
 
-# Export CFR H.264 MP4 headlessly
+# Export CFR H.264 MP4 headlessly. --out is an .mp4 file or a folder; another video format is an error
 scripts/ciacola-cli export-video --deck=foundation --out=build/out.mp4
 # The same, played backward from the last beat. Live navigation steps back instantly;
 # this export plays every transition in reverse, to check how backward transitions look

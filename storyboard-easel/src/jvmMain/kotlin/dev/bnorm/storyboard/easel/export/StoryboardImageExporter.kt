@@ -23,9 +23,16 @@ enum class ImageExportFormat(val label: String) {
         /** File extensions the save dialog offers. PNG comes first because it is the default. */
         val Extensions: Set<String> = linkedSetOf("png", "jpg", "jpeg")
 
-        /** [Jpeg] for a `.jpg` or `.jpeg` file (in any case), otherwise [Png]. */
-        fun forPath(path: Path): ImageExportFormat = when (path.extension.lowercase()) {
+        /** Extensions that say what a file is, for formats that are not exported. */
+        private val OtherExtensions = setOf("webp", "gif", "bmp", "tif", "tiff", "heic", "avif", "svg", "pdf")
+
+        /**
+         * [Jpeg] for a `.jpg` or `.jpeg` file (in any case), otherwise [Png], also for a name such as
+         * `Talk 2.0`. Throws an [IOException] for the extension of another format.
+         */
+        fun forPath(path: Path): ImageExportFormat = when (val extension = path.extension.lowercase()) {
             "jpg", "jpeg" -> Jpeg
+            in OtherExtensions -> throw IOException("images cannot be saved as .$extension. Use a name that ends in .png or .jpg.")
             else -> Png
         }
     }

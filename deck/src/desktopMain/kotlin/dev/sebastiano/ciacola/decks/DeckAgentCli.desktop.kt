@@ -905,7 +905,7 @@ object DeckAgentCli {
         }
 
         val (mp4Path, spansTsvPath) = defaultVideoOutPaths(rawDoc.id, options.outArg)
-        videoOutProblem(mp4Path, spansTsvPath)?.let { problem ->
+        videoOutProblem(mp4Path, spansTsvPath, options.outArg)?.let { problem ->
             System.err.println("Error: Cannot write the video: $problem")
             return 1
         }
@@ -1073,8 +1073,8 @@ object DeckAgentCli {
     }
 
     /** Why the video and its spans file cannot be written, or null. The export itself finds out only at its end. */
-    private fun videoOutProblem(mp4: Path, spansTsv: Path): String? =
-        DeckFileWrites.folderProblem(mp4.parent)
+    private fun videoOutProblem(mp4: Path, spansTsv: Path, outArg: String?): String? =
+        otherVideoFormatProblem(outArg) ?: DeckFileWrites.folderProblem(mp4.parent)
             ?: listOf(mp4, spansTsv).firstOrNull { Files.isDirectory(it) }?.let { "$it is a folder." }
 
     internal fun prepareExportDocument(
