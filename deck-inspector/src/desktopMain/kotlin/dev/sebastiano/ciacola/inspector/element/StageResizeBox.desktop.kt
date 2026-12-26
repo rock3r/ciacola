@@ -7,6 +7,7 @@ import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeDrawTransform
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.render.DocumentTextHeightMeasurer
 import kotlin.math.abs
 import kotlin.math.hypot
 
@@ -56,7 +57,22 @@ internal class StageGroupResize(private val controller: DocumentElementInspector
 
     private class Item(val ancestors: List<NodeSpec>, val start: StageResizeBox, val space: ContainerSpace, val isFlowChild: Boolean) {
         val startDrawn: Rect = start.drawnBounds(start.layout)
+
+        /** Whether to place it as a text box, at the height of its text. A row or a column places its children itself. */
+        val placesTextBox: Boolean = !isFlowChild && start.node.text?.isTextBox == true
+        private val textHeights = HashMap<Double, Double>()
+
+        /** How tall this text box draws at [width], or as tall as at the start without a [measurer]. Each width is measured once. */
+        fun textBoxHeight(width: Double, measurer: DocumentTextHeightMeasurer?): Double {
+            val startHeight = start.layout.height.toDouble()
+            val text = start.node.text
+            if (measurer == null || text == null || abs(width - start.layout.width) < 0.01) return startHeight
+            return textHeights.getOrPut(width) { measurer.heightAt(text, width) }
+        }
     }
+
+    /** As the resize starts: a drag changes neither the text nor its fonts. */
+    private val textHeightMeasurer = controller.textHeightMeasurer
 
     private val items: Map<String, Item> = buildMap {
         val ops = DocumentElementArrangeOps
@@ -115,7 +131,12 @@ internal class StageGroupResize(private val controller: DocumentElementInspector
         if (box.layers == null && !NodeDrawTransform.hasTransform(box.node)) return nextDrawn
         val layout = box.layout
         val m = item.start.toStage(layout)
-        if (abs(m.b) < 1e-6 && abs(m.c) < 1e-6) return NodeDrawTransform.layoutForDrawn(box::drawnBounds, layout, nextDrawn)
+        if (abs(m.b) < 1e-6 && abs(m.c) < 1e-6) {
+            val next = NodeDrawTransform.layoutForDrawn(box::drawnBounds, layout, nextDrawn)
+            if (!item.placesTextBox) return next
+            val sized = textBoxAt(item, next.width)
+            return sized.translate(ContainerSpace(box.layers).toFrame(nextDrawn.topLeft - box.drawnBounds(sized).topLeft))
+        }
         // Drawn turned: the node's own sides are not the sides of the union. Each side grows by what
         // the union does along it, and the centre keeps its place in the union.
         val sx = nextUnion.width.toDouble() / startUnion.width
@@ -125,12 +146,29 @@ internal class StageGroupResize(private val controller: DocumentElementInspector
             if (drawnPerUnit < 1e-9) return side
             return (side * hypot(x * sx, y * sy) / drawnPerUnit).coerceAtLeast(minOf(16.0 / drawnPerUnit, side.toDouble())).toFloat()
         }
-        val sized = Rect(layout.left, layout.top, layout.left + resized(layout.width, m.a, m.b), layout.top + resized(layout.height, m.c, m.d))
+        val width = resized(layout.width, m.a, m.b)
+        val sized = if (item.placesTextBox) {
+            textBoxAt(item, width)
+        } else {
+            Rect(layout.left, layout.top, layout.left + width, layout.top + resized(layout.height, m.c, m.d))
+        }
         val centre = Offset(
             (nextUnion.left + (item.startDrawn.center.x - startUnion.left) * sx).toFloat(),
             (nextUnion.top + (item.startDrawn.center.y - startUnion.top) * sy).toFloat(),
         )
         return sized.translate(ContainerSpace(box.layers).toFrame(centre - box.drawnBounds(sized).center))
+    }
+
+    /**
+     * The start box of the text box [item], [width] wide and as tall as its text then is. The resize writes
+     * no height for it, and it turns and scales about a point that depends on the height it really has.
+     */
+    private fun textBoxAt(item: Item, width: Float): Rect {
+        val layout = item.start.layout
+        // The width that is written, so the text wraps here as it does on the stage.
+        val written = item.space.snap(width.toDouble().coerceAtLeast(1.0))
+        val height = item.textBoxHeight(written, textHeightMeasurer)
+        return Rect(layout.left, layout.top, layout.left + written.toFloat(), layout.top + height.toFloat())
     }
 
     /** The transform of [item]'s containers once the selected ones among them have their [moved] boxes. */

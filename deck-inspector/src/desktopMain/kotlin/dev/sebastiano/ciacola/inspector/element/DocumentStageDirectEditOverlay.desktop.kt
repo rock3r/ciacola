@@ -982,6 +982,9 @@ private fun StageSelectionChrome(
             // The union frame is drawn bounds; the proportional resize maps each authored frame.
             groupStartRects = resizableIds.associateWith { layoutRects[it] ?: selectedStageRects.getValue(it) },
             rotateState = rotateState,
+            // Without the least size of a thin element: a line at the edge would drift away from the side that stays put.
+            drawnFrame = StageArrangeMath.unionBounds(resolvedNodes.filter { it.id in resizableIds }.mapNotNull(drawnFrame))
+                ?.takeIf { it.width > 0f && it.height > 0f },
         )
     }
 

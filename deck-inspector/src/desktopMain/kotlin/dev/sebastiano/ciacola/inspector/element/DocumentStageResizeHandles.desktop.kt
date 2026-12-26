@@ -366,7 +366,7 @@ internal fun computeDimensionPillPlacement(
  * handle, the handle shows the rotate cursor. [rotateState] carries the angle readout to the stage.
  *
  * The frame is at least 16 px on each side, so a thin node stays easy to grab. [drawnFrame] is where
- * that node really draws, and a drag starts from it.
+ * that node, or the whole multi-selection, really draws, and a drag starts from it.
  *
  * With [turnedFrame] (a single node that draws turned), the handles sit on the turned frame, as in
  * Keynote, and a drag resizes the node along its own axes with the opposite handle held in place.
