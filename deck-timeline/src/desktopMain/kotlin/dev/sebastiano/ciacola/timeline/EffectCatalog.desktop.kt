@@ -154,9 +154,18 @@ internal object EffectCatalog {
         )
     }
 
-    /** Every effect a [kind] build of a [nodeKind] node can use, grouped, in registry order within a group. */
-    fun entries(registry: BuildEffectRegistry, kind: BuildEffectEdits.Kind, nodeKind: NodeKind?): List<EffectCatalogEntry> =
-        BuildEffectEdits.effectsFor(registry, kind, nodeKind).map { decl ->
+    /**
+     * Every effect a [kind] build of a [nodeKind] node can use, grouped, in registry order within a group.
+     * [isGlassLoupe] and [current] are for a loupe (see [BuildEffectEdits.effectsFor]).
+     */
+    fun entries(
+        registry: BuildEffectRegistry,
+        kind: BuildEffectEdits.Kind,
+        nodeKind: NodeKind?,
+        isGlassLoupe: Boolean = true,
+        current: String? = null,
+    ): List<EffectCatalogEntry> =
+        BuildEffectEdits.effectsFor(registry, kind, nodeKind, isGlassLoupe, current).map { decl ->
             EffectCatalogEntry(
                 declaration = decl,
                 kind = kind,
@@ -172,8 +181,10 @@ internal object EffectCatalog {
         kind: BuildEffectEdits.Kind,
         nodeKind: NodeKind?,
         query: String,
+        isGlassLoupe: Boolean = true,
+        current: String? = null,
     ): List<EffectCatalogGroup> {
-        val matching = entries(registry, kind, nodeKind).filter { matches(it, query) }
+        val matching = entries(registry, kind, nodeKind, isGlassLoupe, current).filter { matches(it, query) }
         val byCategory = matching.groupBy { it.category }
         val known = categoryOrder.filter { it in byCategory }
         val extra = byCategory.keys.filter { it !in categoryOrder }

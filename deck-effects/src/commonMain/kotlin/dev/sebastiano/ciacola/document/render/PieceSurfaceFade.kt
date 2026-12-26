@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.document.render
 
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeliveryBy
+import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.PieceDelivery
 import dev.sebastiano.ciacola.document.TrackPlan
@@ -19,7 +20,7 @@ internal fun playsSurfaceByPieces(node: NodeSpec, build: Build): Boolean {
         is Build.Exit -> build.effect to build.by
         is Build.Emphasis, is Build.Change, is Build.Playback, is Build.Sim -> return false
     }
-    if (node.text == null) return by == DeliveryBy.Child && node.children.isNotEmpty()
+    if (node.text == null) return by == DeliveryBy.Child && node.children.isNotEmpty() && node.kind != NodeKind.Loupe
     return effectId == BuildEffects.KEYBOARD ||
         by == DeliveryBy.Paragraph || by == DeliveryBy.Word || by == DeliveryBy.Character ||
         PieceDelivery.glyphDrawUnit(effectId, by) != null

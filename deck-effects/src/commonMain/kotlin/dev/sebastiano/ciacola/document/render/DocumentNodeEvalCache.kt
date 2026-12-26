@@ -133,10 +133,12 @@ internal fun rememberStructuralNodeDescriptors(
                 hasRestingLoop ||
                 isSpecimenAnimated
 
-            val canHaveContentEffect = (!beatCtx.isRestingOnSlide && activeBeat != null &&
+            // The builds of a loupe move only its lens, so no effect plays on the node or on its children.
+            val isLoupe = rawChild.kind == NodeKind.Loupe
+            val canHaveContentEffect = !isLoupe && ((!beatCtx.isRestingOnSlide && activeBeat != null &&
                 rawChild.builds.any { it.beat == activeBeat && isContentTierBuild(it) }) ||
                 (hasRestingLoop && rawChild.builds.any { it is Build.Emphasis && it.beat == settledBeat && it.repeat == BuildRepeat.Loop && isContentTierBuild(it) }) ||
-                parentCanDeliverChildren
+                parentCanDeliverChildren)
 
             val canDrawPath = rawChild.kind == NodeKind.Shape || rawChild.kind == NodeKind.Connector || rawChild.kind == NodeKind.Mark ||
                 settledNode.kind == NodeKind.Shape || settledNode.kind == NodeKind.Connector
@@ -145,7 +147,7 @@ internal fun rememberStructuralNodeDescriptors(
                     (!beatCtx.isRestingOnSlide && activeBeat != null && rawChild.builds.any { it.beat == activeBeat && isPathTierBuild(it) })
                 )
 
-            val nodeCanDeliverChildren = rawChild.children.isNotEmpty() && (
+            val nodeCanDeliverChildren = !isLoupe && rawChild.children.isNotEmpty() && (
                 (!beatCtx.isRestingOnSlide && activeBeat != null && rawChild.builds.any { it.beat == activeBeat && isChildDeliveryBuild(it) }) ||
                     (hasRestingLoop && rawChild.builds.any { it is Build.Emphasis && it.beat == settledBeat && it.repeat == BuildRepeat.Loop && isChildDeliveryBuild(it) })
                 )

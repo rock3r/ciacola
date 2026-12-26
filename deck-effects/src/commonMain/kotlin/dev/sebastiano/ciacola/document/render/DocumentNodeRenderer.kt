@@ -54,7 +54,6 @@ import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DecomposedTransform
 import dev.sebastiano.ciacola.document.DocSegment
 import dev.sebastiano.ciacola.document.JsonMergePatch
-import dev.sebastiano.ciacola.document.LoupeGlass
 import dev.sebastiano.ciacola.document.NodeContentExtent
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
@@ -837,18 +836,11 @@ internal fun DocumentNodeItem(
     }
 
     // Apply Content-tier SkSL shader effect if active.
-    // `emerge` and `melt` on a glass loupe are drawn by the lens itself (DocumentLoupeContainer).
+    // A loupe never gets one here: its builds move only the lens (DocumentLoupeContainer).
     if (desc.canHaveContentEffect) {
         val contentInk = remember { ContentEffectInk() }
         nodeModifier = nodeModifier.applyDocumentContentEffect(
-            effectProvider = {
-                val ce = evalProvider().contentEffect
-                if (ce != null && !(settledNode.kind == NodeKind.Loupe && ce.effectId in LoupeGlass.GLASS_EFFECTS)) {
-                    ce
-                } else {
-                    null
-                }
-            },
+            effectProvider = { evalProvider().contentEffect },
             reducedMotion = ctx.reducedMotion,
             ink = contentInk,
             overflow = overflow,
