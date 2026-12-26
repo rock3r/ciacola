@@ -155,6 +155,7 @@ private val QUOTED_IDS = Regex("""'([^']+)'""")
 private val OVERLAP_PERCENT = Regex("""overlap by ([0-9]+)%""")
 private val HIDDEN_BUILD = Regex("""The (\w+) build of .* its container '(.+)' is not on the slide""")
 private val CONNECTOR_END = Regex("""Connector '.*' (starts|ends) at '(.+)', which is no longer on the slide""")
+private val LOUPE_TARGET = Regex("""Loupe '.*' magnifies '(.+)', which is not on the slide""")
 private val FONT_SP = Regex("""\(([0-9]+(?:\.[0-9]+)?)sp\) is below ([0-9]+)sp""")
 
 private fun trimRatio(raw: String): String = raw.toDoubleOrNull()?.let {
@@ -208,6 +209,11 @@ fun plainLintSentence(issue: DocumentLintIssue, document: DeckDocument? = null):
             val (verb, targetId) = CONNECTOR_END.find(issue.detail)?.destructured ?: return "$name points at an element that left the slide."
             "$name $verb at ${quoted(lintNodeName(document, issue.slideId, targetId))}, " +
                 "which is no longer on the slide on ${DeckDisplayNames.beatDisplayName(issue.beatIndex)}."
+        }
+        "LOUPE_TARGET_NOT_ON_SLIDE" -> {
+            val (targetId) = LOUPE_TARGET.find(issue.detail)?.destructured ?: return "$name magnifies an element that isn\u2019t on the slide."
+            "$name magnifies ${quoted(lintNodeName(document, issue.slideId, targetId))}, " +
+                "which isn\u2019t on the slide on ${DeckDisplayNames.beatDisplayName(issue.beatIndex)}."
         }
         "TODO_VIDEO" -> "$name is still a video placeholder; replace it with a live specimen."
         else -> {

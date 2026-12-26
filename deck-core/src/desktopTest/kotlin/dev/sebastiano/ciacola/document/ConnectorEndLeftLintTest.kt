@@ -112,6 +112,8 @@ class ConnectorEndLeftLintTest {
         val faded = Build.Change(beat = 2, set = buildJsonObject { put("opacity", 0.0) })
         assertEquals(emptyList(), warnings(box("a"), left, link(faded)), "it is transparent")
         assertEquals(emptyList(), warnings(box("a"), left, group(link(), faded)), "its container is transparent")
+        val loupe = NodeSpec(id = "loupe", loupe = LoupePayload(target = "c", children = listOf(box("c"), link())), builds = listOf(faded))
+        assertEquals(emptyList(), warnings(box("a"), left, loupe), "the loupe around it is transparent")
     }
 
     @Test

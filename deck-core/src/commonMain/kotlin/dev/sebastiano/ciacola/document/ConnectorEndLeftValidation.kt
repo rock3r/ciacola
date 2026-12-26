@@ -22,9 +22,9 @@ internal object ConnectorEndLeftValidation {
             if (node.connector == null) continue
             for ((verb, end) in listOf("starts at" to ConnectorPayload::from, "ends at" to ConnectorPayload::to)) {
                 val (beat, target) = slide.beats.indices.firstNotNullOfOrNull { beat ->
-                    val targetId = resolved(node, beat)?.connector?.let(end)
+                    val targetId = resolvedAtBeatOrNull(node, beat)?.connector?.let(end)
                     entries.firstOrNull { it.node.id == targetId }
-                        ?.takeIf { hasLeftBy(it, beat) && shows(entry, beat) }
+                        ?.takeIf { hasLeftBy(it, beat) && isVisibleAtBeat(entry, beat) }
                         ?.let { beat to it.node }
                 } ?: continue
                 issues += DocumentIssue(
@@ -38,14 +38,6 @@ internal object ConnectorEndLeftValidation {
             }
         }
     }
-
-    private fun shows(connector: SegmentStaggerOrdering.FlatNodeEntry, beat: Int): Boolean = isPresentWithContainers(connector) {
-        JsonMergePatch.isNodePresentAtBeat(it, beat) && (resolved(it, beat)?.opacity ?: 0.0) > 0.0
-    }
-
-    /** Null when a change does not decode, which has its own error (`SET_INVALID_PATCH`). */
-    private fun resolved(node: NodeSpec, beat: Int): NodeSpec? =
-        runCatching { JsonMergePatch.resolveNodeAtBeat(node, beat) }.getOrNull()
 
     /** Whether [target] is off the slide after [beat] and was on it before, also when it leaves on [beat] itself. */
     private fun hasLeftBy(target: SegmentStaggerOrdering.FlatNodeEntry, beat: Int): Boolean =
