@@ -86,13 +86,15 @@ private fun flatten(nodes: List<NodeSpec>): Map<String, NodeSpec> = buildMap {
 /**
  * Shows [reveal] after an Undo or Redo: moves the stage to its slide and Build Step when it is not
  * there yet, and selects its elements (or nothing). A slide that does not play (skipped) cannot be
- * shown, so the stage stays where it is.
+ * shown, so the stage stays where it is. While the audience sees the stage, it stays too, and the
+ * selection with it: Studio goes to the slide on stage when presenting ends.
  */
 internal fun StudioWorkspaceController.showHistoryReveal(reveal: HistoryReveal) {
     val playing = store.document.slides.filter { !it.skipped }
     val sceneIdx = playing.indexOfFirst { it.id == reveal.slideId }
     if (sceneIdx < 0) return
     val moves = presentedSlideId != reveal.slideId || elementController.activeBeat != reveal.beat
+    if (moves && isTimelineBackgroundSyncPaused) return
     if (moves) {
         elementController.selectLocation(reveal.slideId, reveal.beat)
         timelineController.updatePresentedLocation(reveal.slideId, sceneIdx, reveal.beat)

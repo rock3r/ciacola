@@ -61,6 +61,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotSame
 import kotlin.test.assertSame
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -538,6 +539,41 @@ class StageKeepsSlideOnReloadTest {
 
         assertHistoryShowsTheNote(store, beatIndex = 2, elsewhere = Storyboard.Index(3, 0))
     }
+
+    /** Undoes, or undoes and redoes, an edit on "b" while "c" is presented, then goes back to Edit. */
+    private fun assertPresentingEndsOnTheSlideOnStage(redo: Boolean) = runComposeUiTest {
+        val store = showStudio(slides = numberedNotes())
+        goTo(sceneIndex = 1, beatIndex = 0)
+        val before = store.document
+        runOnIdle {
+            workspace.elementController.selectNode("b-text")
+            assertTrue(workspace.elementController.setOpacity(0.5))
+        }
+        settle()
+        val edited = store.document
+        goTo(sceneIndex = 3, beatIndex = 0)
+        runOnIdle { workspace.switchMode(StudioMode.Present) }
+        settle()
+        goTo(sceneIndex = 2, beatIndex = 1)
+        runOnIdle {
+            workspace.undo()
+            if (redo) workspace.redo()
+        }
+        settle()
+        assertEquals(if (redo) edited.slides else before.slides, store.document.slides)
+        assertEquals(2 to 1, animatic.presentedLocation(), "the show goes on")
+
+        runOnIdle { workspace.switchMode(StudioMode.Edit) }
+        settle()
+        assertEquals(2 to 1, animatic.presentedLocation(), "Edit starts where the show ended")
+        assertEquals("c" to 1, workspace.elementController.activeSlideId to workspace.elementController.activeBeat)
+    }
+
+    @Test
+    fun `undo while presenting does not move the stage when the show ends`() = assertPresentingEndsOnTheSlideOnStage(redo = false)
+
+    @Test
+    fun `redo while presenting does not move the stage when the show ends`() = assertPresentingEndsOnTheSlideOnStage(redo = true)
 
     // Studio does not follow the stage while presenting, so its own place is still where the show began.
     @Test
