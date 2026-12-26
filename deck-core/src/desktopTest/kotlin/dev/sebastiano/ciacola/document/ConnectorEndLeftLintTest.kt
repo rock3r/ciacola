@@ -23,8 +23,14 @@ class ConnectorEndLeftLintTest {
     private fun link(vararg builds: Build) =
         NodeSpec(id = "link", connector = ConnectorPayload(from = "a", to = "b"), builds = builds.toList())
 
-    private fun group(child: NodeSpec, vararg builds: Build, id: String = "group", kind: NodeKind = NodeKind.Stack): NodeSpec {
-        val payload = ContainerPayload(children = listOf(child))
+    private fun group(
+        child: NodeSpec,
+        vararg builds: Build,
+        id: String = "group",
+        kind: NodeKind = NodeKind.Stack,
+        sibling: NodeSpec? = null,
+    ): NodeSpec {
+        val payload = ContainerPayload(children = listOfNotNull(child, sibling))
         return NodeSpec(
             id = id,
             frame = FrameSpec(100.0, 100.0, 400.0, 300.0),
@@ -35,16 +41,21 @@ class ConnectorEndLeftLintTest {
         )
     }
 
-    /** What the check says on a slide with four beats: the connector, the end, the element and the beat. */
-    private fun warnings(vararg nodes: NodeSpec, edit: (SlideSpec) -> SlideSpec = { it }): List<String> {
+    /** All that is reported on a slide with four beats. */
+    private fun issues(vararg nodes: NodeSpec, edit: (SlideSpec) -> SlideSpec = { it }): List<DocumentIssue> {
         val slide = SlideSpec(id = "s", beats = List(4) { BeatSpec() }, nodes = nodes.toList())
-        val deck = DeckDocument(format = CURRENT_DECK_FORMAT_VERSION, id = "d", slides = listOf(SlideSpec(id = "first"), edit(slide)))
-        return DeckDocumentCodec.validate(deck).filter { it.code == "CONNECTOR_END_LEFT" }.map {
+        return DeckDocumentCodec.validate(
+            DeckDocument(format = CURRENT_DECK_FORMAT_VERSION, id = "d", slides = listOf(SlideSpec(id = "first"), edit(slide))),
+        )
+    }
+
+    /** What the check says there: the connector, the end, the element and the beat. */
+    private fun warnings(vararg nodes: NodeSpec, edit: (SlideSpec) -> SlideSpec = { it }): List<String> =
+        issues(*nodes, edit = edit).filter { it.code == "CONNECTOR_END_LEFT" }.map {
             assertEquals(IssueSeverity.LintWarning, it.severity)
             assertEquals(listOf("s/link", "link"), listOf(it.address, it.nodeId))
             "${it.message} [${it.beat}]"
         }
-    }
 
     private fun startsAt(id: String, beat: Int) = "Connector 'link' starts at '$id', which is no longer on the slide on beat $beat. [$beat]"
     private fun endsAt(id: String, beat: Int) = "Connector 'link' ends at '$id', which is no longer on the slide on beat $beat. [$beat]"
@@ -107,6 +118,25 @@ class ConnectorEndLeftLintTest {
     fun `a loupe that leaves does not take the element in it away`() {
         val loupe = NodeSpec(id = "loupe", loupe = LoupePayload(target = "a", children = listOf(box("b"))), builds = listOf(exit(1)))
         assertEquals(emptyList(), warnings(box("a"), loupe, link()))
+    }
+
+    @Test
+    fun `a change that does not decode is reported as such and gives no warning`() {
+        val broken = Build.Change(beat = 1, set = buildJsonObject { put("opacity", "half") })
+        val left = box("b", exit(1))
+        fun codes(vararg nodes: NodeSpec) = runCatching { issues(*nodes).map { it.code } }.getOrElse { listOf("throws ${it::class.simpleName}") }
+        assertEquals(
+            mapOf(
+                "on the connector" to listOf("SET_INVALID_PATCH"),
+                "on its container" to listOf("SET_INVALID_PATCH"),
+                "on another element in its container" to listOf("SET_INVALID_PATCH"),
+            ),
+            mapOf(
+                "on the connector" to codes(box("a"), left, link(broken)),
+                "on its container" to codes(box("a"), left, group(link(), broken)),
+                "on another element in its container" to codes(box("a"), left, group(link(), sibling = box("c", broken))),
+            ),
+        )
     }
 
     @Test
