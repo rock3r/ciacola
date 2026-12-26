@@ -239,6 +239,8 @@ fun rememberPresenterWindow(
     isInspectOpenProvider: () -> Boolean = { false },
     openAuthoringToolsProvider: () -> List<String> = { emptyList() },
     onEnterCleanShowMode: () -> Unit = {},
+    isShowRunningProvider: () -> Boolean = { true },
+    onStartShow: () -> Boolean = { false },
     isExternalTextInputActiveProvider: () -> Boolean = { false },
     onRestoreStageFocus: () -> Boolean = { false },
     previewStoryboardProvider: (() -> Storyboard)? = null,
@@ -262,6 +264,8 @@ fun rememberPresenterWindow(
             isInspectOpenProvider = isInspectOpenProvider,
             openAuthoringToolsProvider = openAuthoringToolsProvider,
             onEnterCleanShowModeAction = onEnterCleanShowMode,
+            isShowRunningProvider = isShowRunningProvider,
+            onStartShow = onStartShow,
             isExternalTextInputActiveProvider = isExternalTextInputActiveProvider,
             onRestoreStageFocus = { onRestoreStageFocus() },
             previewStoryboardProvider = previewStoryboardProvider,
@@ -295,6 +299,8 @@ fun rememberPresenterWindow(
         write(isInspectOpenProvider) { controller.isInspectOpenProvider = it }
         write(openAuthoringToolsProvider) { controller.openAuthoringToolsProvider = it }
         write(onEnterCleanShowMode) { controller.onEnterCleanShowModeAction = it }
+        write(isShowRunningProvider) { controller.isShowRunningProvider = it }
+        write(onStartShow) { controller.onStartShow = it }
         write(isExternalTextInputActiveProvider) { controller.isExternalTextInputActiveProvider = it }
         write(onRestoreStageFocus) { restore -> controller.onRestoreStageFocus = { restore() } }
         write(previewStoryboardProvider) { controller.previewStoryboardProvider = it }
