@@ -345,7 +345,7 @@ private fun SpeakerNotesEditor(
     }
     // Until the author types here, the editor follows the note, as Studio's notes field does.
     LaunchedEffect(target, session) {
-        snapshotFlow { controller.storedNote(target) }.collect {
+        snapshotFlow { controller.notesOfSlide(target) }.collect {
             controller.followStoredNote(state.text.toString())?.let { state.setTextAndPlaceCursorAtEnd(it) }
         }
     }

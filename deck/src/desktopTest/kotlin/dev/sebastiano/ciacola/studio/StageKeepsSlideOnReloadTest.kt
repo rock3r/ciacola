@@ -720,6 +720,56 @@ class StageKeepsSlideOnReloadTest {
         onNodeWithTag("ciacola-presenter-notes-input").assertTextContains(store.notesOfB()[presenter.editingNoteTarget!!.beatIndex]!!)
     }
 
+    /** The slides after another program added a step after the first one of "b". */
+    private fun DeckDocumentStore.withNewStep() = document.slides.map { slide ->
+        if (slide.id == "b") slide.copy(beats = slide.beats.take(1) + BeatSpec(notes = "New") + slide.beats.drop(1)) else slide
+    }
+
+    @Test
+    fun `a note typed in the Presenter window stays with its step when a reload adds an earlier step`() = runComposeUiTest {
+        val store = showStudio(slides = numberedNotes(), withPresenter = true)
+        goTo(sceneIndex = 1, beatIndex = 2)
+        typeNote("Typed")
+
+        reload(store, store.withNewStep())
+        runOnIdle { presenter.commitEditingNotesIfDirty() }
+
+        assertEquals(listOf("Note 1", "New", "Note 2", "Typed", "Note 4"), store.notesOfB())
+    }
+
+    @Test
+    fun `a note typed in the Presenter window does not replace another one when a reload removes its step`() = runComposeUiTest {
+        val store = showStudio(slides = numberedNotes(), withPresenter = true)
+        goTo(sceneIndex = 1, beatIndex = 2)
+        typeNote("Typed")
+
+        reload(store, store.document.slides.map { if (it.id == "b") it.copy(beats = it.beats.filter { beat -> beat.notes != "Note 3" }) else it })
+        runOnIdle { presenter.commitEditingNotes("Typed") }
+        settle()
+
+        assertEquals(listOf<String?>("Note 1", "Note 2", "Note 4"), store.notesOfB())
+        onNodeWithTag("ciacola-presenter-notes-input").assertTextContains("Typed")
+    }
+
+    @Test
+    fun `a note typed in Studio stays with its step when a reload adds an earlier step`() = runComposeUiTest {
+        val store = showStudio(slides = numberedNotes(), withNotesPanel = true)
+        goTo(sceneIndex = 1, beatIndex = 2)
+        val field = onNodeWithTag(SpeakerNotesPanelTags.FIELD, useUnmergedTree = true)
+        field.performClick()
+        settle()
+        field.performTextReplacement("Typed")
+        mainClock.advanceTimeByFrame()
+        assertEquals("Note 3", store.notesOfB()[2], "not saved yet")
+
+        reload(store, store.withNewStep())
+        assertEquals(listOf("Note 1", "New", "Note 2", "Typed", "Note 4"), store.notesOfB())
+
+        field.performTextReplacement("Typed more")
+        settle()
+        assertEquals(listOf("Note 1", "New", "Note 2", "Typed more", "Note 4"), store.notesOfB(), "the author goes on")
+    }
+
     @Test
     fun `a jump while playback enters the next slide stays on its slide`() = runComposeUiTest {
         showStudio()

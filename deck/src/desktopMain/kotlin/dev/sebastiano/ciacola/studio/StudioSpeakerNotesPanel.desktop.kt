@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.DeckDocumentStore
+import dev.sebastiano.ciacola.presenter.stepOfNote
 import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.LineFeedsOnly
 import dev.sebastiano.ciacola.ui.RegisterPendingTextEdit
@@ -176,9 +177,8 @@ private fun SpeakerNotesField(
 ) {
     val latestStore by rememberUpdatedState(store)
     val scope = rememberCoroutineScope()
-    val draft = remember {
-        SpeakerNotesDraft(slideId, beatIndex, scope) { id, beat, text -> saveSpeakerNote(latestStore, id, beat, text) }
-    }
+    val step = remember { TypedNoteStep(slideId, beatIndex) { latestStore } }
+    val draft = remember { SpeakerNotesDraft(slideId, beatIndex, scope) { _, _, text -> step.save(text) } }
     val state = remember { TextFieldState(documentNotes) }
     var focused by remember { mutableStateOf(false) }
 
@@ -194,13 +194,16 @@ private fun SpeakerNotesField(
         } else {
             text != documentNotes
         }
-        if (!draft.hasPending && differs) state.setTextAndPlaceCursorAtEnd(documentNotes)
+        if (!draft.hasPending && differs) {
+            step.startOver()
+            state.setTextAndPlaceCursorAtEnd(documentNotes)
+        }
     }
     // Every change the author types starts or extends a burst; following the document is not one.
     LaunchedEffect(state) {
         snapshotFlow { state.text.toString() }.collect { text ->
             handledText[0] = text
-            if (focused) draft.onTextChanged(text, saved = latestDocumentNotes(latestStore, slideId, beatIndex))
+            if (focused) draft.onTextChanged(text, saved = step.savedNote())
         }
     }
     // Moving to another slide or beat disposes this field (it is keyed by location), which saves.
@@ -214,6 +217,7 @@ private fun SpeakerNotesField(
             val typed = focused && draft.hasPending
             if (typed) {
                 draft.discard()
+                step.startOver()
                 state.setTextAndPlaceCursorAtEnd(latestDocumentNotes(latestStore, slideId, beatIndex))
             }
             typed
@@ -233,6 +237,7 @@ private fun SpeakerNotesField(
             .heightIn(min = SPEAKER_NOTES_FIELD_MIN_HEIGHT_DP.dp)
             .onFocusChanged { s ->
                 if (focused && !s.hasFocus) draft.flush()
+                if (focused != s.hasFocus && !draft.hasPending) step.startOver()
                 focused = s.hasFocus
             }
             // While it has focus, Studio's single-key shortcuts (B, W, Space, arrows) type into the notes.
@@ -248,6 +253,35 @@ private fun SpeakerNotesField(
             .semantics { contentDescription = "Speaker notes" }
             .testTag(SpeakerNotesPanelTags.FIELD),
     )
+}
+
+/**
+ * The Build Step that the notes field writes to. It is the one that the field shows, [beatIndex], until another
+ * program adds or removes steps while the author types: the text then stays with its step (see [stepOfNote]).
+ */
+private class TypedNoteStep(private val slideId: String, private val beatIndex: Int, private val store: () -> DeckDocumentStore) {
+    private var step = beatIndex
+    private var notes = notesNow()
+
+    private fun notesNow(): List<String?> =
+        store().document.slides.firstOrNull { it.id == slideId }?.beats?.map { it.notes }.orEmpty()
+
+    /** The field shows the note of its own step again. */
+    fun startOver() {
+        step = beatIndex
+        notes = notesNow()
+    }
+
+    fun savedNote(): String = stepOfNote(notes, step, notesNow())?.let { latestDocumentNotes(store(), slideId, it) }.orEmpty()
+
+    /** Saves [text] to the step. `false` when the step is gone or the deck refuses the edit. */
+    fun save(text: String): Boolean {
+        val now = stepOfNote(notes, step, notesNow()) ?: return false
+        if (!saveSpeakerNote(store(), slideId, now, text)) return false
+        step = now
+        notes = notesNow()
+        return true
+    }
 }
 
 /** The notes the document holds now for [slideId] at [beatIndex], read outside composition. */
