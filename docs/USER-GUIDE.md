@@ -405,8 +405,9 @@ scripts/ciacola-cli verify-rewrite --before=@before.txt --after=@after.txt --jso
 
 # Manage <deckId>.insights-ignores.json suppressions headlessly.
 # --slide and --node take ids, not numbers. insights-ignore-add refuses an id that the deck does not have.
-# It also refuses an id that --scope does not use, such as --slide with --scope=deck.
 # If the deck file cannot be read, it saves the ignore and warns that it did not check the ids.
+# insights-ignore-add and insights-ignore-restore refuse an id that --scope does not use, such as
+# --slide with --scope=deck.
 scripts/ciacola-cli insights-ignore-list --deck=foundation --json
 scripts/ciacola-cli insights-ignore-add --deck=foundation --rule=EMOJI_AS_ICON --scope=slide --slide=highlighted-code
 

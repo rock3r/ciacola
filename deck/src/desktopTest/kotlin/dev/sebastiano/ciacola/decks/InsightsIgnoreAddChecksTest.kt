@@ -63,7 +63,9 @@ class InsightsIgnoreAddChecksTest {
 
     private class Result(val code: Int, val out: String, val err: String)
 
-    private fun add(vararg args: String): Result {
+    private fun add(vararg args: String): Result = run("insights-ignore-add", *args)
+
+    private fun run(command: String, vararg args: String): Result {
         val out = ByteArrayOutputStream()
         val err = ByteArrayOutputStream()
         val originalOut = System.out
@@ -71,7 +73,7 @@ class InsightsIgnoreAddChecksTest {
         System.setOut(PrintStream(out, true, StandardCharsets.UTF_8))
         System.setErr(PrintStream(err, true, StandardCharsets.UTF_8))
         val code = try {
-            DeckCli.run(arrayOf("insights-ignore-add", "--deck=$deckFile", "--rule=EMOJI_AS_ICON", *args))
+            DeckCli.run(arrayOf(command, "--deck=$deckFile", "--rule=EMOJI_AS_ICON", *args))
         } finally {
             System.setOut(originalOut)
             System.setErr(originalErr)
@@ -108,6 +110,23 @@ class InsightsIgnoreAddChecksTest {
         assertRefused(add("--scope=deck", "--slide=intro"), "--scope=slide")
         assertRefused(add("--scope=deck", "--slide=intro", "--node=card"), "--scope=element")
         assertRefused(add("--scope=slide", "--slide=intro", "--node=card"), "--scope=element")
+    }
+
+    @Test
+    fun `restore refuses an id that the scope would drop and keeps the ignore`() {
+        assertEquals(0, add("--scope=deck").code)
+        assertEquals(0, add("--scope=slide", "--slide=intro").code)
+        val saved = Files.readAllBytes(sidecar)
+        val mistakes = mapOf(
+            listOf("--scope=deck", "--slide=intro") to "--scope=slide",
+            listOf("--scope=slide", "--slide=intro", "--node=card") to "--scope=element",
+        )
+        for ((args, scope) in mistakes) {
+            val result = run("insights-ignore-restore", *args.toTypedArray())
+            assertEquals(1, result.code, "$args: ${result.out}")
+            assertTrue(scope in result.err, result.err)
+            assertContentEquals(saved, Files.readAllBytes(sidecar), "$args")
+        }
     }
 
     @Test

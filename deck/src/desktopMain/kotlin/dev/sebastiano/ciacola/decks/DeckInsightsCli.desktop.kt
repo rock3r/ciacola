@@ -283,9 +283,9 @@ internal object DeckInsightsCli {
         val name = scope.name.lowercase()
         return when {
             scope != InsightsIgnoreScope.Element && !nodeId.isNullOrBlank() ->
-                "scope '$name' does not use --node. To ignore the rule for that element only, use --scope=element."
+                "scope '$name' does not use --node. For that element only, use --scope=element."
             scope == InsightsIgnoreScope.Deck && !slideId.isNullOrBlank() ->
-                "scope 'deck' does not use --slide. To ignore the rule on that slide only, use --scope=slide."
+                "scope 'deck' does not use --slide. For that slide only, use --scope=slide."
             else -> null
         }
     }
@@ -330,6 +330,7 @@ internal object DeckInsightsCli {
         deleteWhenEmpty: Boolean,
         jsonOutput: Boolean,
     ): Int {
+        scopeThatDropsAnId(scope, slideId, nodeId)?.let { return emitIgnoreError(jsonOutput, it) }
         val entry = InsightsIgnoreEntry(
             rule = rule,
             scope = scope,
