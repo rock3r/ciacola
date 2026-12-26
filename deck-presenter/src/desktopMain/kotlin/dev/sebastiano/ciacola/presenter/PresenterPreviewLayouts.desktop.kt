@@ -40,27 +40,39 @@ internal class PresenterPreviewSizes {
     var columnWidth: Dp by mutableStateOf(0.dp)
         private set
 
-    internal fun update(layout: PresenterPreviewLayout, columnWidth: Dp) {
+    /** Width divided by height of both previews: the shape of the deck's stage. */
+    var aspectRatio: Float by mutableStateOf(16f / 9f)
+        private set
+
+    internal fun update(layout: PresenterPreviewLayout, columnWidth: Dp, aspectRatio: Float) {
         // Compare without a read, so these writes do not schedule another measure of the writer.
         Snapshot.withoutReadObservation {
             if (this.layout != layout) this.layout = layout
             if (this.columnWidth != columnWidth) this.columnWidth = columnWidth
+            if (this.aspectRatio != aspectRatio) this.aspectRatio = aspectRatio
         }
     }
 }
 
 /**
  * Works out [sizes] from the incoming max size: the preview area is the share of the width that
- * [notesFraction] leaves, less [PresenterPreviewPadding] on each side.
+ * [notesFraction] leaves, less [PresenterPreviewPadding] on each side. The layout pass reads
+ * [aspectRatio], the shape of the deck's stage.
  */
-internal fun Modifier.presenterPreviewSizes(sizes: PresenterPreviewSizes, notesFraction: Float): Modifier =
+internal fun Modifier.presenterPreviewSizes(
+    sizes: PresenterPreviewSizes,
+    notesFraction: Float,
+    aspectRatio: () -> Float,
+): Modifier =
     layout { measurable, constraints ->
+        val ratio = aspectRatio()
         val previewArea = constraints.maxWidth.toDp() * (1f - notesFraction)
         val layout = presenterPreviewLayout(
             availableWidth = previewArea - PresenterPreviewPadding * 2,
             availableHeight = constraints.maxHeight.toDp() - PresenterPreviewPadding * 2,
+            aspectRatio = ratio,
         )
-        sizes.update(layout, min(previewArea, layout.contentWidth + PresenterPreviewPadding * 2))
+        sizes.update(layout, min(previewArea, layout.contentWidth + PresenterPreviewPadding * 2), ratio)
         val placeable = measurable.measure(constraints)
         layout(placeable.width, placeable.height) { placeable.place(0, 0) }
     }

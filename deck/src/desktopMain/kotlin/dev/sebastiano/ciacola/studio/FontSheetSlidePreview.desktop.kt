@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
@@ -64,7 +65,7 @@ private fun SlideStill(document: DeckDocument, config: DocumentRenderConfig, bea
     val index = Storyboard.Index(0, beat.coerceIn(0, last.coerceAtLeast(0)))
     val animatic = rememberAnimatic(initialIndex = index, storyboard = { storyboard })
     LaunchedEffect(animatic, index) { if (animatic.currentIndex != index) animatic.jumpTo(index) }
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         IsolatedFromStudioStage { Easel(animatic, mode = SceneMode.Preview) }
     }
 }
