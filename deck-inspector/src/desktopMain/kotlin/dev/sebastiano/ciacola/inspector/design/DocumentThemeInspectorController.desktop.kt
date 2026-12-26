@@ -635,6 +635,11 @@ class DocumentThemeInspectorController(
     /**
      * Copies `themes` (and optionally `palettes`) from [sourceDocument] into this deck as ONE
      * undoable edit on [DeckDocumentStore], with the fonts that the themes name ([CopiedThemeFonts]).
+     *
+     * A copied theme replaces the theme of this deck with the same name. A copied palette never
+     * replaces one: it gets a new name instead ([addCopiedPalettes]). [lastCopyStatus] names both.
+     * With [replaceExisting], the copied themes and palettes take the place of all of this deck's.
+     *
      * [sourceDir] is the assets folder of the source deck, or its folder when it has none.
      */
     fun copyThemesFromDocument(
@@ -648,35 +653,42 @@ class DocumentThemeInspectorController(
             return false
         }
         val copiedFonts = CopiedThemeFonts(sourceDocument, sourceDir, store.document, deckDir(), assetsDir()).prepare()
+        var status = ""
         val ok = applyMutation("Copy themes", useActiveGesture = false) { doc ->
             val nextFonts = copiedFonts.addTo(doc.fonts)
             val copiedThemes = sourceDocument.themes.mapValues { (_, theme) -> copiedFonts.respell(theme, nextFonts) }
-            val nextThemes = if (replaceExisting) {
+            val allThemes = if (replaceExisting) {
                 LinkedHashMap(copiedThemes)
             } else {
                 LinkedHashMap(doc.themes).apply { putAll(copiedThemes) }
             }
-            val nextPalettes = if (!includePalettes) {
-                doc.palettes
-            } else if (replaceExisting) {
-                LinkedHashMap(sourceDocument.palettes)
-            } else {
-                LinkedHashMap(doc.palettes).apply { putAll(sourceDocument.palettes) }
+            // The same themes keep their order too: a deck without a default shows its first theme.
+            val nextThemes = if (allThemes == doc.themes) doc.themes else allThemes
+            val nextPalettes = when {
+                !includePalettes -> CopiedPalettes(doc.palettes, renamed = emptyMap())
+                replaceExisting -> CopiedPalettes(sourceDocument.palettes, renamed = emptyMap())
+                else -> addCopiedPalettes(doc.palettes, sourceDocument.palettes)
             }
             // A deck without a default shows its first theme: that one stays the default.
-            val nextDefault = (doc.defaultTheme ?: doc.themes.keys.firstOrNull())?.takeIf { it in nextThemes }
-                ?: sourceDocument.defaultTheme?.takeIf { it in nextThemes }
-                ?: nextThemes.keys.firstOrNull()
-            doc.copy(
+            // Without a changed theme there is nothing to choose, so the deck stays as it is.
+            val nextDefault = if (nextThemes == doc.themes) {
+                doc.defaultTheme
+            } else {
+                (doc.defaultTheme ?: doc.themes.keys.firstOrNull())?.takeIf { it in nextThemes }
+                    ?: sourceDocument.defaultTheme?.takeIf { it in nextThemes }
+                    ?: nextThemes.keys.firstOrNull()
+            }
+            val next = doc.copy(
                 fonts = nextFonts,
                 themes = nextThemes,
                 defaultTheme = nextDefault,
-                palettes = nextPalettes,
+                palettes = nextPalettes.palettes,
             )
+            status = copiedThemesStatus(sourceDocument, before = doc, after = next, includePalettes, nextPalettes.renamed)
+            next
         }
         if (ok) {
-            lastCopyStatus = "Copied ${sourceDocument.themes.size} theme(s) from '${sourceDocument.id}'." +
-                copiedFonts.statusNote(store.document)
+            lastCopyStatus = status + copiedFonts.statusNote(store.document)
         } else {
             copiedFonts.discard()
         }

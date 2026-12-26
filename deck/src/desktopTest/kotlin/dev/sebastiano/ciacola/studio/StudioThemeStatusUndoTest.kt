@@ -3,12 +3,14 @@ package dev.sebastiano.ciacola.studio
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.DeckThemeSpec
+import dev.sebastiano.ciacola.document.SlidePaletteSpec
 import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
 import dev.sebastiano.ciacola.loadFoundationTestDocument
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -50,6 +52,18 @@ class StudioThemeStatusUndoTest {
         copyThemes()
         assertTrue(workspace.undo())
         assertNull(theme.lastCopyStatus)
+    }
+
+    @Test
+    fun `Undo hides the message about a palette with a new name and removes the palette`() {
+        assertTrue(theme.addPalette("paper", SlidePaletteSpec(canvas = "#FFFFFF")))
+        val before = store.document
+        val source = before.copy(id = "source", palettes = mapOf("paper" to SlidePaletteSpec(canvas = "#FFF3D6")))
+        assertTrue(theme.copyThemesFromDocument(source, includePalettes = true))
+        assertTrue("Paper is now Paper 2" in theme.lastCopyStatus.orEmpty(), theme.lastCopyStatus)
+        assertTrue(workspace.undo())
+        assertNull(theme.lastCopyStatus)
+        assertEquals(before, store.document)
     }
 
     @Test
