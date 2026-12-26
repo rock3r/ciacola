@@ -363,7 +363,7 @@ private fun ConnectorStroke(controller: DocumentElementInspectorController, conn
     val colors = connectors.map { it.resolved.connector?.effectiveStroke?.color }.distinct()
     InspectorColorRow(
         label = "Stroke",
-        currentValue = colors.singleOrNull(),
+        currentValue = colors.firstOrNull(),
         mixed = colors.size > 1,
         controller = controller,
         tagPrefix = "doc-connector-stroke",

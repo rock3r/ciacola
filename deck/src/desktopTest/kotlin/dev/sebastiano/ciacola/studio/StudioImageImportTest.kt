@@ -14,6 +14,7 @@ import java.awt.image.BufferedImage
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
+import javax.imageio.IIOImage
 import javax.imageio.ImageIO
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -131,6 +132,47 @@ class StudioImageImportTest {
             assertNull(outcome.errorMessage)
             assertTrue(Files.isRegularFile(assets.resolve(assertNotNull(outcome.relativeSrc))))
         }
+    }
+
+    @Test
+    fun theSameFileImportedTwiceIsCopiedOnce() {
+        // Another image has the name, so the copy is `hero-2.png`: the second import finds that one.
+        png(deckDir.resolve("hero.png"), 8)
+        val chosen = png(outside.resolve("hero.png"), 16)
+        val changed = png(outside.resolve("later/hero.png"), 32)
+
+        val sources = listOf(chosen, chosen, changed, changed).map { importImage(it, assetsDir = null).relativeSrc }
+
+        assertEquals(listOf<String?>("hero-2.png", "hero-2.png", "hero-3.png", "hero-3.png"), sources)
+        assertEquals(listOf("hero-2.png", "hero-3.png"), deckDir.resolve("talk.assets").toFile().list().orEmpty().sorted())
+    }
+
+    /** Writes a GIF with [frames] frames under any name. */
+    private fun gif(file: Path, frames: Int): Path {
+        Files.createDirectories(file.parent)
+        val writer = ImageIO.getImageWritersBySuffix("gif").next()
+        ImageIO.createImageOutputStream(file.toFile()).use { stream ->
+            writer.output = stream
+            writer.prepareWriteSequence(null)
+            repeat(frames) { writer.writeToSequence(IIOImage(BufferedImage(8, 8, BufferedImage.TYPE_INT_RGB), null, null), null) }
+            writer.endWriteSequence()
+        }
+        writer.dispose()
+        return file
+    }
+
+    @Test
+    fun anAnimationWithAStillImagesNameGetsAnExtensionThatPlays() {
+        val assets = deckDir.resolve("talk.assets")
+        val fromOutside = gif(outside.resolve("spin.png"), frames = 2)
+        val inTheDeck = gif(assets.resolve("loop.jpg"), frames = 2)
+        val still = gif(outside.resolve("still.png"), frames = 1)
+
+        val sources = listOf(fromOutside, inTheDeck, still).map { importImage(it, assetsDir = assets).relativeSrc }
+
+        assertEquals(listOf<String?>("spin.gif", "loop.gif", "still.png"), sources)
+        assertContentEquals(Files.readAllBytes(fromOutside), Files.readAllBytes(assets.resolve("spin.gif")))
+        assertTrue(Files.isRegularFile(inTheDeck), "a slide can already show the file under its old name")
     }
 
     private class Studio(val workspace: StudioWorkspaceController, val element: DocumentElementInspectorController) {

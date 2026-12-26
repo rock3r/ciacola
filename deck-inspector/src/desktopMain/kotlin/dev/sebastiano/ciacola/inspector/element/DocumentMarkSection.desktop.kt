@@ -108,7 +108,7 @@ internal fun DocumentMarkSection(controller: DocumentElementInspectorController,
         val colors = marks.map { shownColor(it.mark) }.distinct()
         InspectorColorRow(
             label = "Color",
-            currentValue = colors.singleOrNull(),
+            currentValue = colors.firstOrNull(),
             mixed = colors.size > 1,
             controller = controller,
             tagPrefix = "doc-mark-color",

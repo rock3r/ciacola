@@ -5,7 +5,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsOff
@@ -96,6 +98,9 @@ class SpecimenSelectionTest {
         tagged("ciacola-specimen-param-caption-placeholder").assertTextEquals("Mixed")
         assertPickerShows("ciacola-specimen-param-mode", "Mixed")
         tagged("ciacola-specimen-param-tint-value-name").assertTextEquals("Mixed")
+        press(tagged("ciacola-specimen-param-tint-token-dropdown"))
+        tagged("ciacola-specimen-param-tint-hue-bar")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "233 degrees")) // the first one's #1122AA
     }
 
     @Test

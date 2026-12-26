@@ -419,7 +419,7 @@ internal fun DocumentTextSection(
         val mixedColor = mixed { resolveTextMetrics(it, deckTheme, themeSpec.typography).color ?: "foreground" }
         InspectorColorRow(
             label = "Color",
-            currentValue = if (mixedColor) null else metrics.color ?: "foreground",
+            currentValue = metrics.color ?: "foreground",
             mixed = mixedColor,
             controller = controller,
             tagPrefix = "doc-text-color",
@@ -546,7 +546,7 @@ internal fun DocumentFillStrokeSurfaceSection(
                 val fills = filled.map { it.resolved.shape?.fill }.distinct()
                 InspectorColorRow(
                     label = "Fill",
-                    currentValue = (fills.singleOrNull() as? Fill.Solid)?.color,
+                    currentValue = (fills.firstOrNull() as? Fill.Solid)?.color,
                     fill = fills.singleOrNull(),
                     mixed = fills.size > 1,
                     controller = controller,
@@ -561,7 +561,7 @@ internal fun DocumentFillStrokeSurfaceSection(
             val strokeColors = shapes.map { it.effectiveStroke?.color }.distinct()
             InspectorColorRow(
                 label = "Stroke",
-                currentValue = strokeColors.singleOrNull(),
+                currentValue = strokeColors.firstOrNull(),
                 mixed = strokeColors.size > 1,
                 controller = controller,
                 tagPrefix = "doc-shape-stroke",
@@ -620,7 +620,7 @@ internal fun DocumentFillStrokeSurfaceSection(
             val fills = surfaces.map { shownSurfaceOf(it.resolved, card)?.fill }.distinct()
             InspectorColorRow(
                 label = "Fill",
-                currentValue = (fills.singleOrNull() as? Fill.Solid)?.color,
+                currentValue = (fills.firstOrNull() as? Fill.Solid)?.color,
                 fill = fills.singleOrNull(),
                 mixed = fills.size > 1,
                 controller = controller,
@@ -771,7 +771,7 @@ internal fun DocumentSpecimenParamsSection(
             colorRow = { spec, raw, modified ->
                 InspectorColorRow(
                     label = spec.label,
-                    currentValue = shownSpecimenColor(spec, raw).takeUnless { spec.name in mixed },
+                    currentValue = shownSpecimenColor(spec, raw),
                     mixed = spec.name in mixed,
                     controller = controller,
                     tagPrefix = "specimen-param-${spec.name}",
