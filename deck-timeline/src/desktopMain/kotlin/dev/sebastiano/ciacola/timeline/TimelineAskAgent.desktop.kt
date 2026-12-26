@@ -68,14 +68,14 @@ internal fun LayoutCoordinates.timelineMenuAnchor(windowToken: Any?): TimelineMe
 
 /**
  * The "Ask Agent…" request for the animation behind [ref]: a build bar or a transition bar. Other
- * rows (specimen tracks, loops) and a read-only deck give null, so the menu leaves the row out.
+ * rows (specimen tracks, loops) give null, so the menu leaves the row out. A read-only deck gives
+ * a request too: the agent edits the file, not Studio.
  */
 internal fun DocumentTimelineController.askAgentRequestFor(
     ref: DocumentTimelineTrackRef?,
     elementLabel: String,
     anchor: TimelineMenuAnchor?,
 ): ReviewAnimationRequest? {
-    if (store.isReadOnly) return null
     val doc = store.document
     return when (ref) {
         is DocumentTimelineTrackRef.SlideBuildTrack -> {
@@ -117,13 +117,12 @@ internal fun DocumentTimelineController.askAgentRequestFor(
 /**
  * The "Ask Agent…" request for the whole slide transition behind a header-band pill ([info]): no
  * element, so the comment is about the `transition` of the slide it leaves. A seam with no
- * transition (no pill) and a read-only deck give null.
+ * transition (no pill) gives null.
  */
 internal fun DocumentTimelineController.askAgentRequestForTransition(
     info: DocumentTransitionHeaderInfo,
     anchor: TimelineMenuAnchor?,
 ): ReviewAnimationRequest? {
-    if (store.isReadOnly) return null
     if (info.transitionSpec.type == TransitionType.None || info.segmentMs <= 0) return null
     val from = store.document.slides.firstOrNull { it.id == info.fromSlideId } ?: return null
     return transitionRequest(
@@ -166,14 +165,13 @@ private fun transitionRequest(
     )
 }
 
-/** The "Ask Agent…" request for Build Step [beatIndex] of [slideId], or null on a read-only deck. */
+/** The "Ask Agent…" request for Build Step [beatIndex] of [slideId], or null when there is no such step. */
 internal fun DocumentTimelineController.askAgentRequestForBeat(
     slideId: String,
     sceneIndex: Int,
     beatIndex: Int,
     anchor: TimelineMenuAnchor?,
 ): ReviewAnimationRequest? {
-    if (store.isReadOnly) return null
     val slide = store.document.slides.firstOrNull { it.id == slideId } ?: return null
     if (beatIndex !in slide.beats.indices) return null
     val animated = slide.allNodes().sumOf { node -> node.builds.count { it.beat == beatIndex } }
