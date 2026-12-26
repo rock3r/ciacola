@@ -784,12 +784,13 @@ class DocumentTimelineController(
 
     // ── Explicit Gesture Transactions ─────────────────────────────────────────────────────────────
 
-    fun beginGesture(label: String): Boolean {
+    /** Opens a gesture. One with a non-null [mergeKey] joins the edit before it that has the same key ([DeckDocumentStore.edit]). */
+    fun beginGesture(label: String, mergeKey: Any? = null): Boolean {
         if (activeGestureTx?.isActive == true) return true
         // A gesture reads its refs from the snapshot on every move, so bring the snapshot up to date first.
         if (snapshotSync.isBehindStore()) refreshSnapshot()
         onBeforeBeginGesture?.invoke()
-        val tx = store.begin(label) ?: return false
+        val tx = store.begin(label, mergeKey) ?: return false
         activeGestureTx = tx
         gestureBaseSnapshot = refreshSnapshot()
         return true

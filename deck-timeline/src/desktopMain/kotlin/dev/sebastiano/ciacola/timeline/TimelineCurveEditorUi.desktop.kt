@@ -98,6 +98,8 @@ private fun displayNameForDocumentCurve(curve: Curve): String = TimelineDisplayN
  * explicit gesture transactions (`beginGesture` / `commitActiveGesture` / `cancelActiveGesture`).
  * [onPresetPicked] runs after a quick curve or a Preset entry was applied through [onCurveChanged]
  * (never for a drag or a typed value), so the caller can play the animation with its new curve.
+ * [onBeginNudge] opens the gesture of one arrow press on a handle. Presses that belong to one undo step
+ * give it the same key.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -109,6 +111,7 @@ fun DocumentTimelineCurveEditor(
     onCancelGesture: () -> Unit,
     onCurveChanged: (curve: Curve, inGesture: Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    onBeginNudge: (burst: Any) -> Unit = { onBeginGesture() },
     onPresetPicked: () -> Unit = {},
 ) {
     fun pickPreset(preset: Curve) {
@@ -186,6 +189,7 @@ fun DocumentTimelineCurveEditor(
                 bezier = bezier,
                 label = displayNameForDocumentCurve(curve),
                 onBeginGesture = onBeginGesture,
+                onBeginNudge = onBeginNudge,
                 onCommitGesture = onCommitGesture,
                 onCancelGesture = onCancelGesture,
                 onBezierChanged = { updated -> onCurveChanged(updated, true) },
@@ -325,6 +329,7 @@ private fun DocumentBezierCurveCanvas(
     bezier: Curve.Bezier,
     label: String,
     onBeginGesture: () -> Unit,
+    onBeginNudge: (burst: Any) -> Unit,
     onCommitGesture: () -> Unit,
     onCancelGesture: () -> Unit,
     onBezierChanged: (Curve.Bezier) -> Unit,
@@ -339,6 +344,7 @@ private fun DocumentBezierCurveCanvas(
 
     val latestBezier by rememberUpdatedState(bezier)
     val latestOnBegin by rememberUpdatedState(onBeginGesture)
+    val latestOnBeginNudge by rememberUpdatedState(onBeginNudge)
     val latestOnCommit by rememberUpdatedState(onCommitGesture)
     val latestOnCancel by rememberUpdatedState(onCancelGesture)
     val latestOnChanged by rememberUpdatedState(onBezierChanged)
@@ -349,6 +355,7 @@ private fun DocumentBezierCurveCanvas(
     var handlesFocused by remember { mutableStateOf(false) }
     // A held arrow keeps nudging, but a held Space or Enter switches the handle only once.
     val heldKey = remember { HeldKeyLatch() }
+    val nudgeBurst = remember { CurveNudgeBurst() }
     fun nudge(dx: Double, dy: Double) {
         val cur = latestBezier
         // An arrow moves one axis and keeps the other as it is. The limits are the number fields' own.
@@ -356,7 +363,7 @@ private fun DocumentBezierCurveCanvas(
             if (by == 0.0) v else ((v + by).coerceIn(range) * 100.0).roundToInt() / 100.0
         fun x(v: Double) = moved(v, dx, BEZIER_X_RANGE)
         fun y(v: Double) = moved(v, dy, BEZIER_Y_RANGE)
-        latestOnBegin()
+        latestOnBeginNudge(nudgeBurst.keyFor(targetKey to activeHandle))
         latestOnChanged(if (activeHandle == 0) cur.copy(x1 = x(cur.x1), y1 = y(cur.y1)) else cur.copy(x2 = x(cur.x2), y2 = y(cur.y2)))
         latestOnCommit()
     }
@@ -413,6 +420,12 @@ private fun DocumentBezierCurveCanvas(
                         val p2Px = Offset(inset + bezierXFraction(start.x2) * w, inset + bezierYFraction(start.y2) * h)
                         val dragP1 = hypot(down.position.x - p1Px.x, down.position.y - p1Px.y) <=
                             hypot(down.position.x - p2Px.x, down.position.y - p2Px.y)
+                        val grabbed = if (dragP1) p1Px else p2Px
+                        val startX = if (dragP1) start.x1 else start.x2
+                        val startY = if (dragP1) start.y1 else start.y2
+                        // The handle keeps its distance to the pointer, so it does not jump when the drag
+                        // starts. Handles are placed on whole pixels.
+                        val grip = down.position - Offset(grabbed.x.roundToInt().toFloat(), grabbed.y.roundToInt().toFloat())
 
                         var current = start
                         var completedNormally = false
@@ -429,13 +442,17 @@ private fun DocumentBezierCurveCanvas(
                                 ch.consume()
                                 // Esc rolled the gesture back: the rest of this drag changes nothing.
                                 if (drag.cancelled) continue
-                                val nx = (((ch.position.x - inset) / w).coerceIn(0f, 1f) * 100f).roundToInt() / 100.0
-                                val ny = (bezierYAt((ch.position.y - inset) / h).coerceIn(-0.4f, 1.4f) * 100f).roundToInt() / 100.0
-                                current = if (dragP1) {
-                                    current.copy(x1 = nx, y1 = ny)
+                                val at = ch.position - grip
+                                // An axis that the pointer has not moved on keeps its exact value.
+                                val nx = if (ch.position.x == down.position.x) {
+                                    startX
                                 } else {
-                                    current.copy(x2 = nx, y2 = ny)
+                                    (((at.x - inset) / w).coerceIn(0f, 1f) * 100f).roundToInt() / 100.0
                                 }
+                                val ny = if (ch.position.y == down.position.y) startY else draggedBezierY(startY, (at.y - inset) / h)
+                                val next = if (dragP1) start.copy(x1 = nx, y1 = ny) else start.copy(x2 = nx, y2 = ny)
+                                if (next == current) continue
+                                current = next
                                 latestOnChanged(current)
                             }
                         } finally {
@@ -599,6 +616,19 @@ private fun bezierYFraction(y: Double): Float =
 /** The Y value at [fraction] of the canvas height: the inverse of [bezierYFraction]. */
 private fun bezierYAt(fraction: Float): Float =
     BEZIER_SHOWN_Y.endInclusive - fraction * (BEZIER_SHOWN_Y.endInclusive - BEZIER_SHOWN_Y.start)
+
+/**
+ * The Y of a handle dragged from [start] to [fraction] of the canvas height. A handle beyond the shown
+ * values is drawn at the edge: a drag that goes on past that edge does not bring its value back.
+ */
+private fun draggedBezierY(start: Double, fraction: Float): Double {
+    val y = (bezierYAt(fraction).coerceIn(-0.4f, 1.4f) * 100f).roundToInt() / 100.0
+    return when {
+        start > BEZIER_SHOWN_Y.endInclusive && fraction <= 0f -> maxOf(start, y)
+        start < BEZIER_SHOWN_Y.start && fraction >= 1f -> minOf(start, y)
+        else -> y
+    }
+}
 
 private val BEZIER_X_RANGE = 0.0..1.0
 private val BEZIER_Y_RANGE = -0.6..1.6

@@ -306,6 +306,7 @@ fun DocumentMotionStaggerInspector(
                                     targetKey = "transition:${selection.fromSlideId}",
                                     curve = transition.curve ?: trTrackRef.trackPlan.curve,
                                     onBeginGesture = { controller.beginGesture("Adjust transition curve") },
+                                    onBeginNudge = { burst -> controller.beginGesture("Adjust transition curve", mergeKey = burst) },
                                     onCommitGesture = { controller.commitActiveGesture() },
                                     onCancelGesture = { controller.cancelActiveGesture() },
                                     onCurveChanged = { nextCurve, inGesture ->

@@ -387,8 +387,9 @@ class DeckDocumentStore(
     /**
      * Starts an explicit gesture transaction.
      * Returns `null` when read-only, not loaded, or when another transaction is already open.
+     * A non-null [mergeKey] joins it to the previous edit with the same key, as in [edit].
      */
-    fun begin(label: String): EditTransaction? = beginTransaction(label, mergeKey = null)
+    fun begin(label: String, mergeKey: Any? = null): EditTransaction? = beginTransaction(label, mergeKey)
 
     private fun beginTransaction(label: String, mergeKey: Any?, target: HistoryTarget? = null): EditTransaction? {
         runBeforeEdit()
