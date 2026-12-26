@@ -105,8 +105,12 @@ internal class DocumentStableRenderInputs {
     }
 
     internal companion object {
+        /**
+         * Whether [a] and [b] differ only in their nodes. [SlideSpec.simulation] holds nodes too: a
+         * particle system reads it from the live slide (see [rememberParticlesSlideInputs]).
+         */
         fun sameOutsideNodes(a: SlideSpec, b: SlideSpec): Boolean =
-            a === b || a.copy(nodes = emptyList()) == b.copy(nodes = emptyList())
+            a === b || a.copy(nodes = emptyList(), simulation = null) == b.copy(nodes = emptyList(), simulation = null)
 
         fun sameOutsideNodes(a: DeckDocument, b: DeckDocument): Boolean {
             if (a === b) return true
@@ -124,8 +128,8 @@ internal class DocumentStableRenderInputs {
             for (i in a.beats.indices) {
                 if (a.beats[i].withoutTiming() != b.beats[i].withoutTiming()) return false
             }
-            return a.copy(nodes = emptyList(), beats = emptyList(), transition = a.transition?.withoutTiming()) ==
-                b.copy(nodes = emptyList(), beats = emptyList(), transition = b.transition?.withoutTiming())
+            return a.copy(nodes = emptyList(), beats = emptyList(), transition = a.transition?.withoutTiming(), simulation = null) ==
+                b.copy(nodes = emptyList(), beats = emptyList(), transition = b.transition?.withoutTiming(), simulation = null)
         }
 
         fun sameOutsideNodesAndTiming(a: DeckDocument, b: DeckDocument): Boolean {
