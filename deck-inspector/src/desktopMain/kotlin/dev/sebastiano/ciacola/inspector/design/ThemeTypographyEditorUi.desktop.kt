@@ -291,7 +291,9 @@ private fun ThemeTypeRoleEditor(
                     modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag("ciacola-doc-theme-typo-weight"),
                     content = {
                         for (w in TYPE_WEIGHT_CHOICES) {
-                            selectableItem(selected = resolved.weight == w, onClick = { controller.updateTypographyRole(role) { it.copy(weight = w) } }) {
+                            // A `wght` left from an earlier font would win over this weight in the next variable font.
+                            val pick = { controller.updateTypographyRole(role) { it.copy(weight = w, axes = it.axes - FontAxes.WEIGHT) } }
+                            selectableItem(selected = resolved.weight == w, onClick = { pick() }) {
                                 Text("$w", style = inspectorBodyStyle())
                             }
                         }

@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.studio
 import dev.sebastiano.ciacola.core.fonts.BundledFontCatalog
 import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
 import dev.sebastiano.ciacola.core.fonts.DeckFontFamilyChoices
+import dev.sebastiano.ciacola.core.fonts.FontAxisCatalog
 import dev.sebastiano.ciacola.core.fonts.catalog.GoogleFontFamily
 import dev.sebastiano.ciacola.core.fonts.google.GoogleFontDeckEdit
 import dev.sebastiano.ciacola.core.fonts.google.GoogleFontsException
@@ -85,7 +86,7 @@ internal suspend fun StudioFontSheets.addFamily(
 }
 
 /**
- * Sets the deck's Display, Body and Code fonts to [roles] in the theme the sheets edit, in one edit
+ * Sets the fonts in [roles] (Display, Body and Code, or some of them) in the theme the sheets edit, in one edit
  * named `Use font pairing`. Google Fonts families download first, reporting [onProgress]; bundled
  * families are declared from the bundled files. Throws when a family cannot be fetched or the deck
  * refuses the edit; nothing is left in the deck folder then.
@@ -105,7 +106,7 @@ internal suspend fun StudioFontSheets.usePairing(
             runInterruptible(Dispatchers.IO) { prepared = source.prepareFamilies(plan.download, onProgress) }
         }
         val declarations = plan.builtIn + prepared?.declarations.orEmpty()
-        committed = editOrThrow(USE_PAIRING_LABEL) { doc -> usePairingEdit(doc, declarations, plan.roles, theme) }
+        committed = editOrThrow(USE_PAIRING_LABEL) { doc -> usePairingEdit(doc, declarations, plan.roles, theme, fontAxisCatalog) }
         return committed
     } finally {
         if (!committed) prepared?.discard()
@@ -115,14 +116,15 @@ internal suspend fun StudioFontSheets.usePairing(
 /**
  * The edit that Use pairing makes: [declarations] added and [roles] set in the theme [themeName].
  * A deck with no `themes` entry draws with an implicit theme; this writes that theme out first, in
- * the same edit, so one undo takes both back.
+ * the same edit, so one undo takes both back. [catalog] knows the axes of the deck's fonts.
  */
 internal fun usePairingEdit(
     document: DeckDocument,
     declarations: Map<String, List<DeckFontDeclaration>>,
     roles: Map<FontRole, String>,
     themeName: String,
-): DeckDocument = GoogleFontDeckEdit.apply(DocumentThemeResolver.withConcreteTheme(document, themeName), declarations, roles, themeName)
+    catalog: FontAxisCatalog = FontAxisCatalog.Empty,
+): DeckDocument = GoogleFontDeckEdit.apply(DocumentThemeResolver.withConcreteTheme(document, themeName), declarations, roles, themeName, catalog)
 
 /** The undo label of Use pairing. */
 internal const val USE_PAIRING_LABEL: String = "Use font pairing"

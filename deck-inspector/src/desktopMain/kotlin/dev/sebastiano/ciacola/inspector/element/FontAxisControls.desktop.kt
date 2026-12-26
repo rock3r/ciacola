@@ -9,6 +9,7 @@ import androidx.compose.ui.platform.testTag
 import dev.sebastiano.ciacola.core.fonts.FontAxes
 import dev.sebastiano.ciacola.core.fonts.DrawnFontWeights
 import dev.sebastiano.ciacola.core.fonts.FontAxisCatalog
+import dev.sebastiano.ciacola.core.fonts.FontOrigin
 import dev.sebastiano.ciacola.core.fonts.VariationAxisRange
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.TextPayload
@@ -28,16 +29,17 @@ import kotlin.math.roundToLong
  * [document] returns and the deck directory [deckDir] returns. Both are read on every lookup, so
  * the catalog follows font declaration edits and deck switches.
  */
-fun documentFontAxisCatalog(document: () -> DeckDocument, deckDir: () -> Path?): FontAxisCatalog =
-    FontAxisCatalog { familyName, italic ->
-        if (familyName.isNullOrBlank()) {
-            emptyList()
-        } else {
-            createDocumentFontResolver(document(), deckDir()?.toAbsolutePath()?.toString())
-                ?.variationAxes(familyName, italic)
-                .orEmpty()
-        }
+fun documentFontAxisCatalog(document: () -> DeckDocument, deckDir: () -> Path?): FontAxisCatalog = object : FontAxisCatalog {
+    override fun axesFor(familyName: String?, italic: Boolean): List<VariationAxisRange> = knownAxesFor(familyName, italic).orEmpty()
+
+    /** `null` for a family that the deck does not declare, for a system font, and for a font whose file did not load. */
+    override fun knownAxesFor(familyName: String?, italic: Boolean): List<VariationAxisRange>? {
+        if (familyName.isNullOrBlank()) return null
+        val resolver = createDocumentFontResolver(document(), deckDir()?.toAbsolutePath()?.toString()) ?: return null
+        val family = resolver.resolveFamily(familyName)?.takeIf { it.origin == FontOrigin.Bundled } ?: return null
+        return resolver.variationAxes(family.familyName, italic)
     }
+}
 
 /** The weights that the renderer draws the deck's fonts at, with the same font files as [documentFontAxisCatalog]. */
 fun documentDrawnFontWeights(document: () -> DeckDocument, deckDir: () -> Path?): DrawnFontWeights =

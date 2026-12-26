@@ -3,7 +3,7 @@ package dev.sebastiano.ciacola.inspector.design
 import dev.sebastiano.ciacola.core.fonts.google.GoogleFontDeckEdit
 import dev.sebastiano.ciacola.core.fonts.pairing.FontRole
 import dev.sebastiano.ciacola.document.DeckDocument
-import dev.sebastiano.ciacola.document.TextStyleOverride
+import dev.sebastiano.ciacola.document.FontChange
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 
 /**
@@ -14,11 +14,14 @@ import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
  * @property applyLabel The undo label of Add when [apply] is set, such as `Add font “Bitter” to Title`.
  * @property apply Sets the picker's value to a family in a document, in the same undo step as the
  *   family's declaration. `null` when Add only adds the family to the deck.
+ * @property family The family that the picker shows, which the Pair Fonts sheet locks first in
+ *   [pairRole]. With `null`, the sheet locks the theme's font for that role.
  */
 class FontSheetTarget(
     val pairRole: FontRole?,
     val applyLabel: ((family: String) -> String)? = null,
     val apply: ((document: DeckDocument, family: String) -> DeckDocument)? = null,
+    val family: String? = null,
 )
 
 /**
@@ -44,9 +47,9 @@ fun DocumentThemeInspectorController.fontSheetTarget(role: String): FontSheetTar
         apply = { doc, family ->
             val concrete = DocumentThemeResolver.withConcreteTheme(doc, themeName)
             val theme = concrete.themes.getValue(themeName)
-            val typography = LinkedHashMap(theme.typography)
-            typography[role] = (theme.typography[role] ?: TextStyleOverride()).copy(font = family)
+            val typography = FontChange.setRoleFont(theme.typography, role, family, concrete.fonts, fontAxisCatalog)
             concrete.copy(themes = LinkedHashMap(concrete.themes).apply { put(themeName, theme.copy(typography = typography)) })
         },
+        family = DocumentThemeResolver.resolveTypographyRole(role, currentThemeSpec()).font,
     )
 }

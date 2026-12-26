@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.sebastiano.ciacola.core.fonts.DeckFontFamilyChoices
+import dev.sebastiano.ciacola.core.fonts.FontAxisCatalog
 import dev.sebastiano.ciacola.core.fonts.google.GoogleFontsPickerSource
 import dev.sebastiano.ciacola.core.fonts.pairing.FontPairing
 import dev.sebastiano.ciacola.core.fonts.pairing.FontRole
@@ -100,6 +101,10 @@ class StudioFontSheets internal constructor(private val workspace: StudioWorkspa
     /** The name of the theme the sheets edit: the one the Deck Theme dialog shows. */
     internal val themeName: String
         get() = workspace.themeController.activeThemeName
+
+    /** The axes of the deck's fonts, as the Type tab reads them. */
+    internal val fontAxisCatalog: FontAxisCatalog
+        get() = workspace.themeController.fontAxisCatalog
 
     /** The deck's current Display, Body and Code fonts in [themeName]: its `title`, `body` and `code` roles. */
     internal fun currentRoleFamilies(): Map<FontRole, String> {

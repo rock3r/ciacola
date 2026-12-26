@@ -1,34 +1,54 @@
 package dev.sebastiano.ciacola.inspector.element
 
 import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.FontChange
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.inspector.design.FontSheetTarget
 import dev.sebastiano.ciacola.inspector.design.humanizeTokenKey
 import dev.sebastiano.ciacola.inspector.design.pairRoleOfTypography
+import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * Sets the font family of the selected text at the active build, or clears it back to the theme
  * default when [family] is `null`. The faces in [declare] (a built-in family the deck does not
- * declare yet) join the deck's fonts in the same undo step.
+ * declare yet) join the deck's fonts in the same undo step. The text keeps its own weight, and its
+ * own variable axes that the new font has too (see [withTextFont]).
  */
 fun DocumentElementInspectorController.setTextFont(
     family: String?,
     declare: List<DeckFontDeclaration> = emptyList(),
 ): Boolean {
-    val value = family?.let(::JsonPrimitive) ?: JsonNull
-    if (declare.isEmpty()) return setTextProperty("font", value)
     val ids = targetsFor(null)
-    if (ids.isEmpty()) return false
-    val patch = JsonMergePatch.nestedPatch(listOf("text", "font"), value)
-    return applyPatchesToNodes(
-        label = "Edit text font",
-        patches = ids.associateWith { patch },
-        prepare = { doc -> doc.copy(fonts = doc.fonts + declare.filter { it !in doc.fonts }) },
-    )
+    if (ids.isEmpty() || activeSlide() == null) return false
+    return applyMutation("Edit text font", useActiveGesture = false) { doc ->
+        val fonts = doc.fonts + declare.filter { it !in doc.fonts }
+        withFontOfTexts(if (fonts == doc.fonts) doc else doc.copy(fonts = fonts), ids, family)
+    }
+}
+
+/** [doc] with the font of the texts [ids] set to [family] on the active build, or on every build with **All builds**. */
+private fun DocumentElementInspectorController.withFontOfTexts(doc: DeckDocument, ids: List<String>, family: String?): DeckDocument {
+    val slideId = activeSlide()?.id ?: return doc
+    val slide = doc.slides.firstOrNull { it.id == slideId } ?: return doc
+    val beat = activeBeat
+    val allBuilds = editAllBuilds && beat > 0
+    val typography = DocumentThemeResolver.resolveThemeSpec(doc, stageThemeName()).typography
+    return ids.fold(doc) { acc, id ->
+        val edited = DocumentThemeResolver.updateNodeInSlide(acc, slideId, id) { node ->
+            withTextFont(
+                node = node,
+                family = family,
+                beat = beat.takeUnless { allBuilds },
+                anchorBeats = JsonMergePatch.referencedNodeAnchorBeats(slide, id),
+                typography = typography,
+                axisTags = { font, italic -> FontChange.axisTags(font, italic, doc.fonts, fontAxisCatalog) },
+            )
+        }
+        growFrameAfterTextEdit(acc, edited, slideId, id, beat, allBuilds, textFontPatch(family))
+    }
 }
 
 /** The name of "no text style" in the style menus. Such a text has the preset's body style, without the theme's own `body` values. */
@@ -59,17 +79,15 @@ internal fun <T> DocumentElementInspectorController.setTextChoice(
 /**
  * The target of Design → Text → Font for the font sheets: Add sets the selected text's font at the
  * active build, as [setTextFont] does. [style] is the text's typography role, which
- * picks the role that Pair Fonts locks first. A text without a style has no font from the theme, so
- * it picks no role.
+ * picks the role that Pair Fonts locks first, with [family], the font that the picker shows. A text
+ * without a style has no font from the theme, so it picks no role.
  */
-fun DocumentElementInspectorController.textFontSheetTarget(style: String?): FontSheetTarget {
+fun DocumentElementInspectorController.textFontSheetTarget(style: String?, family: String? = null): FontSheetTarget {
     val ids = targetsFor(null)
     return FontSheetTarget(
         pairRole = style?.let(::pairRoleOfTypography),
-        applyLabel = { family -> "Add font “$family” to the text" },
-        apply = if (ids.isEmpty()) null else { doc, family ->
-            val patch = JsonMergePatch.nestedPatch(listOf("text", "font"), JsonPrimitive(family))
-            patchNodesTransform(ids.associateWith { patch })?.invoke(doc) ?: doc
-        },
+        applyLabel = { added -> "Add font “$added” to the text" },
+        apply = if (ids.isEmpty()) null else { doc, added -> withFontOfTexts(doc, ids, added) },
+        family = family,
     )
 }

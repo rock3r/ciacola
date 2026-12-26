@@ -18,6 +18,7 @@ import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckFontRemoval
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.EditTransaction
+import dev.sebastiano.ciacola.document.FontChange
 import dev.sebastiano.ciacola.document.SlidePaletteSpec
 import dev.sebastiano.ciacola.document.TextStyleOverride
 import dev.sebastiano.ciacola.document.ThemeMotionDefaults
@@ -494,7 +495,8 @@ class DocumentThemeInspectorController(
 
     /**
      * Sets the font family of [role]. `null` clears the role's own family, so it uses the theme's
-     * default family again. The faces in [declare] (a built-in family the deck does not declare
+     * default family again. The role keeps its weight, and the variable axes that the new font has
+     * too ([FontChange]). The faces in [declare] (a built-in family the deck does not declare
      * yet) join the deck's fonts in the same undo step.
      */
     fun setTypographyFamily(role: String, family: String?, declare: List<DeckFontDeclaration> = emptyList()): Boolean {
@@ -504,10 +506,10 @@ class DocumentThemeInspectorController(
         return applyMutation("Change typography $role font", useActiveGesture = false) { document ->
             val doc = DocumentThemeResolver.withConcreteTheme(document, key)
             val theme = doc.themes.getValue(key)
-            val next = LinkedHashMap(theme.typography)
-            next[role] = (theme.typography[role] ?: TextStyleOverride()).copy(font = family)
+            val fonts = doc.fonts + declare.filter { it !in doc.fonts }
+            val next = FontChange.setRoleFont(theme.typography, role, family, fonts, fontAxisCatalog)
             doc.copy(
-                fonts = doc.fonts + declare.filter { it !in doc.fonts },
+                fonts = fonts,
                 themes = LinkedHashMap(doc.themes).apply { put(key, theme.copy(typography = next)) },
             )
         }

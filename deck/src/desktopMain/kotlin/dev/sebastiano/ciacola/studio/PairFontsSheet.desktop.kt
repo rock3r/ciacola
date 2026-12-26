@@ -72,7 +72,7 @@ internal val PairFontsSheetSize = DpSize(900.dp, 640.dp)
  * as small sample slides, with only the family names under them, and `Shuffle`, which shows four new
  * ones without the companions of earlier rounds. The right column shows the current slide in the
  * selected pairing. `Use pairing` downloads and embeds what the deck needs and sets the theme's
- * Display, Body and Code roles in one undo step.
+ * Display, Body and Code roles in one undo step. It leaves out a locked role that nobody changed.
  *
  * Every preview is drawn by the deck renderer. A candidate family comes from the app's font cache,
  * so nothing is written to the deck until `Use pairing`. Until a family is ready, its preview shows
@@ -84,9 +84,9 @@ internal fun PairFontsSheet(sheets: StudioFontSheets, request: FontSheetRequest.
         val current = sheets.currentRoleFamilies()
         val lock = request.lock
         if (lock != null) {
-            PairFontsState(current + (lock.first to lock.second), setOf(lock.first))
+            PairFontsState.forChoice(current, lock.first, lock.second)
         } else {
-            PairFontsState.initial(current, request.target.pairRole ?: FontRole.Display)
+            PairFontsState.forPicker(current, request.target.pairRole, request.target.family)
         }
     }
     var state by remember(request) { mutableStateOf(initial) }
@@ -139,12 +139,14 @@ internal fun PairFontsSheet(sheets: StudioFontSheets, request: FontSheetRequest.
         if (selectedKit != null) state = state.showingKit(suggester.familiesOf(selectedKit))
     }
     val roles = selectedKit?.let { state.rolesFor(suggester.familiesOf(it)) } ?: state.families
+    // What Use pairing sets, and so what the audition shows: a locked role that nobody changed stays as the deck has it.
+    val applied = selectedKit?.let { state.appliedRoles(suggester.familiesOf(it)) } ?: roles
     val config = remember(sheets.deckDir, sheets.themeName, source) { sheets.renderConfig() }
     val busy = work is FontSheetWork.Working
 
     fun usePairing() {
         if (busy || selectedKit == null) return
-        val chosen = roles
+        val chosen = applied
         scope.launch {
             val names = chosen.values.distinct().joinToString(", ")
             val done = sheets.runSheetWork(names, "Could not use this pairing", { work = it }) { progress ->
@@ -198,6 +200,7 @@ internal fun PairFontsSheet(sheets: StudioFontSheets, request: FontSheetRequest.
                 Audition(
                     document = document,
                     roles = roles,
+                    applied = applied,
                     faces = faces,
                     config = config,
                     sheets = sheets,
@@ -351,11 +354,12 @@ private fun KitGrid(
     }
 }
 
-/** The current slide in [roles], the role names under it, and the engine's reasons when [kit] is set. */
+/** The current slide with the fonts in [applied] set, the names of the fonts in [roles] under it, and the engine's reasons when [kit] is set. */
 @Composable
 private fun Audition(
     document: DeckDocument,
     roles: Map<FontRole, String>,
+    applied: Map<FontRole, String>,
     faces: Map<String, List<DeckFontDeclaration>>,
     config: DocumentRenderConfig,
     sheets: StudioFontSheets,
@@ -363,9 +367,9 @@ private fun Audition(
     modifier: Modifier,
 ) {
     val (slideId, beat) = sheets.currentSlide()
-    val ready = remember(document, roles, faces) { FontSheetPreviewDocuments.isReady(document, roles, faces) }
-    val preview = remember(document, slideId, roles, faces, sheets.themeName, ready) {
-        if (ready) FontSheetPreviewDocuments.audition(document, slideId, roles, faces, sheets.themeName) else null
+    val ready = remember(document, applied, faces) { FontSheetPreviewDocuments.isReady(document, applied, faces) }
+    val preview = remember(document, slideId, applied, faces, sheets.themeName, ready) {
+        if (ready) FontSheetPreviewDocuments.audition(document, slideId, applied, faces, sheets.themeName) else null
     }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         FontSheetSlidePreview(preview, config, beat, modifier = Modifier.fillMaxWidth().testTag(FontSheetTags.PAIR_AUDITION))
