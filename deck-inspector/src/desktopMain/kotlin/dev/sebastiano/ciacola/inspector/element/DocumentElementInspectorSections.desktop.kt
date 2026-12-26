@@ -535,6 +535,7 @@ internal fun DocumentFillStrokeSurfaceSection(
                 InspectorColorRow(
                     label = "Fill",
                     currentValue = (fills.singleOrNull() as? Fill.Solid)?.color,
+                    fill = fills.singleOrNull(),
                     mixed = fills.size > 1,
                     controller = controller,
                     tagPrefix = "doc-shape-fill",
@@ -607,6 +608,7 @@ internal fun DocumentFillStrokeSurfaceSection(
             InspectorColorRow(
                 label = "Fill",
                 currentValue = (fills.singleOrNull() as? Fill.Solid)?.color,
+                fill = fills.singleOrNull(),
                 mixed = fills.size > 1,
                 controller = controller,
                 tagPrefix = "doc-surface-fill",
