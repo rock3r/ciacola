@@ -91,6 +91,7 @@ fun DocumentSyncStatusBanner(
             if (statusNotice != null) {
                 SyncStatusNoticeBanner(statusNotice, Modifier, dismissNotice)
             }
+            CopyWithUnsavedEditsBanner(controller)
         }
         return
     }
@@ -204,7 +205,7 @@ internal fun DocumentStatusNoticeBanner(controller: DocumentSyncController, isAu
     SyncStatusNoticeBanner(notice, Modifier, dismissNoticeAction { latestController.clearStatusMessage() })
 }
 
-private fun dismissNoticeAction(onDismiss: () -> Unit): BannerIconActionScope.() -> Unit = {
+internal fun dismissNoticeAction(onDismiss: () -> Unit): BannerIconActionScope.() -> Unit = {
     iconAction(AllIconsKeys.Actions.Close, SyncBannerLabels.DISMISS_MESSAGE, SyncBannerLabels.DISMISS) { onDismiss() }
 }
 
@@ -237,7 +238,7 @@ private fun missingFileText(failure: WriteFailure.FileMissing): String =
 
 /** One line of banner text, ellipsized; the full [detail] is in a tooltip. */
 @Composable
-private fun BannerLine(text: String, detail: String) {
+internal fun BannerLine(text: String, detail: String) {
     Tooltip(tooltip = { Text(detail) }) {
         Text(text = text, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }

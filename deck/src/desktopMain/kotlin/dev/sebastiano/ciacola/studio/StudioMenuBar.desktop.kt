@@ -35,6 +35,9 @@ class StudioMenuActions(
     /** Whether presenting starts with a warm-up; `null` toggle hides the menu item. */
     val presentationWarmUp: Boolean = false,
     val onTogglePresentationWarmUp: (() -> Unit)? = null,
+    /** Whether the open deck has a file with recovery copies to list, and no sync action runs. The menu item reads it. */
+    val canOpenRecoveryCopy: () -> Boolean = { false },
+    val onOpenRecoveryCopy: () -> Unit = {},
 )
 
 /**
@@ -94,6 +97,12 @@ private fun MenuBarScope.StudioMenusContent(
 ) {
     Menu("File") {
         CommandItem(workspace, StudioActions.OpenDeck, onClick = actions.onOpenDeck)
+        CommandItem(
+            workspace,
+            StudioActions.OpenRecoveryCopy,
+            enabled = actions.canOpenRecoveryCopy(),
+            onClick = actions.onOpenRecoveryCopy,
+        )
         Separator()
         Menu("Export") {
             CommandItem(
