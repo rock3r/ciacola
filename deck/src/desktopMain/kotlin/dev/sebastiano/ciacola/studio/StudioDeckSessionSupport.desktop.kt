@@ -15,6 +15,7 @@ import dev.sebastiano.ciacola.decks.DeckSource
 import dev.sebastiano.ciacola.document.CloseFlushResult
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
+import dev.sebastiano.ciacola.document.HistoryTarget
 import dev.sebastiano.ciacola.document.SyncState
 import dev.sebastiano.ciacola.document.render.buildDocumentSpeakerNotes
 import dev.sebastiano.ciacola.forExternalFile
@@ -222,6 +223,8 @@ class DocumentSpeakerNotesMemo {
 /**
  * Persists [note] into `beats[beatIndex].notes` of slide [slideId] as one undoable edit (blank
  * notes clear the field). Returns `false` when read-only or the slide/beat does not exist.
+ * Undo and Redo show the note's own slide and Build Step. Studio's place can be another one: it stays
+ * where the show began while presenting, and it can move before a typed note is saved.
  */
 fun saveSpeakerNote(store: DeckDocumentStore, slideId: String, beatIndex: Int, note: String?): Boolean {
     val doc = store.document
@@ -229,7 +232,9 @@ fun saveSpeakerNote(store: DeckDocumentStore, slideId: String, beatIndex: Int, n
     if (beatIndex !in slide.beats.indices) return false
     val normalized = note?.trimEnd()?.takeIf { it.isNotBlank() }
     if (slide.beats[beatIndex].notes == normalized) return true
-    return store.edit(label = "Edit speaker notes") { current ->
+    val stage = store.historyTargetProvider?.invoke()
+    val target = HistoryTarget(slideId, beatIndex, stage?.takeIf { it.slideId == slideId }?.nodeIds.orEmpty())
+    return store.edit(label = "Edit speaker notes", mergeKey = null, target = target) { current ->
         current.copy(
             slides = current.slides.map { s ->
                 if (s.id != slideId) {

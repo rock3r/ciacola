@@ -308,8 +308,15 @@ class DeckDocumentStore(
      * the same key and nothing changed the document since: one undo then restores the document from
      * before the first of them. Keyboard nudges use it, so a burst of arrow presses is one undo step.
      */
-    fun edit(label: String, mergeKey: Any?, transform: (DeckDocument) -> DeckDocument): Boolean {
-        val tx = beginTransaction(label, mergeKey) ?: return false
+    fun edit(label: String, mergeKey: Any?, transform: (DeckDocument) -> DeckDocument): Boolean =
+        edit(label, mergeKey, target = null, transform)
+
+    /**
+     * [edit] made at [target], for a change that is saved after the stage moved on. `null` takes the
+     * place from [historyTargetProvider].
+     */
+    fun edit(label: String, mergeKey: Any?, target: HistoryTarget?, transform: (DeckDocument) -> DeckDocument): Boolean {
+        val tx = beginTransaction(label, mergeKey, target) ?: return false
         return try {
             tx.update(transform)
             tx.commit()
@@ -373,10 +380,9 @@ class DeckDocumentStore(
      */
     fun begin(label: String): EditTransaction? = beginTransaction(label, mergeKey = null)
 
-    private fun beginTransaction(label: String, mergeKey: Any?): EditTransaction? {
+    private fun beginTransaction(label: String, mergeKey: Any?, target: HistoryTarget? = null): EditTransaction? {
         runBeforeEdit()
-        val target = historyTargetProvider?.invoke()
-        return openTransaction(label, mergeKey, target)
+        return openTransaction(label, mergeKey, target ?: historyTargetProvider?.invoke())
     }
 
     private fun openTransaction(label: String, mergeKey: Any?, target: HistoryTarget?): EditTransaction? = mutateState {
