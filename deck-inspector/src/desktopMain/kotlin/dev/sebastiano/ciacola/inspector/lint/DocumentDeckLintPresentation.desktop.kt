@@ -403,8 +403,9 @@ private fun contrastPatch(issue: DocumentLintIssue, node: NodeSpec, slide: Slide
     val ink = DocumentThemeResolver.resolveDefaultInkColor(slide, document, theme)
     val foreground = DocumentThemeResolver.resolveColor("foreground", slide.palette?.let { document.palettes[it] }, theme) ?: ink
     val unreadable = DocumentDeckLintLayout.drawnTextColors(text, ink, slide, document, theme)
-        .filter { it.foreground != foreground && (issue.unreadableColors.isEmpty() || it.pair in issue.unreadableColors) }
+        .filter { it.foreground != foreground }
         .flatMapTo(HashSet()) { it.runs }
+    if (issue.unreadableRuns.isNotEmpty()) unreadable.retainAll(issue.unreadableRuns)
     if (unreadable.isEmpty()) return null
     val fixed = runs.mapIndexed { index, run -> if (index in unreadable) run.copy(color = "foreground") else run }
     return buildJsonObject {

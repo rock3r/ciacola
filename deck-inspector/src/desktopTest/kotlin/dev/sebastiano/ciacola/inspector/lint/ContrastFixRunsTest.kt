@@ -84,6 +84,23 @@ class ContrastFixRunsTest {
     }
 
     @Test
+    fun `a large word that is easy enough to read keeps its colour when a small one is not`() {
+        // Both are under 4.5:1 and over 3:1, and the large word has the lower contrast of the two.
+        val document = deck(solid, "#6B6B6B", TextRun("Large "), TextRun("small", color = "#757575", size = 36.0))
+        assertEquals(listOf(null, "foreground"), fix(document).runColors())
+        assertEquals("Low text contrast (4.10:1)", contrastIssue(document)?.title, "the finding is about the small word")
+    }
+
+    @Test
+    fun `a large word keeps its colour when only a small word in the same colour is hard to read`() {
+        for (background in listOf(solid, gradient)) {
+            val fixed = fix(deck(background, "#6B6B6B", TextRun("Large "), TextRun("small", size = 36.0)))
+            assertEquals(listOf(null, "foreground"), fixed.runColors())
+            assertNull(contrastIssue(fixed))
+        }
+    }
+
+    @Test
     fun `there is no fix when the word already has the foreground colour`() {
         // White letters on a white highlight: the foreground colour does not help.
         val document = deck(solid, "#FFD54F", TextRun("Fast "), TextRun("quiet", color = "foreground", background = "#FFFFFF"))

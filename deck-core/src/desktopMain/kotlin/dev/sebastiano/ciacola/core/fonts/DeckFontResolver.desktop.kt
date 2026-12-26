@@ -12,6 +12,7 @@ import androidx.compose.ui.text.platform.Font as PlatformFontFactory
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import org.jetbrains.skia.Typeface
+import kotlin.math.roundToInt
 
 /**
  * Loads raw font bytes for a bundled declaration's `src` path (e.g. `"fonts/Fredoka-VariableFont_wdth_wght.ttf"`).
@@ -336,6 +337,17 @@ class DeckFontResolver(
         requested: FontWeight,
         style: FontStyle = FontStyle.Normal,
     ): FontWeight = resolveFamily(familyName)?.clampWeight(requested, style) ?: requested
+
+    /**
+     * The weight that [familyName] draws text at, as [resolveTextStyle] and [resolveSpanStyle] set it: the
+     * `wght` coordinate of [axes] in a face that has that axis, or else [weight], both within what the font has.
+     * If [familyName] is unknown, returns [weight] unchanged.
+     */
+    fun drawnWeight(familyName: String, weight: Int, axes: Map<String, Double>, italic: Boolean = false): Int {
+        val family = resolveFamily(familyName) ?: return weight
+        return resolveAxes(familyName, axes, italic)?.applied?.get(FontAxes.WEIGHT)?.roundToInt()
+            ?: family.clampWeight(weight, if (italic) FontStyle.Italic else FontStyle.Normal)
+    }
 
     /**
      * Resolves a [TextStyle] for [familyName], binding its [FontFamily] and clamping `fontWeight`
