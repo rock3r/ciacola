@@ -36,6 +36,33 @@ class CodeSourceEditTest {
     }
 
     @Test
+    fun `a line keeps its highlight when a block is put around it or taken away`() {
+        val plain = "f {\n  x()\n  y()\n}"
+        val wrapped = "f {\n  if (q) {\n    x()\n    y()\n  }\n}"
+        assertEquals(listOf(2, 3), movedLines(listOf(1, 2), plain, wrapped))
+        assertEquals(listOf(1, 2), movedLines(listOf(2, 3), wrapped, plain))
+        assertEquals(listOf(2, 3), movedLines(listOf(1, 2), "f {\nx\ny\n}", "f {\nif {\n  x\n  y\n}\n}"))
+    }
+
+    @Test
+    fun `empty lines and lone brackets do not pull a highlight to another line`() {
+        // The bracket of the new block looks like the old one of "a", and "b" is between the two.
+        val block = "f {\n  a {\n    x()\n  }\n  b()\n}"
+        val wrappedBlock = "f {\n  if (q) {\n    a {\n      x()\n    }\n    b()\n  }\n}"
+        assertEquals(listOf(2, 3, 4, 5), movedLines(listOf(1, 2, 3, 4), block, wrappedBlock))
+
+        val spaced = "f {\n  a()\n\n  b()\n\n  c()\n}"
+        val wrappedSpaced = "f {\n  if (q) {\n    a()\n\n    b()\n\n    c()\n  }\n}"
+        assertEquals(listOf(2, 4, 6), movedLines(listOf(1, 3, 5), spaced, wrappedSpaced))
+    }
+
+    @Test
+    fun `a rewritten line keeps its place next to lines that were indented`() {
+        val before = "f {\n  x(1)\n  y()\n}"
+        assertEquals(listOf(1, 3), movedLines(listOf(1, 2), before, "f {\n  x(2)\n  if (q) {\n    y()\n  }\n}"))
+    }
+
+    @Test
     fun `an edit on the base moves the lines that each build highlights`() {
         val node = NodeSpec(
             id = "code",
