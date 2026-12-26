@@ -247,6 +247,7 @@ class CopiedTextMarksTest {
         assertEquals(text.id, glow.builds.single().after)
 
         val d = deck()
+        d.selectLocation("s1", 1) // Duplicate leaves a text alone on a step that does not show it.
         d.duplicate("t")
         val copy = d.nodes().single { it.mark != null && it.id != "glow" }
         assertEquals(copy.mark?.anchor, copy.builds.single().after)
