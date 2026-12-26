@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.inspector.lint
 
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.LoupeBitmapSampling
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.imageStates
@@ -18,7 +19,8 @@ import kotlin.math.min
  * Glass-loupe checks that need the image bytes: a glass lens re-renders vectors and text at its
  * zoom, but bitmaps under it can only be upscaled. `LOUPE_BITMAP_UPSCALED` fires when the lens's
  * highest zoom would show an image above its native resolution (at the 1920×1080 reference
- * output, one slide unit per pixel).
+ * output, one slide unit per pixel). A lens with `bitmapSampling` `"nearest"` shows the pixels on
+ * purpose, so its zoom does not count.
  */
 internal object DocumentLoupeLint {
     const val CODE: String = "LOUPE_BITMAP_UPSCALED"
@@ -86,25 +88,41 @@ internal object DocumentLoupeLint {
     }
 
     /**
-     * The highest zoom the lens can reach while it is on the slide: its `maxZoom` when set, otherwise
-     * its `zoom`. A node's builds on one beat run in list order, so a lens can show a zoom for only
-     * part of a beat.
+     * The highest zoom the lens can reach with smooth bitmaps while it is on the slide: its `maxZoom`
+     * when set, otherwise its `zoom`, which stops at the default `maxZoom`. A node's builds on one beat
+     * run in list order, so a lens can show a zoom for only part of a beat.
      */
     internal fun highestZoom(loupeNode: NodeSpec): Double {
         var visible = loupeNode.builds.none { it is Build.Enter }
-        var highest = if (visible) zoomCeiling(loupeNode) else 1.0
-        for ((index, build) in loupeNode.builds.withIndex().sortedBy { it.value.beat }) {
+        // The changes of beat 0 do not play: together they are how the lens starts.
+        val atStart = runCatching { JsonMergePatch.resolveNodeAtBeat(loupeNode, 0) }.getOrDefault(loupeNode)
+        var highest = if (visible && isSmoothOn(loupeNode, 0)) zoomCeiling(atStart) else 1.0
+        val builds = loupeNode.builds.withIndex().sortedBy { it.value.beat }
+        for ((position, indexedBuild) in builds.withIndex()) {
+            val (index, build) = indexedBuild
             if (build is Build.Enter) visible = true
             if (build is Build.Exit) visible = false
             if (!visible) continue
+            // The renderer keeps the sampling of the beat before while the builds of a beat play. The
+            // beat's own sampling starts when they end, with the zoom that the last build leaves.
+            val isLastOnBeat = builds.getOrNull(position + 1)?.value?.beat != build.beat
+            val showsSmooth = isSmoothOn(loupeNode, max(build.beat - 1, 0)) || (isLastOnBeat && isSmoothOn(loupeNode, build.beat))
+            if (!showsSmooth) continue
             // A patch that does not decode is reported as SET_INVALID_PATCH by the build checks.
-            runCatching { JsonMergePatch.resolveNodeAfterBuild(loupeNode, index) }
+            runCatching { if (build.beat == 0) atStart else JsonMergePatch.resolveNodeAfterBuild(loupeNode, index) }
                 .onSuccess { highest = max(highest, zoomCeiling(it)) }
         }
         return highest
     }
 
-    private fun zoomCeiling(loupeNode: NodeSpec): Double = loupeNode.loupe?.let { it.maxZoom ?: it.resolvedZoom } ?: 1.0
+    /** Whether the lens rests on [beat] with smooth bitmaps, which is also the answer when a change does not decode. */
+    private fun isSmoothOn(loupeNode: NodeSpec, beat: Int): Boolean {
+        val settled = runCatching { JsonMergePatch.resolveNodeAtBeat(loupeNode, beat) }.getOrNull()
+        return settled?.loupe?.bitmapSampling != LoupeBitmapSampling.NEAREST
+    }
+
+    private fun zoomCeiling(loupeNode: NodeSpec): Double =
+        loupeNode.loupe?.let { it.maxZoom ?: min(it.resolvedZoom, it.resolvedMaxZoom) } ?: 1.0
 
     /**
      * Screen pixels per source pixel at rest: the node's frame (in slide units, one per pixel at the
