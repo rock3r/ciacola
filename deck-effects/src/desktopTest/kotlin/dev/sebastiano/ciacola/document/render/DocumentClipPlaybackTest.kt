@@ -351,6 +351,26 @@ class DocumentClipPlaybackTest {
     }
 
     @Test
+    fun `restart request ends a pause and leaves a clip that waits for its step alone`() {
+        val builds = listOf(Build.Playback(beat = 1, action = PlaybackAction.Play))
+        harness(deck(ImagePayload("clip.webp", fit = "fill"), builds)).use { h ->
+            val head = h.awaitDecode()
+            h.onUiThread { DeckClipControls.requestRestart() }
+            repeat(5) { h.renderStep(10_000_000L) }
+            assertTrue(head.showPoster && !head.playing, "still waits on its poster")
+
+            h.advanceToRest(AdvanceDirection.Forward)
+            repeat(20) { h.renderStep(10_000_000L) }
+            h.onUiThread { DeckClipControls.requestTogglePause() }
+            h.renderStep(1_000_000L)
+            assertFalse(head.playing)
+            h.onUiThread { DeckClipControls.requestRestart() }
+            repeat(2) { h.renderStep(1_000_000L) }
+            assertTrue(head.playing && head.positionMs < 100.0, "plays again from the start, at ${head.positionMs}")
+        }
+    }
+
+    @Test
     fun `non-looping clip holds its last frame and looping wraps`() {
         harness(deck(ImagePayload("clip.webp", fit = "fill"), emptyList())).use { h ->
             val head = h.awaitDecode()

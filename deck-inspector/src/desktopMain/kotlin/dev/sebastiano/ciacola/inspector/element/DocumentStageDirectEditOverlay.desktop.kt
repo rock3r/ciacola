@@ -21,6 +21,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
@@ -156,6 +157,9 @@ fun DocumentStageDirectEditOverlay(
     ownsStageKeys: Boolean = true,
     content: @Composable () -> Unit = {},
 ) {
+    // The slide is movable: turning the overlay on or off keeps what is composed instead of building it again.
+    val currentContent by rememberUpdatedState(content)
+    val stage = remember { movableContentOf { currentContent() } }
     if (!enabled) {
         val activeEditingId = controller.inlineEditingNodeId
         if (activeEditingId != null) {
@@ -165,7 +169,7 @@ fun DocumentStageDirectEditOverlay(
                 controller.saveInlineTextEdit()
             }
         }
-        content()
+        stage()
         return
     }
 
@@ -692,7 +696,7 @@ fun DocumentStageDirectEditOverlay(
             }
             .testTag("ciacola-doc-stage-direct-edit"),
     ) {
-        content()
+        stage()
 
         StageWindowChrome(chromeScale) {
             CompositionLocalProvider(LocalStageSmartGuides provides smartGuides) {
