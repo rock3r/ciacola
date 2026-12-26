@@ -240,10 +240,13 @@ object BuildStartEdits {
                 val targetBeat = landedNodes.getValue(nodeId).builds[targetIndex].beat
                 val previous = prev?.let { BuildWaits.Place(it.nodeId, landed(it)) }
                     ?.takeIf { landedNodes[it.nodeId]?.builds?.getOrNull(it.index)?.beat == targetBeat }
+                // Its code change can be part of a later one now ([MergedCodeChanges]), which has its place and its waits.
+                val previousIsGone = prev != null && opensStep &&
+                    isRemovedByMerge(nodes.getValue(prev.nodeId).builds, prev.index, beat)
                 val wait = when {
                     // Playback and simulation builds are not on the step's timeline, so they never wait.
                     previous == null || !target.build.playsOnStep -> null
-                    start == BuildStart.AfterPrevious -> BuildWaits.Wait(previous, null)
+                    start == BuildStart.AfterPrevious && !previousIsGone -> BuildWaits.Wait(previous, null)
                     else -> BuildWaits(doc, slideId).let { it.lastEnding(it.waits(previous)) }
                 }
                 val (withId, after) = when {
@@ -474,9 +477,20 @@ object BuildStartEdits {
     /**
      * Where build [index] of [builds] lands when [DeckStructureEdits.deleteBeat] merges step [beat] into
      * `beat - 1`: earlier steps first, then `beat - 1`'s builds, then the merged ones, then later steps,
-     * each keeping its order.
+     * each keeping its order. Two code changes that meet on `beat - 1` become one ([MergedCodeChanges.indexAfterFold]).
      */
-    private fun indexAfterMerge(builds: List<Build>, index: Int, beat: Int): Int {
+    private fun indexAfterMerge(builds: List<Build>, index: Int, beat: Int): Int =
+        MergedCodeChanges.indexAfterFold(merged(builds, beat), beat - 1, mergedIndex(builds, index, beat))
+
+    /** Whether build [index] of [builds] goes in that merge, because a later change replaces the code it sets. */
+    private fun isRemovedByMerge(builds: List<Build>, index: Int, beat: Int): Boolean =
+        MergedCodeChanges.removes(merged(builds, beat), beat - 1, mergedIndex(builds, index, beat))
+
+    /** [builds] on their steps and in their order after the merge, before the code changes become one. */
+    private fun merged(builds: List<Build>, beat: Int): List<Build> =
+        builds.indices.sortedBy { mergedIndex(builds, it, beat) }.map { i -> builds[i].let { if (it.beat >= beat) it.withBeat(it.beat - 1) else it } }
+
+    private fun mergedIndex(builds: List<Build>, index: Int, beat: Int): Int {
         fun bucket(b: Build) = when {
             b.beat < beat - 1 -> 0
             b.beat == beat - 1 -> 1

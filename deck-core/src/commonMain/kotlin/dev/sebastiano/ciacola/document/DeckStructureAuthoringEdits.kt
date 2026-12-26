@@ -399,7 +399,9 @@ internal object DeckStructureAuthoringEdits {
                 beats = slide.beats.mapIndexed { step, beat -> beat.withManualDelays(starts[step].orEmpty()) },
             )
         }
-        return settings.addLoopsTo(updated, slideId, copyIds, lastStep) to createdIds
+        // Code changes of later steps can now share the last one.
+        val folded = MergedCodeChanges.fold(updated, slideId, lastStep)
+        return settings.addLoopsTo(folded, slideId, copyIds, lastStep) to createdIds
     }
 
     fun insertSlide(
@@ -717,7 +719,7 @@ internal object DeckStructureAuthoringEdits {
      * A late build-out also goes when the element builds in on the last step: it would never show.
      */
     private fun clampBuildsToBeatRange(node: NodeSpec, maxBeat: Int): NodeSpec {
-        val clampedBuilds = node.builds.mapNotNull { clampedBuild(node, it, maxBeat) }
+        val clampedBuilds = keptBuilds(node, maxBeat).mapNotNull { clampedBuild(node, it.value, maxBeat) }
         // A track on a step the slide does not have is a load error, which would refuse the whole paste.
         val specimen = node.specimen?.let { s ->
             s.copy(tracks = s.tracks.mapValues { (_, track) -> track.copy(beat = track.beat?.coerceIn(0, maxBeat)) })
@@ -727,8 +729,19 @@ internal object DeckStructureAuthoringEdits {
         )
     }
 
+    /**
+     * The builds of [node] that [clampBuildsToBeatRange] keeps, each with its index in [node], in their new
+     * order. A deck file can list a later step first. Builds that meet on the last step play in list order,
+     * so they are put in the order of their steps first.
+     */
+    internal fun keptBuilds(node: NodeSpec, maxBeat: Int): List<IndexedValue<Build>> {
+        val builds = node.builds.withIndex().toList()
+        val ordered = if (node.builds.any { it.beat > maxBeat }) builds.sortedBy { it.value.beat } else builds
+        return ordered.filter { clampedBuild(node, it.value, maxBeat) != null }
+    }
+
     /** [build] of [node] as [clampBuildsToBeatRange] keeps it, or `null` when it goes. */
-    internal fun clampedBuild(node: NodeSpec, build: Build, maxBeat: Int): Build? {
+    private fun clampedBuild(node: NodeSpec, build: Build, maxBeat: Int): Build? {
         val clampedBeat = build.beat.coerceIn(0, maxBeat)
         return when {
             clampedBeat == build.beat -> build

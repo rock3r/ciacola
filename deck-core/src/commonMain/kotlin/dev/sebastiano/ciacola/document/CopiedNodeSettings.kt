@@ -41,10 +41,7 @@ class CopiedNodeSettings private constructor(
      * when that build is gone, or when another build now plays before it on its step.
      */
     private fun movedStarts(original: NodeSpec, copy: NodeSpec, ownStarts: Map<Int, ManualStart>, lastStep: Int): Map<Int, Int> {
-        // The builds of the copy are those of the original that fit on the slide, in the same order.
-        val keptIndices = original.builds.indices.filter { index ->
-            DeckStructureAuthoringEdits.clampedBuild(original, original.builds[index], lastStep) != null
-        }
+        val keptIndices = DeckStructureAuthoringEdits.keptBuilds(original, lastStep).map { it.index }
         val moved = HashMap<Int, Int>()
         for (step in 0..lastStep) {
             val index = SegmentPlanner.firstPlannedBuildOn(copy, step, lastStep) ?: continue
