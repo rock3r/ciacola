@@ -199,7 +199,7 @@ internal fun applyInlineSessionToDocument(
 internal fun documentTextRoles(doc: DeckDocument, themeName: String?, fonts: DrawnFontWeights): (TextPayload) -> TextRoleBase {
     val theme = resolveDeckTheme(doc, themeName)
     val overrides = DocumentThemeResolver.resolveThemeSpec(doc, themeName).typography
-    return { resolveTextRoleBase(it, theme, overrides, fonts) }
+    return { resolveTextRoleBase(it, theme, overrides, fonts, doc.fonts) }
 }
 
 /** The text payload of the node being edited on the stage, as it is now on the active build step (live preview included). */
