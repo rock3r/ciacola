@@ -122,7 +122,7 @@ class ShownValuePickTest {
     )
 
     @Test
-    fun `text style menu`() = assertPicksChangeNothing(text("a"), "ciacola-doc-text-style-dropdown" to "Body")
+    fun `text style menu`() = assertPicksChangeNothing(text("a"), "ciacola-doc-text-style-dropdown" to "None")
 
     @Test
     fun `image fit menu`() = assertPicksChangeNothing(node("a") { copy(image = ImagePayload(src = "a.png")) }, "ciacola-doc-image-fit" to "Contain")

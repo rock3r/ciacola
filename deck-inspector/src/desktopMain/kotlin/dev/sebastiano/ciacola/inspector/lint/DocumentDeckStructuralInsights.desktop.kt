@@ -266,7 +266,7 @@ internal object DocumentDeckStructuralInsights {
     }
 
     private fun startsAtLeftEdge(text: TextPayload, themeSpec: DeckThemeSpec): Boolean {
-        val align = text.align ?: DocumentThemeResolver.resolveTypographyRole(text.style, themeSpec).align
+        val align = text.align ?: DocumentThemeResolver.resolveTextStyle(text.style, themeSpec).align
         return align.lowercase() !in setOf("center", "end", "right")
     }
 
@@ -488,7 +488,7 @@ internal object DocumentDeckStructuralInsights {
             val payload = candidate.node.text ?: continue
             val rawText = payload.value.plainText.trim()
             if ('\n' in rawText || rawText.length > 48) continue
-            val roleStyle = DocumentThemeResolver.resolveTypographyRole(payload.style, themeSpec)
+            val roleStyle = DocumentThemeResolver.resolveTextStyle(payload.style, themeSpec)
             val eyebrowSize = payload.size ?: roleStyle.size
             if (eyebrowSize > 44.0) continue
 
@@ -500,7 +500,7 @@ internal object DocumentDeckStructuralInsights {
                 val otherPayload = other.node.text ?: return@firstOrNull false
                 val otherText = otherPayload.value.plainText.trim()
                 if (otherText.isEmpty()) return@firstOrNull false
-                val otherSize = otherPayload.size ?: DocumentThemeResolver.resolveTypographyRole(otherPayload.style, themeSpec).size
+                val otherSize = otherPayload.size ?: DocumentThemeResolver.resolveTextStyle(otherPayload.style, themeSpec).size
                 val isHeadingRole = otherPayload.style in HEADING_ROLES || otherSize >= max(72.0, eyebrowSize * 1.5)
                 if (!isHeadingRole) return@firstOrNull false
                 val verticalGap = other.bounds.top - candidate.bounds.bottom
@@ -551,7 +551,7 @@ internal object DocumentDeckStructuralInsights {
 
         val measured = textEntries.map { entry ->
             val payload = entry.node.text!!
-            val resolved = DocumentThemeResolver.resolveTypographyRole(payload.style, themeSpec)
+            val resolved = DocumentThemeResolver.resolveTextStyle(payload.style, themeSpec)
             val fontSize = payload.size ?: resolved.size
             val plain = payload.value.plainText.trim()
             val words = WORD_SPLIT.split(plain).count { it.isNotBlank() }
@@ -742,7 +742,7 @@ internal object DocumentDeckStructuralInsights {
             // Standalone reaction emojis without accompanying text are intentional reactions, not icons.
             if (afterPrefix.isEmpty()) continue
 
-            val fontSize = payload.size ?: DocumentThemeResolver.resolveTypographyRole(payload.style, themeSpec).size
+            val fontSize = payload.size ?: DocumentThemeResolver.resolveTextStyle(payload.style, themeSpec).size
             val isHeadingOrCardLabel = payload.style in HEADING_OR_CARD_ROLES || fontSize >= 20.0
             if (!isHeadingOrCardLabel) continue
 

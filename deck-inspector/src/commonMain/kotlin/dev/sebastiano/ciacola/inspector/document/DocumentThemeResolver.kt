@@ -223,36 +223,33 @@ object DocumentThemeResolver {
     }
 
     /** The style of [role] in [themeSpec], with every size in document units. The font can come from its [inheritedFontRole]. */
-    fun resolveTypographyRole(role: String?, themeSpec: DeckThemeSpec): ResolvedTypographyStyle {
-        val baseTypo = DeckThemes.buildTypography()
-        val key = role ?: "body"
-        val composeStyle = when (key) {
-            "hero" -> baseTypo.hero
-            "title" -> baseTypo.title
-            "heading" -> baseTypo.heading
-            "subheading" -> baseTypo.subheading
-            "body" -> baseTypo.body
-            "bodyEmphasis" -> baseTypo.bodyEmphasis
-            "callout" -> baseTypo.callout
-            "eyebrow" -> baseTypo.eyebrow
-            "code" -> baseTypo.code
-            "codeEmphasis" -> baseTypo.codeEmphasis
-            "stamp" -> baseTypo.stamp
-            "cardTitle" -> baseTypo.cardTitle
-            "cardBody" -> baseTypo.cardBody
-            "codeCompact" -> baseTypo.codeCompact
-            "caption" -> baseTypo.caption
-            else -> baseTypo.body
-        }
-        val override: TextStyleOverride? = themeSpec.typography[key]
-        val defaultSize = composeStyle.fontSize.value.toDouble().takeIf { it > 0.0 } ?: 30.0
-        val defaultLineHeight = composeStyle.lineHeight.value.toDouble().takeIf { it > 0.0 } ?: (defaultSize * 1.3)
-        val defaultWeight = composeStyle.fontWeight?.weight ?: 400
-        val defaultTracking = if (composeStyle.letterSpacing.isSp) composeStyle.letterSpacing.value.toDouble() else 0.0
-        val defaultFont = if (key.startsWith("code")) DefaultDeckFonts.MONO_NAME else DefaultDeckFonts.SANS_NAME
+    fun resolveTypographyRole(role: String, themeSpec: DeckThemeSpec): ResolvedTypographyStyle =
+        resolveStyle(role, inheritedFontRole(role)?.let { themeSpec.typography[it]?.font }, themeSpec)
+
+    /**
+     * The style that the stage draws a text with, from its `style` and before the values of the
+     * text itself. Every size is in document units.
+     *
+     * A text without a style is not a `body` text: it has the preset's body style, and nothing that the
+     * theme sets for `body`. A name that the preset does not know also gives the preset's body style, with
+     * the values that the theme sets for that same name. A `codeCompact` text does not take the font of
+     * `code`; only a compact code card does (see [inheritedFontRole]).
+     */
+    fun resolveTextStyle(style: String?, themeSpec: DeckThemeSpec): ResolvedTypographyStyle =
+        resolveStyle(style, inheritedFont = null, themeSpec)
+
+    private fun resolveStyle(name: String?, inheritedFont: String?, themeSpec: DeckThemeSpec): ResolvedTypographyStyle {
+        val typography = DeckThemes.buildTypography()
+        val preset = typography.roleStyle(name)
+        val override: TextStyleOverride? = name?.let { themeSpec.typography[it] }
+        val defaultSize = preset.fontSize.value.toDouble().takeIf { it > 0.0 } ?: 30.0
+        val defaultLineHeight = preset.lineHeight.value.toDouble().takeIf { it > 0.0 } ?: (defaultSize * 1.3)
+        val defaultWeight = preset.fontWeight?.weight ?: 400
+        val defaultTracking = if (preset.letterSpacing.isSp) preset.letterSpacing.value.toDouble() else 0.0
+        val defaultFont = if (preset.fontFamily == typography.monoFontFamily) DefaultDeckFonts.MONO_NAME else DefaultDeckFonts.SANS_NAME
 
         return ResolvedTypographyStyle(
-            font = override?.font ?: inheritedFontRole(key)?.let { themeSpec.typography[it]?.font } ?: defaultFont,
+            font = override?.font ?: inheritedFont ?: defaultFont,
             size = override?.size ?: (defaultSize * SP_TO_DOCUMENT_UNITS),
             weight = override?.weight ?: defaultWeight,
             italic = override?.italic ?: false,

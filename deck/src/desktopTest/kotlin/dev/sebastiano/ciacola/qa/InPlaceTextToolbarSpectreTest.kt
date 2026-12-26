@@ -96,7 +96,7 @@ class InPlaceTextToolbarSpectreTest {
 
             openMenu("more")
             saveCrop(themeName, "9-narrow-more-open", headlineBounds, "$TOOLBAR-more-popup")
-            automator.click(menuItem("more", "Text style: Body"))
+            automator.click(menuItem("more", "Text style: None"))
             settle()
             automator.waitForNode(tag = "$TOOLBAR-style-popup", timeout = 5.seconds)
             automator.click(menuItem("style", "Title"))
