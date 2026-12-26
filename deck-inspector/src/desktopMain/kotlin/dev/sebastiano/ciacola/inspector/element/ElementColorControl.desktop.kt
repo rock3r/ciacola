@@ -94,6 +94,7 @@ import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.foundation.shortcut.claimShortcut
 import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
 import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
+import dev.sebastiano.ciacola.ui.shortcut.EscapeHoldLatch
 import dev.sebastiano.ciacola.ui.shortcut.StudioPopupShortcutRoot
 
 /** Readable name for a colour value: humanized token, uppercase hex, or `None` when unset. */
@@ -234,45 +235,70 @@ internal fun InspectorColorRow(
             }
         }
         if (open) {
-            val density = LocalDensity.current
-            val positionProvider = remember(density) {
-                ColorPopoverPositionProvider(
-                    gapPx = with(density) { 4.dp.roundToPx() },
-                    marginPx = with(density) { 8.dp.roundToPx() },
+            ColorPopover(onClose = { open = false }) { dropsHex ->
+                ColorPopoverContent(
+                    label = label,
+                    currentValue = sharedValue,
+                    resolved = resolved.takeUnless { mixed },
+                    pickerStart = resolved,
+                    tagPrefix = tagPrefix,
+                    allowClear = allowClear,
+                    tokenColor = { token -> DocumentThemeResolver.resolveColor(token, slidePalette, themeSpec) },
+                    onFocusChanged = { controller.textInputHasFocus = it },
+                    onGestureStart = { controller.beginGesture("Adjust $label") },
+                    onGestureEnd = { controller.commitGesture() },
+                    onPick = { value, inGesture -> onChanged(value, inGesture) },
+                    onClose = { open = false },
+                    dropsHex = dropsHex,
                 )
-            }
-            // Jewel's popup container gives the popover the native popup window's rounded corners,
-            // border and shadow. A bare Popup opens a square, opaque window whose corners show black
-            // around a rounded background.
-            PopupContainer(
-                onDismissRequest = { open = false },
-                horizontalAlignment = Alignment.End,
-                popupProperties = PopupProperties(focusable = true),
-                popupPositionProvider = positionProvider,
-            ) {
-                // A popup is a scene of its own: its pickers' keys need a shortcut root.
-                StudioPopupShortcutRoot {
-                    ColorPopoverContent(
-                        label = label,
-                        currentValue = sharedValue,
-                        resolved = resolved.takeUnless { mixed },
-                        pickerStart = resolved,
-                        tagPrefix = tagPrefix,
-                        allowClear = allowClear,
-                        tokenColor = { token -> DocumentThemeResolver.resolveColor(token, slidePalette, themeSpec) },
-                        onFocusChanged = { controller.textInputHasFocus = it },
-                        onGestureStart = { controller.beginGesture("Adjust $label") },
-                        onGestureEnd = { controller.commitGesture() },
-                        onPick = { value, inGesture -> onChanged(value, inGesture) },
-                        onClose = { open = false },
-                    )
-                }
             }
         }
     }
 }
 
-/** The popover of a colour. The picker starts from [pickerStart], also when there is no one colour ([resolved]) to show. */
+/**
+ * The popup of a colour popover, under the control that opens it. A click outside closes it and saves
+ * a hex that is typed but not confirmed yet. `Esc` closes it and drops that hex. Colours that were
+ * already picked stay in both cases. [content] is a [ColorPopoverContent], and passes its `dropsHex` on.
+ */
+@Composable
+internal fun ColorPopover(onClose: () -> Unit, content: @Composable (dropsHex: () -> Boolean) -> Unit) {
+    val density = LocalDensity.current
+    val positionProvider = remember(density) {
+        ColorPopoverPositionProvider(
+            gapPx = with(density) { 4.dp.roundToPx() },
+            marginPx = with(density) { 8.dp.roundToPx() },
+        )
+    }
+    var escaped by remember { mutableStateOf(false) }
+    val escapeLatch = remember { EscapeHoldLatch() }
+    // Jewel's popup container gives the popover the native popup window's rounded corners,
+    // border and shadow. A bare Popup opens a square, opaque window whose corners show black
+    // around a rounded background.
+    PopupContainer(
+        onDismissRequest = { onClose() },
+        horizontalAlignment = Alignment.End,
+        popupProperties = PopupProperties(focusable = true),
+        popupPositionProvider = positionProvider,
+        // The popup's own Esc calls onDismissRequest, the same as a click outside, so it cannot drop the
+        // hex. This one closes on the key-up, so a held Esc does not go on to the window under it.
+        onPreviewKeyEvent = { event ->
+            escapeLatch.closeOnRelease(event) {
+                escaped = true
+                onClose()
+            }
+        },
+    ) {
+        // A popup is a scene of its own: its pickers' keys need a shortcut root.
+        StudioPopupShortcutRoot { content { escaped } }
+    }
+}
+
+/**
+ * The popover of a colour. The picker starts from [pickerStart], also when there is no one colour
+ * ([resolved]) to show. While [dropsHex] is `true`, a hex in the field is not saved when the field
+ * loses the focus: see [ColorPopover].
+ */
 @Composable
 internal fun ColorPopoverContent(
     label: String,
@@ -287,6 +313,7 @@ internal fun ColorPopoverContent(
     onGestureEnd: () -> Unit,
     onPick: (String?, Boolean) -> Unit,
     onClose: () -> Unit,
+    dropsHex: () -> Boolean,
 ) {
     val accent = inspectorAccent()
     val baseColor = pickerStart ?: Color.White
@@ -307,6 +334,8 @@ internal fun ColorPopoverContent(
     val hexInvalid = hexFocused && hexState.text.isNotBlank() && normalizeHexColorOrNull(hexState.text.toString()) == null
 
     fun commitHex() {
+        // The field loses the focus as the popover goes away: after Esc that changes nothing.
+        if (dropsHex()) return
         // The stage reads only `#` spellings: a pasted `0xFFRRGGBB` is written as `#FFRRGGBB`.
         val normalized = normalizeHexColorOrNull(hexState.text.toString()) ?: return
         // The field shows a token's own colour as hex: leaving it unchanged keeps the token.
