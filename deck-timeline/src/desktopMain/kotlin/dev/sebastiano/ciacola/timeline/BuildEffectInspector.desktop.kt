@@ -29,6 +29,7 @@ import dev.sebastiano.ciacola.document.BuildEffectDeclaration
 import dev.sebastiano.ciacola.document.BuildEffectRegistry
 import dev.sebastiano.ciacola.document.BuildStart
 import dev.sebastiano.ciacola.document.BuildStartEdits
+import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.DataDelivery
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeliveryBy
@@ -760,7 +761,8 @@ internal object BuildEffectEdits {
      * default arguments (see [AccentTintStart] for a tint) and drops the old one's channel overrides. A zoom that changes between enter and
      * exit swaps its start and end scale, so it shrinks to the size it grew from. Kind-only fields (an enter's `perBeat`, an emphasis's repeat)
      * stay only within the same kind. When [decl] cannot split the element into the old pieces, the
-     * build plays whole, and the stagger and `perBeat` that only pieces use go too (#486).
+     * build plays whole, and the stagger and `perBeat` that only pieces use go too (#486). An instant [decl],
+     * such as Appear, takes no time, whatever the duration was.
      */
     fun withEffect(build: Build, kind: Kind, decl: BuildEffectDeclaration, node: NodeSpec): Build {
         val sameEffect = DocumentTimelineAxisEdits.effectOf(build) == decl.id
@@ -788,20 +790,24 @@ internal object BuildEffectEdits {
         val old = if (sameEffect) null else DocumentTimelineAxisEdits.effectOf(build)?.let { BuildEffectRegistry.Standard.find(it) }
         val takesNewDuration = old != null && build.durationMs == old.defaultDurationMs &&
             (old.defaultDurationMs == 0 || KeyboardTyping.EFFECT_ID in listOf(old.id, decl.id))
-        val durationMs = if (takesNewDuration) KeyboardTyping.newBuildDurationMs(decl) else build.durationMs
+        // An instant effect plays nothing during the old duration: an exit would only wait, and then hide the element.
+        val becomesInstant = !sameEffect && decl.defaultDurationMs == 0
+        val durationMs = if (takesNewDuration || becomesInstant) KeyboardTyping.newBuildDurationMs(decl) else build.durationMs
+        // A spring sets how long the build takes, whatever its duration is.
+        val curve = if (becomesInstant && build.curve is Curve.Spring) decl.defaultCurve else build.curve
         return when (kind) {
             Kind.Enter -> Build.Enter(
                 beat = build.beat, id = build.id, effect = decl.id, direction = direction, args = args, channels = channels,
                 by = by, stagger = stagger, perBeat = perBeat, after = build.after,
-                delayMs = build.delayMs, durationMs = durationMs, curve = build.curve,
+                delayMs = build.delayMs, durationMs = durationMs, curve = curve,
             )
             Kind.Exit -> Build.Exit(
                 beat = build.beat, id = build.id, effect = decl.id, direction = direction, args = args, channels = channels,
-                by = by, stagger = stagger, after = build.after, delayMs = build.delayMs, durationMs = durationMs, curve = build.curve,
+                by = by, stagger = stagger, after = build.after, delayMs = build.delayMs, durationMs = durationMs, curve = curve,
             )
             Kind.Emphasis -> Build.Emphasis(
                 beat = build.beat, id = build.id, effect = decl.id, direction = direction, args = args, channels = channels,
-                by = by, stagger = stagger, after = build.after, delayMs = build.delayMs, durationMs = durationMs, curve = build.curve,
+                by = by, stagger = stagger, after = build.after, delayMs = build.delayMs, durationMs = durationMs, curve = curve,
                 repeat = (build as? Build.Emphasis)?.repeat, autoReverse = (build as? Build.Emphasis)?.autoReverse ?: false,
             )
         }
