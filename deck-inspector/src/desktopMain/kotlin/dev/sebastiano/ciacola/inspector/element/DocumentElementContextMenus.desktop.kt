@@ -28,6 +28,7 @@ import kotlin.math.round
 import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import org.jetbrains.jewel.foundation.shortcut.JewelAction
 
 /**
  * Clipboard, element/slide authoring, and context-menu helpers backing
@@ -581,7 +582,10 @@ internal object DocumentElementAuthoringOps {
         }
     }
 
-    /** Cut, Duplicate and Delete act on [editedNodeIds], the other commands on [targetNodeIds]. */
+    /**
+     * Cut, Duplicate and Delete act on [editedNodeIds], the other commands on [targetNodeIds]. Their keys
+     * leave an element alone that the active build does not show, so they have no shortcut on such elements.
+     */
     fun buildNodeContextMenuEntries(
         controller: DocumentElementInspectorController,
         targetNodeIds: Set<String>,
@@ -597,13 +601,15 @@ internal object DocumentElementAuthoringOps {
             if (slide != null && resolved?.text != null && DocumentElementArrangeOps.isPresentOnBeat(slide, id, controller.activeBeat)) id else null
         }
         val callbacks = hostCallbacksFor(controller)
+        val showsEdited = slide != null && editedNodeIds.any { DocumentElementArrangeOps.isPresentOnBeat(slide, it, controller.activeBeat) }
+        fun editShortcut(action: JewelAction): String? = if (showsEdited) StudioKeymap.Default.shortcutText(action) else null
 
         val clipboardSection = buildList {
             if (!readOnly) {
                 add(
                     CiacolaContextMenuEntry.Action(
                         label = "Cut",
-                        shortcutHint = StudioKeymap.Default.shortcutText(StudioActions.CutElements),
+                        shortcutHint = editShortcut(StudioActions.CutElements),
                     ) { cutSelectedNodes(controller, editedNodeIds) },
                 )
             }
@@ -626,11 +632,11 @@ internal object DocumentElementAuthoringOps {
             listOf(
                 CiacolaContextMenuEntry.Action(
                     label = "Duplicate",
-                    shortcutHint = StudioKeymap.Default.shortcutText(StudioActions.DuplicateElements),
+                    shortcutHint = editShortcut(StudioActions.DuplicateElements),
                 ) { duplicateSelectedNodes(controller, editedNodeIds) },
                 CiacolaContextMenuEntry.Action(
                     label = "Delete",
-                    shortcutHint = StudioKeymap.Default.shortcutText(StudioActions.DeleteElements),
+                    shortcutHint = editShortcut(StudioActions.DeleteElements),
                 ) { deleteSelectedNodes(controller, editedNodeIds) },
             )
         } else {

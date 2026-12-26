@@ -8,6 +8,7 @@ import androidx.compose.ui.state.ToggleableState
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.PhysicsBodyShapes
 import dev.sebastiano.ciacola.document.TextLayouts
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TextVerticalAligns
@@ -138,6 +139,20 @@ internal fun DocumentElementInspectorController.switchTextLayout(toBox: Boolean)
     }
 }
 
+/**
+ * Why the selected text areas cannot become text boxes, or `null` when they can. A physics body made
+ * from an element takes its size from the element's own frame, so that frame cannot drop its height.
+ * A switch on a later build alone leaves that frame as it is.
+ */
+private fun DocumentElementInspectorController.textBoxProblem(): String? {
+    val at = nodeEditTarget(targetsFor(null)) ?: return null
+    if (at.beat > 0 && !at.allBuilds) return null
+    fun isBody(nodes: List<NodeSpec>): Boolean = nodes.any { node ->
+        node.particles?.physics?.bodies.orEmpty().any { it.shape == PhysicsBodyShapes.NODE && it.node in at.nodeIds } || isBody(node.children)
+    }
+    return "A physics body made from this text needs its height".takeIf { isBody(activeSlide()?.nodes.orEmpty()) }
+}
+
 /** This node as one build shows it, switched. [rendered] is its measured box on the active build. */
 private fun NodeSpec.switchedLayout(toBox: Boolean, measurer: DocumentTextHeightMeasurer?, rendered: Rect?): NodeSpec {
     val text = text ?: return this
@@ -208,6 +223,7 @@ internal fun textLayoutSwitchPatch(before: NodeSpec, after: NodeSpec): JsonObjec
 internal fun TextLayoutControls(controller: DocumentElementInspectorController, texts: List<EditTarget>) {
     val enabled = LocalInspectorEnabled.current
     val segmentStyle = rememberInspectorRowSegmentedStyle()
+    val boxProblem = controller.textBoxProblem()
     InspectorLabeledRow("Layout") {
         InspectorChoiceControl(
             options = listOf(true, false),
@@ -217,6 +233,8 @@ internal fun TextLayoutControls(controller: DocumentElementInspectorController, 
             modifier = Modifier.weight(1f),
             enabled = enabled,
             tag = { box -> if (box) "ciacola-doc-text-layout-box" else "ciacola-doc-text-layout-area" },
+            isAvailable = { box -> !box || boxProblem == null },
+            tooltip = { box -> boxProblem.takeIf { box } },
             placeholder = MIXED_VALUE_PLACEHOLDER,
             textStyle = inspectorBodyStyle(),
             segmentedButtonStyle = segmentStyle,

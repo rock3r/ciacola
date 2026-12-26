@@ -29,9 +29,11 @@ import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.inspector.LocalStageInspectionRegistry
 import dev.sebastiano.ciacola.inspector.StageInspectionRegistry
 import dev.sebastiano.ciacola.inspector.StageNodeSnapshot
+import dev.sebastiano.ciacola.ui.CiacolaContextMenuEntry
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /**
  * A selection stays when the Build Step changes, so it can hold elements that the stage does not show.
@@ -167,6 +169,18 @@ class HiddenSelectionCommandsTest {
         assertEquals(listOf("a", "b", "c"), after("Delete"))
         assertEquals(listOf("a", "b", "c"), after("Cut"))
         assertEquals(listOf("a", "b", "c", "late", "late-copy"), after("Duplicate"))
+    }
+
+    @Test
+    fun `the menu of a layer gives no shortcut for a command whose key leaves its hidden element alone`() {
+        val c = controller(select = setOf("late"))
+        fun withShortcut() = DocumentElementArrangeOps.buildNodeContextMenuEntries(c, setOf("late"))
+            .filterIsInstance<CiacolaContextMenuEntry.Action>().filter { it.shortcutHint != null }.map { it.label }.toSet()
+        val edits = setOf("Cut", "Duplicate", "Delete")
+        assertEquals(emptySet(), withShortcut() intersect edits, "the stage does not show the element")
+        assertTrue("Copy" in withShortcut(), "Copy also works on a hidden element")
+        c.selectLocation("s1", 1)
+        assertEquals(edits, withShortcut() intersect edits, "the stage shows the element")
     }
 
     private companion object {
