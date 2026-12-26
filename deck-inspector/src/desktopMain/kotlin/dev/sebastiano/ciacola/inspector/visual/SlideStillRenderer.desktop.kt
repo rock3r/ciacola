@@ -137,13 +137,16 @@ private class ComposeSlideStillRenderSession(
         val launchScope = checkNotNull(scope) { "Still scene did not compose" }
         val target = Storyboard.Index(sceneIndex, beatIndex)
         if (active.currentIndex != target) {
-            val job = launchScope.launch { active.jumpTo(target) }
+            var found = false
+            val job = launchScope.launch { found = active.jumpTo(target) }
             var pump = 0
             while (!job.isCompleted && pump++ < MAX_JUMP_PUMPS) {
                 scene.render(nextNanos()).close()
             }
             sceneFailure.throwIfFailed()
             check(job.isCompleted) { "Timed out jumping to $target after $pump frames" }
+            // Without this, the still would show the slide that was rendered before.
+            check(found) { "The deck has no $target" }
         }
         settle()
         scene.render(nextNanos()).close()
