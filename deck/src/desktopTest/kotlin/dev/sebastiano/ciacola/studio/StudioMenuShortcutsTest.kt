@@ -24,6 +24,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.setContent
 import dev.sebastiano.ciacola.createLoadedTestDeckStore
 import dev.sebastiano.ciacola.decks.AllDocumentDecks
+import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.render.DocumentKeyboardCaptureController
 import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
 import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorWindow
@@ -225,6 +227,48 @@ class StudioMenuShortcutsTest {
         waitForIdle()
         for (title in selectionItems) assertNotNull(bar.item("Edit", title).accelerator, "$title shows its key while the stage owns it")
         assertTrue(bar.item("Edit", "Bring to Front").isEnabled || bar.item("Edit", "Send to Back").isEnabled)
+    }
+
+    @Test
+    fun cutDuplicateAndDeleteAreOffWhileTheStageShowsNothingThatIsSelected() = runComposeUiTest {
+        val ws = workspace()
+        val element = ws.elementController
+        val slide = ws.store.document.slides.first { it.nodes.size > 1 && it.beats.size > 1 && it.reprise == null }
+        val late = slide.nodes.last().id
+        val shown = slide.nodes.first().id
+        ws.store.edit("Enter late") { doc ->
+            fun NodeSpec.withBuilds(builds: List<Build>) = copy(builds = builds)
+            doc.copy(
+                slides = doc.slides.map { s ->
+                    if (s.id != slide.id) return@map s
+                    s.copy(
+                        nodes = s.nodes.map {
+                            when (it.id) {
+                                late -> it.withBuilds(listOf(Build.Enter(beat = 1, effect = "dissolve")))
+                                shown -> it.withBuilds(emptyList())
+                                else -> it
+                            }
+                        },
+                    )
+                },
+            )
+        }
+        element.selectLocation(slide.id, 0)
+        element.selectNode(late)
+        val bar = menuBar(ws)
+        val edits = listOf("Cut", "Duplicate", "Delete")
+        for (title in edits) assertFalse(bar.item("Edit", title).isEnabled, "$title is off: the element enters on the next step")
+
+        runOnIdle { element.selectNodes(setOf(late, shown), primaryId = late) }
+        waitForIdle()
+        for (title in edits) assertTrue(bar.item("Edit", title).isEnabled, "$title is on: one of the two shows")
+
+        runOnIdle {
+            element.selectNode(late)
+            element.selectLocation(slide.id, 1)
+        }
+        waitForIdle()
+        for (title in edits) assertTrue(bar.item("Edit", title).isEnabled, "$title is on: this step shows it")
     }
 
     /** Puts the menu bar of [ws] in a real [JMenuBar]. */

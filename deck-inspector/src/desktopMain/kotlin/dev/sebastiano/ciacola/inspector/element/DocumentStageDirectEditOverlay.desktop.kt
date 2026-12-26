@@ -434,6 +434,8 @@ fun DocumentStageDirectEditOverlay(
                     controller = controller,
                     targetNodeIds = targetIds,
                     pasteTargetPoint = lastContextMenuStagePt,
+                    // The element under the pointer shows, also while it leaves on a build that no longer has it.
+                    editedNodeIds = DocumentElementArrangeOps.presentTargetIds(controller).toSet() + hitId,
                 )
             } else {
                 DocumentElementArrangeOps.buildCanvasContextMenuEntries(

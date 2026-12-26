@@ -116,6 +116,15 @@ internal object DocumentElementAuthoringOps {
         return raw.filter { it in filtered && DocumentThemeResolver.findNode(slide.nodes, it) != null }
     }
 
+    /**
+     * The elements that Cut, Duplicate and Delete act on: those that the author named in
+     * [overrideTargetIds], or the selected ones that the active build shows.
+     */
+    private fun resolveEditedIds(
+        controller: DocumentElementInspectorController,
+        overrideTargetIds: Set<String>?,
+    ): List<String> = resolveTargetIds(controller, overrideTargetIds ?: DocumentElementArrangeOps.presentTargetIds(controller).toSet())
+
     private fun collectNodesInPaintOrder(
         nodes: List<NodeSpec>,
         targetSet: Set<String>,
@@ -283,7 +292,7 @@ internal object DocumentElementAuthoringOps {
         overrideTargetIds: Set<String>? = null,
     ): Boolean {
         if (controller.store.isReadOnly) return false
-        val idsBeforeSave = resolveTargetIds(controller, overrideTargetIds)
+        val idsBeforeSave = resolveEditedIds(controller, overrideTargetIds)
         if (idsBeforeSave.isEmpty()) return false
         val targetIds = saveTypedValues(controller, idsBeforeSave)
         if (!copySelectedNodes(controller, targetIds.toSet())) return false
@@ -376,7 +385,7 @@ internal object DocumentElementAuthoringOps {
     ): Boolean {
         if (controller.store.isReadOnly) return false
         val slide = controller.activeSlide() ?: return false
-        val idsBeforeSave = resolveTargetIds(controller, overrideTargetIds)
+        val idsBeforeSave = resolveEditedIds(controller, overrideTargetIds)
         if (idsBeforeSave.isEmpty()) return false
         val targetIds = saveTypedValues(controller, idsBeforeSave)
         val label = if (targetIds.size == 1) "Delete ${controller.displayNameOf(targetIds.first())}" else "Delete ${targetIds.size} elements"
@@ -396,7 +405,7 @@ internal object DocumentElementAuthoringOps {
     ): Boolean {
         if (controller.store.isReadOnly) return false
         val slide = controller.activeSlide() ?: return false
-        val idsBeforeSave = resolveTargetIds(controller, overrideTargetIds)
+        val idsBeforeSave = resolveEditedIds(controller, overrideTargetIds)
         if (idsBeforeSave.isEmpty()) return false
         val targetIds = saveTypedValues(controller, idsBeforeSave)
         var createdIds: List<String> = emptyList()
@@ -572,10 +581,12 @@ internal object DocumentElementAuthoringOps {
         }
     }
 
+    /** Cut, Duplicate and Delete act on [editedNodeIds], the other commands on [targetNodeIds]. */
     fun buildNodeContextMenuEntries(
         controller: DocumentElementInspectorController,
         targetNodeIds: Set<String>,
         pasteTargetPoint: Offset?,
+        editedNodeIds: Set<String> = targetNodeIds,
     ): List<CiacolaContextMenuEntry> {
         val readOnly = controller.store.isReadOnly
         val slide = controller.activeSlide()
@@ -593,7 +604,7 @@ internal object DocumentElementAuthoringOps {
                     CiacolaContextMenuEntry.Action(
                         label = "Cut",
                         shortcutHint = StudioKeymap.Default.shortcutText(StudioActions.CutElements),
-                    ) { cutSelectedNodes(controller, targetNodeIds) },
+                    ) { cutSelectedNodes(controller, editedNodeIds) },
                 )
             }
             add(
@@ -616,11 +627,11 @@ internal object DocumentElementAuthoringOps {
                 CiacolaContextMenuEntry.Action(
                     label = "Duplicate",
                     shortcutHint = StudioKeymap.Default.shortcutText(StudioActions.DuplicateElements),
-                ) { duplicateSelectedNodes(controller, targetNodeIds) },
+                ) { duplicateSelectedNodes(controller, editedNodeIds) },
                 CiacolaContextMenuEntry.Action(
                     label = "Delete",
                     shortcutHint = StudioKeymap.Default.shortcutText(StudioActions.DeleteElements),
-                ) { deleteSelectedNodes(controller, targetNodeIds) },
+                ) { deleteSelectedNodes(controller, editedNodeIds) },
             )
         } else {
             emptyList()
