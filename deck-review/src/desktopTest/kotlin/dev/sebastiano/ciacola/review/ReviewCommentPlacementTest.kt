@@ -4,13 +4,18 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -19,10 +24,13 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import dev.bnorm.storyboard.ContentDecorator
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
 import dev.bnorm.storyboard.easel.Easel
+import dev.bnorm.storyboard.easel.LocalOverviewOpen
 import dev.bnorm.storyboard.easel.rememberAnimatic
+import dev.bnorm.storyboard.plus
 import dev.sebastiano.ciacola.ui.decorateInTheme
 import java.nio.file.Files
 import java.nio.file.Path
@@ -32,6 +40,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -379,5 +388,151 @@ class ReviewCommentPlacementTest {
         assertEquals("returned", coordinator.composerDraftText)
         coordinator.showComposerDraftOf(other)
         assertEquals("draft of the other deck", coordinator.composerDraftText)
+    }
+
+    /** A deck whose stage goes away when [stageMount] changes, as a rebuild of the slides can do. */
+    @Composable
+    private fun RebuiltDeck(
+        store: ReviewCommentStore,
+        slideIds: List<String>,
+        stageMount: Int = 0,
+        overviewOpen: Boolean = false,
+    ) {
+        val board = remember(slideIds) {
+            Storyboard.build(title = "Rebuilt", decorator = coordinator.stageDecorator + countingDecorator) {
+                slideIds.forEach { _ -> scene(frames = listOf(0)) {} }
+            }
+        }
+        animatic = rememberAnimatic(storyboard = { board })
+        window = rememberSlideReviewWindow(animatic = animatic, store = store, stageCoordinator = coordinator)
+        CompositionLocalProvider(LocalOverviewOpen provides overviewOpen) {
+            Box(Modifier.size(960.dp, 540.dp)) {
+                window.decorator.decorateInTheme(isDark = true) {
+                    key(stageMount) { Easel(animatic) }
+                }
+            }
+        }
+    }
+
+    private var stagesGone = 0
+    private val countingDecorator = ContentDecorator { content ->
+        DisposableEffect(Unit) { onDispose { stagesGone++ } }
+        content()
+    }
+
+    private fun ComposeUiTest.writeNote(text: String) {
+        runOnIdle { openComposer() }
+        waitForIdle()
+        onNodeWithTag("ciacola-review-note-input").performTextInput(text)
+        waitForIdle()
+    }
+
+    private fun ComposeUiTest.assertComposerHolds(text: String) {
+        assertNotNull(coordinator.pendingSelection, "the composer is open")
+        onNodeWithTag("ciacola-review-note-input").assertTextContains(text)
+    }
+
+    private fun ComposeUiTest.assertComposerClosed(message: String) {
+        assertNull(coordinator.pendingSelection, message)
+        assertEquals(0, onAllNodesWithTag("ciacola-review-composer-popup").fetchSemanticsNodes().size, message)
+    }
+
+    @Test
+    fun aComposerClosedAfterAReloadStaysClosed() = runComposeUiTest {
+        val store = openStore("talk")
+        var slideIds by mutableStateOf(listOf("intro"))
+        setContent { RebuiltDeck(store, slideIds) }
+        waitForIdle()
+        writeNote("placeholder")
+
+        runOnIdle { slideIds = listOf("intro", "end") }
+        waitForIdle()
+        assertComposerHolds("placeholder")
+        runOnIdle { coordinator.dismissActivePopups() }
+        waitForIdle()
+
+        assertEquals(0, stagesGone, "this rebuild keeps the stage")
+        assertComposerClosed("the reload must not open it again")
+        assertEquals("placeholder", coordinator.composerDraftText, "the note is kept as a draft")
+    }
+
+    @Test
+    fun aComposerStaysOpenOverTwoReloadsAndThenCloses() = runComposeUiTest {
+        val store = openStore("talk")
+        var slideIds by mutableStateOf(listOf("intro"))
+        setContent { RebuiltDeck(store, slideIds) }
+        waitForIdle()
+        writeNote("placeholder")
+
+        runOnIdle { slideIds = listOf("intro", "end") }
+        waitForIdle()
+        assertComposerHolds("placeholder")
+        runOnIdle { slideIds = listOf("new", "intro", "end") }
+        waitForIdle()
+        assertComposerHolds("placeholder")
+
+        runOnIdle { coordinator.dismissActivePopups() }
+        waitForIdle()
+        assertComposerClosed("neither reload may open it again")
+    }
+
+    @Test
+    fun aComposerComesBackWhenAReloadTakesTheStageAway() = runComposeUiTest {
+        val store = openStore("talk")
+        var slideIds by mutableStateOf(listOf("intro"))
+        var stageMount by mutableStateOf(0)
+        setContent { RebuiltDeck(store, slideIds, stageMount) }
+        waitForIdle()
+        writeNote("placeholder")
+
+        runOnIdle {
+            slideIds = listOf("intro", "end")
+            stageMount++
+        }
+        waitForIdle()
+        assertEquals(1, stagesGone, "this rebuild replaces the stage")
+        assertComposerHolds("placeholder")
+
+        runOnIdle { coordinator.dismissActivePopups() }
+        waitForIdle()
+        assertComposerClosed("the author closed it")
+    }
+
+    @Test
+    fun aComposerComesBackWhenTheStageGoesAwaySomeTimeAfterAReload() = runComposeUiTest {
+        val store = openStore("talk")
+        var slideIds by mutableStateOf(listOf("intro"))
+        var stageMount by mutableStateOf(0)
+        setContent { RebuiltDeck(store, slideIds, stageMount) }
+        waitForIdle()
+        writeNote("placeholder")
+
+        runOnIdle { slideIds = listOf("intro", "end") }
+        waitForIdle()
+        assertEquals(0, stagesGone)
+        runOnIdle { stageMount++ }
+        waitForIdle()
+
+        assertEquals(1, stagesGone)
+        assertComposerHolds("placeholder")
+    }
+
+    @Test
+    fun theOverviewClosesAComposerThatWasOpenDuringAReload() = runComposeUiTest {
+        val store = openStore("talk")
+        var slideIds by mutableStateOf(listOf("intro"))
+        var overviewOpen by mutableStateOf(false)
+        setContent { RebuiltDeck(store, slideIds, overviewOpen = overviewOpen) }
+        waitForIdle()
+        writeNote("placeholder")
+        runOnIdle { slideIds = listOf("intro", "end") }
+        waitForIdle()
+        assertComposerHolds("placeholder")
+
+        runOnIdle { overviewOpen = true }
+        waitForIdle()
+
+        assertComposerClosed("it must not open over the Overview")
+        assertEquals("placeholder", coordinator.composerDraftText)
     }
 }
