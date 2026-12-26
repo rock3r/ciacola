@@ -33,9 +33,9 @@ data class InlineMarkToggle(val style: String, val on: Boolean)
  * in order, and the session's own undo history.
  *
  * Typing is undone in bursts, as in Keynote: a burst ends when the caret jumps, after a pause, when
- * typing switches to deleting or back, at a new line or at a format edit. A new line is a step of its
- * own. Each format edit is its own step. `⌘Z` / `Ctrl+Z` steps back through this history while the
- * session is open, and the same steps become separate document undo steps when it ends ([history]).
+ * typing switches to deleting or back, at a new line, a tab or a format edit. A new line and a tab are
+ * steps of their own. Each format edit is its own step. `⌘Z` / `Ctrl+Z` steps back through this
+ * history while the session is open, and the same steps become separate document undo steps when it ends ([history]).
  *
  * A format toggle, colour, size or font at a collapsed caret changes nothing yet: it sets a pending
  * typing style, and the next text typed at that caret gets it, as in Keynote. A text style is for the
@@ -114,16 +114,16 @@ internal class InPlaceTextSession(private val clockMs: () -> Long = { System.nan
         if (real.isEmpty()) return
         val now = clockMs()
         val first = real.first()
-        val newLine = real.any { '\n' in it.insertedText }
+        val ownStep = real.any { '\n' in it.insertedText || it.insertedText == "\t" }
         val deletes = first.insertedText.isEmpty()
-        val continues = !newLine && typingCaret >= 0 && now - typingAtMs <= BURST_GAP_MS && real.size == 1 && deletes == typingDeletes &&
+        val continues = !ownStep && typingCaret >= 0 && now - typingAtMs <= BURST_GAP_MS && real.size == 1 && deletes == typingDeletes &&
             (first.start == typingCaret || (deletes && first.start + first.removedLength == typingCaret))
         if (!continues) push(undoStack, Snapshot(textBefore, selectionBefore, recordedEdits.toList(), formatSteps.toList()))
         redoStack.clear()
         recordedEdits += real
         val last = real.last()
-        // A new line is a step of its own: the text typed after it starts the next burst.
-        typingCaret = if (newLine) -1 else last.start + last.insertedText.length
+        // A new line or a tab is a step of its own: the text typed after it starts the next burst.
+        typingCaret = if (ownStep) -1 else last.start + last.insertedText.length
         typingAtMs = now
         typingDeletes = deletes
         if (pending.isNotEmpty() || pendingValues.isNotEmpty()) {

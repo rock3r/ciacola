@@ -129,9 +129,9 @@ internal data class InPlaceEditStart(val nodeId: String, val pointPx: Offset)
  *   transform, so they match the glyphs on turned nodes and at any zoom.
  * - Pointer presses on the text map to offsets with `getOffsetForPosition`. A press outside the
  *   text is left to the stage, which ends the session.
- * - Enter types a new line. Esc leaves editing and keeps the change, as in Keynote; the node stays
- *   selected. `⌘⏎` / `Ctrl+Enter`, a blur, a click outside, or a change of node, slide or build step
- *   also end the session. The whole session is one document undo step.
+ * - Enter types a new line, and `⌥Tab` (`Ctrl+Tab`) a tab. Esc leaves editing and keeps the
+ *   change, as in Keynote; the node stays selected. `⌘⏎` / `Ctrl+Enter`, a blur, a click outside,
+ *   or a change of node, slide or build step also end the session. The whole session is one document undo step.
  */
 @Composable
 internal fun DocumentStageInPlaceTextEditor(
@@ -575,7 +575,8 @@ internal fun DocumentStageInPlaceTextEditor(
                             }
                         }
                         .trackAuthoringTextInputFocus()
-                        .multiLineTextFieldTabKeys(state)
+                        // ⌥Tab types a tab as Enter types a new line: through the session, or leaving would drop it.
+                        .multiLineTextFieldTabKeys(state) { if (state.composition == null && settle()) replaceRange("\t") }
                         // Up and Down, and the line start and end keys, follow the slide's own line
                         // breaks, not the hidden field's. Shift extends the selection from its anchor.
                         .onPreviewKeyEvent { ev ->
