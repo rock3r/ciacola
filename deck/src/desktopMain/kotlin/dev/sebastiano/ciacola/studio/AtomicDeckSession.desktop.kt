@@ -218,6 +218,7 @@ fun openInitialDeckSession(
  *
  * It does not settle a problem with the deck file itself: over a damaged file, or one with a change
  * that Studio has not loaded, the banner stays, and the author still chooses which version to keep.
+ * In a read-only deck the copy opens for viewing only.
  */
 fun openRecoveryCopyIntoStore(
     recoveryPath: Path,
@@ -232,6 +233,7 @@ fun openRecoveryCopyIntoStore(
         migrations = DeckMigrations.Default,
     )
     if (decoded !is DeckDecodeResult.Success) return false
+    if (store.isReadOnly) return store.viewRecoveryCopy(decoded.document, recoveryPath.fileName.toString(), decoded.lintIssues)
     store.applyExternalChange(
         newDocument = decoded.document,
         label = "Open recovery copy",

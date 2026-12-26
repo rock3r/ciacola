@@ -351,7 +351,7 @@ class DeckFileSync(
         ioMutex.withLock {
             val target = SyncFilesHelper.scanQuarantineEntries(quarantineDir, dismissedNames)
                 .firstOrNull { it.fileName == fileName } ?: return@withLock false
-            if (target.kind == QuarantineKind.Base) return@withLock false
+            if (target.kind == QuarantineKind.Base || store.sync.stillNeeds(target.path)) return@withLock false
             dismissedNames.add(fileName)
             SyncFilesHelper.persistDismissedSet(dismissedFile, syncDir, dismissedNames, fileOps)
             try {
@@ -531,7 +531,7 @@ class DeckFileSync(
     /**
      * Opens the recovery copy [file] while the deck file itself cannot be used. It never writes the
      * deck file: over a damaged one the deck opens as [SyncState.ExternalInvalid], so the author
-     * chooses when to overwrite it; over one in a newer format it opens read-only. Returns `false`
+     * chooses when to overwrite it; over one in a newer format it opens for viewing only. Returns `false`
      * when a deck is already open, or [file] is not a valid deck.
      */
     suspend fun openRecoveryCopy(file: Path): Boolean = withContext(ioDispatcher) {
@@ -541,6 +541,7 @@ class DeckFileSync(
             when (val load = store.load) {
                 is DeckLoadState.Invalid -> {
                     initializeWritableOrReadOnlyLocked(copy, SyncFilesHelper.readTargetHashOrNull(targetFile).orEmpty())
+                    store.markAsViewedCopy(file.fileName.toString(), loadBefore = load) // Only when it is read-only.
                     if (!store.isReadOnly) {
                         diskHash = null // The open deck is not the file's version, so the next valid one is loaded.
                         store.setSyncState(SyncState.ExternalInvalid(load.errors, targetFile.toString()))
@@ -548,10 +549,7 @@ class DeckFileSync(
                     true
                 }
 
-                is DeckLoadState.ReadOnlyNewerFormat -> {
-                    store.loadInitial(copy.document, readOnlyReason = load.message, issues = copy.lintIssues)
-                    true
-                }
+                is DeckLoadState.ReadOnlyNewerFormat -> store.viewRecoveryCopy(copy.document, file.fileName.toString(), copy.lintIssues)
 
                 DeckLoadState.Loading, DeckLoadState.Loaded -> false
             }

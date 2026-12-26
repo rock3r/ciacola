@@ -22,6 +22,7 @@ import dev.sebastiano.ciacola.document.isSharedRecoveryCopy
 import dev.sebastiano.ciacola.document.recoveryCopiesOfOtherPaths
 import dev.sebastiano.ciacola.document.recoveryCopiesWithUnsavedEdits
 import dev.sebastiano.ciacola.document.rememberSeenCopies
+import dev.sebastiano.ciacola.document.stillNeeds
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import java.nio.file.Files
 import java.nio.file.Path
@@ -59,6 +60,9 @@ data class RecoveryCopyEntry(
     val canDismiss: Boolean
         get() = quarantineEntry != null && quarantineEntry.kind != QuarantineKind.Base
 }
+
+private const val UNSAVED_READ_ONLY_EDITS_NOTICE =
+    "The deck is read-only and has edits that are not saved, so Studio did not open the copy. Close the deck to keep these edits in a recovery copy."
 
 @Immutable
 enum class SyncStatusSeverity {
@@ -418,7 +422,8 @@ class DocumentSyncController(
     }
 
     /**
-     * Opens [entry] as the deck. With a deck open, the copy becomes an undoable edit of it. When the
+     * Opens [entry] as the deck. With a deck open, the copy becomes an undoable edit of it. In a
+     * read-only deck it opens for viewing only ([DeckDocumentStore.viewRecoveryCopy]). When the
      * deck file could not be opened there is no deck to edit, so the copy opens in its place
      * ([DeckFileSync.openRecoveryCopy]) in this controller's own scope. The returned job, if any, ends
      * when all work for the copy is done. When the copy cannot be opened, the status notice says so.
@@ -430,6 +435,11 @@ class DocumentSyncController(
                 reportRecoveryOpened(entry, opened)
                 if (opened) startRememberSeen(entry.path)?.join()
             }
+        }
+        if (store.isReadOnly && store.isDirty) {
+            setStatusNotice(UNSAVED_READ_ONLY_EDITS_NOTICE, SyncStatusSeverity.Error)
+            recoveryOpenFailure = statusNotice
+            return null
         }
         val opened = onOpenRecoveryFile(entry.path)
         reportRecoveryOpened(entry, opened)
@@ -466,6 +476,16 @@ class DocumentSyncController(
         recoveryOpenFailure = statusNotice
     }
 
+    /** Whether the open banner still needs the file of [entry], so that the author cannot dismiss it now. */
+    fun isNeededByBanner(entry: RecoveryCopyEntry): Boolean =
+        entry.quarantineEntry?.let { store.sync.stillNeeds(it.path) } == true
+
+    /** Shows the deck file again in a read-only deck that shows a recovery copy. */
+    fun showDeckFile() {
+        store.endCopyView()
+    }
+
+    /** Removes [entry] from the list. Returns `false` for a file that the open banner still needs. */
     suspend fun dismissQuarantineEntry(entry: RecoveryCopyEntry): Boolean {
         val q = entry.quarantineEntry ?: return false
         val ok = fileSync.dismissQuarantineEntry(q.fileName)

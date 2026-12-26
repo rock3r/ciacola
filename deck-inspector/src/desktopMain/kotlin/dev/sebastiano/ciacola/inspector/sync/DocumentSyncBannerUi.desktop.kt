@@ -60,6 +60,8 @@ object SyncBannerLabels {
     const val CLEANUP_FAILED_TEXT = "Studio saved the deck file, but could not clean up the previous copy."
     const val RETRY = "Retry"
     const val READ_ONLY_TEXT = "The deck is open read-only, so Studio does not save changes."
+    const val VIEWED_COPY_TEXT = "You see a recovery copy. The deck is open read-only, so the copy is for viewing only."
+    const val SHOW_DECK_FILE = "Back to Deck File"
 }
 
 /**
@@ -177,11 +179,22 @@ fun DocumentSyncStatusBanner(
                 }
             }
 
-            is SyncState.ReadOnly -> DefaultInformationBanner(
-                modifier = bannerModifier,
-                linkActions = { action(SyncBannerLabels.OPEN_RECOVERY) { openRecovery() } },
-            ) {
-                BannerLine(SyncBannerLabels.READ_ONLY_TEXT, sync.reason)
+            is SyncState.ReadOnly -> {
+                val copy = controller.store.viewedCopy
+                key(copy != null) {
+                    DefaultInformationBanner(
+                        modifier = bannerModifier,
+                        linkActions = {
+                            if (copy != null) action(SyncBannerLabels.SHOW_DECK_FILE) { latestController.showDeckFile() }
+                            action(SyncBannerLabels.OPEN_RECOVERY) { openRecovery() }
+                        },
+                    ) {
+                        BannerLine(
+                            text = if (copy != null) SyncBannerLabels.VIEWED_COPY_TEXT else SyncBannerLabels.READ_ONLY_TEXT,
+                            detail = if (copy != null) "The copy is ${copy.fileName}. ${sync.reason}" else sync.reason,
+                        )
+                    }
+                }
             }
 
             SyncState.Saved, SyncState.Dirty -> Unit

@@ -203,6 +203,10 @@ class DeckDocumentStore(
     var externalChangeRevision: Long by mutableLongStateOf(-1L)
         private set
 
+    /** The recovery copy that this read-only deck shows instead of its file, or `null`. */
+    var viewedCopy: ViewedRecoveryCopy? by mutableStateOf(null)
+        private set
+
     private var committedPair: Pair<DeckDocument, Long> = initialDocument to 0L
     private val undoStack = ArrayDeque<HistoryEntry>()
     private val redoStack = ArrayDeque<HistoryEntry>()
@@ -502,15 +506,66 @@ class DeckDocumentStore(
             savedRevision = 0L
             committedPair = doc to 0L
             externalChangeRevision = -1L
+            viewedCopy = null
             sync = if (readOnlyReason != null) SyncState.ReadOnly(readOnlyReason) else SyncState.Saved
             refreshHistoryFlags()
         }
+    }
+
+    /**
+     * Shows [copy], the recovery copy [fileName], in a read-only deck. It is not an edit: there is
+     * nothing to save and nothing to undo. [endCopyView] shows the deck file again, and so does the
+     * next change of the file. Returns `false`, and changes nothing, when the deck is not read-only, or
+     * has edits that are not saved.
+     */
+    fun viewRecoveryCopy(copy: DeckDocument, fileName: String, issues: List<DocumentIssue>): Boolean = mutateState {
+        if (!isReadOnly || isDirty || load == DeckLoadState.Loading) return@mutateState false
+        val view = viewedCopy ?: ViewedRecoveryCopy(fileName, load, committedDocumentState, lintIssues)
+        invalidateActiveTransactionLocked()
+        showWithoutEditLocked(copy, issues)
+        load = DeckLoadState.Loaded
+        viewedCopy = ViewedRecoveryCopy(fileName, view.loadBefore, view.documentBefore, view.lintIssuesBefore)
+        true
+    }
+
+    /**
+     * Records that the loaded document of this read-only deck is the recovery copy [fileName], opened
+     * because the deck file had the state [loadBefore].
+     */
+    fun markAsViewedCopy(fileName: String, loadBefore: DeckLoadState) {
+        mutateState {
+            if (isReadOnly) viewedCopy = ViewedRecoveryCopy(fileName, loadBefore, committedDocumentState, lintIssues)
+        }
+    }
+
+    /** Ends [viewRecoveryCopy]: shows the version of the deck file that Studio loaded last. */
+    fun endCopyView() {
+        mutateState { endCopyViewLocked() }
+    }
+
+    private fun endCopyViewLocked() {
+        val view = viewedCopy ?: return
+        viewedCopy = null
+        showWithoutEditLocked(view.documentBefore, view.lintIssuesBefore)
+        load = view.loadBefore
+    }
+
+    /** Listeners of [onDocumentCommitted] follow edits of the deck, and this is none. */
+    private fun showWithoutEditLocked(document: DeckDocument, issues: List<DocumentIssue>) {
+        committedDocumentState = document
+        lintIssues = issues
+        revision++
+        savedRevision = revision
+        externalChangeRevision = revision
+        committedPair = document to revision
+        refreshHistoryFlags()
     }
 
     /** Marks load as in-progress. */
     fun markLoading() {
         mutateState {
             invalidateActiveTransactionLocked()
+            viewedCopy = null
             load = DeckLoadState.Loading
             refreshHistoryFlags()
         }
@@ -520,6 +575,7 @@ class DeckDocumentStore(
     fun markLoadInvalid(errors: List<DocumentIssue>) {
         mutateState {
             invalidateActiveTransactionLocked()
+            viewedCopy = null
             load = DeckLoadState.Invalid(errors)
             refreshHistoryFlags()
         }
@@ -529,6 +585,7 @@ class DeckDocumentStore(
     fun markReadOnlyNewerFormat(foundVersion: Int, supportedVersion: Int, message: String) {
         mutateState {
             invalidateActiveTransactionLocked()
+            viewedCopy = null
             load = DeckLoadState.ReadOnlyNewerFormat(foundVersion, supportedVersion, message)
             sync = SyncState.ReadOnly(message)
             refreshHistoryFlags()
@@ -580,6 +637,11 @@ class DeckDocumentStore(
         markAsSaved: Boolean,
         resolvedIssues: List<DocumentIssue>,
     ) {
+        if (viewedCopy != null) {
+            // The file has a new version. It replaces the version from before the copy, not the copy.
+            endCopyViewLocked()
+            load = DeckLoadState.Loaded
+        }
         if (committedDocumentState != newDocument) {
             val before = committedDocumentState
             pushCapped(undoStack, HistoryEntry(label, before))
@@ -640,7 +702,10 @@ class DeckDocumentStore(
     /** Updates [sync] from the persistence layer (`DeckFileSync`). */
     fun setSyncState(newSync: SyncState) {
         mutateState {
+            // A deck that can be saved again must hold its own version, or the copy goes into the file.
+            if (newSync !is SyncState.ReadOnly) endCopyViewLocked()
             sync = newSync
+            refreshHistoryFlags()
         }
     }
 
@@ -687,9 +752,10 @@ class DeckDocumentStore(
     }
 
     private fun refreshHistoryFlags() {
-        canUndo = undoStack.isNotEmpty() || activeTransaction != null
-        canRedo = redoStack.isNotEmpty() && activeTransaction == null
-        undoLabel = activeTransaction?.label ?: undoStack.lastOrNull()?.label
+        // In a read-only deck, undo and redo do nothing.
+        canUndo = (undoStack.isNotEmpty() && !isReadOnly) || activeTransaction != null
+        canRedo = redoStack.isNotEmpty() && !isReadOnly && activeTransaction == null
+        undoLabel = if (canUndo) activeTransaction?.label ?: undoStack.lastOrNull()?.label else null
         redoLabel = if (canRedo) redoStack.last().label else null
     }
 
