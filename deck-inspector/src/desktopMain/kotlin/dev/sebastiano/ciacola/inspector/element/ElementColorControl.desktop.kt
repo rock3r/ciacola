@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.key
@@ -57,6 +58,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.ZoomNavigation
 import dev.sebastiano.ciacola.inspector.design.CheckerboardBackground
 import dev.sebastiano.ciacola.inspector.design.HsvChannelPickers
@@ -101,6 +103,37 @@ internal fun colorValueDisplayName(value: String?): String = when {
     else -> humanizeTokenKey(value.trim())
 }
 
+/** `Gradient` or `Image` for a fill that is not one colour, else `null`. */
+private fun Fill.kindName(): String? = when (this) {
+    is Fill.Solid -> null
+    is Fill.Gradient -> "Gradient"
+    is Fill.Image -> "Image"
+}
+
+/**
+ * The swatch of a [fill] that is not one colour: an image icon, or the colours of a gradient from left
+ * to right. The swatch does not show the type or the angle of the gradient.
+ */
+@Composable
+private fun FillSwatch(fill: Fill, size: androidx.compose.ui.unit.Dp, tag: String, color: (String) -> Color?) {
+    if (fill !is Fill.Gradient) {
+        Icon(AllIconsKeys.FileTypes.Image, contentDescription = null, modifier = Modifier.size(size).testTag(tag))
+        return
+    }
+    val shape = RoundedCornerShape(InspectorTokens.Corner)
+    val stops = fill.gradient.stops.sortedBy { it.at }.map { it.at.toFloat().coerceIn(0f, 1f) to (color(it.color) ?: Color.Transparent) }
+    Box(Modifier.size(size).clip(shape).testTag(tag)) {
+        if (stops.any { it.second.alpha < 0.999f }) CheckerboardBackground(Modifier.fillMaxSize())
+        when (stops.size) {
+            0 -> Unit
+            // A gradient brush needs two colours.
+            1 -> Box(Modifier.fillMaxSize().background(stops.single().second))
+            else -> Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(colorStops = stops.toTypedArray())))
+        }
+        Box(Modifier.fillMaxSize().border(1.dp, studioSwatchOutlineColor(JewelTheme.isDark), shape))
+    }
+}
+
 /**
  * Colour swatch. An unset colour draws a diagonal slash so it never reads as a checkbox; a
  * translucent colour sits on a checkerboard.
@@ -135,7 +168,8 @@ internal fun ColorSwatch(color: Color?, size: androidx.compose.ui.unit.Dp, tag: 
  *
  * [onChanged] receives the new token / hex (or `null` to clear) and whether it is part of a
  * coalesced picker drag gesture. With [mixed] the selected elements have different colours: pass no
- * [currentValue], and the row reads `Mixed`.
+ * [currentValue], and the row reads `Mixed`. A [fill] that is a gradient or an image has no single
+ * colour either: the row then names its kind, and a picked colour replaces it.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -149,10 +183,12 @@ internal fun InspectorColorRow(
     onReset: (() -> Unit)?,
     allowClear: Boolean = true,
     mixed: Boolean = false,
+    fill: Fill? = null,
 ) {
     val editable = LocalInspectorEnabled.current
     val colors = JewelTheme.globalColors
-    val valueName = if (mixed) MIXED_VALUE_PLACEHOLDER else colorValueDisplayName(currentValue)
+    val fillKind = if (mixed) null else fill?.kindName()
+    val valueName = if (mixed) MIXED_VALUE_PLACEHOLDER else fillKind ?: colorValueDisplayName(currentValue)
     val doc = controller.store.document
     val themeSpec = DocumentThemeResolver.resolveThemeSpec(doc, controller.stageThemeName())
     val slidePalette = controller.activeSlide()?.let { ZoomNavigation.drawnPalette(it, doc) }
@@ -180,11 +216,15 @@ internal fun InspectorColorRow(
                 modifier = Modifier.weight(1f).testTag("ciacola-$tagPrefix-token-dropdown"),
             ) {
                 // The slash of an empty swatch means "no colour", which is not true for a mixed value.
-                if (!mixed) ColorSwatch(resolved, 16.dp, tag = "ciacola-$tagPrefix-swatch")
+                if (fill != null && fillKind != null) {
+                    FillSwatch(fill, 16.dp, tag = "ciacola-$tagPrefix-swatch") { DocumentThemeResolver.resolveColor(it, slidePalette, themeSpec) }
+                } else if (!mixed) {
+                    ColorSwatch(resolved, 16.dp, tag = "ciacola-$tagPrefix-swatch")
+                }
                 Text(
                     text = valueName,
                     style = inspectorBodyStyle(),
-                    color = if (currentValue.isNullOrBlank()) colors.text.info else colors.text.normal,
+                    color = if (currentValue.isNullOrBlank() && fillKind == null) colors.text.info else colors.text.normal,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).testTag("ciacola-$tagPrefix-value-name"),
