@@ -73,13 +73,30 @@ private fun TextLayoutResult.lineArea(line: Int, start: Int, end: Int, toStage: 
     )
 }
 
-/** How well the letters in [colors] can be read. */
-internal data class TextColorContrast(val colors: DrawnTextColor, val ratio: Float) {
+/**
+ * How well the letters in [colors] can be read. [foregroundHelps] is true when they are too hard to read, and
+ * the theme's foreground color solves that.
+ */
+internal data class TextColorContrast(val colors: DrawnTextColor, val ratio: Float, val foregroundHelps: Boolean = false) {
     val isUnreadable: Boolean get() = ratio < colors.requiredRatio
+}
+
+/**
+ * The contrast of these letters, as [ratioOf] measures it, or null when it cannot. Letters that are too hard
+ * to read are measured in [themeForeground] too.
+ */
+internal fun DrawnTextColor.measured(themeForeground: () -> Color, ratioOf: (DrawnTextColor) -> Float?): TextColorContrast? {
+    val contrast = TextColorContrast(this, ratioOf(this) ?: return null)
+    if (!contrast.isUnreadable) return contrast
+    val inForeground = ratioOf(copy(foreground = themeForeground())) ?: return contrast
+    return contrast.copy(foregroundHelps = inForeground >= requiredRatio)
 }
 
 /** The indices of the runs that are too hard to read. */
 internal fun List<TextColorContrast>.unreadableRuns(): Set<Int> = filter { it.isUnreadable }.flatMapTo(HashSet()) { it.colors.runs }
+
+/** The indices of the runs that are too hard to read, and that the theme's foreground color makes readable. */
+internal fun List<TextColorContrast>.runsFixedByForeground(): Set<Int> = filter { it.foregroundHelps }.flatMapTo(HashSet()) { it.colors.runs }
 
 /** The lowest contrast that is not enough, or the lowest one when all are. */
 internal fun List<TextColorContrast>.worst(): TextColorContrast = filter { it.isUnreadable }.ifEmpty { this }.minBy { it.ratio }
@@ -90,18 +107,28 @@ internal fun List<TextColorContrast>.worst(): TextColorContrast = filter { it.is
  *
  * [runAreas] holds the areas of each run. When the area of a color is not known, the color is compared with
  * the whole [textRect]: this can report text that is readable, but it does not hide text that is not.
- * A color with no letter inside [buffer] is left out.
+ * A color with no letter inside [buffer] is left out. A color that is too hard to read is measured again for
+ * each of its runs, so that only the runs that are hard to read count, and each can have its own fix.
  */
 internal fun DocumentDeckLintBackdropRenderer.textContrast(
     buffer: StagePixelBuffer,
     colors: List<DrawnTextColor>,
+    themeForeground: () -> Color,
     runAreas: List<List<RunLineArea>>?,
     textRect: Rect,
     stageWidth: Float,
     stageHeight: Float,
     opacity: Float,
-): List<TextColorContrast> = colors.mapNotNull { drawn ->
-    contrastOf(buffer, drawn, runAreas, textRect, stageWidth, stageHeight, opacity)?.let { TextColorContrast(drawn, it) }
+): List<TextColorContrast> {
+    fun measure(drawn: DrawnTextColor) =
+        drawn.measured(themeForeground) { contrastOf(buffer, it, runAreas, textRect, stageWidth, stageHeight, opacity) }
+    return colors.flatMap { drawn ->
+        val together = measure(drawn) ?: return@flatMap emptyList()
+        val placed = drawn.runs.filter { !runAreas?.getOrNull(it).isNullOrEmpty() }
+        if (!together.isUnreadable || placed.size < 2) return@flatMap listOf(together)
+        // Runs in one color can be over different parts of a gradient or an image: each needs its own answer.
+        placed.mapNotNull { measure(drawn.copy(runs = listOf(it))) }
+    }
 }
 
 private fun DocumentDeckLintBackdropRenderer.contrastOf(

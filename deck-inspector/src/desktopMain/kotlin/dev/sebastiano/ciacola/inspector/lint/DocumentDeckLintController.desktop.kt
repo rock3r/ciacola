@@ -819,7 +819,7 @@ class DocumentDeckLintController(
 
     /**
      * Applies the automatic fix [fixId] for [issue] (see [lintFixOptions]; its first fix when `null`)
-     * as ONE undo step, then drops the issue from the list. It writes to the issue's beat, or to the
+     * as ONE undo step, then drops the issue from the list (see [afterFix]). It writes to the issue's beat, or to the
      * element's own values when it first shows there (see [lintFixBeat]).
      *
      * Returns `false` when it changed nothing. An issue that an edit already solved leaves the list. A fix
@@ -847,7 +847,7 @@ class DocumentDeckLintController(
                 JsonMergePatch.applyEditAtBeat(node, lintFixBeat(issue, slide), patch, anchorBeats)
             }
         }
-        if (ok) allIssues = allIssues.filterNot { it.id == issue.id }
+        if (ok) allIssues = allIssues.afterFix(issue, now)
         return ok
     }
 

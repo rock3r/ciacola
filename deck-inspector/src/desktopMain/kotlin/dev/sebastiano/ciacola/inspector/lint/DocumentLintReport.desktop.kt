@@ -36,6 +36,11 @@ data class DocumentLintIssue(
     val fixes: List<String> = emptyList(),
     /** The indices of the text runs that are too hard to read, for a contrast issue. */
     val unreadableRuns: Set<Int> = emptySet(),
+    /**
+     * Those of [unreadableRuns] that the foreground color of the theme makes easy enough to read, measured by
+     * the same check. `null` when nothing measured it.
+     */
+    val runsFixedByForeground: Set<Int>? = null,
 )
 
 @Immutable

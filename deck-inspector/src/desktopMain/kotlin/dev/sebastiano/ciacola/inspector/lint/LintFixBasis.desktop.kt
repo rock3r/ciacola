@@ -127,7 +127,7 @@ internal class LintFixBasis(
         return when (val decision = DocumentDeckLintLayout.evaluateStaticContrast(entry, laidOut, slide, document, theme, fonts)) {
             is StaticContrastDecision.Eligible ->
                 if (decision.ratio < decision.requiredRatio) {
-                    LintFindingNow.Present(issue.copy(unreadableRuns = decision.unreadableRuns))
+                    LintFindingNow.Present(issue.copy(unreadableRuns = decision.unreadableRuns, runsFixedByForeground = decision.runsFixedByForeground))
                 } else {
                     LintFindingNow.Solved
                 }
@@ -175,6 +175,17 @@ internal class LintFixBasis(
         /** The basis after a check of all slides of [document]. */
         fun afterDeckCheck(document: DeckDocument): LintFixBasis = LintFixBasis(document.slides.associate { it.id to document })
     }
+}
+
+/**
+ * This list after a fix of [issue], which was [now] right before it. The issue leaves the list, unless the
+ * fix could not help all of its words: then it stays for the other ones, with no fix.
+ */
+internal fun List<DocumentLintIssue>.afterFix(issue: DocumentLintIssue, now: LintFindingNow): List<DocumentLintIssue> {
+    val fixed = (now as? LintFindingNow.Present)?.issue
+    val left = fixed?.runsFixedByForeground?.let { fixed.unreadableRuns - it }.orEmpty()
+    if (left.isEmpty()) return filterNot { it.id == issue.id }
+    return map { if (it.id == issue.id) it.copy(unreadableRuns = left, runsFixedByForeground = emptySet()) else it }
 }
 
 /**
