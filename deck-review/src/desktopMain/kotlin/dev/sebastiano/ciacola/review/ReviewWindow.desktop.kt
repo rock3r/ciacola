@@ -225,6 +225,7 @@ fun rememberSlideReviewWindow(
         write(slideIdProvider) { window.slideIdProvider = it }
     }
     DisposableEffect(window) {
+        stageCoordinator.keepTrashOf(store)
         val currentSlideOf = window::currentSlideOf
         store.currentSlideOf = currentSlideOf
         onDispose { if (store.currentSlideOf === currentSlideOf) store.currentSlideOf = null }

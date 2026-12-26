@@ -95,7 +95,8 @@ private fun multiRowMenuEntries(controller: DocumentTimelineController): List<Ci
 /**
  * The right-click menu of a beat tick: add a beat after it, and delete it unless it is the slide's
  * first beat, so even the first tick has something to offer (#170). With an [askAgent] requester
- * it also offers "Ask Agent…" about that Build Step, opening the composer at [anchor].
+ * it also offers "Ask Agent…" about that Build Step, opening the composer at [anchor]. A read-only
+ * deck offers only that.
  */
 internal fun beatTickMenuEntries(
     controller: DocumentTimelineController,
@@ -105,11 +106,11 @@ internal fun beatTickMenuEntries(
     sceneIndex: Int = 0,
     anchor: TimelineMenuAnchor? = null,
 ): List<CiacolaContextMenuEntry> {
-    if (controller.store.isReadOnly) return emptyList()
     val askEntry = askAgentAboutAnimationEntry(
         askAgent,
         askAgent?.let { controller.askAgentRequestForBeat(slideId, sceneIndex, beatIndex, anchor) },
     )
+    if (controller.store.isReadOnly) return listOfNotNull(askEntry)
     return joinContextMenuSections(
         listOf(
             listOf(
@@ -140,7 +141,7 @@ internal fun beatTickMenuEntries(
 /**
  * The right-click menu of a slide transition pill in the header band: "Ask Agent…" about that
  * whole transition, opening the composer at [anchor]. The pill has no other actions; a seam with
- * no transition, a read-only deck, or no [askAgent] requester give an empty menu.
+ * no transition or no [askAgent] requester give an empty menu.
  */
 internal fun transitionPillMenuEntries(
     controller: DocumentTimelineController,

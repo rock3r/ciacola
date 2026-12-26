@@ -75,7 +75,7 @@ class TimelineAskAgentMenuTest {
     }
 
     @Test
-    fun `a read-only deck offers no Ask Agent on bars or ticks`() {
+    fun `a read-only deck offers only Ask Agent on bars and ticks`() {
         val (_, ref) = proseController()
         val controller = DocumentTimelineController(
             store = DeckDocumentStore(
@@ -86,8 +86,9 @@ class TimelineAskAgentMenuTest {
             specimens = TimelineFixtures.specimens(),
         )
         val requester = RecordingRequester()
-        assertTrue(trackRowMenuEntries(controller, ref, requester, "Prose", anchor).none { (it as? CiacolaContextMenuEntry.Action)?.label == "Ask Agent…" })
-        assertEquals(emptyList(), beatTickMenuEntries(controller, ref.slideId, 1, requester, 0, anchor))
+        // The agent edits the file, not Studio, so the stage and Layers menus offer it here too.
+        assertEquals(listOf("Ask Agent…"), trackRowMenuEntries(controller, ref, requester, "Prose", anchor).labels())
+        assertEquals(listOf("Ask Agent…"), beatTickMenuEntries(controller, ref.slideId, 1, requester, 0, anchor).labels())
     }
 
     @Test
@@ -163,7 +164,7 @@ class TimelineAskAgentMenuTest {
     }
 
     @Test
-    fun `a seam without a transition, a read-only deck or no requester give the pill no menu`() {
+    fun `a seam without a transition or no requester give the pill no menu, and a read-only deck keeps it`() {
         val controller = TimelineFixtures.controller()
         val requester = RecordingRequester()
         val none = controller.snapshot.transitionHeaders.single { it.fromSlideId == "s001" }
@@ -180,7 +181,7 @@ class TimelineAskAgentMenuTest {
             ),
             specimens = TimelineFixtures.specimens(),
         )
-        assertEquals(emptyList(), transitionPillMenuEntries(readOnly, dissolve, requester, anchor))
+        assertEquals(listOf("Ask Agent…"), transitionPillMenuEntries(readOnly, dissolve, requester, anchor).labels())
         assertTrue(requester.asked.isEmpty())
     }
 

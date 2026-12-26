@@ -274,6 +274,35 @@ class ReviewCommentPlacementTest {
     }
 
     @Test
+    fun aDiscardedCommentCanComeBackAfterAnotherDeckWasOpen() = runComposeUiTest {
+        val undo = hasText("Undo")
+        val first = openStore("first")
+        runBlocking {
+            for (id in listOf("rc-1", "rc-2")) first.submitComment(comment(id, slideId = "intro"), dispatchImmediate = false)
+        }
+        var store by mutableStateOf(first)
+        setContent { ReviewedDeck(store, listOf("intro", "end")) }
+        waitForIdle()
+        first.deleteComment("rc-1")
+        waitUntil(timeoutMillis = 10_000) { onAllNodes(undo).fetchSemanticsNodes().isNotEmpty() }
+
+        // Studio opens a new store for each deck it switches to, also for one that was open before.
+        runOnIdle { store = openStore("second") }
+        waitForIdle()
+        first.close()
+        assertEquals(0, onAllNodes(undo).fetchSemanticsNodes().size, "nothing was discarded in the second deck")
+
+        val reopened = openStore("first")
+        runBlocking { reopened.awaitReady() }
+        runOnIdle { store = reopened }
+        waitForIdle()
+        assertEquals(1, onAllNodes(undo).fetchSemanticsNodes().size, "the first deck still offers Undo")
+        onNode(undo).performClick()
+        waitUntil(timeoutMillis = 10_000) { reopened.comments.size == 2 }
+        assertEquals(listOf("rc-1", "rc-2"), reopened.comments.map { it.id }, "back in its place")
+    }
+
+    @Test
     fun theAgentGetsTheCurrentNumberOfASlide() = runComposeUiTest {
         val store = openStore("talk")
         var slideIds by mutableStateOf(listOf("intro", "end"))

@@ -67,10 +67,12 @@ class ReviewCommentStore(
     val capturesDir: Path = storyboardDir.resolve("review-captures")
 
     val comments = SnapshotStateList<SlideReviewComment>()
-    val trashedComments = SnapshotStateList<SlideReviewComment>()
 
-    /** Where each of [trashedComments] was when it was discarded. Guarded by [trashLock]. */
-    private val discardedFrom = mutableMapOf<String, DiscardedFrom>()
+    /** Replaced once, when a review window shows this deck again; see [keepTrashOf]. */
+    internal var trash: ReviewTrash by mutableStateOf(ReviewTrash())
+    val trashedComments: SnapshotStateList<SlideReviewComment> get() = trash.comments
+    private val discardedFrom: MutableMap<String, DiscardedFrom> get() = trash.discardedFrom
+
     var config by mutableStateOf(ReviewConfig())
         private set
 
@@ -102,7 +104,7 @@ class ReviewCommentStore(
     internal val configLock = Any()
     internal val configSnapshotLock = Any()
     internal val pushStateLock = Any()
-    internal val trashLock = Any()
+    internal val trashLock: Any get() = trash.lock
     internal var configWriteSeq: Long = 0L
     internal var appliedConfigWriteSeq: Long = 0L
 

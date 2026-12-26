@@ -82,6 +82,7 @@ import dev.sebastiano.ciacola.document.NodeContentExtent
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.ui.rememberReviewStatusPalette
 import java.awt.Window as AwtWindow
+import java.nio.file.Path
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -181,6 +182,9 @@ class ReviewStageCoordinator : ReviewStageBridge {
 
     var composerDraftText by mutableStateOf("")
     internal val composerDrafts = ReviewComposerDrafts()
+
+    /** The discarded comments of each deck shown so far, by its review folder. */
+    internal val trashByDeck = mutableMapOf<Path, ReviewTrash>()
 
     fun clearComposerDraft() {
         composerDraftText = ""
