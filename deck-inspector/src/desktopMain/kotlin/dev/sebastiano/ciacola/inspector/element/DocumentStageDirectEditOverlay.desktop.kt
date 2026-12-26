@@ -125,13 +125,15 @@ internal fun selectionHaloFor(slideBackground: Color): Color =
  * - Click selects; `Shift+Click` or primary-click (`⌘` on macOS, `Ctrl` elsewhere) toggles nodes in the
  *   multi-selection; dragging empty canvas draws
  *   a marquee selecting intersecting top-level nodes; `Alt+Click` selects a live specimen container.
+ * - A press takes the smallest node under the pointer. A drag from a mark moves its text, and a drag from
+ *   inside a selected container moves that container (see [stageDragNodeId]).
  * - Dragging any selected node moves the whole selection together (live `StageDragPreview` offsets,
  *   smart guides for alignment, equal spacing and text baselines, `⌘`/`Ctrl` disables snap, `Shift` locks the
  *   dominant axis) and commits ONE undo step.
  * - Selection chrome: 1.5dp accent outline with a halo, clipped to the slide, a unified bounding box for multi-selections,
  *   8dp resize handles 4dp outside the frame, and a dimension pill only while dragging or resizing. A single
  *   node that draws turned gets a turned outline and turned handles, as in Keynote.
- * - Double-click a text node, or press Enter on it, to edit its text in place (see
+ * - Double-click a text node or a mark on it, or press Enter on the text, to edit the text in place (see
  *   [DocumentStageInPlaceTextEditor]).
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -607,14 +609,15 @@ fun DocumentStageDirectEditOverlay(
                                 rawStageDy += delta.y / curScale
                                 if (!dragChecked && hypot(rawStageDx * curScale, rawStageDy * curScale) > slop) {
                                     dragChecked = true
-                                    val candidateMoving = if (hitNode.id in controller.selectedNodeIds && controller.selectedNodeIds.size > 1) {
+                                    val dragId = stageDragNodeId(controller, hitNode, nodes)
+                                    val candidateMoving = if (dragId in controller.selectedNodeIds && controller.selectedNodeIds.size > 1) {
                                         controller.selectedNodeIds
                                     } else {
-                                        setOf(hitNode.id)
+                                        setOf(dragId)
                                     }
                                     if (candidateMoving.any { !DocumentElementArrangeOps.isFlowChild(controller, it) }) {
-                                        if (hitNode.id !in controller.selectedNodeIds) controller.selectNode(hitNode.id, additive = shift)
-                                        controller.beginMultiDrag(hitNode.id)
+                                        if (dragId !in controller.selectedNodeIds) controller.selectNode(dragId, additive = shift)
+                                        controller.beginMultiDrag(dragId)
                                         movingSet = controller.dragPreviewNodeIds
                                         if (movingSet.isNotEmpty()) {
                                             dragging = true
@@ -664,13 +667,14 @@ fun DocumentStageDirectEditOverlay(
                                 lastTapNodeId = hitNode.id
                                 lastTapUptimeMs = upUptimeMs
                             }
+                            val textId = if (isDoubleTap) stageTextOf(hitNode, nodes)?.id else null
                             when {
                                 shift -> controller.selectNode(hitNode.id, additive = true)
-                                isDoubleTap && hitNode.text != null -> {
-                                    inPlaceEditStart = InPlaceEditStart(hitNode.id, down.position)
-                                    if (!controller.startInlineTextEdit(hitNode.id) && controller.store.isReadOnly) {
-                                        controller.selectNode(hitNode.id)
-                                        textToolbar.readOnlyNoticeFor = hitNode.id
+                                textId != null -> {
+                                    inPlaceEditStart = InPlaceEditStart(textId, down.position)
+                                    if (!controller.startInlineTextEdit(textId) && controller.store.isReadOnly) {
+                                        controller.selectNode(textId)
+                                        textToolbar.readOnlyNoticeFor = textId
                                     }
                                 }
                                 else -> controller.selectNode(hitNode.id)
