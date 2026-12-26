@@ -194,6 +194,50 @@ class TimelineUxPolishTest {
     }
 
     @Test
+    fun aRowSelectedOnAnotherSlideStaysSelectedUntilPlaybackChangesTheSlide() {
+        for (keepOnSlide in listOf(false, true)) {
+            val store = DeckDocumentStore(multiSlideDeckWithStaticAndMotionSlides(), initialLoad = DeckLoadState.Loaded)
+            val controller = DocumentTimelineController(store)
+            val spans = controller.snapshot.snapshot.stateSpans
+            val lateStep = spans.first { it.isHold && it.sceneIndex == 2 && it.frameIndex == 1 }
+            controller.seekToMs(lateStep.startMs + 100, allowCrossSlide = true)
+            controller.playCurrentSlideOnly = keepOnSlide
+
+            val trackId = controller.snapshot.trackRefsByTrackId.values
+                .filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
+                .first { it.slideId == "slide-motion" }.trackId
+            controller.selectTrack(trackId)
+            val picked = controller.selection
+            // The next frame of playback, and the sync from the stage that follows it.
+            controller.seekToMs(controller.playheadMs + 16, allowCrossSlide = !keepOnSlide)
+            controller.updatePresentedLocation("slide-late", sceneIndex = 2, beatIndex = 1)
+            assertEquals(picked, controller.selection, "The click stays while the slide stays (Keep on Slide: $keepOnSlide)")
+
+            val staticHold = spans.first { it.isHold && it.sceneIndex == 1 }
+            controller.seekToMs(staticHold.startMs + 1, allowCrossSlide = true)
+            val replaced = assertIs<DocumentTimelineSelection.BeatHeader>(controller.selection, "A new slide replaces the selection")
+            assertEquals("slide-static", replaced.slideId)
+        }
+    }
+
+    @Test
+    fun aSelectionOnASlideThatLeftTheTimelineIsReplacedOnTheSameSlide() {
+        val document = multiSlideDeckWithStaticAndMotionSlides()
+        val store = DeckDocumentStore(document, initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentTimelineController(store)
+        controller.updatePresentedLocation("slide-late", sceneIndex = 2, beatIndex = 0)
+        controller.selectBeatHeader("slide-motion", 1)
+
+        // The first slide is skipped, so the presented slide gets another index but is the same slide.
+        store.applyExternalChange(document.copy(slides = document.slides.map { if (it.id == "slide-motion") it.copy(skipped = true) else it }))
+        controller.refreshSnapshot()
+        assertEquals(1, controller.currentPresentedSceneIndex)
+        controller.updatePresentedLocation("slide-late", sceneIndex = 1, beatIndex = 0)
+
+        assertEquals(DocumentTimelineSelection.BeatHeader("slide-late", 0), controller.selection)
+    }
+
+    @Test
     fun fitCurrentScopeFramesActiveSlideInCurrentSlideModeAndFullDeckInAllSlidesMode() {
         val store = DeckDocumentStore(multiSlideDeckWithStaticAndMotionSlides(), initialLoad = DeckLoadState.Loaded)
         val controller = DocumentTimelineController(store)

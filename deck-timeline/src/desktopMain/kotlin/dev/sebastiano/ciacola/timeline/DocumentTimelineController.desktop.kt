@@ -479,17 +479,17 @@ class DocumentTimelineController(
         }
     }
 
+    private var selectionCheckedForSlideId: String? = null // Not snapshot state: nothing draws it.
+
     private fun syncSelectionIfStaleForSlide(slideId: String?, beatIndex: Int) {
-        if (slideId == null || selection == DocumentTimelineSelection.None) return
-        val matches = DocumentTimelineSelectionSupport.selectionMatchesSlide(
-            selection, snapshot, slideId, currentPresentedSceneIndex,
-        )
-        if (!matches) {
-            selection = DocumentTimelineSelection.BeatHeader(slideId, beatIndex)
-            expandedTextTrackId = null
-            selectedFragmentAddress = null
-            highlightedNodeId = null
-        }
+        if (slideId == null) return
+        val sameSlide = slideId == selectionCheckedForSlideId
+        selectionCheckedForSlideId = slideId
+        if (DocumentTimelineSelectionSupport.staysSelected(selection, snapshot, slideId, currentPresentedSceneIndex, sameSlide)) return
+        selection = DocumentTimelineSelection.BeatHeader(slideId, beatIndex)
+        expandedTextTrackId = null
+        selectedFragmentAddress = null
+        highlightedNodeId = null
     }
 
     /**
