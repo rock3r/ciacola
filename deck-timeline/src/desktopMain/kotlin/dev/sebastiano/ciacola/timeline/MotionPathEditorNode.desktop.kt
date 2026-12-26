@@ -57,10 +57,10 @@ internal fun isMotionPathSnapSuppressed(isMetaPressed: Boolean, isCtrlPressed: B
 /**
  * Draws and handles the stage motion path editor. Presses:
  * - on a handle: a click selects it, a drag moves it (one undo step);
- * - on the path line: a double-click adds a point there; a single press outside the element's own
- *   frames is taken, so it does not clear the stage selection;
+ * - on the path line, outside the element's own frames: a double-click adds a point there; a single
+ *   press is taken, so it does not clear the stage selection;
  * - with the secondary button on an anchor: opens the point menu on release;
- * - anywhere else: clears the selected point and goes to the stage.
+ * - anywhere else, also on the line inside those frames: clears the selected point and goes to the stage.
  */
 internal class MotionPathEditorNode(
     var target: () -> MotionPathEditTarget?,
@@ -132,7 +132,9 @@ internal class MotionPathEditorNode(
             return
         }
         val line = hitTestMotionPathLine(t, size, change.position, with(density) { MOTION_PATH_LINE_HIT_RADIUS.toPx() })
-        if (line == null) {
+        val at = MotionPathScreen(t, size).toPath(change.position)
+        // Over the element (or its end ghost) every press is the stage's: it moves the element or opens its text.
+        if (line == null || t.passThrough.any { at in it }) {
             lastLinePress = null
             if (actions.selected(t) != null) {
                 actions.select(t, null)
@@ -153,9 +155,7 @@ internal class MotionPathEditorNode(
             return
         }
         lastLinePress = LinePress(change.uptimeMillis, change.position)
-        // Over the element (or its end ghost) the press still moves it; elsewhere on the line it is ours.
-        val at = MotionPathScreen(t, size).toPath(change.position)
-        if (t.passThrough.none { at in it }) change.consume()
+        change.consume()
         if (actions.selected(t) != null) {
             actions.select(t, null)
             invalidateDraw()

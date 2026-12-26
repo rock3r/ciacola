@@ -23,6 +23,8 @@ import dev.sebastiano.ciacola.document.MotionPath
 import dev.sebastiano.ciacola.document.MotionPath.Segment
 import dev.sebastiano.ciacola.document.MotionPathEditing
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.layoutFrameHeight
+import dev.sebastiano.ciacola.inspector.LocalStageInspectionRegistry
 import dev.sebastiano.ciacola.theme.LocalDeckTheme
 import dev.sebastiano.ciacola.ui.CiacolaContextMenuPopup
 
@@ -44,7 +46,8 @@ internal data class PathRect(val left: Double, val top: Double, val right: Doubl
  *
  * [endLocked] keeps the last anchor in place: a Magic Move element always lands where the next
  * slide puts it. [passThrough] are the element's start and end frames: a press on the path line
- * inside them goes to the stage, so the element and its end ghost can still be dragged there.
+ * inside them goes to the stage, so the element and its end ghost can still be dragged there, and a
+ * double-click there reaches the element.
  */
 internal data class MotionPathEditTarget(
     val ref: MotionPathRef,
@@ -78,7 +81,11 @@ internal data class MotionPathHit(val kind: Kind, val handleIndex: Int, val poin
  * The build is the selected timeline row when it is that element's path or move, or else the
  * element's first `change` build with a `path`, or else its first `change` build that moves it.
  * Only top-level nodes with an explicit frame get a path (as before), and a build that neither
- * moves the node nor has a path shows nothing.
+ * moves the node nor has a path shows nothing. Nor does a build on step 0: the slide opens with its
+ * values already set, so it never moves anything.
+ *
+ * [measuredSize] gives the size the stage laid an element out at. It fills in a width or a height that
+ * the document leaves open, as for a text box. It moves only where the path is drawn, not its points.
  */
 internal fun motionPathEditTarget(
     doc: DeckDocument,
@@ -88,31 +95,47 @@ internal fun motionPathEditTarget(
     readOnly: Boolean,
     severalTimelineRows: Boolean = false,
     themeName: String? = null,
+    measuredSize: (nodeId: String) -> Size? = { null },
 ): MotionPathEditTarget? {
     if (stageSelectedNodeIds.size > 1 || severalTimelineRows) return null
     val slideId = presentedSlideId ?: return null
-    magicMoveEditRef(slideId, selectedTrack, stageSelectedNodeIds)?.let { return magicMoveEditTarget(doc, themeName, it, readOnly) }
+    magicMoveEditRef(slideId, selectedTrack, stageSelectedNodeIds)?.let { ref ->
+        return magicMoveEditTarget(doc, themeName, ref, readOnly) { pair ->
+            measuredSize(if (slideId == ref.fromSlideId) pair.fromNodeId else pair.nodeId)
+        }
+    }
     val slide = doc.slides.firstOrNull { it.id == slideId } ?: return null
     val track = (selectedTrack as? DocumentTimelineTrackRef.SlideBuildTrack)?.takeIf { it.slideId == slideId }
     val nodeId = stageSelectedNodeIds.firstOrNull() ?: track?.nodeId ?: return null
     val node = slide.nodes.firstOrNull { it.id == nodeId } ?: return null
-    fun hasPath(i: Int) = DocumentTimelineMotionPathEdits.pathBuild(node, i) != null
-    fun isStraight(i: Int) = DocumentTimelineMotionPathEdits.straightMoveEnd(node, i) != null
+    fun plays(i: Int) = (node.builds.getOrNull(i)?.beat ?: 0) > 0
+    fun hasPath(i: Int) = plays(i) && DocumentTimelineMotionPathEdits.pathBuild(node, i) != null
+    fun isStraight(i: Int) = plays(i) && DocumentTimelineMotionPathEdits.straightMoveEnd(node, i) != null
     val buildIndex = track?.takeIf { it.nodeId == nodeId && (hasPath(it.buildIndex) || isStraight(it.buildIndex)) }?.buildIndex
         ?: node.builds.indices.firstOrNull(::hasPath)
         ?: node.builds.indices.firstOrNull(::isStraight)
         ?: return null
-    return targetFor(doc, slideId, node, buildIndex, readOnly)
+    return targetFor(doc, slideId, node, buildIndex, readOnly, measuredSize)
 }
 
-private fun targetFor(doc: DeckDocument, slideId: String, node: NodeSpec, buildIndex: Int, readOnly: Boolean): MotionPathEditTarget? {
-    val before = JsonMergePatch.resolveNodeBeforeBuild(node, buildIndex).frame ?: return null
-    val x = before.x ?: return null
-    val y = before.y ?: return null
+private fun targetFor(
+    doc: DeckDocument,
+    slideId: String,
+    node: NodeSpec,
+    buildIndex: Int,
+    readOnly: Boolean,
+    measuredSize: (nodeId: String) -> Size?,
+): MotionPathEditTarget? {
+    val before = JsonMergePatch.resolveNodeBeforeBuild(node, buildIndex)
+    val frame = before.frame ?: return null
+    // The element plays at its frame plus its offset.
+    val x = (frame.x ?: return null) + (before.offset?.x ?: 0.0)
+    val y = (frame.y ?: return null) + (before.offset?.y ?: 0.0)
     val path = DocumentTimelineMotionPathEdits.pathBuild(node, buildIndex)?.second
     val straight = if (path == null) DocumentTimelineMotionPathEdits.straightMoveEnd(node, buildIndex) ?: return null else null
-    val w = before.w ?: 0.0
-    val h = before.h ?: 0.0
+    val measured = if (frame.w == null || before.layoutFrameHeight == null) measuredSize(node.id) else null
+    val w = frame.w ?: measured?.width?.toDouble() ?: 0.0
+    val h = before.layoutFrameHeight ?: measured?.height?.toDouble() ?: frame.h ?: 0.0
     val zero = MotionPath.Point(0.0, 0.0)
     return MotionPathEditTarget(
         ref = MotionPathBuildRef(slideId, node.id, buildIndex),
@@ -296,7 +319,9 @@ internal fun MotionPathStageEditor(
 ) {
     val color = LocalDeckTheme.current.colors.motionPathPreview
     val selection = rememberUpdatedState(stageSelectedNodeIds)
-    val target = remember(controller) { { controller.motionPathEditTargetFor(selection.value) } }
+    val registry = LocalStageInspectionRegistry.current
+    val sizes = remember(controller, registry) { registry?.let { RestingStageSizes(controller, it) } }
+    val target = remember(controller, sizes) { { controller.motionPathEditTargetFor(selection.value) { sizes?.of(it) } } }
     val menuState = remember { ContextMenuState() }
     var menuFor by remember { mutableStateOf<Pair<MotionPathEditTarget, MotionPathHit>?>(null) }
     val actions = remember(controller) {

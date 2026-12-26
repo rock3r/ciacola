@@ -45,11 +45,21 @@ Sources (read on 2026-12-15):
 | With no element selected on the stage, the selected timeline row's path shows, as before. | Built |
 | Several elements selected on the stage, or several timeline rows selected, show no path. A drag can then never edit one path while several things look selected. | Built |
 | Elements without a move show no path. | Built |
+| A `change` build on step 0 shows no path. The slide opens with its values already set, so it never moves the element. | Built |
 | The path shows only for the slide on stage, only in Edit mode, and never in Present, Review, the Overview or an export. | Built |
 | A read-only deck shows the path without handles. | Built |
 
 Studio draws the path from the element's centre at the moment the build starts. This is the
-position the path data is relative to.
+position the path data is relative to. The centre includes the element's `offset`, because the
+element plays there.
+
+A text box has no height in the document, and an element can also have no width. Studio then uses
+the size that the stage measured while the playhead rests on a step. This size changes only where
+the path is drawn. It never changes the points that an edit writes. Two cases are not exact:
+
+- When the element has another size on another step, the measured size is that of the step on stage.
+- When one build changes the `offset` and also moves the `frame`, the path starts in the right
+  place, but its end does not show the change of the `offset`.
 
 ## Points and handles
 
@@ -97,8 +107,9 @@ point again. A menu item aimed at an older version of the path changes nothing.
 
 A double-click on a straight move adds its first point and writes its first `path`. A single press
 on the path line does nothing, so a double-click never starts a stage drag. Inside the element's
-own frame, at the start and at the end, the press goes to the stage, so the element stays easy to
-select and move.
+own frame, at the start and at the end, every press goes to the stage. So the element stays easy to
+select and move, and a double-click there opens its text and adds no point. A press outside the
+frame and one inside do not count as a double-click. The last anchor still takes the presses on it.
 
 The join undoes a split. Studio finds where along the joined curve the point sat, from the line
 through its two controls, and stretches the outer controls by that much. It keeps that fraction
@@ -200,6 +211,11 @@ The path starts at the element's centre on the first slide. Its end is locked: t
 lands where the next slide places it. So the last anchor shows as a plain dot, cannot be dragged,
 nudged or removed, and every other gesture works as for a build. Without a `path`, the straight
 move shows a bend handle, and a double-click adds the first point. Each edit is one undo step.
+
+Only one of the two elements is on stage. When neither slide gives the height (two text boxes),
+Studio uses the measured height of the one on stage for both ends. When the two texts have different
+heights, the end that is not on stage is off by half the difference. An element with a turn or a
+scale, or with a height on one slide only, is drawn from the values in the document.
 
 ## Feedback while dragging
 
