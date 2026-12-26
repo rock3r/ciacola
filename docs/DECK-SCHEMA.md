@@ -735,7 +735,7 @@ other combination plays on the whole node with the build's own duration, and lin
 
 Charts take four more units, `series`, `set`, `elementInSeries` and `elementInSet` (Keynote's By
 Series, By Set, By Element in Series and By Element in Set; PowerPoint's By Series, By Category, By
-Element in Series and By Element in Category). Each delivers the chart's axes first, then its series,
+Element in Series and By Element in Category). Each delivers the chart's axes first (a pie has none), then its series,
 categories or single values, each piece after the one before unless a `stagger` spreads them; the
 pieces grow in (bars rise, wedges open), or fade with `dissolve` and pop with `appear`. They apply to
 `enter` and `exit` builds with layer effects; a line or area chart splits by series only and a pie

@@ -10,11 +10,11 @@ object DataDelivery {
     fun isDataUnit(by: DeliveryBy): Boolean = ChartDelivery.isChartUnit(by) || TableDelivery.isTableUnit(by)
 
     /**
-     * The piece that comes first on entry and leaves last: a chart's axes. `null` for a table, whose
-     * pieces bring their own grid.
+     * The piece that comes first on entry and leaves last: a chart's axes. `null` for a pie, which has
+     * no axes, and for a table, whose pieces bring their own grid.
      */
     fun leadPiece(node: NodeSpec, by: DeliveryBy): String? =
-        if (node.chart != null && ChartDelivery.isChartUnit(by)) ChartDelivery.AXES else null
+        if (node.chart != null && node.chart.type != ChartType.Pie && ChartDelivery.isChartUnit(by)) ChartDelivery.AXES else null
 
     /** The data pieces of [node] for [by], in delivery order (before `reverse`), without the lead piece. */
     fun dataPieces(node: NodeSpec, by: DeliveryBy): List<String> = when {
