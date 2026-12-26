@@ -33,6 +33,7 @@ import dev.sebastiano.ciacola.core.fonts.DrawnFontWeights
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckDocumentCodec
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.DeckThemeSpec
@@ -148,9 +149,61 @@ class StyleValuesOnSelectedWordsTest {
     }
 
     @Test
-    fun `a default font that the deck does not declare is not written`() {
+    fun `a deck without fonts gets no font name`() {
         val text = own.copy(style = null)
-        assertEquals(text, apply(text, 0, 5, TextFormat.Font(null)))
+        val doc = document(text, fonts = emptyList())
+        assertEquals(doc, themeDefault(doc))
+    }
+
+    /** [doc] after "Theme default" on "Hello". */
+    private fun themeDefault(doc: DeckDocument): DeckDocument {
+        val role = documentTextRoles(doc, null, DrawnFontWeights.AsRequested)(doc.text())
+        return RichTextFormatEdits.formatTextNode(doc, "s1", "t", beat = 0, start = 0, end = 5, format = TextFormat.Font(null), role = role)
+    }
+
+    @Test
+    fun `a default font that the deck does not declare joins its fonts`() {
+        for ((style, faces) in listOf(null to BundledFontCatalog.Inter, "code" to BundledFontCatalog.JetBrainsMono)) {
+            val doc = document(own.copy(style = style))
+            val changed = themeDefault(doc)
+            val family = faces.first().family
+            assertEquals(runs(TextRun(text = "Hello", font = family), TextRun(text = " world")), changed.text().value)
+            assertEquals(doc.fonts + faces, changed.fonts)
+            assertEquals(emptyList(), DeckDocumentCodec.validate(changed).filter { it.code == "UNKNOWN_FONT" || it.code.startsWith("FONT_") })
+            assertEquals(listOf<String?>(null), toolbarValuesFor(changed, changed.text(), 0, 5).ownFonts)
+            assertEquals(changed, themeDefault(changed), "a second time adds nothing")
+        }
+    }
+
+    @Test
+    fun `a deck's own font with the name of a default font stays as it is`() {
+        val ownMono = DeckFontDeclaration(family = "JetBrainsMono", src = "fonts/mine/Mono.ttf", weight = 400)
+        val doc = document(own.copy(style = "code"), fonts = listOf(BundledFontCatalog.Fredoka, ownMono))
+        val changed = themeDefault(doc)
+        assertEquals(runs(TextRun(text = "Hello", font = "JetBrainsMono"), TextRun(text = " world")), changed.text().value)
+        assertEquals(doc.fonts, changed.fonts)
+    }
+
+    @Test
+    fun `the font joins only when a word names it`() {
+        // The text has no font of its own, so its words follow the style without a name.
+        val follows = document(own.copy(style = null, font = null, value = runs(TextRun(text = "Hello", font = "Fredoka"), TextRun(text = " world"))))
+        val changed = themeDefault(follows)
+        assertEquals(RichTextValue.Plain("Hello world"), changed.text().value)
+        assertEquals(follows.fonts, changed.fonts)
+        val named = document(own)
+        assertEquals(named.fonts, themeDefault(named).fonts, "the theme names the font of this style")
+    }
+
+    @Test
+    fun `with All builds the font joins once`() {
+        val code = Build.Change(beat = 1, set = JsonObject(mapOf("text" to JsonObject(mapOf("style" to JsonPrimitive("code"))))))
+        val doc = document(own.copy(style = null), beats = List(3) { BeatSpec() }, builds = listOf(code))
+        val roles = documentTextRoles(doc, null, DrawnFontWeights.AsRequested)
+        val changed = RichTextFormatEdits.formatTextNodeOnAllBeats(doc, "s1", "t", "Hello world", 0, 5, TextFormat.Font(null), roles)
+        assertEquals(runs(TextRun(text = "Hello", font = "Inter"), TextRun(text = " world")), changed.text(0).value)
+        assertEquals(runs(TextRun(text = "Hello", font = "JetBrains Mono"), TextRun(text = " world")), changed.text(2).value)
+        assertEquals(doc.fonts + BundledFontCatalog.Inter + BundledFontCatalog.JetBrainsMono, changed.fonts)
     }
 
     @Test
@@ -280,6 +333,23 @@ class StyleValuesOnSelectedWordsTest {
             own.copy(value = runs(TextRun(text = "Hello world"), TextRun(text = "!", font = "Nanum Pen Script", size = 90.0, color = "accent"))),
             controller.store.document.text(),
         )
+    }
+
+    @Test
+    fun `the words and the default font come and go in one undo step`() = runComposeUiTest {
+        val controller = controller(own.copy(style = null))
+        val before = controller.store.document
+        openEditor(controller)
+        keys { withKeyDown(Key.ShiftLeft) { repeat(5) { pressKey(Key.DirectionLeft) } } }
+        pick("font")
+        assertEquals(listOf("Theme default"), selectedIn(controller, "font"))
+        keys { pressKey(Key.Escape) }
+        val after = controller.store.document
+        assertEquals(runs(TextRun(text = "Hello "), TextRun(text = "world", font = "Inter")), after.text().value)
+        assertEquals(before.fonts + BundledFontCatalog.Inter, after.fonts)
+        runOnIdle { controller.performUndo() }
+        waitForIdle()
+        assertEquals(before, controller.store.document)
     }
 
     private companion object {
