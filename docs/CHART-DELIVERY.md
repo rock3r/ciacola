@@ -53,7 +53,8 @@ Neither source describes reversing the order within a chart build, so `reverse` 
 - **The axes come first.** Every unit but `whole` starts with the axes, grid and labels as their own
   piece, as Keynote does and as PowerPoint does with the chart background drawn first. Keynote's
   Background First is `series` on a single-series chart, or `whole` with the axes kept: it has no
-  unit of its own.
+  unit of its own. A pie has no axes, so its build starts with the first wedge. A delay for `axes` in
+  the `stagger` of a pie does nothing.
 - **Pieces follow one another.** Without a stagger, each piece starts when the one before it ends,
   so the build plays like Keynote's or PowerPoint's pieces set to start after the previous one. A
   `stagger` with `ms` or `totalMs` overlaps them instead, with its `distribution` and `curve`, and
@@ -73,7 +74,7 @@ Neither source describes reversing the order within a chart build, so `reverse` 
 - **Chart types.** Bars (grouped and stacked) take every unit. A line or area chart draws each series
   as one shape, so it takes `series` only, as in PowerPoint; `set` and the element units fall back to
   `series`. A pie has one series and one wedge per category: `set` and both element units deliver a
-  wedge at a time (Keynote's "one wedge at a time"), and `series` falls back to `whole`.
+  wedge at a time (Keynote's "one wedge at a time"), without an axes piece, and `series` falls back to `whole`.
 
 Builds on one beat run in order, whole or in pieces: an `enter`, a `change` that sets `chart` and an
 `exit` on the same beat each play when the one before them ends, and the chart always shows the first

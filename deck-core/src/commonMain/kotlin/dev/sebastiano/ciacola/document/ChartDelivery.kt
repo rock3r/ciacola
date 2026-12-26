@@ -6,11 +6,12 @@ package dev.sebastiano.ciacola.document
  *
  * Every unit delivers the axes first, as the [AXES] piece, then the data pieces in [dataPieces]
  * order: one per series (`s<i>`), one per category (`c<j>`), or one per value (`s<i>c<j>`), series
- * by series or category by category.
+ * by series or category by category. A pie has no axes, so its first piece is a wedge
+ * ([DataDelivery.leadPiece]).
  */
 object ChartDelivery {
 
-    /** The piece holding the axes, grid lines and labels. */
+    /** The piece holding the axes, grid lines and labels. A pie has none. */
     const val AXES: String = "axes"
 
     val UNITS: Set<DeliveryBy> = setOf(DeliveryBy.Series, DeliveryBy.Set, DeliveryBy.ElementInSeries, DeliveryBy.ElementInSet)
