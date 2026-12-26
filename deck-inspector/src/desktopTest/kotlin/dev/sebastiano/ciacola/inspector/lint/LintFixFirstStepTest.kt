@@ -79,7 +79,7 @@ class LintFixFirstStepTest {
     fun `an element that enters outside the slide is moved without an animation`() {
         val label = fixed(text(FrameSpec(1800.0, 300.0, 400.0, 60.0), enters), "STAGE_OUT_OF_BOUNDS")
         assertEquals(listOf<Build>(enters), label.builds)
-        assertEquals(FrameSpec(1520.0, 300.0, 400.0, 60.0), label.frame)
+        assertEquals(FrameSpec(1491.0, 300.0, 400.0, 60.0), label.frame)
     }
 
     @Test
@@ -108,7 +108,7 @@ class LintFixFirstStepTest {
         // The label has no builds: it shows when its group does. It draws from x 1700 to 2100.
         val label = fixed(group(text(FrameSpec(1500.0, 100.0, 400.0, 60.0)), enters), "STAGE_OUT_OF_BOUNDS")
         assertEquals(emptyList(), label.builds)
-        assertEquals(1320.0, label.frame?.x)
+        assertEquals(1291.0, label.frame?.x)
     }
 
     @Test
@@ -116,7 +116,7 @@ class LintFixFirstStepTest {
         val appears = Build.Change(beat = 1, set = buildJsonObject { put("opacity", 1.0) })
         val label = fixed(text(FrameSpec(1800.0, 300.0, 400.0, 60.0), appears).copy(opacity = 0.0), "STAGE_OUT_OF_BOUNDS")
         assertEquals(listOf<Build>(appears), label.builds)
-        assertEquals(1520.0, label.frame?.x)
+        assertEquals(1491.0, label.frame?.x)
     }
 
     @Test
@@ -126,7 +126,7 @@ class LintFixFirstStepTest {
             val label = fixed(text(start, *builds.toTypedArray()), "STAGE_OUT_OF_BOUNDS")
             assertEquals(start, label.frame, "the element itself is not changed")
             assertEquals(1, label.builds.count { it is Build.Change }, "the change is edited, not doubled")
-            assertEquals(1520.0, JsonMergePatch.resolveNodeAtBeat(label, 1).frame?.x)
+            assertEquals(1491.0, JsonMergePatch.resolveNodeAtBeat(label, 1).frame?.x)
         }
     }
 
@@ -141,6 +141,6 @@ class LintFixFirstStepTest {
         val start = FrameSpec(20.0, 100.0, 400.0, 60.0)
         val label = fixed(group(text(start, *visits), moveTo(2, 1700.0)), "STAGE_OUT_OF_BOUNDS", beat = 2)
         assertEquals(start, JsonMergePatch.resolveNodeAtBeat(label, 0).frame)
-        assertEquals(-180.0, JsonMergePatch.resolveNodeAtBeat(label, 2).frame?.x)
+        assertEquals(-209.0, JsonMergePatch.resolveNodeAtBeat(label, 2).frame?.x)
     }
 }

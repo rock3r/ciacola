@@ -306,7 +306,7 @@ internal fun lintFixUndoLabel(issue: DocumentLintIssue, fixId: String, document:
 /**
  * Computes the beat-aware merge patch that fixes [issue], or `null` when there is no automatic fix
  * (or the node is not found). Pure; applied by [DocumentDeckLintController.fixIssue] on the step that
- * [lintFixBeat] gives. It trusts the measurements in [issue]: see [LintFixBasis.upToDate] for new ones.
+ * [lintFixPlan] gives. It trusts the measurements in [issue]: see [LintFixBasis.upToDate] for new ones.
  */
 internal fun lintFixPatch(
     issue: DocumentLintIssue,
@@ -335,7 +335,8 @@ internal fun lintFixPatch(
 }
 
 /**
- * Moves [node] the shortest way that puts its drawn box inside the slide, or inside the safe margin.
+ * Moves [node] the shortest way that puts its drawn box inside the safe margin. For an element outside the
+ * slide, a direction in which it does not fit between the margins only gets it inside the slide.
  * `null` when no move of its frame does that: its row or column places it, a container is scaled to 0,
  * its box is larger than the space, or its position in its container is not known.
  */
@@ -351,9 +352,16 @@ private fun moveInsidePatch(issue: DocumentLintIssue, document: DeckDocument, sl
     val stageX = if (measured || position == null) issue.stageBounds.left.toDouble() else parentOrigin.x + position.x
     val stageY = if (measured || position == null) issue.stageBounds.top.toDouble() else parentOrigin.y + position.y
 
-    val limit = if (issue.code == "SAFE_AREA_BLEED") SAFE_AREA_MARGIN_PX.toDouble() else 0.0
-    val dx = moveInside(stageX, w, document.stage.width.toDouble(), limit) ?: return null
-    val dy = moveInside(stageY, h, document.stage.height.toDouble(), limit) ?: return null
+    val stageW = document.stage.width.toDouble()
+    val stageH = document.stage.height.toDouble()
+    val marginOnly = issue.code == "SAFE_AREA_BLEED"
+    val hasMargin = marginOnly || isCheckedForSafeMargin(node, w, h, stageW, stageH)
+    fun move(start: Double, size: Double, stage: Double): Double? {
+        val intoMargin = if (hasMargin) moveInside(start, size, stage, SAFE_AREA_MARGIN_PX.toDouble()) else null
+        return intoMargin ?: if (marginOnly) null else moveInside(start, size, stage, limit = 0.0)
+    }
+    val dx = move(stageX, w, stageW) ?: return null
+    val dy = move(stageY, h, stageH) ?: return null
     // The frame moves in the space of its containers, which can be scaled and turned.
     val space = ContainerSpace.of(slide, issue.beatIndex, node.id)
     val drawn = Offset(dx.toFloat(), dy.toFloat())
@@ -370,6 +378,10 @@ private fun moveInsidePatch(issue: DocumentLintIssue, document: DeckDocument, sl
         })
     }
 }
+
+/** Whether the check warns when this element, drawn [w] by [h], is in the safe margin: a full-bleed one belongs there. */
+private fun isCheckedForSafeMargin(node: NodeSpec, w: Double, h: Double, stageW: Double, stageH: Double): Boolean =
+    (node.text != null || node.code != null) && !(w >= stageW * 0.96 && h >= stageH * 0.96)
 
 /**
  * How far a box of [size] at [start] moves to lie at least [limit] inside a side of [stage] units, or

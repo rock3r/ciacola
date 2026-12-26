@@ -74,7 +74,7 @@ class LintFixSavesStageTextTest {
         assertNull(element.inlineEditingNodeId, "saving the stage text closes the editor")
         assertFalse(store.hasOpenTransaction)
         assertEquals("Hello world", store.node("title").text?.value?.plainText, "the typed text is kept")
-        assertEquals(0.0, store.node("box").frame?.x, "the fix moved the box onto the stage")
+        assertEquals(29.0, store.node("box").frame?.x, "the fix moved the box onto the stage, inside the safe margin")
         assertEquals(2, store.undoHistoryLabels().size, "two separate undo steps")
 
         store.undo()
