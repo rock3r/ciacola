@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -70,7 +71,10 @@ import org.jetbrains.jewel.ui.component.TextField
 import org.jetbrains.jewel.ui.component.Tooltip
 import org.jetbrains.jewel.ui.theme.colorPalette
 import org.jetbrains.jewel.ui.typography
+import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
+import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
 import org.jetbrains.jewel.foundation.shortcut.claimKeyEvent
+import org.jetbrains.jewel.foundation.shortcut.claimShortcut
 import dev.sebastiano.ciacola.ui.shortcut.StudioPopupShortcutRoot
 import androidx.compose.ui.input.key.KeyEvent
 
@@ -156,9 +160,13 @@ internal fun ThemeColorSwatchPicker(
             // Whether this session has changed the colour, so closing commits or reverts it.
             var changed by remember { mutableStateOf(false) }
             fun change(next: Color) {
-                if (onColorChanged(next)) changed = true
+                // The hex field loses the focus as the popover goes away: after Esc that changes nothing.
+                if (open && onColorChanged(next)) changed = true
             }
+            // Takes a short hex still in the field, which is not a colour until it is confirmed.
+            var confirmHex by remember { mutableStateOf({}) }
             fun close(revert: Boolean) {
+                if (!revert) confirmHex()
                 if (changed) if (revert) onCancel() else onCommit()
                 changed = false
                 open = false
@@ -222,6 +230,7 @@ internal fun ThemeColorSwatchPicker(
                             onGestureEnd = {},
                             onColorChanged = { next, _ -> change(next) },
                             onTextInputFocusChanged = {},
+                            onConfirmHexChanged = { confirmHex = it },
                         )
                     }
                 }
@@ -329,6 +338,7 @@ private fun InlineHsvColorEditor(
     onGestureEnd: () -> Unit,
     onColorChanged: (Color, coalesce: Boolean) -> Unit,
     onTextInputFocusChanged: (Boolean) -> Unit,
+    onConfirmHexChanged: (() -> Unit) -> Unit,
 ) {
     val globalColors = JewelTheme.globalColors
     val focusRingColor = rememberAccessibleFocusRingColor()
@@ -367,6 +377,33 @@ private fun InlineHsvColorEditor(
         }
     }
 
+    fun applyHex(text: String, parsed: Color) {
+        hexError = null
+        // The field's text is the colour now, so typing an earlier colour again is a change too.
+        lastProgrammaticHex = text
+        if (parsed.toArgbLong() != color.toArgbLong()) {
+            localHsv = parsed.toHsv()
+            onColorChanged(parsed, false)
+        }
+    }
+
+    /** The long form of a short hex in the field, or `null` when the text is anything else. */
+    fun shortHexInFull(): String? {
+        val text = hexState.text.toString()
+        if (parseHexColorOrNull(text) != null) return null
+        return normalizeHexColorOrNull(text)?.takeIf { supportsAlpha || it.length == 7 }
+    }
+
+    // A short hex is also the start of a long one: it becomes the colour on Enter, on leaving the
+    // field and on closing the popover, not while typing.
+    fun confirmShortHex() {
+        val full = shortHexInFull() ?: return
+        val parsed = parseHexColorOrNull(full, defaultAlpha = localHsv.alpha) ?: return
+        hexState.setTextAndPlaceCursorAtEnd(full)
+        applyHex(full, parsed)
+    }
+    SideEffect { onConfirmHexChanged(::confirmShortHex) }
+
     val liveText = hexState.text.toString()
     LaunchedEffect(liveText) {
         val currentText = hexState.text.toString()
@@ -385,16 +422,10 @@ private fun InlineHsvColorEditor(
         } else {
             parseHexColorOrNull(currentText, defaultAlpha = localHsv.alpha)
         }
-        if (parsed == null) {
-            hexError = if (supportsAlpha) "Use #RRGGBB or #AARRGGBB" else "Use #RRGGBB"
-        } else {
-            hexError = null
-            // The field's text is the colour now, so typing an earlier colour again is a change too.
-            lastProgrammaticHex = currentText
-            if (parsed.toArgbLong() != color.toArgbLong()) {
-                localHsv = parsed.toHsv()
-                onColorChanged(parsed, false)
-            }
+        when {
+            parsed != null -> applyHex(currentText, parsed)
+            shortHexInFull() != null -> hexError = null
+            else -> hexError = if (supportsAlpha) "Use #RRGGBB or #AARRGGBB" else "Use #RRGGBB"
         }
     }
 
@@ -443,7 +474,10 @@ private fun InlineHsvColorEditor(
                         modifier = Modifier
                             .width(124.dp)
                             .trackAuthoringTextInputFocus()
+                            // Enter confirms the hex; the field owns it ahead of the stage and timeline keys.
+                            .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.Enter)), onInvoke = ::confirmShortHex)
                             .designActivatableFocus(focusRingColor) { focused ->
+                                if (hexHasFocus && !focused) confirmShortHex()
                                 hexHasFocus = focused
                                 onTextInputFocusChanged(focused)
                             }

@@ -4,6 +4,9 @@ import dev.sebastiano.ciacola.inspector.element.setKeymapContent
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
@@ -22,6 +25,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
@@ -52,6 +57,8 @@ class ThemeColorPickerTest {
         slides = listOf(SlideSpec(id = "s1")),
     )
 
+    private var dialogOpen by mutableStateOf(true)
+
     private fun ComposeUiTest.showTheme(readOnly: Boolean = false): DeckDocumentStore {
         val store = DeckDocumentStore(
             doc(),
@@ -61,7 +68,7 @@ class ThemeColorPickerTest {
         val controller = DocumentThemeInspectorController(store)
         setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
-                Box(Modifier.size(420.dp, 900.dp)) { DocumentThemeInspectorUi(controller = controller) }
+                Box(Modifier.size(420.dp, 900.dp)) { if (dialogOpen) DocumentThemeInspectorUi(controller = controller) }
             }
         }
         waitForIdle()
@@ -193,6 +200,98 @@ class ThemeColorPickerTest {
         hex.performTextReplacement("#654321")
         waitForIdle()
         assertEquals("#654321", store.accent())
+    }
+
+    /** Types [typed] in the field one character at a time, and checks that the text stays as typed. */
+    private fun ComposeUiTest.typeOneByOne(tag: String, typed: String, afterEach: (String) -> Unit) {
+        val field = onNodeWithTag(tag, useUnmergedTree = true)
+        field.performClick()
+        field.performTextClearance()
+        for (end in 1..typed.length) {
+            field.performTextInput(typed.substring(end - 1, end))
+            waitForIdle()
+            assertEquals(typed.take(end), field.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+            afterEach(typed.take(end))
+        }
+    }
+
+    private fun ComposeUiTest.openAccentPicker() {
+        onNodeWithTag("ciacola-doc-theme-color-swatch-accent", useUnmergedTree = true).performClick()
+        waitForIdle()
+    }
+
+    @Test
+    fun `the picker does not take the start of a long hex for a short one`() = runComposeUiTest {
+        val store = showTheme()
+        openAccentPicker()
+        typeOneByOne("design-color-accent-hex", "#f80123") { soFar ->
+            assertEquals(if (soFar.length == 7) "#F80123" else null, store.accent(), "after $soFar")
+        }
+    }
+
+    @Test
+    fun `the picker takes a short hex on Enter, on Tab and when it closes`() {
+        val inPicker = listOf("Enter", "Tab")
+        val confirm = mapOf<String, ComposeUiTest.() -> Unit>(
+            "Enter" to { onNodeWithTag("design-color-accent-hex", useUnmergedTree = true).performKeyInput { pressKey(Key.Enter) } },
+            "Tab" to { onNodeWithTag("design-color-accent-hex", useUnmergedTree = true).performKeyInput { pressKey(Key.Tab) } },
+            "a click away" to { onNodeWithTag("ciacola-doc-theme-color-label-background", useUnmergedTree = true).performClick() },
+            "the dialog closing" to { dialogOpen = false },
+        )
+        for ((how, action) in confirm) runComposeUiTest {
+            dialogOpen = true
+            val store = showTheme()
+            openAccentPicker()
+            typeOneByOne("design-color-accent-hex", "#f80") { assertNull(store.accent(), "after $it") }
+            action()
+            waitForIdle()
+            assertEquals("#FF8800", store.accent(), "after $how")
+            if (how in inPicker) {
+                assertEquals(
+                    "#FF8800",
+                    onNodeWithTag("design-color-accent-hex", useUnmergedTree = true).fetchSemanticsNode().config[SemanticsProperties.EditableText].text,
+                )
+                onNodeWithTag("ciacola-doc-theme-color-label-background", useUnmergedTree = true).performClick()
+                waitForIdle()
+            }
+            assertFalse(store.hasOpenTransaction, "after $how")
+            runOnIdle { store.undo() }
+            assertNull(store.accent(), "one undo removes the colour after $how")
+        }
+    }
+
+    @Test
+    fun `Esc drops a short hex that was not confirmed`() = runComposeUiTest {
+        val store = showTheme()
+        openAccentPicker()
+        typeOneByOne("design-color-accent-hex", "#f80") {}
+        onNodeWithTag("design-color-accent-hex", useUnmergedTree = true).performKeyInput { pressKey(Key.Escape) }
+        waitForIdle()
+        onNodeWithTag("design-color-accent-popover", useUnmergedTree = true).assertDoesNotExist()
+        assertNull(store.accent())
+        assertFalse(store.hasOpenTransaction)
+        assertFalse(store.canUndo)
+    }
+
+    @Test
+    fun `the picker refuses a short hex with alpha as it refuses a long one`() = runComposeUiTest {
+        val store = showTheme()
+        openAccentPicker()
+        typeOneByOne("design-color-accent-hex", "#8f80") {}
+        onNodeWithTag("design-color-accent-hex-error", useUnmergedTree = true).assertExists()
+        onNodeWithTag("design-color-accent-hex", useUnmergedTree = true).performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertNull(store.accent())
+    }
+
+    @Test
+    fun `the hex field of a theme colour saves a short hex in its long form when it is confirmed`() = runComposeUiTest {
+        val store = showTheme()
+        val tag = "ciacola-doc-theme-color-accent"
+        typeOneByOne(tag, "8abc") { assertNull(store.accent(), "after $it") }
+        onNodeWithTag(tag, useUnmergedTree = true).performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals("#88AABBCC", store.accent())
     }
 
     @Test

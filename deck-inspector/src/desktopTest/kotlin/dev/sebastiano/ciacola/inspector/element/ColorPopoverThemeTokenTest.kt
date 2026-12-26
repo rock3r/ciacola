@@ -10,6 +10,8 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
@@ -108,6 +110,25 @@ class ColorPopoverThemeTokenTest {
             waitForIdle()
             assertEquals(saved, text().color)
             assertNotNull(ColorLiterals.parse(text().color!!), "the stage must be able to read $typed")
+        }
+    }
+
+    @Test
+    fun `a short hex is saved in its long form when it is confirmed`() = runComposeUiTest {
+        openColorPopover(stageTheme = null)
+        for ((typed, key, saved) in listOf(Triple("#f80", Key.Enter, "#FF8800"), Triple("8abc", Key.Tab, "#88AABBCC"))) {
+            val before = text().color
+            hexField.performClick()
+            hexField.performTextClearance()
+            for (digit in typed) {
+                hexField.performTextInput(digit.toString())
+                waitForIdle()
+                assertEquals(before, text().color, "typing $typed changes nothing yet")
+            }
+            assertEquals(typed, hexText())
+            hexField.performKeyInput { pressKey(key) }
+            waitForIdle()
+            assertEquals(saved, text().color)
         }
     }
 
