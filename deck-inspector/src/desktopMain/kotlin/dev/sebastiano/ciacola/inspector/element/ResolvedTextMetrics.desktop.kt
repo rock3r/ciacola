@@ -4,6 +4,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.isSpecified
 import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
+import dev.sebastiano.ciacola.core.fonts.DeckFontFamilyChoices
 import dev.sebastiano.ciacola.core.fonts.DefaultDeckFonts
 import dev.sebastiano.ciacola.core.fonts.DrawnFontWeights
 import dev.sebastiano.ciacola.document.TextPayload
@@ -59,8 +60,9 @@ internal fun resolveTextMetrics(
 /**
  * What a text node inherits from its role (the preset's style, then the deck theme's override).
  *
- * A role without a font in the theme draws with Inter or JetBrains Mono. A run can only name a font that the
- * deck declares, so [TextRoleBase.styleFont] is one of these two only when [declaredFonts] has it.
+ * A role without a font in the theme draws with Inter or JetBrains Mono. [TextRoleBase.styleFont] is then that
+ * font, spelled as in [declaredFonts] when the deck has it. The edit that writes the name declares the font if
+ * the deck does not. In a deck without any fonts it is `null`, because a font name has no effect there.
  */
 internal fun resolveTextRoleBase(
     payload: TextPayload,
@@ -78,7 +80,9 @@ internal fun resolveTextRoleBase(
         axisWeight = override?.axes?.get("wght"),
         font = override?.font,
         fonts = fonts,
-        styleFont = override?.font ?: defaultFont.takeIf { name -> declaredFonts.any { it.family == name } },
+        styleFont = override?.font
+            ?: DeckFontFamilyChoices.declaredName(defaultFont, DeckFontFamilyChoices.declaredFamilies(declaredFonts))
+            ?: defaultFont.takeIf { declaredFonts.isNotEmpty() },
         styleSize = override?.size ?: base.fontSize.toDocumentUnits() ?: DEFAULT_TEXT_SIZE,
         styleColor = override?.color ?: DEFAULT_TEXT_COLOR,
     )

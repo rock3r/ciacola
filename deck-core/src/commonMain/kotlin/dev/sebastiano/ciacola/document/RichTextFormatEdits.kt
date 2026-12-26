@@ -1,7 +1,10 @@
 package dev.sebastiano.ciacola.document
 
+import dev.sebastiano.ciacola.core.fonts.DeckFontFamilyChoices
+import dev.sebastiano.ciacola.core.fonts.DefaultDeckFonts
 import dev.sebastiano.ciacola.core.fonts.DrawnFontWeights
 import dev.sebastiano.ciacola.core.fonts.FontAxes
+import dev.sebastiano.ciacola.core.fonts.FontFamilySource
 import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -241,6 +244,9 @@ object RichTextFormatEdits {
      * Applies [format] on `[start, end)` (or the whole block, see [applyToRange]) to the text node
      * [nodeId] at [beat]. Beat 0 edits the node itself; a later beat writes the change into that build
      * step's `change`. Returns [document] itself when nothing changes.
+     *
+     * When the style's font is one of [DefaultDeckFonts] and [format] makes a run name it, the deck also
+     * gets its declaration, as when an author picks a built-in font. Without one the name draws nothing.
      */
     fun formatTextNode(
         document: DeckDocument,
@@ -251,7 +257,22 @@ object RichTextFormatEdits {
         end: Int,
         format: TextFormat,
         role: TextRoleBase = TextRoleBase(),
-    ): DeckDocument = patchTextNode(document, slideId, nodeId, beat) { applyToRange(it, start, end, format, role) }
+    ): DeckDocument {
+        val edited = patchTextNode(document, slideId, nodeId, beat) { applyToRange(it, start, end, format, role) }
+        val styleFont = role.styleFont
+        if (format != TextFormat.Font(null) || styleFont == null) return edited
+        val text = resolvedPayload(edited, slideId, nodeId, beat) ?: return edited
+        return if (runsOf(text.value).any { it.font == styleFont }) declareDefaultFont(edited, styleFont) else edited
+    }
+
+    /** [document] with the faces of [family], when it is one of [DefaultDeckFonts] that a deck with fonts does not declare. */
+    private fun declareDefaultFont(document: DeckDocument, family: String): DeckDocument {
+        if (family != DefaultDeckFonts.SANS_NAME && family != DefaultDeckFonts.MONO_NAME) return document
+        // In a deck that declares no fonts, no font name has an effect and none is checked.
+        if (document.fonts.isEmpty()) return document
+        val added = DeckFontFamilyChoices.declarationsFor(family, FontFamilySource.BuiltIn, document.fonts)
+        return if (added.isEmpty()) document else document.copy(fonts = document.fonts + added)
+    }
 
     /**
      * Applies [format] to the whole block of [nodeId] at [beat] ([applyToBlock]), also when its text is
