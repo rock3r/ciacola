@@ -2,8 +2,11 @@ package dev.sebastiano.ciacola.inspector.element
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
@@ -26,6 +29,9 @@ import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.Vec2
+import dev.sebastiano.ciacola.inspector.LocalStageInspectionRegistry
+import dev.sebastiano.ciacola.inspector.StageInspectionRegistry
+import dev.sebastiano.ciacola.inspector.StageNodeSnapshot
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.math.roundToInt
 import kotlin.test.Test
@@ -58,7 +64,7 @@ class LoupeAnchorDragTest {
     private fun change(beat: Int, loupe: String) =
         Build.Change(beat = beat, set = Json.parseToJsonElement("""{"loupe":$loupe}""").jsonObject)
 
-    private fun ComposeUiTest.mount(lens: NodeSpec, beat: Int, allBuilds: Boolean = true): DocumentElementInspectorController {
+    private fun ComposeUiTest.mount(lens: NodeSpec, beat: Int, allBuilds: Boolean = true, registry: StageInspectionRegistry? = null): DocumentElementInspectorController {
         val doc = DeckDocument(
             id = "loupe-anchor-drag",
             defaultTheme = "dark",
@@ -72,8 +78,10 @@ class LoupeAnchorDragTest {
         }
         setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
-                Box(Modifier.size(960.dp, 540.dp)) {
-                    DocumentStageDirectEditOverlay(controller = c, stageScale = density.density * 0.5f)
+                CompositionLocalProvider(LocalStageInspectionRegistry provides registry) {
+                    Box(Modifier.size(960.dp, 540.dp)) {
+                        DocumentStageDirectEditOverlay(controller = c, stageScale = density.density * 0.5f)
+                    }
                 }
             }
         }
@@ -146,6 +154,21 @@ class LoupeAnchorDragTest {
         assertEquals(first + moved, c.anchor(0))
         assertNull(c.anchor(2), "the next change still follows the target")
         assertEquals(2.0, JsonMergePatch.resolveNodeAtBeat(c.lens(), 2).loupe?.zoom)
+    }
+
+    @Test
+    fun `the handle is at the centre of the lens when the target fills only a part of its frame`() = runComposeUiTest {
+        // As for a code card that is as wide as its code: the lens stays at the centre of the whole frame.
+        val registry = StageInspectionRegistry()
+        registry.record(
+            StageNodeSnapshot(elementId = "box", kind = "node", label = "box", sceneIndex = 0, beatIndex = 0, stageBounds = Rect(400f, 200f, 800f, 400f)),
+            contentSizeProvider = { Size(200f, 200f) },
+        )
+        mount(lens(null), beat = 0, registry = registry)
+        val handle = onNodeWithTag("ciacola-loupe-anchor-handle", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center -
+            onNodeWithTag("ciacola-doc-stage-direct-edit").fetchSemanticsNode().boundsInRoot.topLeft
+        assertEquals(600f, handle.x / (density.density * 0.5f), 2f)
+        assertEquals(300f, handle.y / (density.density * 0.5f), 2f)
     }
 
     @Test

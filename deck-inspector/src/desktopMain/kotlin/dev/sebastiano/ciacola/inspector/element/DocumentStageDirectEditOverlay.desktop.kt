@@ -843,8 +843,8 @@ private fun StageSelectionChrome(
     /** Where a node draws, without the least size that [nodeRect] gives a thin node. */
     drawnFrame: (NodeSpec) -> Rect?,
     drawnRect: (NodeSpec, Rect) -> Rect?,
-    /** [drawnRect] without the content clip: the linear layout-to-drawn map the handle drag inverts. */
-    transformedRect: (NodeSpec, Rect) -> Rect? = drawnRect,
+    /** [drawnRect] without the content clip: the linear layout-to-drawn map the handle drag inverts. `null` is the node's own layout. */
+    transformedRect: (NodeSpec, Rect?) -> Rect?,
     /** The turned frame a node draws at for a layout rect, or `null` when it draws level. */
     turnedQuad: (NodeSpec, Rect) -> StageQuad? = { _, _ -> null },
 ) {
@@ -1003,7 +1003,7 @@ private fun StageSelectionChrome(
             turnedFrame = singleTurned,
             drawnFrame = singleNode?.let(drawnFrame),
         )
-        resolvedNodes.firstOrNull { it.id == single }?.let { LoupeAnchorHandle(controller, it, safeScale, nodeRect) }
+        resolvedNodes.firstOrNull { it.id == single }?.let { LoupeAnchorHandle(controller, it, safeScale) { n -> transformedRect(n, null) } }
     }
     StageTextOverflowMarkers(
         selectedNodes = resolvedNodes.filter { it.id in selectedIds && it.id != controller.inlineEditingNodeId },
