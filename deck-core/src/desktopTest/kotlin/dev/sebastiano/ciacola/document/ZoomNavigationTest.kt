@@ -92,6 +92,8 @@ class ZoomNavigationTest {
     fun `lint catches broken zoom navigation`() {
         fun codes(d: DeckDocument) = DeckDocumentCodec.validate(d).map { it.code }
         assertTrue("ZOOM_RETURN_MISSING" in codes(hubDeck(returnToHub = false)))
+        val skippedReturn = hubDeck().let { d -> d.copy(slides = d.slides.map { if (it.id == "hub-2") it.copy(skipped = true) else it }) }
+        assertTrue("ZOOM_RETURN_MISSING" in codes(skippedReturn), "a skipped return does not play: ${codes(skippedReturn)}")
         assertTrue("ZOOM_TARGET_MISMATCH" in codes(hubDeck(mismatch = true)))
         val noVia = hubDeck().let { d -> d.copy(slides = d.slides.map { if (it.id == "hub") it.copy(transition = TransitionSpec(type = TransitionType.Zoom, via = "nope")) else it }) }
         assertTrue("ZOOM_VIA_UNKNOWN" in codes(noVia))

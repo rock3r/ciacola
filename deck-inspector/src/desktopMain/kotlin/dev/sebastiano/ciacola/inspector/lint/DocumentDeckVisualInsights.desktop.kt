@@ -206,6 +206,20 @@ internal fun visualInsightContentFingerprint(
     return "visual:" + keys.joinToString("|")
 }
 
+/**
+ * Fingerprint of what a [DocumentLintSource.PlaybackPerformance] issue measured: as
+ * [visualInsightContentFingerprint], without the speaker notes, which nothing on the stage plays.
+ */
+internal fun playbackInsightContentFingerprint(
+    document: DeckDocument,
+    issue: DocumentLintIssue,
+    specimens: DeckSpecimenRegistry,
+    assetFingerprints: (document: DeckDocument, documentSlideIndex: Int) -> Map<String, String>,
+): String? {
+    val played = document.copy(slides = document.slides.map { slide -> slide.copy(beats = slide.beats.map { it.copy(notes = null) }) })
+    return visualInsightContentFingerprint(played, issue, specimens, assetFingerprints)
+}
+
 /** Resolves the optional deck brief: `<deckId>.brief.md` next to `<deckId>.deck.json`. */
 object DeckBriefResolver {
     /** Longest brief sent to the model; longer briefs are truncated at a line break. */

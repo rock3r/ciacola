@@ -81,6 +81,9 @@ class CaptureService(
             .toAbsolutePath().normalize()
         DeckFileWrites.folderProblem(outDir)?.let { throw CaptureException("Cannot write to the output folder: $it") }
         Files.createDirectories(outDir)
+        val manifest = outDir.resolve("capture.json")
+        // An earlier capture's summary would describe a mix of old and new files if this one stops halfway.
+        Files.deleteIfExists(manifest)
 
         // The frame being rendered. Loop origins key on its stage position, so they stay fixed
         // while the frame's loop clock runs past the slide on stage.
@@ -123,7 +126,6 @@ class CaptureService(
             }
         }
 
-        val manifest = outDir.resolve("capture.json")
         val result = CaptureResult(
             deckId = doc.id,
             theme = themeName,

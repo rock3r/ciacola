@@ -96,7 +96,7 @@ The rest of this note describes option B.
   - `ZOOM_VIA_UNKNOWN`: `via` doesn't name a zoom node on the hub side.
   - `ZOOM_TARGET_MISMATCH`: the zoom-in's next slide is not the node's `target`.
   - `ZOOM_TARGET_UNKNOWN`: the target slide doesn't exist or is skipped.
-  - `ZOOM_RETURN_MISSING`: a hub whose sections don't return to it.
+  - `ZOOM_RETURN_MISSING`: a hub whose sections don't return to it. A skipped return slide doesn't count.
 - Reduced motion uses the existing short dissolve.
 
 ### Reprise slides

@@ -11,7 +11,7 @@ package dev.sebastiano.ciacola.document
  * - `ZOOM_VIA_UNKNOWN`: a `zoom` transition's `via` is not a top-level zoom node with an explicit
  *   frame on the hub side (this slide zooming in, the next one zooming out).
  * - `ZOOM_TARGET_MISMATCH`: a zoom-in's next slide is not the via node's target.
- * - `ZOOM_RETURN_MISSING`: a hub that zooms into its sections, but no slide reprises it.
+ * - `ZOOM_RETURN_MISSING`: a hub that zooms into its sections, but no slide that plays reprises it.
  */
 internal object ZoomNavigationValidation {
 
@@ -132,13 +132,13 @@ internal object ZoomNavigationValidation {
                 }
             }
         }
-        val reprised = document.slides.mapNotNullTo(HashSet()) { it.reprise }
+        val reprised = document.slides.filterNot { it.skipped }.mapNotNullTo(HashSet()) { it.reprise }
         for (hubId in zoomedHubs) {
             if (hubId !in reprised) {
                 issues += lintWarning(
                     "ZOOM_RETURN_MISSING",
                     "$hubId/transition",
-                    "'$hubId' zooms into a section, but no slide reprises it to return; add a reprise after the section (Studio: Return to hub).",
+                    "'$hubId' zooms into a section, but no slide that plays reprises it to return; add a reprise after the section (Studio: Return to hub), or stop skipping the one it has.",
                 )
             }
         }
