@@ -19,6 +19,7 @@ import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.RenderSession
+import dev.sebastiano.ciacola.document.ZoomNavigation
 import dev.sebastiano.ciacola.document.render.DefaultMagicTextV2Renderer
 import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
 import dev.sebastiano.ciacola.document.render.buildDocumentStoryboard
@@ -450,7 +451,29 @@ internal fun handleIssueSendToReview(
     }
 }
 
-/** Navigates to [issue]'s slide/beat and selects its element in the Element Inspector when available. */
+/** What a click on an issue shows: a slide by its position among the slides that play, a Build Step, and an element. */
+internal data class IssueClickTarget(val sceneIndex: Int, val beatIndex: Int, val nodeId: String?)
+
+/**
+ * What a click on [issue] shows in [document], or `null` when its slide cannot be on the stage: it is
+ * skipped or deleted. An element id can be on several slides, so without the slide it says nothing.
+ * When the step of the issue is gone, the last step of the slide shows.
+ */
+internal fun issueClickTarget(document: DeckDocument, issue: DocumentLintIssue): IssueClickTarget? {
+    val played = ZoomNavigation.playedSlides(document)
+    val sceneIndex = played.indexOfFirst { it.id == issue.slideId }
+    if (sceneIndex < 0) return null
+    return IssueClickTarget(
+        sceneIndex = sceneIndex,
+        beatIndex = issue.beatIndex.coerceIn(0, played[sceneIndex].beats.lastIndex.coerceAtLeast(0)),
+        nodeId = issue.selectableNodeId(document),
+    )
+}
+
+/**
+ * Navigates to [issue]'s slide/beat and selects its element in the Element Inspector when available.
+ * Does nothing when its slide cannot be on the stage (see [issueClickTarget]).
+ */
 internal fun selectLintIssueOnStage(
     issue: DocumentLintIssue,
     animatic: Animatic?,
@@ -459,15 +482,12 @@ internal fun selectLintIssueOnStage(
     scope: CoroutineScope,
 ) {
     val activeAnimatic = animatic ?: return
+    val target = issueClickTarget(document, issue) ?: return
     workspace.openNodeInElementInspector(
-        nodeId = issue.selectableNodeId(document),
+        nodeId = target.nodeId,
         animatic = activeAnimatic,
         scope = scope,
-        sceneIndex = document.slides
-            .filterNot { it.skipped }
-            .indexOfFirst { it.id == issue.slideId }
-            .takeIf { it >= 0 },
-        beatIndex = issue.beatIndex,
+        sceneIndex = target.sceneIndex,
+        beatIndex = target.beatIndex,
     )
 }
-

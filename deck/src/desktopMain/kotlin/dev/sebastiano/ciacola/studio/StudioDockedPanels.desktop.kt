@@ -49,7 +49,6 @@ import dev.bnorm.storyboard.easel.Animatic
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintPanel
 import dev.sebastiano.ciacola.inspector.lint.DocumentLintIssue
-import dev.sebastiano.ciacola.inspector.lint.selectableNodeId
 import dev.sebastiano.ciacola.timeline.DocumentTransportIconButton
 import kotlinx.coroutines.CoroutineScope
 import org.jetbrains.jewel.foundation.theme.JewelTheme
@@ -165,11 +164,7 @@ internal fun rawSlideIndexForPresented(
 internal fun nonSkippedSceneIndexForIssue(
     workspace: StudioWorkspaceController,
     issue: DocumentLintIssue,
-): Int? {
-    val nonSkipped = workspace.store.document.slides.filterNot { it.skipped }
-    val idx = nonSkipped.indexOfFirst { it.id == issue.slideId }
-    return idx.takeIf { it >= 0 }
-}
+): Int? = issueClickTarget(workspace.store.document, issue)?.sceneIndex
 
 /** Issues panel body hosted inside `DocumentTimelineWindow.alternateBottomContent`. */
 @Composable
@@ -194,13 +189,7 @@ fun StudioBottomIssuesDockBody(
             controller = workspace.lintController,
             currentSlideIndex = rawSlideIndexForPresented(workspace, animatic),
             onJumpToIssue = { issue: DocumentLintIssue ->
-                workspace.openNodeInElementInspector(
-                    nodeId = issue.selectableNodeId(workspace.store.document),
-                    animatic = animatic,
-                    scope = scope,
-                    sceneIndex = nonSkippedSceneIndexForIssue(workspace, issue),
-                    beatIndex = issue.beatIndex,
-                )
+                selectLintIssueOnStage(issue, animatic, workspace, workspace.store.document, scope)
             },
             compactHorizontal = true,
             onExternalCheckDeck = workspace.insightsController?.let { ic -> { ic.checkDeck(scope) } },
@@ -278,13 +267,7 @@ fun StudioIssuesDock(
                 controller = workspace.lintController,
                 currentSlideIndex = rawSlideIndexForPresented(workspace, animatic),
                 onJumpToIssue = { issue: DocumentLintIssue ->
-                    workspace.openNodeInElementInspector(
-                        nodeId = issue.selectableNodeId(workspace.store.document),
-                        animatic = animatic,
-                        scope = scope,
-                        sceneIndex = nonSkippedSceneIndexForIssue(workspace, issue),
-                        beatIndex = issue.beatIndex,
-                    )
+                    selectLintIssueOnStage(issue, animatic, workspace, workspace.store.document, scope)
                 },
                 onExternalCheckDeck = workspace.insightsController?.let { ic -> { ic.checkDeck(scope) } },
                 onExternalCheckSlide = workspace.insightsController?.let { ic -> { slideIdx -> ic.checkSlide(scope, slideIdx) } },
