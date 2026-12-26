@@ -83,8 +83,7 @@ object DeckStructureEdits {
             val pinning = computeBeatMergePinning(
                 nodes = slide.nodes,
                 targetBeat = beatIndex - 1,
-                deletedBeat = beatIndex,
-            )
+            ) { _, build -> build.beat == beatIndex }
             val newNodes = nodesWithTrackSteps(slide, beatIndex, specimens).map { shiftNodeBeatsOnDelete(it, beatIndex, pinning) }
             slide.copy(beats = newBeats, nodes = newNodes)
         }.let { MergedCodeChanges.fold(it, slideId, beatIndex - 1) }
@@ -776,16 +775,29 @@ object DeckStructureEdits {
         return updated.withChildren(updated.children.map { shiftNodeBeatsOnInsert(it, atBeat) })
     }
 
-    private data class BeatMergePinning(
+    /** What keeps the waits of a step when builds of later steps join it. Both maps go by element id and build index. */
+    internal data class BeatMergePinning(
         val syntheticBuildIds: Map<Pair<String, Int>, String>,
         /** The new `after` of a build, or `null` when it waited for nothing and must not start to. */
         val rewrittenTargetAfters: Map<Pair<String, Int>, String?>,
-    )
+    ) {
+        /** The builds of [node] with their new ids and waits. A copy of an element gives the id of its original as [nodeId]. */
+        fun buildsOf(node: NodeSpec, nodeId: String = node.id): List<Build> = node.builds.mapIndexed { index, build ->
+            val key = nodeId to index
+            val named = syntheticBuildIds[key]?.let { build.withId(it) } ?: build
+            if (key in rewrittenTargetAfters) named.withAfter(rewrittenTargetAfters[key]) else named
+        }
+    }
 
-    private fun computeBeatMergePinning(
+    /**
+     * An `after` with only the name of an element means its last build on the step. When builds of a later
+     * step join [targetBeat], after the ones there, that name would mean another build. This gives each such
+     * `after` in [nodes] the id of the build that it means now. [joins] tells which builds move to [targetBeat].
+     */
+    internal fun computeBeatMergePinning(
         nodes: List<NodeSpec>,
         targetBeat: Int,
-        deletedBeat: Int,
+        joins: (NodeSpec, Build) -> Boolean,
     ): BeatMergePinning {
         val nodesById = LinkedHashMap<String, NodeSpec>()
         fun collect(list: List<NodeSpec>) {
@@ -807,12 +819,12 @@ object DeckStructureEdits {
                 if ('#' in afterRaw) continue
 
                 val targetNode = nodesById[afterRaw] ?: continue
-                if (targetNode.builds.none { it.beat == deletedBeat && it !is Build.Playback && it !is Build.Sim }) continue
+                if (targetNode.builds.none { joins(targetNode, it) && it !is Build.Playback && it !is Build.Sim }) continue
 
                 // The build that the planner reads the name as: the last one that plays on the beat, of any kind.
                 val targetBuildIdx = targetNode.builds.indexOfLast { it.playsOn(targetBeat) }
                 if (targetBuildIdx < 0) {
-                    val movesIn = targetNode.builds.any { it.beat == deletedBeat && it.withBeat(targetBeat).playsOn(targetBeat) }
+                    val movesIn = targetNode.builds.any { joins(targetNode, it) && it.withBeat(targetBeat).playsOn(targetBeat) }
                     if (movesIn && targetNode.builds.any { it.beat == targetBeat }) rewrittenTargetAfters[node.id to bIdx] = null
                     continue
                 }
@@ -846,11 +858,7 @@ object DeckStructureEdits {
         pinning: BeatMergePinning,
     ): NodeSpec {
         val targetBeat = deletedBeat - 1
-        val preparedBuilds = node.builds.mapIndexed { idx, b ->
-            val withPinnedId = pinning.syntheticBuildIds[node.id to idx]?.let { b.withId(it) } ?: b
-            val key = node.id to idx
-            if (key in pinning.rewrittenTargetAfters) withPinnedId.withAfter(pinning.rewrittenTargetAfters[key]) else withPinnedId
-        }
+        val preparedBuilds = pinning.buildsOf(node)
         // Builds already on targetBeat stay first, then builds moved from deletedBeat keep their order.
         val alreadyOnTarget = preparedBuilds.filter { it.beat == targetBeat }
         val movedFromDeleted = preparedBuilds.filter { it.beat == deletedBeat }.map { it.withBeat(targetBeat) }

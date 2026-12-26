@@ -374,9 +374,16 @@ internal object DeckStructureAuthoringEdits {
                 node.id in markIds && combinedIdMap[anchor] == anchor && markAnchorOf(slide.nodes, node.id) == anchor
             }.mapTo(HashSet()) { it.id }
             combinedIdMap.keys.removeAll(marksStillThere)
+            // Builds of later steps join the last one here. What waits for an element there still waits for the same build.
+            val pinning = DeckStructureEdits.computeBeatMergePinning(nodes.filter { it.id !in marksStillThere }, maxBeat) { node, build ->
+                build.beat > maxBeat && clampedBuild(node, build, maxBeat) != null
+            }
+            val originalIds = combinedIdMap.entries.associate { (original, copy) -> copy to original }
+            fun pinned(copy: NodeSpec): NodeSpec =
+                copy.copy(builds = pinning.buildsOf(copy, originalIds[copy.id] ?: copy.id)).withChildren(copy.children.map(::pinned))
             val pasted = clonedRaw.mapIndexedNotNull { index, cloned ->
                 if (nodes[index].id in marksStillThere) return@mapIndexedNotNull null
-                val clampedBuilds = clampBuildsToBeatRange(cloned, maxBeat)
+                val clampedBuilds = clampBuildsToBeatRange(pinned(cloned), maxBeat)
                 val sanitized = sanitizeClonedBuilds(
                     clampedBuilds,
                     combinedIdMap,
