@@ -244,6 +244,22 @@ class NestedMagicMoveMatchTest {
     }
 
     @Test
+    fun `a connector to a child that leaves or enters a travelling container draws while both fade`() {
+        val hub = shape("hub", FrameSpec(100.0, 200.0, 100.0, 100.0), "hub", color = "#3B82F6")
+        val child = shape("child", FrameSpec(800.0, 200.0, 100.0, 100.0), null, color = "#3B82F6")
+        val link = NodeSpec(id = "link", connector = ConnectorPayload(from = "hub", to = "child", stroke = StrokeSpec(color = "#FACC15", width = 10.0)))
+        val inner = group("inner", child, match = null)
+        for ((where, content) in listOf("in the container" to child, "deeper" to inner)) {
+            val with = listOf(hub, group("g-with", content), link)
+            val without = listOf(hub, group("g-without"))
+            val leaving = frameAt(0.2f, with, without)
+            assertTrue(leaving.yellowAt(250), "$where, leaving: ${leaving.pixelRgba(500, 250).toList()}")
+            val entering = frameAt(0.8f, without, with)
+            assertTrue(entering.yellowAt(250), "$where, entering: ${entering.pixelRgba(500, 250).toList()}")
+        }
+    }
+
+    @Test
     fun `an outgoing mark follows a keyed text child that gets another id`() {
         val mark = NodeSpec(
             id = "m",
