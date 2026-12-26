@@ -390,6 +390,7 @@ internal fun DocumentChartPayloadView(
         val pieces = phase.pieces
         val units = pieces.units
         val pieceOf = remember(units) { { node: Node -> ChartPieces.keyOf(node, units) } }
+        val groupOf = remember(units) { pieces::playingPieceOf }
         val progressOf = remember(pieces, ctx.clockProvider) {
             { key: String -> pieces.progressOfKey(key, ctx.clockProvider().t) }
         }
@@ -399,6 +400,7 @@ internal fun DocumentChartPayloadView(
             progressOf = progressOf,
             arrival = pieces.arrival,
             style = style,
+            groupOf = groupOf,
             modifier = modifier.testTag("doc-chart-${rawNode.id}"),
         )
         return

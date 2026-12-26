@@ -30,6 +30,9 @@ internal class ChartPieces private constructor(val arrival: PieceArrival, privat
     /** The delivery units of the parts, which decide how marks group ([keyOf]). */
     val units: List<DeliveryBy> get() = parts.map { it.unit }
 
+    /** The piece of the build that plays, which [node] moves with. The other parts only hide marks. */
+    fun playingPieceOf(node: Node): String = chartPieceOf(node, parts.first().unit)
+
     /** A mark's progress at clock time [t]: the lowest its parts give it. */
     fun progressOf(node: Node, t: Float = 0f): Float = parts.minOf { it.progress(chartPieceOf(node, it.unit), t) }
 
@@ -39,7 +42,7 @@ internal class ChartPieces private constructor(val arrival: PieceArrival, privat
         return parts.indices.minOf { parts[it].progress(pieces[it], t) }
     }
 
-    /** These pieces drawn no further in than [other] allows, mark by mark. */
+    /** These pieces drawn no further in than [other] allows, mark by mark. These stay the first parts. */
     fun within(other: ChartPieces?): ChartPieces = if (other == null) this else ChartPieces(arrival, parts + other.parts)
 
     companion object {
