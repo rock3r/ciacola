@@ -33,6 +33,8 @@ private data class TimelineScrubRequest(
     val timeMs: Int,
     /** The snapshot [timeMs] was computed against. A reload can land before the request is applied. */
     val snapshot: DeckTimelineSnapshot,
+    /** [Animatic.navigationEpoch] when this was asked for. A jump or a step after that moves the stage on. */
+    val navEpoch: Int,
     val forceRebuild: Boolean = false,
 )
 
@@ -126,6 +128,14 @@ internal fun TimelineAnimaticSyncEffects(
         }
     }
 
+    /** A jump or a step moved the stage after a seek was asked for: the stage stays there, and the playhead follows it. */
+    fun yieldToNavigation() {
+        needsCleanSettleRebuild = false
+        lastAppliedAnimaticPos = null
+        // Playback that began after the move goes on.
+        if (timelineController.isPlaying && playbackStartNavEpoch != animatic.navigationEpoch) cancelPlayback()
+    }
+
     fun performPlaybackSeek(timeMs: Int, allowCrossSlide: Boolean) {
         isPlaybackSeeking = true
         try {
@@ -148,7 +158,12 @@ internal fun TimelineAnimaticSyncEffects(
                 scrubSeq += 1L
                 hasPendingScrubRequest = true
                 timelineController.isTimelineSeekInFlight = true
-                pendingScrubRequest.value = TimelineScrubRequest(scrubSeq, timeMs, timelineController.snapshot.snapshot)
+                pendingScrubRequest.value = TimelineScrubRequest(
+                    seq = scrubSeq,
+                    timeMs = timeMs,
+                    snapshot = timelineController.snapshot.snapshot,
+                    navEpoch = animatic.navigationEpoch,
+                )
             }
         }
         timelineController.onStepBeat = { delta ->
@@ -274,9 +289,10 @@ internal fun TimelineAnimaticSyncEffects(
             pendingScrubRequest.compareAndSet(req, null)
             hasPendingScrubRequest = pendingScrubRequest.value != null
             val navEpoch = playbackStartNavEpoch
-            if (timelineController.isPlaying && navEpoch != null && animatic.navigationEpoch != navEpoch) {
-                cancelPlayback()
-                if (pendingScrubRequest.value == null && !needsCleanSettleRebuild) {
+            val leftPlayback = timelineController.isPlaying && navEpoch != null && animatic.navigationEpoch != navEpoch
+            if (leftPlayback || animatic.navigationEpoch != req.navEpoch) {
+                yieldToNavigation()
+                if (pendingScrubRequest.value == null) {
                     timelineController.isTimelineSeekInFlight = false
                 }
                 return@collect
@@ -313,6 +329,10 @@ internal fun TimelineAnimaticSyncEffects(
             timelineController.isTimelineSeekInFlight = true
             try {
                 animatic.seekToSegment(stateIdx, frac, rebuildScene = !decision.inPlace)
+                if (animatic.navigationEpoch != req.navEpoch) {
+                    yieldToNavigation()
+                    return@collect
+                }
                 // The seek suspends across frames, and a reload can clamp the playhead meanwhile. Pair the
                 // snapshot with the time this seek mapped through it, not with the playhead now.
                 stageMatch[0] = StageMatch(snap, req.timeMs)
@@ -358,6 +378,7 @@ internal fun TimelineAnimaticSyncEffects(
                         seq = scrubSeq,
                         timeMs = timelineController.playheadMs,
                         snapshot = timelineController.snapshot.snapshot,
+                        navEpoch = animatic.navigationEpoch,
                         forceRebuild = true,
                     )
                 } else if (dragJustEnded) {
@@ -446,6 +467,7 @@ internal fun TimelineAnimaticSyncEffects(
             seq = scrubSeq,
             timeMs = timelineController.playheadMs,
             snapshot = timelineController.snapshot.snapshot,
+            navEpoch = animatic.navigationEpoch,
             forceRebuild = true,
         )
     }
@@ -496,7 +518,7 @@ internal fun TimelineAnimaticSyncEffects(
             scrubSeq += 1L
             hasPendingScrubRequest = true
             timelineController.isTimelineSeekInFlight = true
-            pendingScrubRequest.value = TimelineScrubRequest(scrubSeq, remappedMs, snap)
+            pendingScrubRequest.value = TimelineScrubRequest(scrubSeq, remappedMs, snap, animatic.navigationEpoch)
         }
     }
 }
