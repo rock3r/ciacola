@@ -86,6 +86,16 @@ class StudioShortcutReferenceTest {
     }
 
     @Test
+    fun filterFindsARowWithAllTheWordsInAnyOrder() {
+        val rows = StudioShortcutReference.rows(isMac = false)
+        fun found(query: String) = StudioShortcutReference.filter(rows, query).map { it.title }
+        assertTrue("Next / previous build step" in found("step  next"), "words apart, in another order")
+        assertTrue("Reset the timer" in found("timer presenter"), "one word in the title, one in the context")
+        assertTrue("Redo" in found("ctrl+shift+z redo"), "one word in the title, one in the keys")
+        assertEquals(emptyList(), found("timer zzz"), "every word must match")
+    }
+
+    @Test
     fun panelFocusesSearchFiltersAndShowsAnEmptyState() = runComposeUiTest {
         val rows = StudioShortcutReference.rows(isMac = false)
         setContent {

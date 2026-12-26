@@ -234,11 +234,12 @@ class StudioWorkspaceController(
     /** Whether the stage gets the keyboard when the open settings dialog closes: no control held it on open. */
     private var stageGetsFocusAfterDialog = false
 
-    /** Whether the Deck Theme dialog is open. It is a modal window of its own ([StudioDeckThemeDialog]). */
+    /** Whether the Deck Theme dialog is open, a modal window of its own ([StudioDeckThemeDialog]). It opens without old messages. */
     var themeSheetOpen: Boolean
         get() = themeSheetOpenState
         set(value) {
             if (value && !themeSheetOpenState && !insightsSettingsOpenState) stageGetsFocusAfterDialog = !isControlFocused
+            if (value && !themeSheetOpenState) themeController.clearStatus()
             themeSheetOpenState = value
         }
 

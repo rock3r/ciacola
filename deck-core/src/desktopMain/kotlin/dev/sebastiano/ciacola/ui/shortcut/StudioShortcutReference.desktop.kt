@@ -311,14 +311,12 @@ object StudioShortcutReference {
         )
     }
 
-    /** Rows whose context, title or key text contains [query] (case-insensitive); all rows when blank. */
+    /** Rows whose context, title and key text contain every word of [query], in any order (case-insensitive); all rows when blank. */
     fun filter(rows: List<ShortcutReferenceRow>, query: String): List<ShortcutReferenceRow> {
-        val q = query.trim()
-        if (q.isEmpty()) return rows
+        val words = query.split(Regex("\\s+")).filter { it.isNotEmpty() }
         return rows.filter { row ->
-            row.title.contains(q, ignoreCase = true) ||
-                row.context.contains(q, ignoreCase = true) ||
-                row.keys.any { it.contains(q, ignoreCase = true) }
+            val texts = listOf(row.context, row.title) + row.keys
+            words.all { word -> texts.any { it.contains(word, ignoreCase = true) } }
         }
     }
 

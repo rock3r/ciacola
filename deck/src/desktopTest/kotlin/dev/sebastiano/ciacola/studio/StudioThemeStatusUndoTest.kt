@@ -15,7 +15,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** Studio's Undo and Redo hide what Deck Theme reported about an import or a copy. */
+/** Undo, Redo and opening Deck Theme again hide what it reported about an import or a copy. */
 class StudioThemeStatusUndoTest {
 
     private val store = DeckDocumentStore(loadFoundationTestDocument(), initialLoad = DeckLoadState.Loaded)
@@ -64,6 +64,18 @@ class StudioThemeStatusUndoTest {
         assertTrue(workspace.undo())
         assertNull(theme.lastCopyStatus)
         assertEquals(before, store.document)
+    }
+
+    @Test
+    fun `Deck Theme opens without the messages of the last time`() {
+        workspace.toggleDesignSystemEditor()
+        copyThemes()
+        importScheme()
+        workspace.closeDeckThemeDialog()
+        workspace.toggleDesignSystemEditor()
+        assertTrue(workspace.themeSheetOpen)
+        assertNull(theme.lastCopyStatus, "the copy message is gone")
+        assertNull(theme.lastCodeSchemeStatus, "the import message is gone")
     }
 
     @Test

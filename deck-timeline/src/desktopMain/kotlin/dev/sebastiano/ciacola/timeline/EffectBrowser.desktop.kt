@@ -82,6 +82,7 @@ internal fun EffectBrowserPopup(
         onPick = { entry -> onPick(entry.kind, entry.declaration) },
         onDismiss = onDismiss,
         searchPlaceholder = "Search effects",
+        listKey = kind,
         header = {
             SegmentedControl(
                 buttonStyle = rememberCompactSegmentedStyle(),

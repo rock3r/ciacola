@@ -28,6 +28,7 @@ import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.BuildEffectRegistry
 import dev.sebastiano.ciacola.document.DeckStructureEdits
 import dev.sebastiano.ciacola.document.InsertElementKind
+import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
@@ -303,6 +304,32 @@ class EffectBrowserTest {
         onNodeWithTag("ciacola-add-anim-search", useUnmergedTree = true).performTextInput("zzz")
         waitForIdle()
         onNodeWithTag("ciacola-add-anim-no-results", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `another kind of effect shows its first match of the search`() = runComposeUiTest {
+        val controller = TimelineFixtures.controller()
+        controller.updatePresentedLocation("s001", sceneIndex = 0, beatIndex = 1)
+        controller.selectTracksForNode("s001", "s1:prose")
+        controller.requestOpenAddAnimationMenu()
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(420.dp, 1000.dp)) { DocumentTimelineMotionInspector(controller = controller) }
+            }
+        }
+        waitForIdle()
+        val search = onNodeWithTag("ciacola-add-anim-search", useUnmergedTree = true)
+        search.performTextInput("e")
+        search.performKeyInput { repeat(60) { pressKey(Key.DirectionDown) } }
+        waitForIdle()
+        fun firstMatch(kind: BuildEffectEdits.Kind) =
+            "ciacola-add-anim-${kind.name.lowercase()}-" +
+                EffectCatalog.groups(controller.effects, kind, NodeKind.Text, "e").first().entries.first().declaration.id
+        onNodeWithTag(firstMatch(BuildEffectEdits.Kind.Enter), useUnmergedTree = true).assertDoesNotExist()
+
+        onNodeWithTag("ciacola-add-anim-group-exit", useUnmergedTree = true).performClick()
+        waitForIdle()
+        onNodeWithTag(firstMatch(BuildEffectEdits.Kind.Exit), useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test
