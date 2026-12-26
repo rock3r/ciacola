@@ -15,13 +15,13 @@ sealed interface TextFormat {
     data class Underline(val on: Boolean) : TextFormat
     data class Strike(val on: Boolean) : TextFormat
 
-    /** A colour (a theme token or a hex value). `null` inherits the block's colour. */
+    /** A colour (a theme token or a hex value). `null` is the text style's colour, see [RichTextFormatEdits.applyToRange]. */
     data class Color(val value: String?) : TextFormat
 
-    /** A size in document units. `null` inherits the block's size. */
+    /** A size in document units. `null` is the text style's size, as for [Color]. */
     data class Size(val value: Double?) : TextFormat
 
-    /** A font family name. `null` inherits the block's font. */
+    /** A font family name. `null` is the text style's font, as for [Color]. */
     data class Font(val value: String?) : TextFormat
 
     /**
@@ -51,10 +51,13 @@ enum class TextFormatToggle {
 }
 
 /**
- * What a text block inherits from its theme role before its own fields apply. Only the weight, the
- * slant and the font decide whether text is bold or italic, so only they are needed here. [axisWeight]
+ * What a text block inherits from its theme role before its own fields apply. The weight, the slant and
+ * the font decide whether text is bold or italic. [font] is `null` when the theme sets none. [axisWeight]
  * is the role's own `wght` font axis coordinate, which the text is drawn at instead of [weight] in a
  * font that has the axis. [fonts] says what weight each font really draws.
+ *
+ * [styleFont], [styleSize] and [styleColor] are the values that a run needs to look like the role when the
+ * block sets its own. Each is `null` when no such value is known.
  */
 data class TextRoleBase(
     val weight: Int = RichTextFormatEdits.REGULAR_WEIGHT,
@@ -62,6 +65,9 @@ data class TextRoleBase(
     val axisWeight: Double? = null,
     val font: String? = null,
     val fonts: DrawnFontWeights = DrawnFontWeights.AsRequested,
+    val styleFont: String? = null,
+    val styleSize: Double? = null,
+    val styleColor: String? = null,
 )
 
 /**
@@ -108,11 +114,11 @@ object RichTextFormatEdits {
     /**
      * [payload] with only the character typed next at [caret]: what Bold at a caret acts on. [font] and
      * [italic] are the ones chosen for that character, and `null` keeps those of the text there. Both
-     * decide which weights it can be drawn at.
+     * decide which weights it can be drawn at. [role] is what the block inherits, for the font of the style.
      */
-    fun typedAt(payload: TextPayload, caret: Int, font: TextFormat.Font?, italic: Boolean?): TextPayload {
+    fun typedAt(payload: TextPayload, caret: Int, font: TextFormat.Font?, italic: Boolean?, role: TextRoleBase = TextRoleBase()): TextPayload {
         val there = runsOver(payload, caret, caret).first()
-        val typed = there.copy(text = "x", font = if (font != null) font.value else there.font, italic = italic ?: there.italic)
+        val typed = there.copy(text = "x", font = if (font != null) runFont(payload, font, role) else there.font, italic = italic ?: there.italic)
         return payload.copy(value = RichTextValue.Runs(listOf(typed)))
     }
 
@@ -183,6 +189,10 @@ object RichTextFormatEdits {
      * Applies [format] to the characters in `[start, end)`. A range that covers the whole text is a
      * whole-block edit ([applyToBlock]), and so is a [TextFormat.Style] on any range. An empty range
      * changes nothing.
+     *
+     * A colour, size or font of `null` asks for the one of the text style. When the block sets its own, a run
+     * without a value takes the block's, so the run gets the style's value ([TextRoleBase.styleFont] and the
+     * others) as its own. When the block sets none, the run gets none and follows the style.
      */
     fun applyToRange(payload: TextPayload, start: Int, end: Int, format: TextFormat, role: TextRoleBase = TextRoleBase()): TextPayload {
         if (format is TextFormat.Style) return applyToBlock(payload, format, role)
@@ -388,11 +398,23 @@ object RichTextFormatEdits {
         is TextFormat.Italic -> run.copy(italic = format.on)
         is TextFormat.Underline -> run.copy(underline = format.on)
         is TextFormat.Strike -> run.copy(strike = format.on)
-        is TextFormat.Color -> run.copy(color = format.value)
-        is TextFormat.Size -> run.copy(size = format.value)
-        is TextFormat.Font -> run.copy(font = format.value)
+        is TextFormat.Color -> run.copy(color = runColor(payload, format, role))
+        is TextFormat.Size -> run.copy(size = runSize(payload, format, role))
+        is TextFormat.Font -> run.copy(font = runFont(payload, format, role))
         is TextFormat.Style -> run
     }
+
+    /** The font that [format] gives a run of [payload], see [applyToRange]. `null` when the run sets none. */
+    fun runFont(payload: TextPayload, format: TextFormat.Font, role: TextRoleBase): String? =
+        format.value ?: role.styleFont.takeIf { payload.font != null }
+
+    /** The size that [format] gives a run of [payload], as [runFont]. */
+    fun runSize(payload: TextPayload, format: TextFormat.Size, role: TextRoleBase): Double? =
+        format.value ?: role.styleSize.takeIf { payload.size != null }
+
+    /** The colour that [format] gives a run of [payload], as [runFont]. */
+    fun runColor(payload: TextPayload, format: TextFormat.Color, role: TextRoleBase): String? =
+        format.value ?: role.styleColor.takeIf { payload.color != null }
 
     /** Bold keeps an inherited weight that is already bold (or already not bold); otherwise it is 700 or 400. */
     private fun boldTarget(on: Boolean, inherited: Int): Int = when {

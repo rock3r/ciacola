@@ -340,7 +340,8 @@ internal val TextFormat.label: String
 /**
  * What the toolbar shows for the text it formats: the state of each on/off format, and every
  * distinct colour, size and font over the range (more than one value is a mixed selection).
- * [ownSizes] and [ownFonts] are what the text sets itself, `null` where it takes its style's.
+ * [ownSizes] and [ownFonts] are what the text sets itself, `null` where it has its style's. That is also so
+ * for words that set the style's value because the rest of the text has its own.
  * [boldBlocked] says why Bold can change nothing there, or is `null` when it can.
  */
 internal data class TextToolbarValues(
@@ -393,7 +394,7 @@ internal data class TextToolbarValues(
             }
             // At the caret, the font and italic chosen there decide what the text typed there can be.
             val typed = if (start == end) {
-                RichTextFormatEdits.typedAt(payload, start, pendingValue(TextFormat.Font::class.java) as TextFormat.Font?, pendingAt(TextFormatToggle.Italic))
+                RichTextFormatEdits.typedAt(payload, start, pendingValue(TextFormat.Font::class.java) as TextFormat.Font?, pendingAt(TextFormatToggle.Italic), role)
             } else {
                 null
             }
@@ -410,22 +411,38 @@ internal data class TextToolbarValues(
                 }
                 return RichTextFormatEdits.stateOf(payload, start, end, toggle, role)
             }
-            val ownSizes = values(TextFormat.Size::class.java, { (it as TextFormat.Size).value ?: payload.size }) { it.size ?: payload.size }
-            val ownFonts = values(TextFormat.Font::class.java, { (it as TextFormat.Font).value ?: payload.font }) { it.font ?: payload.font }
+            // What a run sets itself, and what it shows. A run that has the style's value inside a block with its own shows the style.
+            fun size(run: Double?): Pair<Double?, Double> = when {
+                run == null -> payload.size to blockSize
+                payload.size != null && run == role.styleSize -> null to run
+                else -> run to run
+            }
+            fun font(run: String?): Pair<String?, String?> = when {
+                run == null -> payload.font to blockFont
+                payload.font != null && run == role.styleFont -> null to run
+                else -> run to run
+            }
+            fun color(run: String?): String? = when {
+                run == null -> blockColor
+                payload.color != null && run == role.styleColor -> run.takeIf { it != DEFAULT_TEXT_COLOR }
+                else -> run
+            }
+            val sizes = values(TextFormat.Size::class.java, { size(RichTextFormatEdits.runSize(payload, it as TextFormat.Size, role)) }) { size(it.size) }
+            val runFonts = values(TextFormat.Font::class.java, { font(RichTextFormatEdits.runFont(payload, it as TextFormat.Font, role)) }) { font(it.font) }
             val bold = state(TextFormatToggle.Bold)
             val italic = state(TextFormatToggle.Italic)
-            val fonts = ownFonts.map { it ?: blockFont }.distinct()
+            val fonts = runFonts.map { it.second }.distinct()
             return TextToolbarValues(
                 bold = bold,
                 italic = italic,
                 underline = state(TextFormatToggle.Underline),
                 strike = state(TextFormatToggle.Strike),
                 style = payload.style,
-                colors = values(TextFormat.Color::class.java, { (it as TextFormat.Color).value ?: blockColor }) { it.color ?: blockColor },
-                sizes = ownSizes.map { it ?: blockSize }.distinct(),
+                colors = values(TextFormat.Color::class.java, { color(RichTextFormatEdits.runColor(payload, it as TextFormat.Color, role)) }) { color(it.color) },
+                sizes = sizes.map { it.second }.distinct(),
                 fonts = fonts,
-                ownSizes = ownSizes,
-                ownFonts = ownFonts,
+                ownSizes = sizes.map { it.first }.distinct(),
+                ownFonts = runFonts.map { it.first }.distinct(),
                 boldBlocked = if (canBold) null else boldBlockedText(bold, italic, fonts.singleOrNull()),
             )
         }
@@ -456,7 +473,7 @@ internal fun toolbarValuesFor(
     val theme = resolveDeckTheme(doc, themeName)
     val overrides = DocumentThemeResolver.resolveThemeSpec(doc, themeName).typography
     val metrics = resolveTextMetrics(payload, theme, overrides)
-    val role = resolveTextRoleBase(payload, theme, overrides, fonts)
+    val role = resolveTextRoleBase(payload, theme, overrides, fonts, doc.fonts)
     return TextToolbarValues.of(payload, start, end, role, metrics.size, metrics.font, metrics.color, pendingAt, pendingValue)
 }
 

@@ -175,7 +175,7 @@ internal fun DocumentStageInPlaceTextEditor(
 
     // The weight and slant the node inherits from its theme role, so bold and italic toggle against what is drawn.
     fun role(payload: TextPayload? = controller.inlineEditingPayload()): TextRoleBase =
-        payload?.let { resolveTextRoleBase(it, deckTheme, themeSpec.typography, controller.drawnFontWeights) } ?: TextRoleBase()
+        payload?.let { resolveTextRoleBase(it, deckTheme, themeSpec.typography, controller.drawnFontWeights, controller.store.document.fonts) } ?: TextRoleBase()
 
     // The session just before the current input method composition began (see settleComposition).
     val compositionStart = remember(editingNodeId) { arrayOfNulls<InPlaceTextSession.Checkpoint>(1) }
@@ -321,7 +321,7 @@ internal fun DocumentStageInPlaceTextEditor(
             // The font and italic chosen for the text typed next decide about Bold, not those of the text around the caret.
             val font = session.pendingValueAt(TextFormat.Font::class.java, sel.start) as TextFormat.Font?
             val italic = session.pendingAt(TextFormatToggle.Italic, sel.start)
-            val (text, at) = if (toggle == TextFormatToggle.Bold) RichTextFormatEdits.typedAt(payload, sel.start, font, italic) to 0 else payload to sel.start
+            val (text, at) = if (toggle == TextFormatToggle.Bold) RichTextFormatEdits.typedAt(payload, sel.start, font, italic, base) to 0 else payload to sel.start
             if (!RichTextFormatEdits.canToggle(text, at, at, toggle, base)) return
             session.togglePending(toggle, sel.start, RichTextFormatEdits.isApplied(text, at, at, toggle, base))
         } else if (RichTextFormatEdits.canToggle(payload, sel.min, sel.max, toggle, base)) {

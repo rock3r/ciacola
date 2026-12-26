@@ -3,6 +3,8 @@ package dev.sebastiano.ciacola.inspector.element
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.isSpecified
+import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
+import dev.sebastiano.ciacola.core.fonts.DefaultDeckFonts
 import dev.sebastiano.ciacola.core.fonts.DrawnFontWeights
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TextRoleBase
@@ -54,21 +56,31 @@ internal fun resolveTextMetrics(
     )
 }
 
-/** The weight, slant and font a text node inherits from its role (the preset's style, then the deck theme's override). */
+/**
+ * What a text node inherits from its role (the preset's style, then the deck theme's override).
+ *
+ * A role without a font in the theme draws with Inter or JetBrains Mono. A run can only name a font that the
+ * deck declares, so [TextRoleBase.styleFont] is one of these two only when [declaredFonts] has it.
+ */
 internal fun resolveTextRoleBase(
     payload: TextPayload,
     theme: DeckTheme,
     themeOverrides: Map<String, TextStyleOverride>,
     fonts: DrawnFontWeights,
+    declaredFonts: List<DeckFontDeclaration>,
 ): TextRoleBase {
     val base = theme.typography.roleStyle(payload.style)
     val override = payload.style?.let { themeOverrides[it] }
+    val defaultFont = if (base.fontFamily == theme.typography.monoFontFamily) DefaultDeckFonts.MONO_NAME else DefaultDeckFonts.SANS_NAME
     return TextRoleBase(
         weight = override?.weight ?: base.fontWeight?.weight ?: DEFAULT_TEXT_WEIGHT,
         italic = override?.italic ?: (base.fontStyle == FontStyle.Italic),
         axisWeight = override?.axes?.get("wght"),
         font = override?.font,
         fonts = fonts,
+        styleFont = override?.font ?: defaultFont.takeIf { name -> declaredFonts.any { it.family == name } },
+        styleSize = override?.size ?: base.fontSize.toDocumentUnits() ?: DEFAULT_TEXT_SIZE,
+        styleColor = override?.color ?: DEFAULT_TEXT_COLOR,
     )
 }
 
@@ -83,3 +95,6 @@ private fun TextUnit.toDocumentUnits(): Double? = if (isSpecified) value * SP_TO
 
 private const val DEFAULT_TEXT_SIZE = 60.0
 private const val DEFAULT_TEXT_WEIGHT = 400
+
+/** The colour token that the renderer draws text with when neither the text nor its role sets a colour. */
+internal const val DEFAULT_TEXT_COLOR = "ink"
