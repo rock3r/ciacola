@@ -9,6 +9,7 @@ import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import dev.sebastiano.ciacola.core.fonts.FontAxisCatalog
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
@@ -140,6 +141,9 @@ class DocumentElementInspectorController(
 
     /** Fallback stage bounds for nodes without an explicit frame (fed by the stage overlay). */
     var stageBoundsProvider: ((String) -> Rect?)? = null
+
+    /** What a node that draws less than its box covers of it (a code card that hugs its code), fed by the stage overlay. */
+    var stageContentSizeProvider: ((String) -> Size?)? = null
 
     var textInputHasFocus: Boolean by mutableStateOf(false)
     val slideSectionRequests: SlideSectionRequests = SlideSectionRequests()

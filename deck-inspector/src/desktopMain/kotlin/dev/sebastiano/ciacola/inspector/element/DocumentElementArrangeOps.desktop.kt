@@ -705,7 +705,8 @@ object DocumentElementArrangeOps {
         for (id in presentTargetIds(controller)) {
             if (isFlowChild(controller, id)) continue
             if (DocumentThemeResolver.findNode(nodes, id)?.let(::hasOwnBox) == false) continue
-            nodeDrawnStageBounds(controller, id)?.let { out[id] = it }
+            val content = controller.stageContentSizeProvider?.invoke(id)
+            nodeDrawnStageBounds(controller, id, content = content)?.let { out[id] = it }
         }
         return out
     }
