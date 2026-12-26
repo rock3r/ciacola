@@ -260,16 +260,20 @@ internal fun DocumentElementInspectorController.setConnectorWidths(
         widths.entries.fold(doc) { acc, (id, width) ->
             val anchorBeats = slide?.let { JsonMergePatch.referencedNodeAnchorBeats(it, id) }.orEmpty()
             DocumentThemeResolver.updateNodeInSlide(acc, target.slideId, id) { node ->
-                withConnectorWidth(node, width.coerceAtLeast(0.0), target.beat.takeUnless { target.allBuilds }, anchorBeats)
+                withConnectorWidth(node, target.beat.takeUnless { target.allBuilds }, anchorBeats) { width.coerceAtLeast(0.0) }
             }
         }
     }
 }
 
-private fun withConnectorWidth(node: NodeSpec, width: Double, onlyBeat: Int?, anchorBeats: Set<Int>): NodeSpec {
-    val patch = JsonMergePatch.nestedPatch(listOf("connector", "stroke", "width"), JsonPrimitive(width))
+/** Applies [edit] to the stroke width of [node] on [onlyBeat], or on every build when it is `null`. */
+private fun withConnectorWidth(node: NodeSpec, onlyBeat: Int?, anchorBeats: Set<Int>, edit: (Double) -> Double): NodeSpec {
     val editable = if (onlyBeat == null || onlyBeat == 0) withFirstStrokeInBase(node, "connector", { it.connector?.stroke }, anchorBeats) else node
-    val edited = editBuilds(editable, onlyBeat, anchorBeats) { _, now -> patch.takeIf { now.connector?.stroke?.let { it.width != width } == true } }
+    val edited = editBuilds(editable, onlyBeat, anchorBeats) { was, now ->
+        val width = edit(was.connector?.stroke?.width ?: return@editBuilds null)
+        JsonMergePatch.nestedPatch(listOf("connector", "stroke", "width"), JsonPrimitive(width))
+            .takeIf { now.connector?.stroke?.let { it.width != width } == true }
+    }
     return if (edited === editable) node else edited
 }
 
@@ -391,6 +395,7 @@ private fun ConnectorStroke(controller: DocumentElementInspectorController, conn
             },
             // Only on the builds that have a stroke: a width alone, without a colour, is no stroke.
             apply = { c, label, values, inGesture, at -> c.setConnectorWidths(label, values, inGesture, at) },
+            offsetNode = { node, delta, anchorBeats -> withConnectorWidth(node, onlyBeat = null, anchorBeats) { (0.0..1e3).offset(it, delta) } },
             reset = { c, label, ids -> c.resetStrokeWidths(label, "connector", ids) { it.connector?.stroke } },
         )
     }

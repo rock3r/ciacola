@@ -8,6 +8,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerKeyboardModifiers
 import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.isMetaPressed
+import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.document.snapHalfUnit
@@ -131,6 +132,9 @@ internal class StageRotateState {
  * One rotate drag on the stage: every node in [startDegrees] turns about its own origin (its centre
  * by default) by the angle the pointer sweeps around [pivot]. The whole drag is ONE undo step,
  * labelled like the rotation field.
+ *
+ * With **All builds** on a later build, each node turns by the same amount on every build, so an
+ * animation of its rotation stays. The active build lands on the angle that the readout shows.
  */
 internal class StageRotateDrag(
     private val controller: DocumentElementInspectorController,
@@ -145,10 +149,14 @@ internal class StageRotateDrag(
         startDegrees.keys.filterTo(HashSet()) { ContainerSpace.of(slide, controller.activeBeat, it).mirrors }
     }
 
+    /** Where the turn goes when it changes every build, as the drag began. `null` when it goes to the active build only. */
+    private var everyBuild: NodeEditTarget? = null
+
     /** Opens the undo step. Returns `false` when nothing can rotate. */
     fun begin(): Boolean {
         if (startDegrees.isEmpty() || controller.store.isReadOnly) return false
         if (!controller.beginGesture(ROTATE_UNDO_LABEL)) return false
+        everyBuild = controller.nodeEditTarget(startDegrees.keys.toList())?.takeIf { it.allBuilds }
         state?.nodeIds = startDegrees.keys
         return true
     }
@@ -165,12 +173,31 @@ internal class StageRotateDrag(
             val turn = angles.getValue(first.key) - first.value
             formatRotationReadout(if (first.key in mirrored) -turn else turn, signed = true)
         }
+        val target = everyBuild
+        if (target != null) {
+            controller.applyMutation(ROTATE_UNDO_LABEL, useActiveGesture = true) { doc -> turnEveryBuild(doc, target.slideId, angles) }
+            return
+        }
         controller.applyPatchesToNodes(
             label = ROTATE_UNDO_LABEL,
             patches = angles.mapValues { (_, degrees) -> buildJsonObject { put("rotation", degrees) } },
             useActiveGesture = true,
         )
     }
+
+    /**
+     * Turns each node on every build by what takes the active build from its start to its angle in
+     * [angles]. [doc] is the document as the drag began. The turn is not rounded to half degrees again:
+     * the active build would miss its angle when it follows a motion path that starts on another build.
+     */
+    private fun turnEveryBuild(doc: DeckDocument, slideId: String, angles: Map<String, Double>): DeckDocument =
+        angles.entries.fold(doc) { acc, (id, degrees) ->
+            val delta = degrees - startDegrees.getValue(id)
+            if (delta == 0.0) return@fold acc
+            DocumentThemeResolver.updateNodeInSlide(acc, slideId, id) { node ->
+                turnedOnEachBuild(node, delta, ::roundToHundredths).takeUnless { showsTheSameOnEachBuild(node, it) } ?: node
+            }
+        }
 
     /** Ends the drag: [commit] keeps it as one undo step, otherwise the nodes go back to where they were. */
     fun end(commit: Boolean) {
