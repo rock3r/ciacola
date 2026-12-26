@@ -13,6 +13,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.geometry.Offset
 import dev.bnorm.storyboard.easel.Animatic
+import dev.sebastiano.ciacola.animation.probeAnimation
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.InsertElementKind
@@ -33,6 +34,7 @@ import java.awt.GraphicsEnvironment
 import java.io.IOException
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.Path
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -568,6 +570,9 @@ internal data class ImageImportOutcome(
  * `<deckDir>/<deckId>.assets` if stored outside), returning a relative asset `src` compatible with
  * `DocumentDeckLintAssets.resolveAssetPathOnDisk` and `ImagePayload.src`.
  *
+ * A file that the deck already has under its name is used again, not copied. An animated GIF or WebP
+ * with another extension is copied with its own, because only `.gif` and `.webp` images play.
+ *
  * Rejects unsupported extensions and files whose content is not an image, never changes which file an
  * image already in the deck loads from, isolates sibling decks' `*.assets` folders, and catches
  * [IOException] cleanly so errors can be surfaced without throwing out of UI handlers.
@@ -610,16 +615,18 @@ internal fun importImageAssetWithResult(
         return ImageImportOutcome(errorMessage = "Selected image file was not found: $rawName.")
     }
 
-    val unreadable = try {
-        !isReadableImage(extLower, Files.readAllBytes(srcAbs))
+    val bytes = try {
+        Files.readAllBytes(srcAbs)
     } catch (e: IOException) {
         return ImageImportOutcome(errorMessage = "Could not read image '$rawName': ${e.message ?: e::class.simpleName}")
     }
-    if (unreadable) {
+    if (!isReadableImage(extLower, bytes)) {
         return ImageImportOutcome(
             errorMessage = "Could not read '$rawName' as an image. The file may be damaged, or in another format than its name says.",
         )
     }
+
+    val playableExtension = playableExtensionFor(extLower, bytes)
 
     // Only treat this deck's own asset roots as already-imported (never sibling `<other>.assets/` dirs).
     val deckRoot = deckDir?.toAbsolutePath()?.normalize()
@@ -634,7 +641,7 @@ internal fun importImageAssetWithResult(
             val rel = root.relativize(srcAbs).toString().replace('\\', '/')
             // A folder searched earlier can hold another file with this name. Then this one needs a copy.
             val loaded = searchRoots.map { it.resolve(rel.trim()) }.firstOrNull { Files.isRegularFile(it) }
-            if (rel.isNotEmpty() && !rel.startsWith("..") && loaded == srcAbs) {
+            if (rel.isNotEmpty() && !rel.startsWith("..") && loaded == srcAbs && playableExtension == null) {
                 return ImageImportOutcome(relativeSrc = rel)
             }
         }
@@ -651,7 +658,12 @@ internal fun importImageAssetWithResult(
             .replace(Regex("[^A-Za-z0-9._-]"), "-")
             .trim('-')
             .ifEmpty { "image" }
-        val ext = if (dot > 0 && dot < effectiveName.lastIndex) effectiveName.substring(dot) else ""
+        val ext = playableExtension ?: if (dot > 0 && dot < effectiveName.lastIndex) effectiveName.substring(dot) else ""
+
+        // An earlier import of this file. The name comes from the disk, which can ignore upper and lower case.
+        fun existingCopy(name: String): String? = searchRoots.map { it.resolve(name) }.firstOrNull { Files.isRegularFile(it) }
+            ?.takeIf { it != srcAbs && Files.mismatch(it, srcAbs) == -1L }
+            ?.toRealPath(LinkOption.NOFOLLOW_LINKS)?.fileName?.toString()
 
         // A slide can already show a file with this name from a folder searched later. The copy would
         // hide that file, so it takes another name.
@@ -662,7 +674,9 @@ internal fun importImageAssetWithResult(
 
         var name = "$stem$ext"
         var suffix = 2
-        while (wouldHideAnotherFile(name) || !copyToNewFile(srcAbs, targetRoot.resolve(name))) {
+        while (true) {
+            existingCopy(name)?.let { return ImageImportOutcome(relativeSrc = it) }
+            if (!wouldHideAnotherFile(name) && copyToNewFile(srcAbs, targetRoot.resolve(name))) break
             name = "$stem-$suffix$ext"
             suffix++
         }
@@ -683,6 +697,13 @@ private fun copyToNewFile(source: Path, target: Path): Boolean = try {
     true
 } catch (_: FileAlreadyExistsException) {
     false
+}
+
+/** The extension that lets an animated GIF or WebP play, or `null` when [extension] already does or [bytes] are a still. */
+private fun playableExtensionFor(extension: String, bytes: ByteArray): String? = when {
+    extension == "gif" || extension == "webp" || probeAnimation(bytes) == null -> null
+    bytes.decodeToString(0, 3) == "GIF" -> ".gif"
+    else -> ".webp"
 }
 
 /** Whether the renderer can decode [bytes]: it reads `.svg` files as SVG and detects every other format. */

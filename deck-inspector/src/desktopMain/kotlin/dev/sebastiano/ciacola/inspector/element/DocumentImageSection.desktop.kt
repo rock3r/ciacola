@@ -149,7 +149,7 @@ internal fun DocumentImageSection(controller: DocumentElementInspectorController
         val mixedTint = images.distinctBy { it.tint }.size > 1
         InspectorColorRow(
             label = "Tint",
-            currentValue = image.tint.takeUnless { mixedTint },
+            currentValue = image.tint,
             mixed = mixedTint,
             controller = controller,
             tagPrefix = "doc-image-tint",

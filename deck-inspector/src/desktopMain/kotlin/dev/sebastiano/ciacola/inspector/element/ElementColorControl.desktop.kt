@@ -167,9 +167,10 @@ internal fun ColorSwatch(color: Color?, size: androidx.compose.ui.unit.Dp, tag: 
  * theme tokens (real swatches beside every name), a hex field, the visual picker and `Clear`.
  *
  * [onChanged] receives the new token / hex (or `null` to clear) and whether it is part of a
- * coalesced picker drag gesture. With [mixed] the selected elements have different colours: pass no
- * [currentValue], and the row reads `Mixed`. A [fill] that is a gradient or an image has no single
- * colour either: the row then names its kind, and a picked colour replaces it.
+ * coalesced picker drag gesture. With [mixed] the selected elements have different colours: the row
+ * reads `Mixed`, and the picker starts from [currentValue], the primary element's colour. A [fill]
+ * that is a gradient or an image has no single colour either: the row then names its kind, and a
+ * picked colour replaces it.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -188,7 +189,8 @@ internal fun InspectorColorRow(
     val editable = LocalInspectorEnabled.current
     val colors = JewelTheme.globalColors
     val fillKind = if (mixed) null else fill?.kindName()
-    val valueName = if (mixed) MIXED_VALUE_PLACEHOLDER else fillKind ?: colorValueDisplayName(currentValue)
+    val sharedValue = currentValue.takeUnless { mixed }
+    val valueName = if (mixed) MIXED_VALUE_PLACEHOLDER else fillKind ?: colorValueDisplayName(sharedValue)
     val doc = controller.store.document
     val themeSpec = DocumentThemeResolver.resolveThemeSpec(doc, controller.stageThemeName())
     val slidePalette = controller.activeSlide()?.let { ZoomNavigation.drawnPalette(it, doc) }
@@ -224,7 +226,7 @@ internal fun InspectorColorRow(
                 Text(
                     text = valueName,
                     style = inspectorBodyStyle(),
-                    color = if (currentValue.isNullOrBlank() && fillKind == null) colors.text.info else colors.text.normal,
+                    color = if (sharedValue.isNullOrBlank() && fillKind == null) colors.text.info else colors.text.normal,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).testTag("ciacola-$tagPrefix-value-name"),
@@ -252,8 +254,9 @@ internal fun InspectorColorRow(
                 StudioPopupShortcutRoot {
                     ColorPopoverContent(
                         label = label,
-                        currentValue = currentValue,
-                        resolved = resolved,
+                        currentValue = sharedValue,
+                        resolved = resolved.takeUnless { mixed },
+                        pickerStart = resolved,
                         tagPrefix = tagPrefix,
                         allowClear = allowClear,
                         tokenColor = { token -> DocumentThemeResolver.resolveColor(token, slidePalette, themeSpec) },
@@ -269,11 +272,13 @@ internal fun InspectorColorRow(
     }
 }
 
+/** The popover of a colour. The picker starts from [pickerStart], also when there is no one colour ([resolved]) to show. */
 @Composable
 internal fun ColorPopoverContent(
     label: String,
     currentValue: String?,
     resolved: Color?,
+    pickerStart: Color? = resolved,
     tagPrefix: String,
     allowClear: Boolean,
     tokenColor: (String) -> Color?,
@@ -284,7 +289,7 @@ internal fun ColorPopoverContent(
     onClose: () -> Unit,
 ) {
     val accent = inspectorAccent()
-    val baseColor = resolved ?: Color.White
+    val baseColor = pickerStart ?: Color.White
     // Black, white and greys have no hue of their own. While the colour is still the one picked here,
     // the picker keeps the picked hue and saturation instead of reading them back from the hex value.
     var picked by remember(tagPrefix) { mutableStateOf<HsvColor?>(null) }
