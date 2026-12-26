@@ -661,6 +661,7 @@ internal fun RenderTravellingChildEntry(
                 ctx = remember(ctx, fromSlide) { ctx.forOutgoingChild(fromSlide) },
                 maxWidthPx = maxWidthPx,
                 modifier = childMod,
+                attachSelfHooks = remember(ctx.slide, settledNode.id) { !ctx.slide.nodes.anyWithId(settledNode.id) },
                 effectiveAlphaProvider = exitAlphaProvider,
             )
         }
@@ -676,11 +677,18 @@ internal fun RenderTravellingChildEntry(
                 ctx = ctx,
                 maxWidthPx = maxWidthPx,
                 modifier = childMod,
+                attachSelfHooks = remember(fromSlide, settledNode.id) { !fromSlide.nodes.anyWithId(settledNode.id) },
                 effectiveAlphaProvider = enterAlphaProvider,
             )
         }
     }
 }
+
+/**
+ * Whether an element with [id] is in this list, at any depth. A child that fades records its place, so its
+ * connectors draw, only when the other slide has no element with its id: one id has one place.
+ */
+private fun List<NodeSpec>.anyWithId(id: String): Boolean = any { it.id == id || it.children.anyWithId(id) }
 
 /** When the words of a paired text fade and move, inside the move of its container ([moveTrack]). */
 private fun nestedTextSchedule(entry: TravellingChildEntry.Matched, moveTrack: TrackPlan?, transitionSpec: TransitionSpec): PieceSchedule? {
