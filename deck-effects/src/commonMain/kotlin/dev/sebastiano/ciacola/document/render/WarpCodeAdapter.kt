@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.BasicText
 import dev.bnorm.storyboard.text.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -30,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -171,14 +173,10 @@ fun WarpCodeAdapter(
     }
 
     val payload = resolvedNode.code ?: return
-    val language = remember(payload.language) { resolveWarpLanguage(payload.language) }
-    val diffList: List<DiffContents> = remember(codeTimeline.states, language) {
-        val blocks = if (codeTimeline.states.size == 1) {
-            listOf(BasicCode(codeTimeline.states[0]), BasicCode(codeTimeline.states[0]))
-        } else {
-            codeTimeline.states.map(::BasicCode)
-        }
-        buildDiffList(blocks, language)
+    val diffList: List<DiffContents> = remember(codeTimeline.states, codeTimeline.languagesByState) {
+        val blocks = codeTimeline.states.map(::BasicCode)
+        val languages = codeTimeline.languagesByState
+        if (blocks.size == 1) buildDiffList(blocks + blocks, languages + languages) else buildDiffList(blocks, languages)
     }
 
     // Determine fixed reserved outer box in pixels when explicit frame dimensions exist.
@@ -198,12 +196,7 @@ fun WarpCodeAdapter(
     }
 
     val (rawFromIdx, rawToIdx) = stateTransition?.stableSegment() ?: run {
-        val stillHighlights = payload.existingHighlightLines()
-        val matchedStateIdx = codeTimeline.states.indices.firstOrNull { idx ->
-            codeTimeline.states[idx] == payload.value && codeTimeline.highlightsByState[idx] == stillHighlights
-        } ?: codeTimeline.states.indexOf(payload.value).takeIf { it >= 0 }
-            ?: codeTimeline.beatToStateIndex.firstOrNull()
-            ?: 0
+        val matchedStateIdx = codeTimeline.stateIndexOf(payload)
         matchedStateIdx to matchedStateIdx
     }
     val fromIdx = rawFromIdx.coerceIn(0, diffList.lastIndex)
@@ -308,6 +301,11 @@ fun WarpCodeAdapter(
     val toKeys = remember(diffList, toIdx) { collectStableKeys(diffList[toIdx]) }
     val sharedKeys = remember(fromKeys, toKeys) { fromKeys intersect toKeys }
     val fromRowByKey = remember(diffList, fromIdx) { collectKeyRowMap(diffList[fromIdx]) }
+    // A change of language can give new colours to words that stay where they are, so those go from one to the other.
+    val changesLanguage = codeTimeline.languagesByState.getOrNull(fromIdx) != codeTimeline.languagesByState.getOrNull(toIdx)
+    val fromTokenByKey = remember(diffList, fromIdx, changesLanguage) {
+        if (changesLanguage) collectKeyTokenMap(diffList[fromIdx]) else emptyMap<String, Token>()
+    }
 
     fun lineAlphaFor(stateIdx: Int, rowIdx: Int): Float {
         val hl = codeTimeline.highlightsByState.getOrNull(stateIdx)
@@ -443,12 +441,16 @@ fun WarpCodeAdapter(
                                                         val fromRowIdx = stableKey?.let { fromRowByKey[it] } ?: rowIdx
                                                         val fromA = lineAlphaFor(fromIdx, fromRowIdx)
                                                         val toA = lineAlphaFor(toIdx, rowIdx)
+                                                        val wordStyle = colorToken.docStyleIn(codePalette)
+                                                        val color = wordStyle.color
+                                                        val fromColor = stableKey?.let { fromTokenByKey[it] }?.docStyleIn(codePalette)?.color ?: color
                                                         with(this@SharedTransitionLayout) {
-                                                            Text(
+                                                            BasicText(
                                                                 text = text,
-                                                                style = fittedStyle.merge(colorToken.docStyleIn(codePalette)),
+                                                                style = fittedStyle.merge(wordStyle),
                                                                 softWrap = false,
                                                                 maxLines = 1,
+                                                                color = { if (fromColor == color) color else lerp(fromColor, color, morphProgress().coerceIn(0f, 1f)) },
                                                                 modifier = Modifier
                                                                     .sharedElement(
                                                                         sharedContentState = rememberSharedContentState(key = sharedKey),
@@ -621,8 +623,22 @@ private fun Transition<Int>.DocWarpStateHost(
 internal data class CodeStateTimeline(
     val states: List<String>,
     val highlightsByState: List<Set<Int>>,
+    val languagesByState: List<WarpLanguage>,
     val beatToStateIndex: IntArray,
-)
+) {
+    /** The state that shows [payload], or the closest one: its code matters most, then its language. */
+    fun stateIndexOf(payload: CodePayload): Int {
+        val language = resolveWarpLanguage(payload.language)
+        val highlights = payload.existingHighlightLines()
+        val sameCode = states.indices.filter { states[it] == payload.value }
+        val sameLanguage = sameCode.filter { languagesByState[it] == language }
+        return sameLanguage.firstOrNull { highlightsByState[it] == highlights }
+            ?: sameLanguage.firstOrNull()
+            ?: sameCode.firstOrNull()
+            ?: beatToStateIndex.firstOrNull()
+            ?: 0
+    }
+}
 
 /** The highlighted lines that the code has. Any other number would dim every line and highlight none. */
 private fun CodePayload.existingHighlightLines(): Set<Int> {
@@ -633,25 +649,29 @@ private fun CodePayload.existingHighlightLines(): Set<Int> {
 internal fun buildCodeStateTimeline(rawNode: NodeSpec, beatCount: Int): CodeStateTimeline {
     val states = ArrayList<String>(beatCount)
     val highlights = ArrayList<Set<Int>>(beatCount)
+    val languages = ArrayList<WarpLanguage>(beatCount)
     val beatToIdx = IntArray(beatCount)
     for (b in 0 until beatCount) {
         val resolved = JsonMergePatch.resolveNodeAtBeat(rawNode, b).code
         val codeText = resolved?.value.orEmpty()
         val hl = resolved?.existingHighlightLines().orEmpty()
+        val language = resolveWarpLanguage(resolved?.language)
         val lastIdx = states.lastIndex
-        if (lastIdx >= 0 && states[lastIdx] == codeText && highlights[lastIdx] == hl) {
+        if (lastIdx >= 0 && states[lastIdx] == codeText && highlights[lastIdx] == hl && languages[lastIdx] == language) {
             beatToIdx[b] = lastIdx
         } else {
             beatToIdx[b] = states.size
             states += codeText
             highlights += hl
+            languages += language
         }
     }
     if (states.isEmpty()) {
         states.add("")
         highlights.add(emptySet())
+        languages.add(WarpKotlinLanguage)
     }
-    return CodeStateTimeline(states, highlights, beatToIdx)
+    return CodeStateTimeline(states, highlights, languages, beatToIdx)
 }
 
 internal fun resolveWarpLanguage(language: String?): WarpLanguage =
@@ -778,6 +798,14 @@ private fun collectKeyRowMap(diff: DiffContents): Map<String, Int> {
         for (st in row) {
             st.docWarpStableKey()?.let { map.putIfAbsent(it, rowIdx) }
         }
+    }
+    return map
+}
+
+private fun collectKeyTokenMap(diff: DiffContents): Map<String, Token> {
+    val map = HashMap<String, Token>()
+    for (st in diff.rows.flatten()) {
+        st.docWarpStableKey()?.let { map.putIfAbsent(it, st.docResolveColorToken()) }
     }
     return map
 }

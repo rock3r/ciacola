@@ -239,6 +239,22 @@ class MagicMoveOverlayLayeringTest {
     }
 
     @Test
+    fun `a compact code panel crossfades when a later build changes only its language`() {
+        val nextLanguage = listOf(
+            Build.Change(beat = 1, set = JsonObject(mapOf("code" to JsonObject(mapOf("language" to JsonPrimitive("python")))))),
+        )
+        val mode = collidingCrossfadeMode(
+            withFit("compact"),
+            withFit("compact"),
+            rawExit = withFit("compact"),
+            rawEnter = withFit("compact", nextLanguage),
+            exitBeatCount = 2,
+            enterBeatCount = 2,
+        )
+        assertEquals(CollidingCrossfade.Dissolve, mode)
+    }
+
+    @Test
     fun `a code panel with an unknown fit crossfades when its builds differ`() {
         val mode = collidingCrossfadeMode(
             withFit("someFutureFit"),

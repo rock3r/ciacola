@@ -19,8 +19,8 @@ private val TimelineFreeCodeFits: Set<String?> = setOf(null, "default", "fillWid
  * has already checked that the resolved nodes are equal; [resolvedExit] is one of them.
  *
  * When the fit is in [TimelineFreeCodeFits], the builds and beat counts may differ, but the
- * timeline that `buildCodeStateTimeline` derives from them must still match: the code text and
- * the highlighted lines of every state. The static rows come from `buildDiffList` over those
+ * timeline that `buildCodeStateTimeline` derives from them must still match: the code text, the
+ * language and the highlighted lines of every state. The static rows come from `buildDiffList` over those
  * states, so the states themselves, not only the current one, decide what is drawn.
  *
  * For any other fit (for example `shrinkToWidth`) the raw nodes must be equal, builds included,
@@ -41,6 +41,7 @@ internal fun codePanelTimelinesMatch(
         val exitTimeline = buildCodeStateTimeline(rawExit, exitBeatCount.coerceAtLeast(1))
         val enterTimeline = buildCodeStateTimeline(rawEnter, enterBeatCount.coerceAtLeast(1))
         return exitTimeline.states == enterTimeline.states &&
+            exitTimeline.languagesByState == enterTimeline.languagesByState &&
             exitTimeline.highlightsByState == enterTimeline.highlightsByState
     }
     if (rawExit != rawEnter) return false
