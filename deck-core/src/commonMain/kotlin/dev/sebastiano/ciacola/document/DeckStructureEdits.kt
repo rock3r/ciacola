@@ -489,7 +489,8 @@ object DeckStructureEdits {
      * `(offsetX, offsetY)` (or centering the group at [targetStagePoint] when provided). [sourceSlideId]
      * is the slide they were copied from. On another slide, their builds start only after each other.
      * The new ids are none of [reservedIds] (see [insertNode]). With [keepReservedIds], for elements that
-     * were cut, a node whose id is still free gets it back, with its `match`, even when the id is reserved.
+     * were cut and go back on their slide, a node whose id is still free gets it back, with its `match`
+     * and its settings on the transitions around the slide, even when the id is reserved.
      * The group is centred as it is on build step
      * [targetBeat]. [drawnFrames] has the measured size of the copied nodes, by their old id, and the
      * place of those that have no position of their own (see [duplicateNodes]). [settings] are what the
@@ -517,7 +518,8 @@ object DeckStructureEdits {
 
     /**
      * What [document] keeps for [nodeIds] on [slideId], and for the elements inside them, outside the
-     * elements themselves: their manual starts and the settings of their own loops. A clipboard reads
+     * elements themselves: their manual starts, the settings of their own loops, and those on the
+     * transitions and the return slides around it. A clipboard reads
      * this when it copies, because deleting the elements removes these settings.
      */
     fun copiedNodeSettings(document: DeckDocument, slideId: String, nodeIds: Collection<String>): CopiedNodeSettings =

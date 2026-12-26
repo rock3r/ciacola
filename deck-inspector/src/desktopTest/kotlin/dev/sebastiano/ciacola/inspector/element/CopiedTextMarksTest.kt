@@ -118,7 +118,6 @@ class CopiedTextMarksTest {
         val pasted = c.nodes().map { node ->
             node.copy(
                 id = node.id.original(),
-                frame = node.frame?.let { it.copy(x = it.x!! - 24.0, y = it.y!! - 24.0) },
                 mark = node.mark?.let { it.copy(anchor = it.anchor.original()) },
             )
         }
