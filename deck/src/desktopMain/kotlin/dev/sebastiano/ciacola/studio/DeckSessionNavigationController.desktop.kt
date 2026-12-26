@@ -26,7 +26,7 @@ import kotlinx.coroutines.withContext
 /** How long the slide and beat must stay still before Studio writes them to `session.json`. */
 internal const val SESSION_POSITION_SAVE_DEBOUNCE_MS: Long = 250L
 
-/** A deck's slide and build step, as `session.json` stores it. */
+/** A deck's slide and build step, as `session.json` stores it. In Studio, [deckId] is the deck's [sessionKeyFor]. */
 internal data class DeckSessionPosition(val deckId: String, val slideId: String, val beatIndex: Int)
 
 /** The navigation that [DeckSessionNavigationController] reads and moves. [Animatic] in the app. */
@@ -171,7 +171,8 @@ private class AnimaticSessionNavigator(private val animatic: Animatic) : DeckSes
 /**
  * Runs [controller] for [animatic] while this composition shows [deckId]. Restores the saved slide
  * and build step once, and only when [restoreOnEnter] is `true` (the first deck of a launch); a deck
- * switch lands on the first slide. All the logic is in [DeckSessionNavigationController].
+ * switch lands on the first slide. All the logic is in [DeckSessionNavigationController]. In Studio,
+ * [deckId] is the deck's [sessionKeyFor], so two files with the same id keep their own position.
  */
 @Composable
 internal fun DeckSessionNavigationEffect(

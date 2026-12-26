@@ -178,7 +178,7 @@ internal fun opensActiveDeck(
 }
 
 /** Whether [a] and [b] are one file on disk, also when one of them goes through a symbolic link. */
-private fun isSameFile(a: Path, b: Path): Boolean = runCatching { Files.isSameFile(a, b) }.getOrDefault(a == b)
+internal fun isSameFile(a: Path, b: Path): Boolean = runCatching { Files.isSameFile(a, b) }.getOrDefault(a == b)
 
 /**
  * The entry to open for [chosen], a file from Open…: the one in [discovered] that opens the same file,

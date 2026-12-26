@@ -358,7 +358,7 @@ internal fun createDebouncedNotesFontSizeSaver(
 
 /**
  * Resolves the active theme name for [deckId] from `CIACOLA_THEME`, [StudioSessionStore], or
- * [document]'s `defaultTheme`.
+ * [document]'s `defaultTheme`. Studio gives the deck's [sessionKeyFor] as [deckId].
  */
 fun resolveSelectedThemeForDeck(
     rootStoryboardDir: Path,
@@ -383,7 +383,8 @@ fun resolveSelectedThemeForDeck(
 
 /**
  * The Deck Theme controller of the open deck. It stores the theme that the author picks, and only that:
- * a deck without a pick follows its own `defaultTheme` the next time it opens.
+ * a deck without a pick follows its own `defaultTheme` the next time it opens. The pick is stored for
+ * [deckId], which is the deck's [sessionKeyFor] in Studio.
  */
 internal fun createDeckThemeController(
     store: DeckDocumentStore,
