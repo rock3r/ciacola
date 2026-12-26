@@ -12,8 +12,9 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
@@ -114,12 +115,17 @@ class HiddenSelectionCommandsTest {
         assertEquals(listOf("b", "c"), c.ids)
     }
 
+    /** Outside macOS the shortcut hint of Delete is the word "Delete" too, after the label. */
+    private fun ComposeUiTest.clickMenuItem(label: String) {
+        onAllNodesWithText(label, useUnmergedTree = true).onFirst().performClick()
+    }
+
     private fun stageMenuLeavesHiddenAlone(item: String, result: List<String>) = runComposeUiTest {
         val c = controller(select = setOf("late", "a"))
         showStage(c)
         onNodeWithTag(STAGE).performMouseInput { rightClick(Offset(60f, 55f)) }
         waitForIdle()
-        onNodeWithText(item, useUnmergedTree = true).performClick()
+        clickMenuItem(item)
         waitForIdle()
         assertEquals(result, c.ids)
     }
@@ -146,7 +152,7 @@ class HiddenSelectionCommandsTest {
         showStage(c, registry)
         onNodeWithTag(STAGE).performMouseInput { rightClick(Offset(50f, 410f)) }
         waitForIdle()
-        onNodeWithText("Delete", useUnmergedTree = true).performClick()
+        clickMenuItem("Delete")
         waitForIdle()
         assertEquals(listOf("a", "b", "c"), c.ids)
     }
