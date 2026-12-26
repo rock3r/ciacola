@@ -243,6 +243,7 @@ internal object SyncFilesHelper {
         val file = dir.resolve("${clock.wallTimeMillis()}-$label-${UUID.randomUUID().toString().take(8)}.deck.json")
         fileOps.writeFileAndFsync(file, bytes)
         fileOps.fsyncDirectory(dir)
+        storeDeckPath(dir, targetFile)
         Result.success(file)
     } catch (e: Exception) {
         Result.failure(e)
@@ -250,10 +251,8 @@ internal object SyncFilesHelper {
 
     /** The copies of this deck, then those in the older [sharedRecoveryDir]. */
     fun listRecoveryCopies(recoveryRootDir: Path, targetFile: Path): List<Path> =
-        listOf(deckRecoveryDir(recoveryRootDir, targetFile), sharedRecoveryDir(recoveryRootDir, targetFile)).flatMap { dir ->
-            if (!Files.isDirectory(dir)) return@flatMap emptyList()
-            Files.list(dir).use { stream -> stream.filter { Files.isRegularFile(it) }.sorted().toList() }
-        }
+        listOf(deckRecoveryDir(recoveryRootDir, targetFile), sharedRecoveryDir(recoveryRootDir, targetFile))
+            .flatMap(::recoveryCopiesIn)
 
     fun cleanupBeforeExchange(
         journalFile: Path,

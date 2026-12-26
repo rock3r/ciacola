@@ -871,6 +871,8 @@ private fun ApplicationScope.CiacolaStudioApplication(
             warmUpEnabled = !warmUpEnabled
             persistPresentationWarmUpEnabled(rootStoryboardDir, warmUpEnabled)
         },
+        canOpenRecoveryCopy = { syncController?.isBusy == false },
+        onOpenRecoveryCopy = { syncController?.startOpenRecoveryPicker() },
     )
     val shellWindow = rememberStudioShellWindow(
         workspace = studioWorkspace,

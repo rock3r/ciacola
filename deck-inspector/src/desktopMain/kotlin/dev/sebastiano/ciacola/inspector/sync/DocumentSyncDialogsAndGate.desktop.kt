@@ -73,7 +73,8 @@ private val RecoveryTimeFormatter: DateTimeFormatter =
 
 /**
  * Recovery copy picker listing BOTH `quarantine/` beside the deck AND app-data recovery copies
- * (`…/ciacola/recovery/<file name>-<path hash>/`, and the older `<file name>/`). It is a modal native dialog window (see [SyncDialog]).
+ * (`…/ciacola/recovery/<file name>-<path hash>/`, and the older `<file name>/`). Copies made for another
+ * path of the deck come last. It is a modal native dialog window (see [SyncDialog]).
  * [stacked] is composed in the picker's window, so a dialog in it opens over the picker.
  */
 @Composable
@@ -237,7 +238,10 @@ private fun RecoveryEntryRow(
 
     val sourceIcon = when (entry.source) {
         RecoverySource.Quarantine -> AllIconsKeys.General.Warning
-        RecoverySource.AppDataRecovery, RecoverySource.SharedAppDataRecovery -> AllIconsKeys.General.Information
+        RecoverySource.AppDataRecovery,
+        RecoverySource.SharedAppDataRecovery,
+        RecoverySource.OtherPathAppDataRecovery,
+        -> AllIconsKeys.General.Information
     }
 
     Row(
@@ -278,6 +282,12 @@ private fun RecoveryEntryRow(
                         fontFamily = FontFamily.Monospace,
                         color = palette.textNormal,
                     ),
+                )
+            }
+            entry.madeFor?.let { deckFile ->
+                Text(
+                    text = "Made for $deckFile",
+                    style = baseTextStyle.copy(fontSize = 11.sp, color = palette.textNormal),
                 )
             }
             Text(

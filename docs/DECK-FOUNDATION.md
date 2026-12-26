@@ -43,7 +43,11 @@ App-wide state lives outside the workspace in OS-native directories resolved by 
 `recoveryDir` is `<dataDir>/recovery` and holds `DeckFileSync` recovery copies, in one folder for
 each deck file: `<file name>-<path hash>/`. The hash of the full path keeps two decks with the same
 file name apart. Earlier releases used `<file name>/` for both decks. Studio still lists the copies in
-that folder, marked as possibly from another deck, and no longer writes there. Studio keeps its
+that folder, marked as possibly from another deck, and no longer writes there. Studio also lists the
+copies in the folders of other paths when they have the id of the open deck. `.deck-path` in each
+folder has the path of its deck file, and `.seen-copies` names the copies that Studio no longer offers
+by itself. For a save that a crash stopped, Studio reads the time from the file's modification time: the
+time in a quarantine file name is the time when the deck was opened again. Studio keeps its
 session and layout preferences (`session.json`, `StudioSessionStore`) and the review settings
 (`review-config.json`, `ReviewCommentStore`) in `<configDir>/storyboards/<folder>-<hash>/`. There is
 one such folder for each `.storyboard/` folder, and one for each per-deck review folder, so two

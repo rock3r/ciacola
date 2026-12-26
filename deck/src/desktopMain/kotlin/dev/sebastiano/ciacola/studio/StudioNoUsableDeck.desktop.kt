@@ -110,6 +110,7 @@ private val CommandsWithoutADeck: Set<JewelAction> = buildSet {
     addAll(
         listOf(
             StudioActions.OpenDeck,
+            StudioActions.OpenRecoveryCopy,
             StudioActions.EditMode,
             StudioActions.KeyboardShortcuts,
             StudioActions.ShowLogFile,

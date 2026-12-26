@@ -4,6 +4,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import dev.sebastiano.ciacola.document.CLOSE_RECOVERY_LABEL
 import dev.sebastiano.ciacola.document.CloseFlushResult
 import dev.sebastiano.ciacola.review.ReviewCommentStore
 import dev.sebastiano.ciacola.review.markUnfinishedSends
@@ -115,7 +116,7 @@ internal class StudioSafeExit(
         isSaving = true
         scope.launch {
             val saved = try {
-                sync.saveRecoveryCopy(label = "close-recovery")
+                sync.saveRecoveryCopy(label = CLOSE_RECOVERY_LABEL)
             } finally {
                 isSaving = false
             }

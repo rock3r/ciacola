@@ -118,7 +118,8 @@ internal fun ActiveDeckAssetReloadEffect(
  * Remembers the [DocumentSyncController] of the active deck, or `null` when the deck has no file sync.
  *
  * The controller runs the sync banner's actions in its own scope. Leaving composition, or a new
- * controller for a new deck, closes the old controller and cancels the actions it still runs.
+ * controller for a new deck, closes the old controller and cancels the actions it still runs. Each new
+ * controller also looks for recovery copies with edits that the deck file does not have.
  */
 @Composable
 internal fun rememberDocumentSyncController(
@@ -136,5 +137,6 @@ internal fun rememberDocumentSyncController(
         }
     }
     DisposableEffect(controller) { onDispose { controller?.close() } }
+    LaunchedEffect(controller) { controller?.findCopiesWithUnsavedEdits() }
     return controller
 }

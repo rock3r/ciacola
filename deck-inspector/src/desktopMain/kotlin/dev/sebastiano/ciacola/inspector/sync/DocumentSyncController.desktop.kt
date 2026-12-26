@@ -5,17 +5,24 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import dev.sebastiano.ciacola.document.CLOSE_RECOVERY_LABEL
 import dev.sebastiano.ciacola.document.CloseFlushResult
 import dev.sebastiano.ciacola.document.ConflictKind
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckFileSync
 import dev.sebastiano.ciacola.document.DeckLoadState
+import dev.sebastiano.ciacola.document.OtherPathRecoveryCopy
 import dev.sebastiano.ciacola.document.QuarantineEntry
 import dev.sebastiano.ciacola.document.QuarantineKind
 import dev.sebastiano.ciacola.document.RecoveryNotice
 import dev.sebastiano.ciacola.document.SyncState
 import dev.sebastiano.ciacola.document.WriteFailure
+import dev.sebastiano.ciacola.document.isCopyOfUnsavedEdits
 import dev.sebastiano.ciacola.document.isSharedRecoveryCopy
+import dev.sebastiano.ciacola.document.recoveryCopiesOfOtherPaths
+import dev.sebastiano.ciacola.document.recoveryCopiesWithUnsavedEdits
+import dev.sebastiano.ciacola.document.rememberSeenCopies
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.coroutines.CoroutineContext
@@ -25,6 +32,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class RecoverySource(val label: String) {
     Quarantine("Quarantine"),
@@ -32,6 +40,9 @@ enum class RecoverySource(val label: String) {
 
     /** From the folder that older versions used for every deck with this file name. */
     SharedAppDataRecovery("App-Data Recovery, maybe from another deck with this file name"),
+
+    /** Of a deck file with the same deck id and another path: the deck before it was renamed or moved, or a duplicate. */
+    OtherPathAppDataRecovery("App-Data Recovery, from another file name or folder"),
 }
 
 @Immutable
@@ -42,6 +53,8 @@ data class RecoveryCopyEntry(
     val source: RecoverySource,
     val modifiedMillis: Long,
     val quarantineEntry: QuarantineEntry? = null,
+    /** The deck file that the copy was made for, when it is not the file of the open deck. */
+    val madeFor: String? = null,
 ) {
     val canDismiss: Boolean
         get() = quarantineEntry != null && quarantineEntry.kind != QuarantineKind.Base
@@ -130,6 +143,10 @@ class DocumentSyncController(
     var recoveryEntries: List<RecoveryCopyEntry> by mutableStateOf(emptyList())
         private set
 
+    /** Recovery copies with edits that the deck file does not have. A notice offers them until the author opens or dismisses one. */
+    var copiesWithUnsavedEdits: List<Path> by mutableStateOf(emptyList())
+        private set
+
     var closeGuard: CloseGuardState by mutableStateOf(CloseGuardState.Idle)
         private set
 
@@ -165,6 +182,11 @@ class DocumentSyncController(
             -> true
         }
 
+    /** Looks for [copiesWithUnsavedEdits], once the deck is open. */
+    suspend fun findCopiesWithUnsavedEdits() {
+        copiesWithUnsavedEdits = withContext(Dispatchers.IO) { fileSync.recoveryCopiesWithUnsavedEdits() }
+    }
+
     fun clearStatusMessage() {
         statusNotice = null
     }
@@ -195,7 +217,8 @@ class DocumentSyncController(
             val result = fileSync.keepMine(onRecoveryCopy = { recoveryPath = it })
             recoveryPath?.takeIf { result == SyncState.Saved }?.let { path ->
                 setStatusNotice(
-                    "Kept the Studio version. External version saved to ${path.fileName}.",
+                    "Kept the Studio version. External version saved to ${path.fileName}. " +
+                        "To open it, choose File ▸ ${StudioActions.OpenRecoveryCopy.title}",
                     SyncStatusSeverity.Success,
                 )
             }
@@ -338,38 +361,52 @@ class DocumentSyncController(
     /**
      * Lists recoverable copies from BOTH `quarantine/` beside the deck AND the app-data recovery
      * directory (`…/ciacola/recovery/<file name>-<path hash>/`), newest first. The copies in the older
-     * `<file name>/` folder are listed too, as [RecoverySource.SharedAppDataRecovery].
+     * `<file name>/` folder are listed too, as [RecoverySource.SharedAppDataRecovery]. After them come the
+     * copies that have this deck's id and were made for another path, newest first
+     * ([RecoverySource.OtherPathAppDataRecovery]).
      */
     suspend fun refreshRecoveryEntries(includeDismissedQuarantine: Boolean = false): List<RecoveryCopyEntry> {
         val quarantined = fileSync.listQuarantineEntries(includeDismissed = includeDismissedQuarantine)
-            .map { q ->
-                val modified = runCatching { Files.getLastModifiedTime(q.path).toMillis() }
-                    .getOrDefault(q.quarantinedAtMillis)
-                RecoveryCopyEntry(
-                    id = "quarantine:${q.fileName}",
-                    label = "${q.kind.name} (${q.fileName})",
-                    path = q.path,
-                    source = RecoverySource.Quarantine,
-                    modifiedMillis = modified,
-                    quarantineEntry = q,
-                )
-            }
-        val appData = fileSync.listRecoveryCopies().map { path ->
-            val modified = runCatching { Files.getLastModifiedTime(path).toMillis() }.getOrDefault(0L)
-            val shared = isSharedRecoveryCopy(path, fileSync.recoveryRootDir, fileSync.targetFile)
-            RecoveryCopyEntry(
-                id = if (shared) "recovery-shared:${path.fileName}" else "recovery:${path.fileName}",
-                label = path.fileName.toString(),
-                path = path,
-                source = if (shared) RecoverySource.SharedAppDataRecovery else RecoverySource.AppDataRecovery,
-                modifiedMillis = modified,
-                quarantineEntry = null,
-            )
+        val combined = withContext(Dispatchers.IO) {
+            val own = quarantined.map(::quarantineEntryOf) + fileSync.listRecoveryCopies().map(::appDataEntryOf)
+            val ofOtherPaths = fileSync.recoveryCopiesOfOtherPaths().map(::otherPathEntryOf)
+            own.sortedByDescending { it.modifiedMillis } + ofOtherPaths.sortedByDescending { it.modifiedMillis }
         }
-        val combined = (quarantined + appData).sortedByDescending { it.modifiedMillis }
         recoveryEntries = combined
         return combined
     }
+
+    private fun quarantineEntryOf(entry: QuarantineEntry) = RecoveryCopyEntry(
+        id = "quarantine:${entry.fileName}",
+        label = "${entry.kind.name} (${entry.fileName})",
+        path = entry.path,
+        source = RecoverySource.Quarantine,
+        modifiedMillis = modifiedMillis(entry.path, orElse = entry.quarantinedAtMillis),
+        quarantineEntry = entry,
+    )
+
+    private fun appDataEntryOf(copy: Path): RecoveryCopyEntry {
+        val shared = isSharedRecoveryCopy(copy, fileSync.recoveryRootDir, fileSync.targetFile)
+        return RecoveryCopyEntry(
+            id = if (shared) "recovery-shared:${copy.fileName}" else "recovery:${copy.fileName}",
+            label = copy.fileName.toString(),
+            path = copy,
+            source = if (shared) RecoverySource.SharedAppDataRecovery else RecoverySource.AppDataRecovery,
+            modifiedMillis = modifiedMillis(copy, orElse = 0L),
+        )
+    }
+
+    private fun otherPathEntryOf(copy: OtherPathRecoveryCopy) = RecoveryCopyEntry(
+        id = "recovery-other:${copy.file}",
+        label = copy.file.fileName.toString(),
+        path = copy.file,
+        source = RecoverySource.OtherPathAppDataRecovery,
+        modifiedMillis = modifiedMillis(copy.file, orElse = 0L),
+        madeFor = listOfNotNull(copy.deckFileName, copy.deckFolder).joinToString(" in "),
+    )
+
+    private fun modifiedMillis(file: Path, orElse: Long): Long =
+        runCatching { Files.getLastModifiedTime(file).toMillis() }.getOrDefault(orElse)
 
     suspend fun openRecoveryPicker() {
         refreshRecoveryEntries()
@@ -383,15 +420,34 @@ class DocumentSyncController(
     /**
      * Opens [entry] as the deck. With a deck open, the copy becomes an undoable edit of it. When the
      * deck file could not be opened there is no deck to edit, so the copy opens in its place
-     * ([DeckFileSync.openRecoveryCopy]) in this controller's own scope; the returned job ends then.
-     * When the copy cannot be opened, the status notice says so.
+     * ([DeckFileSync.openRecoveryCopy]) in this controller's own scope. The returned job, if any, ends
+     * when all work for the copy is done. When the copy cannot be opened, the status notice says so.
      */
     fun openRecoveryEntry(entry: RecoveryCopyEntry): Job? {
         if (store.load != DeckLoadState.Loaded) {
-            return ownScope.launch { reportRecoveryOpened(entry, fileSync.openRecoveryCopy(entry.path)) }
+            return ownScope.launch {
+                val opened = fileSync.openRecoveryCopy(entry.path)
+                reportRecoveryOpened(entry, opened)
+                if (opened) startRememberSeen(entry.path)?.join()
+            }
         }
-        reportRecoveryOpened(entry, onOpenRecoveryFile(entry.path))
-        return null
+        val opened = onOpenRecoveryFile(entry.path)
+        reportRecoveryOpened(entry, opened)
+        return if (opened) startRememberSeen(entry.path) else null
+    }
+
+    /** Hides the notice of [copiesWithUnsavedEdits] for good. The copies stay in the recovery picker. */
+    fun dismissCopiesWithUnsavedEdits(): Job {
+        val copies = copiesWithUnsavedEdits
+        copiesWithUnsavedEdits = emptyList()
+        return ownScope.launch(Dispatchers.IO) { fileSync.rememberSeenCopies(copies) }
+    }
+
+    /** The author has opened [copy], so no notice offers it again. */
+    private fun startRememberSeen(copy: Path): Job? = when {
+        copy in copiesWithUnsavedEdits -> dismissCopiesWithUnsavedEdits()
+        fileSync.isCopyOfUnsavedEdits(copy) -> ownScope.launch(Dispatchers.IO) { fileSync.rememberSeenCopies(listOf(copy)) }
+        else -> null
     }
 
     // The notice of the last copy that did not open. Opening another copy clears it, and no other notice.
@@ -456,7 +512,7 @@ class DocumentSyncController(
             ?: return Result.failure(IllegalStateException("Close guard is not active."))
         isBusy = true
         return try {
-            val saved = fileSync.saveRecoveryCopy(label = "close-recovery")
+            val saved = fileSync.saveRecoveryCopy(label = CLOSE_RECOVERY_LABEL)
             saved.onSuccess {
                 refreshRecoveryEntries()
                 closeGuard = CloseGuardState.Idle

@@ -39,6 +39,9 @@ object StudioActions {
         JewelAction(JewelActionId("$PREFIX.$id"), title, category, kind = JewelActionKind.Toggle)
 
     val OpenDeck: JewelAction = command("file.open", "Open .deck.json…", "File")
+
+    /** Lists the recovery copies of the open deck. */
+    val OpenRecoveryCopy: JewelAction = command("file.openRecoveryCopy", "Open Recovery Copy…", "File")
     val ExportPdf: JewelAction = command("file.exportPdf", "Export PDF…", "File")
     val ExportVideo: JewelAction = command("file.exportVideo", "Export Video (MP4)…", "File")
 
@@ -542,6 +545,7 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
             val digits = listOf(Key.One, Key.Two, Key.Three, Key.Four, Key.Five, Key.Six, Key.Seven, Key.Eight, Key.Nine)
             return listOf(
                 define(StudioActions.OpenDeck, stroke(Key.O, primary = true)),
+                define(StudioActions.OpenRecoveryCopy),
                 define(StudioActions.ExportPdf),
                 define(StudioActions.ExportVideo),
                 // No default chord: ⇧⌘E / Ctrl+Shift+E, the usual "Export" chord, is Edit Mode.
