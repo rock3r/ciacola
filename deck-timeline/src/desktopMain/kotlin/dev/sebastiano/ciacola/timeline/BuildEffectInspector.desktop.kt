@@ -467,7 +467,7 @@ private fun BuildStartRow(controller: DocumentTimelineController, ref: DocumentT
                     BuildStartEdits.setStart(doc, ref.slideId, ref.nodeId, ref.buildIndex, start, specimens)
                 }
                 if (applied) {
-                    liveBuildTrackRef(controller, ref.slideId, ref.nodeId, index)?.let { controller.selectTrack(it.trackId) }
+                    liveBuildTrackRef(controller, ref.slideId, ref.nodeId, index)?.let { controller.selectTrack(it.trackId, picked = false) }
                 }
             }
         }

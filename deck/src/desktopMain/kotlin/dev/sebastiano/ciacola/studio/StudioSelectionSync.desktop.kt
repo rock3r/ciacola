@@ -167,7 +167,8 @@ internal fun StudioSelectionSyncEffect(
         }
 
         // Several timeline rows (⌘-click, Shift-click, ⌘A) select their elements on stage together;
-        // going back to one row drops the others even when the primary element stays the same.
+        // going back to one row drops the others even when the primary element stays the same. So does
+        // picking one row while several elements are selected on stage.
         timeline.onSelectedNodesChanged = { primaryId, nodeIds ->
             if (!guard.applyingFromStage && nodeIds.isEmpty()) {
                 // The timeline explicitly selected no element (a whole-slide transition row, for
@@ -189,6 +190,14 @@ internal fun StudioSelectionSyncEffect(
                     guard.applyingFromTimeline = true
                     try {
                         element.selectNodes(next, primary)
+                    } finally {
+                        guard.applyingFromTimeline = false
+                    }
+                } else if (next.isEmpty() && nodeIds.size == 1 && element.selectedNodeIds.size > 1) {
+                    // One row of another slide: Animate must show that row, not the elements selected here.
+                    guard.applyingFromTimeline = true
+                    try {
+                        element.selectNode(null)
                     } finally {
                         guard.applyingFromTimeline = false
                     }

@@ -335,7 +335,7 @@ internal fun DocumentTimelineController.deleteBuildImpl(slideId: String, nodeId:
             .elementOwnTrackRefsForNode(snapshot, slideId, nodeId, currentPresentedBeatIndex)
             .firstOrNull()
         if (remaining != null) {
-            selectTrack(remaining.first)
+            selectTrack(remaining.first, picked = false)
         } else if (selection is DocumentTimelineSelection.Track) {
             clearTrackSelectionForBuildDelete()
         }
@@ -417,7 +417,7 @@ private fun DocumentTimelineController.selectSlideBuildTrackImpl(
         .firstOrNull { it.slideId == slideId && it.nodeId == nodeId && it.buildIndex == buildIndex }
     if (newRef != null) {
         val blockId = snapshot.snapshot.tracks.firstOrNull { it.trackId == newRef.trackId }?.blocks?.firstOrNull()?.id
-        selectTrack(newRef.trackId, blockId)
+        selectTrack(newRef.trackId, blockId, picked = false)
         if (seekToBeatIfNeeded != null && onPlayheadChanged != null &&
             (currentPresentedSlideId != slideId || currentPresentedBeatIndex != seekToBeatIfNeeded)
         ) {

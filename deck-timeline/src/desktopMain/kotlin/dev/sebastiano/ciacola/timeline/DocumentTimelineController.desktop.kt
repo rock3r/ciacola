@@ -413,9 +413,9 @@ class DocumentTimelineController(
     }
 
     /**
-     * Tells the stage which element the selected row belongs to. Coming back to one row from several
-     * ([fromMultiSelection]) goes through [onSelectedNodesChanged] when set, so the stage drops the
-     * other elements even when the primary one stays the same.
+     * Tells the stage which element the selected row belongs to. Picking one row while several rows or
+     * several stage elements are selected ([fromMultiSelection]) goes through [onSelectedNodesChanged]
+     * when set, so the stage drops the other elements even when the primary one stays the same.
      */
     private fun notifyNodeSelected(ref: DocumentTimelineTrackRef?, fromMultiSelection: Boolean = false) {
         val nodeId = ref?.referencedNodeId()
@@ -663,10 +663,14 @@ class DocumentTimelineController(
         else -> false
     }
 
-    fun selectTrack(trackId: String, blockId: String? = null) {
+    /**
+     * Selects one row. When the author picks it ([picked]), only its element stays selected on stage, also
+     * when the row was selected already. An edit that selects the row it changed keeps the other elements.
+     */
+    fun selectTrack(trackId: String, blockId: String? = null, picked: Boolean = true) {
         pendingAddAnimationMenuRequest = false
         val previous = selection
-        val wasMulti = hasMultiRowSelection
+        val wasMulti = hasMultiRowSelection || (picked && stageSelectionIds.size > 1)
         suppressAutoFrameFromScrub = false
         selection = DocumentTimelineSelection.Track(trackId, blockId)
         val ref = snapshot.trackRefsByTrackId[trackId]
@@ -713,7 +717,7 @@ class DocumentTimelineController(
     fun selectLoop(loopId: String) {
         pendingAddAnimationMenuRequest = false
         val previous = selection
-        val wasMulti = hasMultiRowSelection
+        val wasMulti = hasMultiRowSelection || stageSelectionIds.size > 1
         suppressAutoFrameFromScrub = false
         selection = DocumentTimelineSelection.Loop(loopId)
         expandedTextTrackId = null
