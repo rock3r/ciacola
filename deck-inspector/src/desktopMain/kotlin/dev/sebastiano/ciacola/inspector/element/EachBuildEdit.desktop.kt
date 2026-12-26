@@ -52,7 +52,7 @@ internal fun NodeSpec.changesAfter(beat: Int): List<Int> =
  * Writes [patch] to the `change` build at [index], which is on a later step than the first. A new place
  * there is also where the next move starts, so the motion paths of the later builds follow it too.
  */
-private fun withChangeEdit(node: NodeSpec, index: Int, patch: JsonObject): NodeSpec {
+internal fun withChangeEdit(node: NodeSpec, index: Int, patch: JsonObject): NodeSpec {
     val beat = node.builds[index].beat
     // An edit goes to the last change of a step, so the changes that follow on this step are left out for it.
     val upToChange = node.builds.filterIndexed { i, build -> i <= index || build.beat != beat || build !is Build.Change }

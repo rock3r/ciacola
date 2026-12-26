@@ -140,6 +140,11 @@ internal class GridProperty(
      */
     val resetAtBase: Boolean = true,
     val defaultValue: Double? = null,
+    /**
+     * The default on one target, for a property whose default depends on the element. It replaces
+     * [defaultValue] there, and a target that shows it is not modified, also when a later build sets it.
+     */
+    val defaultOn: ((DocumentElementInspectorController, EditTarget) -> Double?)? = null,
     /** Shown instead of "Mixed" when no target has a value (for example "Auto"); `null` keeps "Mixed". */
     val emptyPlaceholder: String? = null,
     val read: (DocumentElementInspectorController, EditTarget) -> Double?,
@@ -372,10 +377,11 @@ internal class GridPropertyEditor(
 internal fun GridProperty.isModified(controller: DocumentElementInspectorController, targets: List<EditTarget>): Boolean {
     val beat = controller.activeBeat
     return targets.any { t ->
+        val ownDefault = defaultOn?.invoke(controller, t)
         if (beat > 0) {
-            isKeyPatchedAtBeat(t.base, beat, keyPathOn(t))
+            isKeyPatchedAtBeat(t.base, beat, keyPathOn(t)) && (ownDefault == null || read(controller, t) != ownDefault)
         } else {
-            val default = defaultValue ?: return@any false
+            val default = defaultValue?.let { ownDefault ?: it } ?: return@any false
             val v = read(controller, t) ?: return@any false
             kotlin.math.abs(v - default) > 1e-6
         }

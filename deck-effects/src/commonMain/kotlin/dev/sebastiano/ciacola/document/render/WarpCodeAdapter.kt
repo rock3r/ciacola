@@ -29,7 +29,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
@@ -275,7 +274,7 @@ fun WarpCodeAdapter(
         }
     }
 
-    val surface: SurfaceSpec = payload.surface ?: defaultCodeSurfaceSpec(theme, density)
+    val surface: SurfaceSpec = payload.surface ?: drawnCodeCard(theme, density.density)
     val effectivePadding = surface.padding?.toPaddingValues(density)
         ?: androidx.compose.foundation.layout.PaddingValues(theme.styles.codeCard.padding)
     val codePalette: DeckCodePalette = theme.colors.code
@@ -326,7 +325,7 @@ fun WarpCodeAdapter(
             .clipToBounds(),
         content = {
             val cardSurfaceMod = if (resolvedNodeProvider != null) {
-                val defaultSurface = remember(theme, density) { defaultCodeSurfaceSpec(theme, density) }
+                val defaultSurface = remember(theme, density) { drawnCodeCard(theme, density.density) }
                 Modifier
                     .testTag("$tagPrefix-surface-${rawNode.id}")
                     .applyDocumentSurfaceChrome(
@@ -690,29 +689,6 @@ internal fun resolveWarpLanguage(language: String?): WarpLanguage =
         SyntaxLanguage.Protobuf -> WarpProtobufLanguage
         SyntaxLanguage.Hcl -> WarpHclLanguage
     }
-
-private fun defaultCodeSurfaceSpec(theme: DeckTheme, density: Density): SurfaceSpec {
-    val scale = density.density.toDouble()
-    val cardStyle = theme.styles.codeCard
-    return SurfaceSpec(
-        fill = dev.sebastiano.ciacola.document.Fill.Solid(colorToHex(theme.colors.code.background)),
-        stroke = dev.sebastiano.ciacola.document.StrokeSpec(
-            color = colorToHex(theme.colors.border),
-            width = cardStyle.borderWidth.value * scale,
-        ),
-        cornerRadius = cardStyle.cornerRadius.value * scale,
-        padding = dev.sebastiano.ciacola.document.PaddingSpec(cardStyle.padding.value * scale),
-    )
-}
-
-private fun colorToHex(color: Color): String {
-    val a = (color.alpha * 255f + 0.5f).toInt().coerceIn(0, 255)
-    val r = (color.red * 255f + 0.5f).toInt().coerceIn(0, 255)
-    val g = (color.green * 255f + 0.5f).toInt().coerceIn(0, 255)
-    val b = (color.blue * 255f + 0.5f).toInt().coerceIn(0, 255)
-    fun h(v: Int) = v.toString(16).uppercase().padStart(2, '0')
-    return "#${h(a)}${h(r)}${h(g)}${h(b)}"
-}
 
 internal fun resolveDocumentCodeTextStyle(
     theme: DeckTheme,

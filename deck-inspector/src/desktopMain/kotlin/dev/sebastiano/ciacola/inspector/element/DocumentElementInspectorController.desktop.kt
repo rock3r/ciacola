@@ -82,6 +82,7 @@ class DocumentElementInspectorController(
 
     /** Wired by the Studio: the theme the stage shows, or `null` for the deck's default theme. */
     var stageThemeName: () -> String? = { null }
+    internal val codeCardCache = CodeCardCache()
 
     /** Wired by the Studio: text baselines, so smart guides can line text up by baseline. */
     var textBaselineMeasurer: DocumentTextBaselineMeasurer? = null

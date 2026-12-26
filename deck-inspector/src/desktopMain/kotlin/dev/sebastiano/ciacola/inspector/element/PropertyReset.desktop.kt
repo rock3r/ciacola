@@ -4,6 +4,7 @@ import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.MotionPathEnds
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.SurfaceSpec
 import dev.sebastiano.ciacola.document.explicitPosition
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import kotlinx.serialization.json.JsonNull
@@ -35,14 +36,43 @@ internal fun GridProperty.resetOn(controller: DocumentElementInspectorController
  * Resets the value at the key path of each node in [keyPaths], by its id, to its default, in one undo
  * step: on this build, or on the element and every build with **All builds**.
  */
-internal fun DocumentElementInspectorController.resetValues(label: String, keyPaths: Map<String, List<String>>): Boolean =
-    editNodesForReset(label, keyPaths) { node, at, keyPath, anchorBeats ->
-        when {
+internal fun DocumentElementInspectorController.resetValues(label: String, keyPaths: Map<String, List<String>>): Boolean {
+    val card = defaultCodeCard()
+    return editNodesForReset(label, keyPaths) { node, at, keyPath, anchorBeats ->
+        val ofCodeSurface = keyPath.take(2) == CODE_SURFACE
+        val onlyBeat = at.beat.takeUnless { at.allBuilds }
+        if (ofCodeSurface && hasStoredCodeCard(node, onlyBeat)) {
+            return@editNodesForReset resetCodeCardValue(
+                node, card, onlyBeat, keyPath.last(), anchorBeats,
+                keepCard = hasReturnCodeSurface(store.document, at.slideId, node.id),
+            )
+        }
+        val reset = when {
             !isPatchCompatible(node, keyPath.take(1)) -> node
             at.allBuilds -> JsonMergePatch.applyToAllBeats(node, JsonMergePatch.nestedPatch(keyPath, JsonNull), anchorBeats)
             else -> resetOnBuild(node, at.beat, keyPath, anchorBeats)
         }
+        if (ofCodeSurface) withoutEmptyCodeSurface(node, reset, onlyBeat ?: 0, keyPath, anchorBeats) else reset
     }
+}
+
+/**
+ * [reset], the code [node] after a Reset of [keyPath] on [beat], without a surface when no value is left
+ * in it. Code without a surface draws the default card, but code with an empty one draws no card.
+ */
+private fun withoutEmptyCodeSurface(node: NodeSpec, reset: NodeSpec, beat: Int, keyPath: List<String>, anchorBeats: Set<Int>): NodeSpec {
+    // The Reset changed nothing: a surface that is empty already stays, as the deck has it.
+    if (reset == node) return node
+    if (beat == 0) {
+        val code = reset.code ?: return reset
+        return if (code.surface == SurfaceSpec()) reset.copy(code = code.copy(surface = null)) else reset
+    }
+    fun surfaceHere(spec: NodeSpec) = JsonMergePatch.resolveNodeAtBeat(spec, beat).code?.surface
+    if (surfaceHere(reset) != SurfaceSpec()) return reset
+    // Without the value in its changes, the build shows the default card again if the build before it does.
+    val removed = JsonMergePatch.removeFromChanges(node, keyPath, beat, anchorBeats)
+    return if (surfaceHere(removed) == null) removed else JsonMergePatch.resetAtBeat(node, beat, CODE_SURFACE, anchorBeats)
+}
 
 /**
  * Removes the key path of each node in [keyPaths], by its id, from the changes of this build, or of

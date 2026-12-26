@@ -44,11 +44,18 @@ internal class GridPropertyOffset private constructor(
         if (slide == null || delta == 0.0) return doc
         return offsets.entries.fold(doc) { acc, (id, offsetNode) ->
             val anchorBeats = JsonMergePatch.referencedNodeAnchorBeats(slide, id)
+            var stored: NodeSpec? = null
             val edited = DocumentThemeResolver.updateNodeInSlide(acc, at.slideId, id) { node ->
-                offsetNode(node, delta, anchorBeats).takeUnless { showsTheSameOnEachBuild(node, it) } ?: node
+                // The other values of the default card of code must stay, so the card is stored first.
+                val ofCodeSurface = keyPaths.getValue(id).take(2) == CODE_SURFACE
+                val start = if (ofCodeSurface) withStoredCodeCard(node, controller.defaultCodeCard(at.slideId, doc), null, anchorBeats) else node
+                val offset = offsetNode(start, delta, anchorBeats).takeUnless { showsTheSameOnEachBuild(start, it) } ?: return@updateNodeInSlide node
+                if (start !== node) stored = start
+                offset
             }
             val patch = JsonMergePatch.nestedPatch(keyPaths.getValue(id), JsonPrimitive(delta))
-            controller.growFrameAfterTextEdit(acc, edited, at.slideId, id, at.beat, allBuilds = true, patch)
+            val grown = controller.growFrameAfterTextEdit(acc, edited, at.slideId, id, at.beat, allBuilds = true, patch)
+            stored?.let { withReturnCodeSurfaces(acc, grown, at.slideId, it, setOf(keyPaths.getValue(id).last())) } ?: grown
         }
     }
 

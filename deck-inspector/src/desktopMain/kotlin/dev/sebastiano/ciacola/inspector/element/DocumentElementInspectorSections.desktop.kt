@@ -26,12 +26,14 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
@@ -610,7 +612,8 @@ internal fun DocumentFillStrokeSurfaceSection(
             }
         } else if (surfaceKind != null) {
             val surfaces = targets.filter { it.resolved.surfaceKind != null }
-            val fills = surfaces.map { surfaceOf(it.resolved)?.fill }.distinct()
+            val card by remember(controller) { derivedStateOf(structuralEqualityPolicy()) { controller.defaultCodeCard() } }
+            val fills = surfaces.map { shownSurfaceOf(it.resolved, card)?.fill }.distinct()
             InspectorColorRow(
                 label = "Fill",
                 currentValue = (fills.singleOrNull() as? Fill.Solid)?.color,
@@ -618,7 +621,8 @@ internal fun DocumentFillStrokeSurfaceSection(
                 mixed = fills.size > 1,
                 controller = controller,
                 tagPrefix = "doc-surface-fill",
-                modified = surfaces.patched { listOf((it.resolved.surfaceKind ?: surfaceKind).payloadKey, "surface", "fill") },
+                modified = surfaces.filterNot { showsDefaultCardFill(it.resolved, card) }
+                    .patched { listOf((it.resolved.surfaceKind ?: surfaceKind).payloadKey, "surface", "fill") },
                 onChanged = { v, inGesture -> controller.setSurfaceFill(v, useActiveGesture = inGesture) },
                 onReset = { controller.resetSurfaceValue("Reset surface fill", "fill") },
             )
@@ -664,7 +668,8 @@ private fun surfaceLengthProperty(
         format = InspectorNumberFormat.Length,
         range = 0.0..1e6,
         defaultValue = defaultValue,
-        read = { _, t -> read(surfaceOf(t.resolved)) },
+        defaultOn = { c, t -> codeCardDefault(t.resolved, c.defaultCodeCard(), read) },
+        read = { c, t -> read(shownSurfaceOf(t.resolved, c.defaultCodeCard())) },
         write = { v -> patch(firstKind, v) },
         writeFor = { _, v, t -> patch(t.resolved.surfaceKind, v) },
         reset = { c, resetLabel, ids -> c.resetSurfaceValue(resetLabel, key, ids) },
