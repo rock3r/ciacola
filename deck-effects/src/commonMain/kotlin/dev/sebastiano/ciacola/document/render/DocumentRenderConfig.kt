@@ -43,7 +43,7 @@ data class DocumentRenderConfig(
     val assetsRootDir: String? = null,
     val fontsDir: String? = null,
     /**
-     * More folders that a declared font `src` loads from, searched after [fontsDir]. A Studio preview
+     * More folders that a declared font `src` loads from, searched before [fontsDir]. A Studio preview
      * that tries fonts from the app's font cache, before they are in the deck, sets it.
      */
     val extraFontDirs: List<String> = emptyList(),

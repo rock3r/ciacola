@@ -1,23 +1,30 @@
 package dev.sebastiano.ciacola.studio
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import dev.sebastiano.ciacola.core.fonts.DeckFontFamilyChoices
+import dev.sebastiano.ciacola.core.fonts.DeckFontFiles
 import dev.sebastiano.ciacola.core.fonts.FontAxisCatalog
 import dev.sebastiano.ciacola.core.fonts.google.GoogleFontsPickerSource
 import dev.sebastiano.ciacola.core.fonts.pairing.FontPairing
 import dev.sebastiano.ciacola.core.fonts.pairing.FontRole
 import dev.sebastiano.ciacola.core.fonts.sheets.PairFontsSuggester
+import dev.sebastiano.ciacola.document.render.DocumentFontFilesRevision
 import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
 import dev.sebastiano.ciacola.document.render.documentFontFile
+import dev.sebastiano.ciacola.document.render.documentFontFiles
 import dev.sebastiano.ciacola.inspector.design.FontSheetLauncher
 import dev.sebastiano.ciacola.inspector.design.FontSheetTarget
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import java.io.File
 import java.nio.file.Path
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Which font sheet is open, and the picker it came from. */
 internal sealed interface FontSheetRequest {
@@ -137,12 +144,33 @@ class StudioFontSheets internal constructor(private val workspace: StudioWorkspa
         extraFontDirs = listOfNotNull(source?.previewFontsDir?.toString()),
     )
 
+    /** The declared families of the open deck that need font files. Looks at the files off the UI thread. */
+    internal suspend fun loadFontFiles(): DeckFontFiles {
+        val document = store.document
+        val dir = fontsDir
+        return withContext(Dispatchers.IO) { documentFontFiles(document, dir) }
+    }
+
     private fun localFontFile(family: String): File? {
         val document = store.document
         val face = document.fonts.firstOrNull { DeckFontFamilyChoices.sameFamily(it.family, family) && !it.src.isNullOrBlank() && !it.italic }
             ?: return null
         return documentFontFile(document, fontsDir, face.src!!)
     }
+}
+
+/**
+ * The declared families that need font files, for an open sheet. The files are looked at once, and again when
+ * the deck's fonts change, never for each frame or row. Until the first look is done, every family counts as complete.
+ */
+@Composable
+internal fun rememberDeckFontFiles(sheets: StudioFontSheets): DeckFontFiles {
+    var files by remember(sheets) { mutableStateOf(DeckFontFiles.Complete) }
+    val document = sheets.store.document
+    LaunchedEffect(sheets, document.id, document.fonts, sheets.fontsDir, DocumentFontFilesRevision.current) {
+        files = sheets.loadFontFiles()
+    }
+    return files
 }
 
 /** Draws the open font sheet, if any. Put it once in the Studio window, next to the Deck Theme dialog. */

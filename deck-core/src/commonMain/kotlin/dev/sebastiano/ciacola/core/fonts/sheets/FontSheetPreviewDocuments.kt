@@ -112,10 +112,9 @@ object FontSheetPreviewDocuments {
         themeName: String?,
     ): DeckDocument? {
         val declared = DeckFontFamilyChoices.declaredFamilies(document.fonts)
-        val needed = faces.filterKeys { family ->
-            !DeckFontFamilyChoices.isDeclared(family, declared) && roles.values.any { DeckFontFamilyChoices.sameFamily(it, family) }
-        }
-        val known = declared + needed.keys
+        // [faces] holds a declared family only when its own files do not load, so its faces replace the declaration.
+        val needed = faces.filterKeys { family -> roles.values.any { DeckFontFamilyChoices.sameFamily(it, family) } }
+        val known = needed.keys.toList() + declared
         val usable = roles.mapNotNull { (role, family) ->
             val name = DeckFontFamilyChoices.declaredName(family, known) ?: return@mapNotNull null
             role to name
