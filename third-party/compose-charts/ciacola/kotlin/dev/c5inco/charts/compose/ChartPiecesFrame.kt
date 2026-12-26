@@ -20,7 +20,6 @@ import dev.c5inco.charts.core.LineNode
 import dev.c5inco.charts.core.Node
 import dev.c5inco.charts.core.RectNode
 import dev.c5inco.charts.core.RuleNode
-import dev.c5inco.charts.core.SceneMotion
 import dev.c5inco.charts.core.SceneTween
 import dev.c5inco.charts.core.TextNode
 
@@ -28,7 +27,7 @@ import dev.c5inco.charts.core.TextNode
 
 /** How a piece of a [ChartPiecesFrame] arrives as its progress runs from 0 to 1. */
 public enum class PieceArrival {
-    /** Grows out of the chart's collapsed state (bars from the baseline, wedges opening). */
+    /** Grows from where it stands on the axis, in its stack or in its pie ([ChartPieceStarts]). */
     Grow,
 
     /** Fades in where it stands. */
@@ -44,6 +43,9 @@ public enum class PieceArrival {
  * [progressOf] (0 hidden, 1 in place), arriving as [arrival] says. Pieces paint in the order they
  * first occur in the scene.
  *
+ * [groupOf] names the marks that grow together. It is [pieceOf] unless pieces are split further, for
+ * example to hide some of their marks.
+ *
  * Scenes compile in place and the pieces are split once per scene; [progressOf] is read only while
  * drawing.
  */
@@ -55,6 +57,7 @@ public fun ChartPiecesFrame(
     modifier: Modifier = Modifier,
     arrival: PieceArrival = PieceArrival.Grow,
     style: ChartStyle = ChartStyle.clean(),
+    groupOf: (Node) -> String = pieceOf,
 ) {
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
@@ -68,7 +71,7 @@ public fun ChartPiecesFrame(
         val to = remember(spec, size, metrics, texts, fonts) {
             BaseInputs.of(spec, size, metrics, texts, fonts)?.let { SceneInputs(it, null).compileHere() }
         }
-        val pieces = remember(to, pieceOf) { to?.let { splitPieces(it, pieceOf) }.orEmpty() }
+        val pieces = remember(to, pieceOf, groupOf) { to?.let { splitPieces(it, pieceOf, ChartPieceStarts(it, groupOf)) }.orEmpty() }
         Spacer(
             Modifier
                 .fillMaxSize()
@@ -97,23 +100,21 @@ public fun ChartPiecesFrame(
     }
 }
 
-private class Piece(val key: String, val scene: ChartScene) {
-    val tween = SceneTween(SceneMotion.enter(scene), scene)
+private class Piece(val key: String, val scene: ChartScene, start: ChartScene) {
+    val tween = SceneTween(start, scene)
 }
 
-private fun splitPieces(scene: ChartScene, pieceOf: (Node) -> String): List<Piece> {
+private fun splitPieces(scene: ChartScene, pieceOf: (Node) -> String, starts: ChartPieceStarts): List<Piece> {
     val keys = LinkedHashSet<String>()
     for (layer in listOf(scene.guides, scene.marks, scene.labels)) for (node in layer) keys += pieceOf(node)
     return keys.map { key ->
-        Piece(
-            key,
-            scene.copy(
-                guides = scene.guides.filter { pieceOf(it) == key },
-                marks = scene.marks.filter { pieceOf(it) == key },
-                labels = scene.labels.filter { pieceOf(it) == key },
-                leavingMarks = 0,
-            ),
+        val piece = scene.copy(
+            guides = scene.guides.filter { pieceOf(it) == key },
+            marks = scene.marks.filter { pieceOf(it) == key },
+            labels = scene.labels.filter { pieceOf(it) == key },
+            leavingMarks = 0,
         )
+        Piece(key, piece, starts.startOf(piece))
     }
 }
 

@@ -66,9 +66,10 @@ Neither source describes reversing the order within a chart build, so `reverse` 
   last one. Stepping back removes one piece at a time, at once and without animation, and stills, PDF, jumps and video export show
   exactly the pieces delivered by that beat.
 - **What each piece does.** A piece arrives as the chart itself moves: bars rise from the baseline,
-  pie wedges open, lines and areas grow up from the axis, and the axes fade in. `dissolve` fades the
+  a part of a stacked bar grows from the end of the part below it (above it for negative values),
+  pie wedges open where they stand, lines and areas grow up from the axis, and the axes fade in. `dissolve` fades the
   pieces without growing them and `appear` shows each at once; every other effect grows them.
-  An `exit` plays the same pieces backwards: marks shrink to the baseline, last piece first unless
+  An `exit` plays the same pieces backwards: marks shrink to where they grew from, last piece first unless
   `reverse`, and the axes leave last. Chart units apply to `enter` and `exit` builds;
   an `emphasis` with a chart unit plays on the whole chart.
 - **Chart types.** Bars (grouped and stacked) take every unit. A line or area chart draws each series
