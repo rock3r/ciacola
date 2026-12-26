@@ -38,7 +38,6 @@ import dev.sebastiano.ciacola.document.needsTextMorph
 import dev.sebastiano.ciacola.effects.v2.BuildEffects
 import dev.sebastiano.ciacola.effects.v2.EffectArgs
 import dev.sebastiano.ciacola.effects.v2.EffectBuildKind
-import dev.sebastiano.ciacola.effects.v2.EffectClip
 import dev.sebastiano.ciacola.effects.v2.EffectEvalContext
 import dev.sebastiano.ciacola.effects.v2.EffectTier
 import dev.sebastiano.ciacola.effects.v2.LayerState
@@ -1041,7 +1040,7 @@ object DocumentMotionEvaluator {
             transformOrigin = if (b.scaleX != 1f || b.scaleY != 1f || b.rotationZ != 0f || b.perspective != null) b.transformOrigin else a.transformOrigin,
             blurRadiusPx = a.blurRadiusPx + b.blurRadiusPx,
             colorMatrix = b.colorMatrix ?: a.colorMatrix,
-            clip = if (b.clip != EffectClip.None) b.clip else a.clip,
+            clip = a.clip and b.clip,
             perspective = b.perspective ?: a.perspective, distortion = b.distortion ?: a.distortion,
             repeat = b.repeat ?: a.repeat,
         )
