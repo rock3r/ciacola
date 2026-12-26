@@ -222,8 +222,8 @@ class BuildEffectInspectorTest {
             val offered = BuildEffectEdits.effectsFor(BuildEffectRegistry.Standard, kind, NodeKind.Loupe).map { it.id }
             for (id in textOnly) assertFalse(id in offered, "$id offered to a loupe as $kind")
         }
-        // A whole-layer 3D preset still animates a loupe.
-        assertTrue("drum" in BuildEffectEdits.effectsFor(BuildEffectRegistry.Standard, BuildEffectEdits.Kind.Enter, NodeKind.Loupe).map { it.id })
+        // A 3D preset would turn the lens, but a loupe shows only the fade of a build.
+        assertFalse("drum" in BuildEffectEdits.effectsFor(BuildEffectRegistry.Standard, BuildEffectEdits.Kind.Enter, NodeKind.Loupe).map { it.id })
         // And text still gets them all.
         val forText = BuildEffectEdits.effectsFor(BuildEffectRegistry.Standard, BuildEffectEdits.Kind.Enter, NodeKind.Text).map { it.id }
         for (id in listOf("scramble", "fontCycle", "axisRise")) assertTrue(id in forText, "$id missing for text")

@@ -47,6 +47,7 @@ import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.BuildEffectDeclaration
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.KeyboardTyping
+import dev.sebastiano.ciacola.document.LoupeBuilds
 import dev.sebastiano.ciacola.document.MorphBy
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.Stagger
@@ -554,10 +555,13 @@ private fun AddAnimationPopupMenu(
     )
     val unavailableOnEnter = remember(doc, themeName, slideId, nodeId, enterBeat, controller.fontAxisCatalog) { unavailableAt(enterBeat) }
     val unavailableLater = remember(doc, themeName, slideId, nodeId, nonEnterBeat, controller.fontAxisCatalog) { unavailableAt(nonEnterBeat) }
+    fun isGlassLoupeAt(beat: Int): Boolean =
+        DocumentTimelineMutationSupport.findNodeOnSlide(doc, slideId, nodeId)?.let { LoupeBuilds.isGlassDuring(it, beat) } == true
 
     EffectBrowserPopup(
         controller = controller,
         nodeKind = nodeKind,
+        isGlassLoupe = { kind -> isGlassLoupeAt(if (kind == BuildEffectEdits.Kind.Enter) enterBeat else nonEnterBeat) },
         initialKind = BuildEffectEdits.Kind.Enter,
         currentEffect = null,
         tagPrefix = "ciacola-add-anim",

@@ -18,8 +18,11 @@ import dev.sebastiano.ciacola.document.BuildEffectRegistry
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckStructureEdits
 import dev.sebastiano.ciacola.document.DeliveryBy
+import dev.sebastiano.ciacola.document.LoupeBuilds
+import dev.sebastiano.ciacola.document.LoupeGlass
 import dev.sebastiano.ciacola.document.ManualStart
 import dev.sebastiano.ciacola.document.ManualStarts
+import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.PieceDelivery
 import dev.sebastiano.ciacola.document.ReplacedBuildWaits
@@ -61,7 +64,7 @@ data class BuildPasteResult(val pasted: Int, val skipped: List<String>)
  * Pasted builds lose their `id` and `after` (they named the source's builds), keep their beat
  * (clamped to the target slide's beats), drop manual stagger offsets (they named the source's
  * pieces), fall back to `by: whole` when the target cannot split into that unit, and are left out
- * when their effect does not support the target's kind (for example `keyboard` on a shape). Exits
+ * when their effect does not play on the target (for example `keyboard` on a shape, `wipe` on a loupe). Exits
  * and emphasis may land on the first beat: the slide's entrance plays them like any later step.
  * Changes are never copied, so none can land on the first beat, where a change is the resting look.
  *
@@ -115,7 +118,13 @@ internal object DocumentTimelineBuildClipboard {
                 skipped += "'$effectId' does not play on ${kind.name.lowercase()} nodes"
                 return@mapIndexedNotNull null
             }
-            adapt(build, lastBeat).also { copiedIndexOf[it] = index }
+            val pasted = adapt(build, lastBeat)
+            // The lens of a loupe plays only a few effects, and `emerge` and `melt` only as glass on that step.
+            if (kind == NodeKind.Loupe && !LoupeBuilds.plays(effectId, LoupeBuilds.isGlassDuring(target, pasted.beat))) {
+                skipped += "'$effectId' " + if (effectId in LoupeGlass.GLASS_EFFECTS) "plays only on glass loupes" else "does not play on loupe nodes"
+                return@mapIndexedNotNull null
+            }
+            pasted.also { copiedIndexOf[it] = index }
         }
         if (adapted.isEmpty()) return doc to BuildPasteResult(0, skipped)
         // Remove the target's own effect builds the way deleting them does, so builds that waited

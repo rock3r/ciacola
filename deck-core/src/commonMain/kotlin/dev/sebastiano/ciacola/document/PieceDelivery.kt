@@ -7,7 +7,8 @@ package dev.sebastiano.ciacola.document
  * - `paragraph`, `word` and `character` split a `text` node. Layer-tier effects (and `keyboard`)
  *   draw each piece; content effects (`trace`, `sparkle`, `shimmer`, loupe `emerge`/`melt`) and
  *   `lineDraw` paint the whole node.
- * - `child` splits a container's children; every effect but `lineDraw` plays per child.
+ * - `child` splits a container's children; every effect but `lineDraw` plays per child. A `loupe` is not
+ *   split: its builds move only the lens.
  * - `series`, `set`, `elementInSeries` and `elementInSet` split a `chart` node's axes and data
  *   ([ChartDelivery]) for enter and exit builds with layer-tier effects. A unit the chart type
  *   cannot split as asked falls back ([ChartDelivery.effectiveUnit]); one that keeps it whole
@@ -33,6 +34,7 @@ object PieceDelivery {
         val tier = effect?.tier
         return when (by) {
             DeliveryBy.Child -> when {
+                node.kind == NodeKind.Loupe -> "a loupe's builds move its lens, so the children of '${node.id}' cannot play one by one"
                 node.children.isEmpty() -> "'by: $unit' needs child nodes, and '${node.id}' has none"
                 tier == EffectTier.Path -> "'${effect?.id}' traces a path and cannot play per child"
                 else -> null

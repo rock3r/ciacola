@@ -34,6 +34,7 @@ import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeliveryBy
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.KeyboardTyping
+import dev.sebastiano.ciacola.document.LoupeBuilds
 import dev.sebastiano.ciacola.document.LoupeGlass
 import dev.sebastiano.ciacola.document.ManualStarts
 import dev.sebastiano.ciacola.document.MarkStyles
@@ -352,9 +353,11 @@ private fun EffectPickerField(
                     catalog = controller.fontAxisCatalog,
                 )
             }
+            val isGlassLoupe = remember(liveNode, ref.buildIndex) { EffectAvailability.playsOnGlassLoupe(liveNode, ref.buildIndex) }
             EffectBrowserPopup(
                 controller = controller,
                 nodeKind = node.kind,
+                isGlassLoupe = { isGlassLoupe },
                 initialKind = kind,
                 currentEffect = effect,
                 tagPrefix = "ciacola-effect-browser",
@@ -596,18 +599,31 @@ internal object BuildEffectEdits {
         else -> null
     }
 
-    /** The effects a [kind] build of a [nodeKind] node can use, as in the add-animation menu. */
-    fun effectsFor(registry: BuildEffectRegistry, kind: Kind, nodeKind: NodeKind?): List<BuildEffectDeclaration> =
-        registry.all
-            .filter { nodeKind == null || nodeKind in it.supportedNodeKinds }
-            .filter {
-                when (kind) {
-                    // A mark's pen draws on in an enter and erases in an exit.
-                    Kind.Enter -> !it.isEmphasis && it.id != LoupeGlass.MELT && it.id != MarkStyles.ERASE_EFFECT
-                    Kind.Emphasis -> it.isEmphasis
-                    Kind.Exit -> !it.isEmphasis && it.id != LoupeGlass.EMERGE && it.id != MarkStyles.DRAW_EFFECT
-                }
+    /**
+     * The effects a [kind] build of a [nodeKind] node can use, as in the add-animation menu. A loupe gets
+     * only the ones that its lens plays ([LoupeBuilds]) as glass or as a callout ([isGlassLoupe]), and
+     * [current], the effect that the build already has.
+     */
+    fun effectsFor(
+        registry: BuildEffectRegistry,
+        kind: Kind,
+        nodeKind: NodeKind?,
+        isGlassLoupe: Boolean = true,
+        current: String? = null,
+    ): List<BuildEffectDeclaration> {
+        val isLoupe = nodeKind == NodeKind.Loupe
+        return registry.all.filter {
+            if (isLoupe && it.id == current) return@filter true
+            if (nodeKind != null && nodeKind !in it.supportedNodeKinds) return@filter false
+            if (isLoupe && !LoupeBuilds.plays(it.id, isGlassLoupe)) return@filter false
+            when (kind) {
+                // A mark's pen draws on in an enter and erases in an exit.
+                Kind.Enter -> !it.isEmphasis && it.id != LoupeGlass.MELT && it.id != MarkStyles.ERASE_EFFECT
+                Kind.Emphasis -> it.isEmphasis
+                Kind.Exit -> !it.isEmphasis && it.id != LoupeGlass.EMERGE && it.id != MarkStyles.DRAW_EFFECT
             }
+        }
+    }
 
     /**
      * Arguments with their own row here: colours belong to the Tint section, an axis preset's to

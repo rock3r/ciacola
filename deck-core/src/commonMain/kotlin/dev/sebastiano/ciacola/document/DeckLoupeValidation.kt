@@ -209,8 +209,8 @@ internal object DeckLoupeValidation {
     }
 
     /**
-     * `emerge` / `melt` only exist for glass loupes; `lift` needs a `maxZoom` to know how far it
-     * zooms; and a lift that both `zoom` and `size` override everywhere does nothing.
+     * `emerge` / `melt` only exist for glass loupes, and a `change` build can switch the mode; `lift`
+     * needs a `maxZoom` to know how far it zooms; and a lift that both `zoom` and `size` override everywhere does nothing.
      */
     private fun validateLoupeGlassBuilds(
         loupeNode: NodeSpec,
@@ -223,15 +223,13 @@ internal object DeckLoupeValidation {
                 is Build.Enter -> build.effect
                 is Build.Exit -> build.effect
                 else -> null
-            }?.takeIf { it in LoupeGlass.GLASS_EFFECTS }
+            }?.takeIf { it in LoupeGlass.GLASS_EFFECTS && !LoupeBuilds.isGlassDuring(loupeNode, build.beat) }
         }.distinct()
-        if (!loupe.isGlass && glassEffects.isNotEmpty()) {
-            issues += lintError(
-                "LOUPE_GLASS_ONLY_BUILD",
-                addr,
-                "Loupe '${loupeNode.id}' uses ${glassEffects.joinToString()}, which only glass loupes support. " +
-                    "Set \"mode\": \"glass\" or use another effect.",
-            )
+        if (glassEffects.isNotEmpty()) {
+            val message = "Loupe '${loupeNode.id}' uses ${glassEffects.joinToString()} on a step where it is not a glass loupe, " +
+                "so its lens only fades. Set \"mode\": \"glass\" or use another effect."
+            // A loupe that starts as glass and changes later had no issue before, so it gets only a warning.
+            issues += if (loupe.isGlass) lintWarning("LOUPE_GLASS_ONLY_BUILD", addr, message) else lintError("LOUPE_GLASS_ONLY_BUILD", addr, message)
         }
         if (!loupe.isGlass) return
         val changes = loupeNode.builds.filterIsInstance<Build.Change>().mapNotNull { it.set["loupe"] as? JsonObject }

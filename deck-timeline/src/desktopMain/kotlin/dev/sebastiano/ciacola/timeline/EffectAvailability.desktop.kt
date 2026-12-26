@@ -6,6 +6,7 @@ import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.BuildEffectDeclaration
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.LoupeBuilds
 import dev.sebastiano.ciacola.document.NodeSpec
 
 /**
@@ -49,6 +50,16 @@ internal object EffectAvailability {
             DocumentTimelineAxisEdits.nodeAtBuild(node, buildIndex)
         }
     }.getOrDefault(node) // A change that does not decode is a load error with its own message.
+
+    /**
+     * Whether an effect picked for build [buildIndex] of [node] plays on a glass loupe. An effect picked for a
+     * Change build replaces it, so a mode that this Change sets does not count.
+     */
+    fun playsOnGlassLoupe(node: NodeSpec, buildIndex: Int): Boolean {
+        val build = node.builds.getOrNull(buildIndex) ?: return false
+        val shown = if (build is Build.Change) node.copy(builds = node.builds.filterIndexed { i, _ -> i != buildIndex }) else node
+        return LoupeBuilds.isGlassDuring(shown, build.beat)
+    }
 
     /** [unavailableReason] for every axis effect of [effects], so a picker looks each one up once. */
     fun reasons(

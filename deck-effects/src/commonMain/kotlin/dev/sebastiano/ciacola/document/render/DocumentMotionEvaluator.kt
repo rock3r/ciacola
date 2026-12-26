@@ -14,6 +14,7 @@ import dev.sebastiano.ciacola.document.DecomposedTransform
 import dev.sebastiano.ciacola.document.DeliveryBy
 import dev.sebastiano.ciacola.document.DocSegment
 import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.LoupeGlass
 import dev.sebastiano.ciacola.document.MagicMoveUnmatchedTiming
 import dev.sebastiano.ciacola.document.MatchedPair
 import dev.sebastiano.ciacola.document.MorphBy
@@ -385,6 +386,8 @@ object DocumentMotionEvaluator {
             val contentPick = BuildSlotPick<ContentEffectInvocation>(buildClock.t)
             val childPicks = BuildSlotPicks<String, ChildDeliveryOverride>(buildClock.t)
             val surfacePick = BuildSlotPick<Float>(buildClock.t)
+            // The mode that the loupe's stage is composed with: a change of it shows when the beat has ended.
+            val drawsGlass = { loupe: NodeSpec -> resolveNodeAtBeat(loupe, if (isRestingOnSlide) toBeat else fromBeat).loupe?.isGlass == true }
             for ((bIdx, build) in activeBuildsWithIndex + heldBuilds) {
                 when (build) {
                     is Build.Enter -> {
@@ -405,6 +408,7 @@ object DocumentMotionEvaluator {
                             evalContext = evalContext,
                             colorResolver = colorResolver,
                             reducedMotion = reducedMotion,
+                            drawsGlass = drawsGlass,
                             onLayerState = { baseLayer = combineLayerStates(baseLayer, it) },
                             onPathTrim = { pathPick.offer(it, track) },
                             onContentEffect = { contentPick.offer(it, track) },
@@ -431,6 +435,7 @@ object DocumentMotionEvaluator {
                             evalContext = evalContext,
                             colorResolver = colorResolver,
                             reducedMotion = reducedMotion,
+                            drawsGlass = drawsGlass,
                             onLayerState = { baseLayer = combineLayerStates(baseLayer, it) },
                             onPathTrim = { pathPick.offer(it, track) },
                             onContentEffect = { contentPick.offer(it, track) },
@@ -456,6 +461,7 @@ object DocumentMotionEvaluator {
                             evalContext = evalContext,
                             colorResolver = colorResolver,
                             reducedMotion = reducedMotion,
+                            drawsGlass = drawsGlass,
                             onLayerState = { baseLayer = combineLayerStates(baseLayer, it) },
                             onPathTrim = { pathPick.offer(it, track) },
                             onContentEffect = { contentPick.offer(it, track) },
@@ -835,6 +841,7 @@ object DocumentMotionEvaluator {
         evalContext: EffectEvalContext,
         colorResolver: DocumentColorResolver,
         reducedMotion: Boolean,
+        drawsGlass: (NodeSpec) -> Boolean,
         onLayerState: (LayerState) -> Unit,
         onPathTrim: (PathTrimState) -> Unit,
         onContentEffect: (ContentEffectInvocation) -> Unit,
@@ -849,6 +856,14 @@ object DocumentMotionEvaluator {
         val rawDurMs = track.durationMs
         val rawP = track.progressFor(clock.t, 0, rawDurMs, reducedMotion)
         val tier = BuildEffects.declarations[effectId]?.tier ?: EffectTier.Layer
+
+        // A build moves only the lens of a loupe, never the content that it wraps. A glass lens draws `emerge`
+        // and `melt` itself (DocumentLoupeContainer).
+        fun movesOnlyLens(node: NodeSpec) = node.kind == NodeKind.Loupe && !(effectId in LoupeGlass.GLASS_EFFECTS && drawsGlass(node))
+        if (movesOnlyLens(rawNode)) {
+            onLayerState(loupeLensLayer(effectId, kind, rawP, evalContext, args, curveV2, track.curve.toCurveV2()))
+            return
+        }
 
         // Text-level delivery (word / character / paragraph or keyboard effect on text)
         // The planner leaves `pieces` empty when the unit cannot split this node or effect.
@@ -912,6 +927,15 @@ object DocumentMotionEvaluator {
                 } else {
                     slot?.curve?.toCurveV2() ?: curveV2
                 }
+                val childContext = evalContext.copy(
+                    piece = PieceContext(index = childIndex, count = rawNode.children.size),
+                    emPx = child.text?.let { textEmPx(it, colorResolver, evalContext.density) } ?: 0f,
+                )
+                if (movesOnlyLens(child)) {
+                    val slotCurve = (slot?.curve ?: track.curve).toCurveV2()
+                    onChildDelivery(child.id, ChildDeliveryOverride(loupeLensLayer(effectId, kind, childRawP, childContext, args, childCurve, slotCurve)))
+                    continue
+                }
                 when (tier) {
                     EffectTier.Content -> {
                         val shapedP = childCurve?.sample(childRawP)?.coerceIn(0f, 1f) ?: childRawP
@@ -923,10 +947,7 @@ object DocumentMotionEvaluator {
                             effectId = effectId,
                             kind = kind,
                             progress = childRawP,
-                            context = evalContext.copy(
-                                piece = PieceContext(index = childIndex, count = rawNode.children.size),
-                                emPx = child.text?.let { textEmPx(it, colorResolver, evalContext.density) } ?: 0f,
-                            ),
+                            context = childContext,
                             args = args,
                             curve = childCurve,
                         )

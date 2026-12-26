@@ -24,7 +24,8 @@ import org.jetbrains.jewel.ui.component.Text
  * [previewBy] when the effect can play text per piece). See [PreviewBrowserPopup] for the keys and
  * the stage preview ([stagePreview]). Picking one calls [onPick] once and closes the browser. An
  * effect with an [unavailableReason] for its kind (an axis effect on a static font) is listed
- * disabled, with the reason as its secondary line.
+ * disabled, with the reason as its secondary line. A loupe is offered only the effects that its lens
+ * plays, which depends on its mode ([isGlassLoupe]), and the [currentEffect] of the build.
  *
  * Tags start with [tagPrefix]: `<prefix>-group-<kind>` for the kind segments, `<prefix>-<kind>-<id>`
  * for the entries and `<prefix>-search` for the search field.
@@ -43,6 +44,7 @@ internal fun EffectBrowserPopup(
     previewBy: DeliveryBy = DeliveryBy.Whole,
     stagePreview: ((EffectCatalogEntry) -> StagePreview?)? = null,
     footer: (@Composable () -> Unit)? = null,
+    isGlassLoupe: (BuildEffectEdits.Kind) -> Boolean = { true },
     unavailableReason: (BuildEffectEdits.Kind, BuildEffectDeclaration) -> String? = { _, _ -> null },
 ) {
     var kind by remember { mutableStateOf(initialKind) }
@@ -52,7 +54,8 @@ internal fun EffectBrowserPopup(
         tagPrefix = tagPrefix,
         horizontalAlignment = horizontalAlignment,
         groupsFor = { query ->
-            EffectCatalog.groups(controller.effects, kind, nodeKind, query).map { group ->
+            val current = currentEffect.takeIf { kind == initialKind }
+            EffectCatalog.groups(controller.effects, kind, nodeKind, query, isGlassLoupe(kind), current).map { group ->
                 PreviewBrowserGroup(
                     key = group.category.key,
                     label = group.category.label,
