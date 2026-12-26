@@ -80,6 +80,40 @@ class DocumentTimelineZoomNavigationTest {
     }
 
     @Test
+    fun `a zoom changed to another type and back goes the same way`() {
+        val zoomOut = TransitionSpec(type = TransitionType.Zoom, direction = "out", via = "toA")
+        val intro = SlideSpec(id = "intro", transition = zoomOut)
+        // The first slide of the section is a hub too, and its zoom node has the same id.
+        val innerHub = SlideSpec(id = "a1", nodes = listOf(zoomNode("toA", "a2", 100.0)))
+        val doc = ZoomNavigationEdits.setReturnToHub(deck(), "hub", on = true)
+            .let { d -> d.copy(slides = listOf(intro) + d.slides.map { if (it.id == "a1") innerHub else it }) }
+        val controller = DocumentTimelineController(store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded))
+        for (slide in listOf("intro", "hub", "a2")) {
+            for (other in listOf(TransitionType.Dissolve, TransitionType.Push, TransitionType.MagicMove)) {
+                assertTrue(controller.updateTransitionType(slide, other))
+                assertTrue(controller.updateTransitionType(slide, TransitionType.Zoom))
+                assertEquals(doc.slides, controller.store.document.slides, "$slide through $other")
+            }
+        }
+    }
+
+    @Test
+    fun `a slide that leads to a return slide gets a zoom out`() {
+        val doc = deck().let { d ->
+            val skipped = SlideSpec(id = "extra", skipped = true)
+            d.copy(slides = d.slides.take(3) + skipped + SlideSpec(id = "back", reprise = "hub") + d.slides.last())
+        }
+        val controller = DocumentTimelineController(store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded))
+        fun picked(slide: String): String? {
+            assertTrue(controller.updateTransitionType(slide, TransitionType.Zoom))
+            return controller.store.document.slides.first { it.id == slide }.transition?.direction
+        }
+        assertEquals("out", picked("a2"))
+        assertNull(picked("a1"), "the next slide is no hub")
+        assertNull(picked("back"), "the return slide zooms into its next section")
+    }
+
+    @Test
     fun `the zoom node picker names the target slide, never its id`() {
         val doc = deck().let { d -> d.copy(slides = d.slides.map { if (it.id == "a1") it.copy(title = "Shaders") else it }) }
         val hub = doc.slides.first()
