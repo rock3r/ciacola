@@ -38,6 +38,7 @@ import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
@@ -49,6 +50,7 @@ import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 /** Bold in the stage's text toolbar and on its key, in a font that has no bold (Nanum Pen Script) and one that has (Fredoka). */
 @OptIn(ExperimentalTestApi::class, InternalComposeUiApi::class, ExperimentalComposeUiApi::class)
@@ -156,6 +158,41 @@ class StageTextToolbarFontBoldTest {
         onNodeWithTag(FIELD).performKeyInput { pressKey(Key.Escape) }
         waitForIdle()
         assertEquals(RichTextValue.Runs(listOf(fixed, TextRun(text = "world", weight = 700))), controller.text.value)
+    }
+
+    @Test
+    fun `with all builds the font on the active step decides whether the bold key does anything`() = runComposeUiTest {
+        val controller = controller(TextPayload(value = RichTextValue.Plain("Hello"), font = "Fredoka"), beats = 3)
+        show(controller)
+        fun goTo(beat: Int) {
+            runOnIdle {
+                controller.selectLocation("s1", beat)
+                controller.selectNode("t")
+            }
+            waitForIdle()
+            onNodeWithTag(STAGE).requestFocus()
+        }
+        fun setFontOnThisBuild(beat: Int, font: String) {
+            goTo(beat)
+            runOnIdle {
+                controller.editAllBuilds = false
+                StageTextFormatOps.applyToBlock(controller, TextFormat.Font(font))
+            }
+        }
+        setFontOnThisBuild(1, "Nanum Pen Script")
+        setFontOnThisBuild(2, "Fredoka")
+        val before = controller.store.document
+
+        goTo(1)
+        assertTrue(controller.editAllBuilds, "a new step starts with All builds")
+        onNodeWithTag(BOLD).assertIsNotEnabled()
+        pressBold(STAGE)
+        assertEquals(before, controller.store.document, "no step changes from the one whose font has no bold")
+
+        goTo(2)
+        pressBold(STAGE)
+        val node = controller.store.document.slides.single().nodes.single()
+        assertEquals(listOf<Int?>(700, 700), listOf(0, 2).map { JsonMergePatch.resolveNodeAtBeat(node, it).text?.weight }, "the steps whose font has a bold")
     }
 
     @Test

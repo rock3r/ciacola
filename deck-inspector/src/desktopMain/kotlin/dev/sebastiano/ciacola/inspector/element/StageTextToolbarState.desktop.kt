@@ -259,9 +259,15 @@ internal object StageTextFormatOps {
         return id.takeIf { JsonMergePatch.resolveNodeAtBeat(base, controller.activeBeat).text != null }
     }
 
-    /** Toggles [toggle] on the whole text: off when all of it has it, else on. */
+    /**
+     * Toggles [toggle] on the whole text: off when all of it has it, else on. When [toggle] can change
+     * nothing on this build step, no step changes, also with "All builds".
+     */
     fun toggleBlock(controller: DocumentElementInspectorController, toggle: TextFormatToggle): Boolean =
-        formatBlock(controller, toggle.label) { payload, role -> RichTextFormatEdits.toggled(payload, 0, payload.value.plainText.length, toggle, role) }
+        formatBlock(controller, toggle.label) { payload, role ->
+            val length = payload.value.plainText.length
+            RichTextFormatEdits.toggled(payload, 0, length, toggle, role).takeIf { RichTextFormatEdits.canToggle(payload, 0, length, toggle, role) }
+        }
 
     /** Applies [format] to the whole text. */
     fun applyToBlock(controller: DocumentElementInspectorController, format: TextFormat): Boolean =
@@ -270,7 +276,7 @@ internal object StageTextFormatOps {
     private fun formatBlock(
         controller: DocumentElementInspectorController,
         label: String,
-        formatFor: (TextPayload, TextRoleBase) -> TextFormat,
+        formatFor: (TextPayload, TextRoleBase) -> TextFormat?,
     ): Boolean {
         val nodeId = blockTargetId(controller) ?: return false
         val slideId = controller.activeSlide()?.id ?: return false
@@ -285,6 +291,7 @@ internal object StageTextFormatOps {
     /**
      * Formats the whole text of [nodeId] at [beat], or on every build step with [allBuilds]. The
      * format is decided once, from the text at [beat], so a toggle does the same on every step.
+     * Returns [doc] itself when [formatFor] gives `null`.
      */
     fun formatBlockIn(
         doc: DeckDocument,
@@ -294,11 +301,11 @@ internal object StageTextFormatOps {
         allBuilds: Boolean,
         themeName: String?,
         fonts: DrawnFontWeights,
-        formatFor: (TextPayload, TextRoleBase) -> TextFormat,
+        formatFor: (TextPayload, TextRoleBase) -> TextFormat?,
     ): DeckDocument {
         val roles = documentTextRoles(doc, themeName, fonts)
         val payload = RichTextFormatEdits.resolvedPayload(doc, slideId, nodeId, beat) ?: return doc
-        val format = formatFor(payload, roles(payload))
+        val format = formatFor(payload, roles(payload)) ?: return doc
         return if (allBuilds) {
             RichTextFormatEdits.formatBlockOnAllBeats(doc, slideId, nodeId, format, roles)
         } else {
