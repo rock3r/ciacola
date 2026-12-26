@@ -49,9 +49,4 @@ internal object HiddenContainerBuildValidation {
     }
 
     private fun NodeSpec.entersOrExits(): Boolean = builds.any { it is Build.Enter || it is Build.Exit }
-
-    /** Without an `enter` or `exit` on [beat], a node absent after the beat was also absent before it. */
-    private fun NodeSpec.isAbsentThroughout(beat: Int): Boolean =
-        !JsonMergePatch.isNodePresentAtBeat(this, beat) &&
-            builds.none { it.beat == beat && (it is Build.Enter || it is Build.Exit) }
 }

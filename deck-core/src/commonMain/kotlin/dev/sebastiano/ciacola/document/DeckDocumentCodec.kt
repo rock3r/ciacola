@@ -436,6 +436,7 @@ object DeckDocumentCodec {
             issues = issues,
         )
         HiddenContainerBuildValidation.validate(slide, isFirstNonSkipped, effects, issues)
+        ConnectorEndLeftValidation.validate(slide, issues)
         return hasImageRefs
     }
 

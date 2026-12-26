@@ -14,3 +14,11 @@ internal fun isSpecimenPresentAtBeat(entry: SegmentStaggerOrdering.FlatNodeEntry
  */
 internal inline fun isPresentWithContainers(entry: SegmentStaggerOrdering.FlatNodeEntry, isPresent: (NodeSpec) -> Boolean): Boolean =
     isPresent(entry.node) && entry.ancestors.all { it.kind == NodeKind.Loupe || isPresent(it) }
+
+/**
+ * Whether the node is off the slide for the whole of [beat]. Without an `enter` or `exit` on [beat], a
+ * node absent after the beat was also absent before it.
+ */
+internal fun NodeSpec.isAbsentThroughout(beat: Int): Boolean =
+    !JsonMergePatch.isNodePresentAtBeat(this, beat) &&
+        builds.none { it.beat == beat && (it is Build.Enter || it is Build.Exit) }
