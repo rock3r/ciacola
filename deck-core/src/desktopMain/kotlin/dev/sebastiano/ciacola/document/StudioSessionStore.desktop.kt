@@ -24,6 +24,7 @@ data class StudioSessionState(
     val activeDeckId: String? = null,
     /** The file of the active deck when it is not in the deck catalog. Its id can equal a catalog id. */
     val activeDeckFile: String? = null,
+    /** In this map and the next two, the key is the deck's id, or the file path of a deck outside the catalog. */
     val lastSlideIdByDeck: Map<String, String> = emptyMap(),
     val lastBeatByDeck: Map<String, Int> = emptyMap(),
     val selectedThemeByDeck: Map<String, String> = emptyMap(),

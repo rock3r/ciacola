@@ -79,7 +79,6 @@ import dev.sebastiano.ciacola.studio.closeStudioAuthoringChrome
 import dev.sebastiano.ciacola.studio.rememberStudioDeckLintWindow
 import dev.sebastiano.ciacola.studio.clearDesktopQuitHandler
 import dev.sebastiano.ciacola.studio.createDebouncedNotesFontSizeSaver
-import dev.sebastiano.ciacola.studio.createDeckThemeController
 import dev.sebastiano.ciacola.studio.exportWithTypedText
 import dev.sebastiano.ciacola.studio.externalDeckEntryFor
 import dev.sebastiano.ciacola.studio.flushOutgoingBeforeSwap
@@ -110,6 +109,7 @@ import dev.sebastiano.ciacola.studio.rememberFreeLoopClock
 import dev.sebastiano.ciacola.studio.rememberFreeLoopClockDecorator
 import dev.sebastiano.ciacola.studio.rememberFreeLoopClockWindow
 import dev.sebastiano.ciacola.studio.StudioMenuWindows
+import dev.sebastiano.ciacola.studio.rememberStudioDeckTheme
 import dev.sebastiano.ciacola.studio.rememberStudioShellWindow
 import dev.sebastiano.ciacola.studio.warmup.loadPresentationWarmUpEnabled
 import dev.sebastiano.ciacola.studio.warmup.persistPresentationWarmUpEnabled
@@ -117,7 +117,7 @@ import dev.sebastiano.ciacola.studio.warmup.presentationWarmUpSceneKey
 import dev.sebastiano.ciacola.studio.warmup.rememberPresentationWarmUp
 import dev.sebastiano.ciacola.studio.resolveDeckAssetsRootDir
 import dev.sebastiano.ciacola.studio.resolveDeckFontsDir
-import dev.sebastiano.ciacola.studio.resolveSelectedThemeForDeck
+import dev.sebastiano.ciacola.studio.sessionKeyFor
 import dev.sebastiano.ciacola.studio.storyboardDirForDeck
 import dev.sebastiano.ciacola.theme.DeckThemePreset
 import dev.sebastiano.ciacola.theme.ReducedMotionMode
@@ -336,13 +336,10 @@ private fun ApplicationScope.CiacolaStudioApplication(
     val syncController: DocumentSyncController? = rememberDocumentSyncController(store, fileSync, activeDeck)
 
     val currentDoc = store.document
-    var selectedThemeName by remember(activeDeck.id) {
-        mutableStateOf<String?>(null)
-    }
-    val persistedThemeName = remember(rootStoryboardDir, activeDeck.id, currentDoc.themes, currentDoc.defaultTheme) {
-        lazy { resolveSelectedThemeForDeck(rootStoryboardDir, activeDeck.id, currentDoc) }
-    }
-    val resolvedThemeName = selectedThemeName ?: persistedThemeName.value
+    val deckKey = remember(activeDeck.id, activeDeck.externalFilePath) { sessionKeyFor(activeDeck) }
+    val deckTheme = rememberStudioDeckTheme(rootStoryboardDir, deckKey, store)
+    val resolvedThemeName = deckTheme.name
+    val themeController = deckTheme.controller
 
     val activeThemeSpec = remember(currentDoc, resolvedThemeName) {
         resolveActiveThemeSpec(currentDoc, resolvedThemeName)
@@ -360,15 +357,6 @@ private fun ApplicationScope.CiacolaStudioApplication(
             store = store,
             specimens = activeSpecimens,
         )
-    }
-    val themeController = remember(store, activeDeck.id) {
-        createDeckThemeController(store, rootStoryboardDir, activeDeck.id, resolvedThemeName)
-    }
-    LaunchedEffect(themeController.activeThemeName, currentDoc.themes) {
-        val next = themeController.activeThemeName
-        if (currentDoc.themes.isNotEmpty() && next.isNotBlank() && next in currentDoc.themes && next != selectedThemeName) {
-            selectedThemeName = next
-        }
     }
 
     // Isolated RenderSession #4: Lint Engine (owns its own Still RenderSession internally).
@@ -540,7 +528,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         controller = launch.sessionNavigation,
         animatic = animatic,
         document = currentDoc,
-        deckId = activeDeck.id,
+        deckId = deckKey,
         restoreOnEnter = deckSwitchCount == 0,
     )
 
