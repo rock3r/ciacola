@@ -215,10 +215,14 @@ fun DocumentStageDirectEditOverlay(
 
     SideEffect {
         controller.stageBoundsProvider = { id -> inspectionRegistry?.nodes?.get(id)?.stageBounds }
+        controller.stageContentSizeProvider = { id -> inspectionRegistry?.contentSizeOf(id) }
     }
     DisposableEffect(controller) {
         // Never leave a stale registry closure behind once the overlay leaves composition.
-        onDispose { controller.stageBoundsProvider = null }
+        onDispose {
+            controller.stageBoundsProvider = null
+            controller.stageContentSizeProvider = null
+        }
     }
     val textInputTracker = LocalAuthoringTextInputTracker.current
     val latestKeyboardCaptured by rememberUpdatedState(keyboardCapturedProvider)
