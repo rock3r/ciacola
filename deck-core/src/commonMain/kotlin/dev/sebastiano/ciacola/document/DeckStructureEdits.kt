@@ -42,6 +42,8 @@ object DeckStructureEdits {
     /**
      * Deletes beat [beatIndex] (`>= 1`) in slide [slideId]:
      * - Builds on [beatIndex] move to `beatIndex - 1`, preserving order after existing builds on `beatIndex - 1`.
+     * - When both beats change the code of an element, the merged beat has one change, with the later code
+     *   ([MergedCodeChanges]).
      * - Higher beats (`> beatIndex`) shift down by 1, and so do loop starts on [beatIndex] or later.
      * - Deleted beat's notes are appended to beat `beatIndex - 1`.
      * - A deleted beat that animates something hands over its `autoAdvanceMs` (or its wait for a click),
@@ -85,7 +87,7 @@ object DeckStructureEdits {
             )
             val newNodes = nodesWithTrackSteps(slide, beatIndex, specimens).map { shiftNodeBeatsOnDelete(it, beatIndex, pinning) }
             slide.copy(beats = newBeats, nodes = newNodes)
-        }
+        }.let { MergedCodeChanges.fold(it, slideId, beatIndex - 1) }
 
     /**
      * Deletes build [buildIndex] from node [nodeId] on slide [slideId]:

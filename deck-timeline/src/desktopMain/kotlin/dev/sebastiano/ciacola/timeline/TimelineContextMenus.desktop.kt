@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.timeline
 
+import dev.sebastiano.ciacola.document.canDuplicateOnStep
 import dev.sebastiano.ciacola.review.ReviewAgentRequester
 import dev.sebastiano.ciacola.review.askAgentAboutAnimationEntry
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
@@ -12,7 +13,7 @@ import dev.sebastiano.ciacola.ui.joinContextMenuSections
  * The right-click menu of a timeline track row: add an animation to its element, duplicate or
  * delete a build (`Delete` / `Backspace` also delete it), open a loop (#170). Deleting keeps the
  * element selected. On a row that is part of a multi-row selection the menu acts on the whole
- * selection instead (see [multiRowMenuEntries]).
+ * selection instead (see [multiRowMenuEntries]). A code change has no Duplicate ([canDuplicateOnStep]).
  *
  * With an [askAgent] requester, a build or transition bar also offers "Ask Agent…" about that
  * animation, last and on its own, as the stage and Layers menus do. [elementLabel] is the row's
@@ -42,7 +43,7 @@ internal fun trackRowMenuEntries(
                         ) { addAnimation(build.nodeId) },
                     )
                 }
-                if (build != null) {
+                if (build != null && controller.canDuplicateBuild(build)) {
                     add(
                         CiacolaContextMenuEntry.Action(label = "Duplicate", testTag = "ciacola-track-menu-duplicate") {
                             controller.duplicateBuild(build.slideId, build.nodeId, build.buildIndex)
@@ -68,6 +69,10 @@ internal fun trackRowMenuEntries(
         ),
     )
 }
+
+private fun DocumentTimelineController.canDuplicateBuild(ref: DocumentTimelineTrackRef.SlideBuildTrack): Boolean =
+    DocumentTimelineMutationSupport.findNodeOnSlide(store.document, ref.slideId, ref.nodeId)
+        ?.builds?.getOrNull(ref.buildIndex)?.canDuplicateOnStep == true
 
 /**
  * The right-click menu of a row inside a multi-row selection: delete every selected animation in

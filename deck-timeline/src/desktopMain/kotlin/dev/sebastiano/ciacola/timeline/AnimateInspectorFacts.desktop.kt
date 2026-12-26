@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.SnapshotMutationPolicy
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.NodeKind
+import dev.sebastiano.ciacola.document.canDuplicateOnStep
 
 /*
  * What the Animate inspector shows, worked out from the controller in derived states. Each value
@@ -133,6 +134,7 @@ internal data class AnimationRowFacts(
     val autoReverse: Boolean,
     val canMoveUp: Boolean,
     val canMoveDown: Boolean,
+    val canDuplicate: Boolean,
 )
 
 /** The link under an element's animations to the transition it also moves in. */
@@ -169,6 +171,7 @@ internal fun elementAnimationsFacts(controller: DocumentTimelineController, slid
             autoReverse = (build as? Build.Emphasis)?.autoReverse == true,
             canMoveUp = idx > 0 && builds[idx - 1].beat == build.beat,
             canMoveDown = idx < builds.lastIndex && builds[idx + 1].beat == build.beat,
+            canDuplicate = build.canDuplicateOnStep,
         )
     }
     val outgoing = DocumentTimelineSelectionSupport.outgoingTransitionForNode(controller.snapshot, slideId, nodeId)
