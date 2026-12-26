@@ -474,13 +474,17 @@ actual fun DocumentImagePayloadView(
     payloadProvider: (() -> ImagePayload)?,
     colorResolver: DocumentColorResolver?,
 ) {
-    if (playback != null && DocumentClipView(
+    val shown = playback?.let { rememberShownPlayback(deckId, assetsRootDir, it, payloadProvider) }
+    // While a clip changes, the image on this side of the midpoint gives the source, the fit and the tint.
+    val side = shown?.payload?.takeIf { shown !== playback }
+    val clipTint = if (side == null) tint else side.tint?.let { colorResolver?.resolveOrNull(it) ?: tint }
+    if (shown != null && DocumentClipView(
             deckId = deckId,
-            src = src,
+            src = side?.src ?: src,
             assetsRootDir = assetsRootDir,
-            contentScale = DocumentAssetLoader.parseContentScale(fit),
-            colorFilter = tint?.let { ColorFilter.tint(it) },
-            playback = playback,
+            contentScale = DocumentAssetLoader.parseContentScale(if (side == null) fit else side.fit),
+            colorFilter = clipTint?.let { ColorFilter.tint(it) },
+            playback = shown,
             modifier = modifier,
         )
     ) {

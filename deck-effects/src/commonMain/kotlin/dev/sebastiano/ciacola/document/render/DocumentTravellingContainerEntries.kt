@@ -548,6 +548,7 @@ internal fun RenderTravellingChildEntry(
                             slideId = fromSlide.id,
                             nodeId = entry.fromNode.id,
                             image = img,
+                            outgoing = entry.fromNode.image,
                         ),
                         payloadProvider = if (entry.fromNode.image != entry.toNode.image) {
                             { ev().resolvedNode.image ?: img }
