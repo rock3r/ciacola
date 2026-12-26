@@ -129,9 +129,9 @@ object DeckFontReferences {
         cycleFonts(args).forEach { add(DeckFontReference(it, address, DeckFontReference.Kind.FontCycle)) }
     }
 
-    /** Whether [node] draws characters: text, code, a chart's labels, or glyph particles. */
+    /** Whether [node] draws characters: text, code, a chart's labels, the cells of a table, or glyph particles. */
     private fun NodeSpec.drawsText(): Boolean =
-        text != null || code != null || chart != null || particles?.look?.kind == ParticleLookKinds.GLYPH
+        text != null || code != null || chart != null || table != null || particles?.look?.kind == ParticleLookKinds.GLYPH
 
     private fun anyNode(nodes: List<NodeSpec>, predicate: (NodeSpec) -> Boolean): Boolean =
         nodes.any { predicate(it) || anyNode(it.children, predicate) }

@@ -20,9 +20,7 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
-import kotlin.io.path.exists
 import kotlin.io.path.inputStream
-import kotlin.io.path.isRegularFile
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.roundToInt
@@ -67,11 +65,13 @@ internal data class PdfTextRun(
 /**
  * Exports a storyboard as a PDF, one page per resting state. [chooseTarget] asks where to write the
  * file: it gets the suggested file name without an extension and returns `null` when the user
- * cancels. The default shows the native save dialog.
+ * cancels. The default shows the native save dialog. [textFonts] are the font files for the invisible
+ * text, in the order to try them.
  */
 class StoryboardPdfExporter(
     private val coordinator: ExportCoordinator = ExportCoordinator(),
     private val chooseTarget: suspend (suggestedName: String) -> Path? = ::choosePdfExportTarget,
+    private val textFonts: List<Path> = systemTextFonts(),
 ) {
     val status: ExportStatus? get() = coordinator.status
 
@@ -119,7 +119,7 @@ class StoryboardPdfExporter(
         val doc = PDDocument()
         try {
             doc.documentInformation.title = storyboard.title
-            val font = runInterruptible(Dispatchers.IO) { loadUnicodeFont(doc) }
+            val fonts = runInterruptible(Dispatchers.IO) { PdfTextFonts(doc, textFonts) }
             val frames = storyboard.indices
             val pageWidth = storyboard.format.size.width
             val pageHeight = storyboard.format.size.height
@@ -145,7 +145,7 @@ class StoryboardPdfExporter(
 
                 try {
                     runInterruptible(Dispatchers.IO) {
-                        createPage(renderedImage, textRuns, font, page, doc)
+                        createPage(renderedImage, textRuns, fonts, page, doc)
                     }
                 } finally {
                     renderedImage.close()
@@ -171,7 +171,7 @@ class StoryboardPdfExporter(
     private fun createPage(
         image: Image,
         textRuns: List<PdfTextRun>,
-        font: PDFont,
+        fonts: PdfTextFonts,
         index: Int,
         doc: PDDocument,
     ) {
@@ -186,27 +186,27 @@ class StoryboardPdfExporter(
 
         PDPageContentStream(doc, page).use { contentStream ->
             contentStream.drawImage(PDImageXObject.createFromByteArray(doc, bytes, name), 0f, 0f)
-            writeInvisibleTextLayer(contentStream, textRuns, font, pageWidth, pageHeight)
+            writeInvisibleTextLayer(contentStream, textRuns, fonts, pageWidth, pageHeight)
         }
     }
 
     private fun writeInvisibleTextLayer(
         contentStream: PDPageContentStream,
         textRuns: List<PdfTextRun>,
-        font: PDFont,
+        fonts: PdfTextFonts,
         pageWidth: Float,
         pageHeight: Float,
     ) {
         if (textRuns.isEmpty()) return
         contentStream.setRenderingMode(RenderingMode.NEITHER)
         for (run in textRuns) {
-            val sanitized = sanitizeForFont(run.text, font)
-            if (sanitized.isBlank()) continue
+            val parts = fonts.split(run.text)
+            if (parts.all { it.text.isBlank() }) continue
 
             val fontSizePt = run.fontSizePx.coerceIn(1f, pageHeight)
             val pdfX = run.left.coerceIn(0f, pageWidth)
             val pdfBaselineY = (pageHeight - run.baseline).coerceIn(0f, pageHeight)
-            val measuredWidth = runCatching { font.getStringWidth(sanitized) / 1000f * fontSizePt }
+            val measuredWidth = runCatching { parts.sumOf { it.font.getStringWidth(it.text).toDouble() }.toFloat() / 1000f * fontSizePt }
                 .getOrDefault(0f)
             val targetWidth = (run.right - run.left).coerceAtLeast(0f)
             val hScale = if (measuredWidth > 0.5f && targetWidth > 0.5f) {
@@ -216,7 +216,6 @@ class StoryboardPdfExporter(
             }
 
             contentStream.beginText()
-            contentStream.setFont(font, fontSizePt)
             contentStream.setHorizontalScaling(hScale)
             contentStream.setTextMatrix(
                 if (run.quarterTurns == 0) {
@@ -226,7 +225,10 @@ class StoryboardPdfExporter(
                     Matrix.getRotateInstance(Math.toRadians(-90.0 * run.quarterTurns), pdfX, pdfBaselineY)
                 },
             )
-            contentStream.showText(sanitized)
+            for (part in parts) {
+                contentStream.setFont(part.font, fontSizePt)
+                contentStream.showText(part.text)
+            }
             contentStream.endText()
         }
     }
@@ -458,37 +460,52 @@ private fun appendNormalizedRun(out: MutableList<PdfTextRun>, run: PdfTextRun) {
     }
 }
 
-private fun sanitizeForFont(text: String, font: PDFont): String {
-    val sb = StringBuilder(text.length)
-    var index = 0
-    while (index < text.length) {
-        val cp = text.codePointAt(index)
-        val charCount = Character.charCount(cp)
-        index += charCount
+/**
+ * The fonts of the invisible text in [doc]. Most text uses the first of [files] that has the common signs. A
+ * character that it does not have uses the next font that does, and is left out when there is none.
+ */
+private class PdfTextFonts(private val doc: PDDocument, files: List<Path>) {
+    class Part(val font: PDFont, val text: String)
 
-        if (cp < 0x20) {
-            if (cp == '\t'.code) sb.append(' ')
-            continue
+    private val unread = files.toMutableList()
+    private val loaded = mutableListOf<PDFont>()
+    private val main: PDFont = generateSequence { loadNext() }.firstOrNull(::supportsUnicodeSample)
+        ?: loaded.firstOrNull(::supportsBasicAscii)
+        ?: PDType1Font(Standard14Fonts.FontName.HELVETICA)
+    private val fontOf = HashMap<Int, PDFont?>()
+
+    /** [text] in parts of one font each, without control characters. */
+    fun split(text: String): List<Part> {
+        val parts = mutableListOf<Pair<PDFont, StringBuilder>>()
+        for (cp in text.codePoints()) {
+            val shown = if (cp == '\t'.code) ' '.code else cp
+            if (shown < 0x20) continue
+            val font = fontOf.getOrPut(shown) { find(String(Character.toChars(shown))) } ?: continue
+            if (parts.lastOrNull()?.first !== font) parts += font to StringBuilder()
+            parts.last().second.appendCodePoint(shown)
         }
-        val slice = String(Character.toChars(cp))
-        val canEncode = try {
-            font.encode(slice)
-            true
-        } catch (_: IllegalArgumentException) {
-            false
-        } catch (_: IOException) {
-            false
-        }
-        if (canEncode) {
-            sb.append(slice)
-        }
+        return parts.map { (font, part) -> Part(font, part.toString()) }
     }
-    return sb.toString()
+
+    private fun find(character: String): PDFont? =
+        (sequenceOf(main) + loaded.toList() + generateSequence { loadNext() }).firstOrNull { it.canEncode(character) }
+
+    /** The font in the next file that can be read, or `null` after the last one. */
+    private fun loadNext(): PDFont? {
+        while (unread.isNotEmpty()) {
+            val file = unread.removeAt(0)
+            if (!Files.isRegularFile(file)) continue
+            val font = runCatching { file.inputStream().use { PDType0Font.load(doc, it) } }.getOrNull() ?: continue
+            return font.also { loaded += it }
+        }
+        return null
+    }
 }
 
-private fun loadUnicodeFont(doc: PDDocument): PDFont {
+/** The fonts with many letters that this machine can have. */
+private fun systemTextFonts(): List<Path> {
     val javaHome = System.getProperty("java.home")
-    val fileCandidates = buildList {
+    return buildList {
         if (!javaHome.isNullOrBlank()) {
             val jbrFonts = Path.of(javaHome, "lib", "fonts")
             add(jbrFonts.resolve("JetBrainsMono-Regular.ttf"))
@@ -511,35 +528,18 @@ private fun loadUnicodeFont(doc: PDDocument): PDFont {
         add(Path.of(winDir, "Fonts", "segoeui.ttf"))
         add(Path.of(winDir, "Fonts", "arial.ttf"))
     }
-
-    var basicFallback: PDFont? = null
-    for (fontPath in fileCandidates) {
-        if (!Files.isRegularFile(fontPath) || !fontPath.exists()) continue
-        val loaded = runCatching {
-            fontPath.inputStream().use { input -> PDType0Font.load(doc, input) }
-        }.getOrNull() ?: continue
-        if (supportsUnicodeSample(loaded)) return loaded
-        if (basicFallback == null && supportsBasicAscii(loaded)) {
-            basicFallback = loaded
-        }
-    }
-
-    return basicFallback ?: PDType1Font(Standard14Fonts.FontName.HELVETICA)
 }
 
-private fun supportsBasicAscii(font: PDFont): Boolean = try {
-    font.encode("A")
+private fun PDFont.canEncode(text: String): Boolean = try {
+    encode(text)
     true
 } catch (_: Exception) {
     false
 }
 
-private fun supportsUnicodeSample(font: PDFont): Boolean = try {
-    font.encode("A\u2192\u2014\u2026")
-    true
-} catch (_: Exception) {
-    false
-}
+private fun supportsBasicAscii(font: PDFont): Boolean = font.canEncode("A")
+
+private fun supportsUnicodeSample(font: PDFont): Boolean = font.canEncode("A\u2192\u2014\u2026")
 
 private suspend fun choosePdfExportTarget(suggestedName: String): Path? =
     FileKit.openFileSaver(

@@ -37,8 +37,9 @@ class SlideStillCaptureCoordinator(
 ) {
     /** Plans the capture without rendering anything. */
     fun plan(document: DeckDocument, request: VisualCaptureRequest): VisualCapturePlan {
-        val targets = VisualCapturePlanner.computeContentHashes(document, request, specimens, assetFingerprints)
-        return VisualCapturePlanner.plan(document, request, targets, store.load(), store::pngExists)
+        val shaped = request.shapedLike(document.stage)
+        val targets = VisualCapturePlanner.computeContentHashes(document, shaped, specimens, assetFingerprints)
+        return VisualCapturePlanner.plan(document, shaped, targets, store.load(), store::pngExists)
     }
 
     /**
@@ -53,7 +54,7 @@ class SlideStillCaptureCoordinator(
     ): VisualCaptureResult =
         // A cancelled run can still be finishing its current still; serialize whole runs per deck
         // directory so it can never overwrite the manifest or prune the PNGs of its replacement.
-        captureMutexFor(store).withLock { captureLocked(document, request, onProgress) }
+        captureMutexFor(store).withLock { captureLocked(document, request.shapedLike(document.stage), onProgress) }
 
     private suspend fun captureLocked(
         document: DeckDocument,

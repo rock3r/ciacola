@@ -1,5 +1,7 @@
 package dev.sebastiano.ciacola.inspector.visual
 
+import dev.sebastiano.ciacola.document.StageSize
+import kotlin.math.ceil
 import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
@@ -79,7 +81,7 @@ data class VisualCapturePlan(
     val critiqueSlideIds: List<String>,
 )
 
-/** Input for one capture run. */
+/** Input for one capture run. The stills have the shape of the deck's stage and fit in [width] by [height]. */
 data class VisualCaptureRequest(
     val themeNames: List<String>,
     val width: Int = DEFAULT_VISUAL_CAPTURE_WIDTH,
@@ -89,6 +91,14 @@ data class VisualCaptureRequest(
 ) {
     init {
         require(width > 0 && height > 0) { "Capture size must be positive, got ${width}x$height" }
+    }
+
+    /** This request with the largest size in it that has the shape of [stage], so that the slide fills its still. */
+    fun shapedLike(stage: StageSize): VisualCaptureRequest {
+        val scale = minOf(width.toDouble() / stage.width, height.toDouble() / stage.height)
+        // Rounded up, as the stage does when it fits a slide in a space.
+        fun fit(side: Int, limit: Int) = ceil(side * scale - 1e-6).toInt().coerceIn(1, limit)
+        return copy(width = fit(stage.width, width), height = fit(stage.height, height))
     }
 }
 

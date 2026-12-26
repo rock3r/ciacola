@@ -114,6 +114,8 @@ class DeckFontReferencesTest {
         val emoji = BundledFontCatalog.NotoEmoji
         val withText = deck(textNode()).let { it.copy(fonts = it.fonts + emoji) }
         assertTrue(DeckFontRemoval.isInUse(withText, emoji.family), "text may fall back to the emoji face")
+        val table = NodeSpec(id = "table", table = TablePayload(rows = listOf(listOf("Done"))))
+        assertTrue(DeckFontRemoval.isInUse(withText.copy(slides = listOf(SlideSpec(id = "s1", nodes = listOf(table)))), emoji.family), "so may a table")
 
         val noText = withText.copy(slides = listOf(SlideSpec(id = "s1", nodes = listOf(NodeSpec(id = "box", image = ImagePayload(src = "a.png"))))))
         assertFalse(DeckFontRemoval.isInUse(noText, emoji.family), "nothing draws characters")
