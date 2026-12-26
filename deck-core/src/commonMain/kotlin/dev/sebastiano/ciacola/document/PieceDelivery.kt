@@ -67,6 +67,17 @@ object PieceDelivery {
         by != DeliveryBy.Whole && unsupportedReason(effect, by, node, isEmphasis) == null
 
     /**
+     * [node] as it is when its [build], at [buildIndex], starts: the node that the pieces of [by] come from.
+     * Changes before the build on its beat count, later ones do not. On beat 0, whose changes are the resting
+     * state of the slide, they all count. When a change does not decode, this is the node on the build's beat,
+     * or on the beat before an exit, and it throws when that does not decode either.
+     */
+    fun nodeWhenBuildStarts(node: NodeSpec, build: Build, buildIndex: Int, by: DeliveryBy): NodeSpec {
+        val started = if (build.beat > 0 || DataDelivery.isDataUnit(by)) ChartDelivery.nodeAtBuild(node, buildIndex) else null
+        return started ?: JsonMergePatch.resolveNodeAtBeat(node, if (build is Build.Exit && build.beat > 0) build.beat - 1 else build.beat)
+    }
+
+    /**
      * Effects that only change glyphs: letter spacing, a variable axis, substitute glyphs or
      * fonts, or the glyph outline and fill. A whole text node has no glyph pieces, so these
      * effects would draw nothing there (or only fade).

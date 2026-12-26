@@ -713,16 +713,16 @@ object DeckDocumentCodec {
                             "First non-skipped slide has no Start state; beat-0 enter build will render complete.",
                         )
                     }
-                    validateEffectBuild(build.effect, build.direction, build.args, build.by, build.stagger, kind, node, buildAddr, effects, issues)
+                    validateEffectBuild(build.effect, build.direction, build.args, build.by, build.stagger, kind, node, build, buildIdx, buildAddr, effects, issues)
                     DeckValidationHelpers.validateMotionChannels(build.channels, buildAddr, issues)
                     DeckChartValidation.validatePerBeat(node, buildIdx, build, slide.beats.lastIndex, effects, buildAddr, issues)
                 }
                 is Build.Exit -> {
-                    validateEffectBuild(build.effect, build.direction, build.args, build.by, build.stagger, kind, node, buildAddr, effects, issues)
+                    validateEffectBuild(build.effect, build.direction, build.args, build.by, build.stagger, kind, node, build, buildIdx, buildAddr, effects, issues)
                     DeckValidationHelpers.validateMotionChannels(build.channels, buildAddr, issues)
                 }
                 is Build.Emphasis -> {
-                    validateEffectBuild(build.effect, build.direction, build.args, build.by, build.stagger, kind, node, buildAddr, effects, issues, isEmphasis = true)
+                    validateEffectBuild(build.effect, build.direction, build.args, build.by, build.stagger, kind, node, build, buildIdx, buildAddr, effects, issues)
                     DeckValidationHelpers.validateMotionChannels(build.channels, buildAddr, issues)
                     DeckValidationHelpers.validateBuildRepeat(node, buildIdx, build, buildAddr, issues)
                 }
@@ -785,16 +785,17 @@ object DeckDocumentCodec {
         stagger: Stagger?,
         nodeKind: NodeKind?,
         node: NodeSpec,
+        build: Build,
+        buildIdx: Int,
         buildAddr: String,
         effects: BuildEffectRegistry,
         issues: MutableList<DocumentIssue>,
-        isEmphasis: Boolean = false,
     ) {
         val isTextDelivery = by == DeliveryBy.Paragraph || by == DeliveryBy.Word || by == DeliveryBy.Character
         val decl = effects.find(effectId)
         // `keyboard` spaces its keystrokes itself, so `reverse` without `ms` still flips its order.
         DeckValidationHelpers.validateStagger(stagger, buildAddr, isTextDelivery, issues, hasOwnSpread = decl?.pieceStartMs != null || DataDelivery.isDataUnit(by))
-        DeckValidationHelpers.validateDelivery(decl, by, node, buildAddr, issues, isEmphasis)
+        BuildPieceValidation.validateUnit(decl, by, node, build, buildIdx, buildAddr, issues)
         if (decl == null) {
             issues += lintError("UNKNOWN_EFFECT", buildAddr, "Unknown build effect '$effectId'.")
             return
@@ -822,19 +823,7 @@ object DeckDocumentCodec {
             )
         }
         TextGlyphPresetDeclarations.lint(effectId, args, by, node, buildAddr, issues)
-        if (isTextDelivery && node.text != null && stagger != null && stagger.manual.isNotEmpty()) {
-            val tokens = TextTokenizer.tokenizeForDelivery(node.text.value.plainText, by)
-            val validAddresses = tokens.mapTo(hashSetOf()) { it.address }
-            for (key in stagger.manual.keys) {
-                if (key !in validAddresses) {
-                    issues += lintWarning(
-                        "MANUAL_DELAY_DANGLING_FRAGMENT",
-                        buildAddr,
-                        "Manual stagger entry '$key' addresses no fragment in text.",
-                    )
-                }
-            }
-        }
+        if (isTextDelivery) BuildPieceValidation.validateManualDelays(stagger, by, node, build, buildIdx, buildAddr, issues)
     }
 
     private val COLOR_TOKEN: Regex = Regex("^@?[A-Za-z][A-Za-z0-9._-]*$")
