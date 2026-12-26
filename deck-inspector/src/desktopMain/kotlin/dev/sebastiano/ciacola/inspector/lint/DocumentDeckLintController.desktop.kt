@@ -892,18 +892,11 @@ class DocumentDeckLintController(
         reloadHideRules()
         val incoming = newPlaybackInsights.filter {
             it.severity == LintSeverity.Insight && it.source == DocumentLintSource.PlaybackPerformance
-        }
+        }.map { it.copy(evaluatedContentFingerprint = playedContent(it)) }
         if (incoming.isEmpty()) return
         val incomingIds = incoming.mapTo(HashSet(incoming.size)) { it.id }
         val kept = allIssues.filterNot { it.id in incomingIds }
-        val merged = kept + incoming
-        allIssues = merged.sortedWith(
-            compareBy<DocumentLintIssue> { it.severity.ordinal }
-                .thenBy { it.slideIndex }
-                .thenBy { it.beatIndex }
-                .thenBy { it.code }
-                .thenBy { it.id },
-        )
+        allIssues = (kept + incoming).sortedWith(LintIssueOrder)
     }
 
     /**
@@ -1039,6 +1032,7 @@ class DocumentDeckLintController(
         when (issue.source) {
             DocumentLintSource.CopyInsight -> issue.withCurrentCopy(store.document)
             DocumentLintSource.VisualInsight -> issue.takeIf(::isVisualInsightStillValid)
+            DocumentLintSource.PlaybackPerformance -> issue.takeIf { it.evaluatedContentFingerprint == playedContent(it) }
             else -> issue
         }
     }
@@ -1047,6 +1041,9 @@ class DocumentDeckLintController(
         val expected = issue.evaluatedContentFingerprint ?: return false
         return visualInsightContentFingerprint(store.document, issue, engine.specimens, ::assetFingerprints) == expected
     }
+
+    private fun playedContent(issue: DocumentLintIssue): String? =
+        playbackInsightContentFingerprint(store.document, issue, engine.specimens, ::assetFingerprints)
 
     private fun closeEngineAfterJobs(
         targetEngine: DocumentDeckLintEngine,

@@ -11,11 +11,14 @@ import dev.sebastiano.ciacola.document.ParticlesPayload
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.Vec2
 import java.awt.image.BufferedImage
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class CaptureServiceRenderTest {
@@ -109,6 +112,36 @@ class CaptureServiceRenderTest {
             assertEquals(2, clip.end.beat)
             // 1.5 s hold plus the 0.5 s step at 10 fps: 20 steps plus the final frame.
             assertEquals(21, clip.frameCount)
+        } finally {
+            outDir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `a capture that stops halfway leaves no summary of an earlier one`() {
+        val outDir = Files.createTempDirectory("ciacola-capture-halfway-")
+        val service = CaptureService(checkFfmpeg = {}) { _, _, _, _ ->
+            object : VideoFrameSink {
+                override suspend fun writeFrame(rgbaBytes: ByteArray) = throw IOException("disk full")
+
+                override suspend fun finish() = Unit
+
+                override fun abort() = Unit
+            }
+        }
+        try {
+            val stills = CaptureRequest(
+                deck = "foundation",
+                frames = listOf(FrameTarget(slide = "beats", beat = 1)),
+                width = 160,
+                height = 90,
+                outDir = outDir.toString(),
+            )
+            val manifest = Path.of(service.capture(stills).manifest)
+            assertTrue(Files.exists(manifest))
+            val video = VideoTarget(from = SlideBeat("beats", 1), to = SlideBeat("beats", 2), fps = 10)
+            assertFailsWith<IOException> { service.capture(stills.copy(videos = listOf(video))) }
+            assertFalse(Files.exists(manifest), "capture.json still describes the earlier capture")
         } finally {
             outDir.toFile().deleteRecursively()
         }
