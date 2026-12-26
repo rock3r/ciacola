@@ -188,7 +188,8 @@ starts a new step.
 - The last anchor is the end of the move. Dragging it updates the build's `frame` `x` and `y`, so
   the path and the end frame always agree, and lint `MOTION_PATH_ENDPOINT_MISMATCH` stays quiet.
 - When the build aligns to the path, every edit also re-aims the end rotation (as the inspector
-  already does), so lint `PATH_ALIGN_END_ROTATION` stays quiet.
+  already does), so lint `PATH_ALIGN_END_ROTATION` stays quiet. Turning "Align to path" off removes
+  that end rotation. An end rotation that the author changed stays.
 - Moving the element itself moves the path too. On the step of the build, it moves the end. On an
   earlier step, it moves the start, and the end stays where it is on the stage. In both cases the
   last anchor moves with its own control, as when you drag it. This also holds for a value typed in

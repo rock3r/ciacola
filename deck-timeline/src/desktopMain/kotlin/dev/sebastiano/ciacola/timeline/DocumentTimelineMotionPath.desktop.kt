@@ -14,6 +14,7 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.PathAlignment
 import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.InspectorNumberField
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -26,6 +27,9 @@ import org.jetbrains.jewel.ui.component.Text
 /** Motion path edits on a `change` build: align to path and moving path points. */
 internal object DocumentTimelineMotionPathEdits {
 
+    /** Each edit rounds an angle to two decimals, so angles this close are the same one. */
+    private const val SAME_ANGLE = 0.011
+
     /** The `change` build at [buildIndex] and its parsed path, when it has one. */
     fun pathBuild(node: NodeSpec, buildIndex: Int): Pair<Build.Change, MotionPath>? {
         val build = node.builds.getOrNull(buildIndex) as? Build.Change ?: return null
@@ -35,16 +39,28 @@ internal object DocumentTimelineMotionPathEdits {
 
     /**
      * Turns align to path on (with [offsetDeg], `null` keeping the start pose) or off. On, the
-     * build's end `rotation` is set to the aligned pose so the node holds it after the path.
+     * build's end `rotation` is set to the aligned pose so the node holds it after the path. Off, that
+     * rotation goes again, and the node keeps the angle it has before the build. An end rotation that
+     * is not the aligned pose is the author's own, and stays.
      */
     fun setAlign(doc: DeckDocument, slideId: String, nodeId: String, buildIndex: Int, align: Boolean, offsetDeg: Double?): DeckDocument =
         updateChange(doc, slideId, nodeId, buildIndex) { node, build ->
             val path = build.path?.let(MotionPath::parse) ?: return@updateChange build
-            if (!align) return@updateChange build.copy(alignToPath = false, alignOffset = null)
             val from = JsonMergePatch.resolveNodeBeforeBuild(node, buildIndex).rotation
+            if (!align) {
+                val set = if (endsAligned(build, path, from)) JsonObject(build.set - "rotation") else build.set
+                return@updateChange build.copy(alignToPath = false, alignOffset = null, set = set)
+            }
             val end = PathAlignment.alignedEndDeg(path, from, offsetDeg)
             build.copy(alignToPath = true, alignOffset = offsetDeg, set = build.set.with("rotation", JsonPrimitive(round2(end))))
         }
+
+    /** Whether [build] aligns to [path] and ends in the pose that the path gives it, from [fromDeg]. */
+    private fun endsAligned(build: Build.Change, path: MotionPath, fromDeg: Double): Boolean {
+        if (!build.alignToPath) return false
+        val end = (build.set["rotation"] as? JsonPrimitive)?.doubleOrNull ?: return false
+        return abs(end - round2(PathAlignment.alignedEndDeg(path, fromDeg, build.alignOffset))) <= SAME_ANGLE
+    }
 
     /**
      * Moves path point [handleIndex] (see [MotionPath.handles]) to [to], in path units, on its

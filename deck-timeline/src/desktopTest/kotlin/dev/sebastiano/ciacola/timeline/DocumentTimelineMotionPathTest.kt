@@ -73,6 +73,77 @@ class DocumentTimelineMotionPathTest {
         val off = DocumentTimelineMotionPathEdits.setAlign(facing, "s0", "car", 0, align = false, offsetDeg = null)
         assertFalse(off.change().alignToPath)
         assertNull(off.change().alignOffset)
+        assertEquals(doc(), off, "the end rotation that Align to path wrote goes too")
+    }
+
+    private fun setAlign(doc: DeckDocument, on: Boolean, build: Int = 0, offsetDeg: Double? = null) =
+        DocumentTimelineMotionPathEdits.setAlign(doc, "s0", "car", build, align = on, offsetDeg = offsetDeg)
+
+    private fun DeckDocument.withCar(edit: (NodeSpec) -> NodeSpec) =
+        copy(slides = slides.map { slide -> slide.copy(nodes = slide.nodes.map(edit)) })
+
+    private fun DeckDocument.withChange(edit: (Build.Change) -> Build.Change) =
+        withCar { car -> car.copy(builds = car.builds.map { edit(it as Build.Change) }) }
+
+    @Test
+    fun `turning align to path off after the path was edited leaves the path edit alone`() {
+        val end = MotionPath.parse(doc().change().path!!)!!.handles().last().index
+        fun moved(doc: DeckDocument) = DocumentTimelineMotionPathEdits.movePoint(doc, "s0", "car", 0, end, MotionPath.Point(250.0, 120.0))
+        for (offset in listOf(null, 90.0)) {
+            val edited = moved(setAlign(doc(), on = true, offsetDeg = offset))
+            assertTrue("rotation" in edited.change().set)
+            assertEquals(moved(doc()), setAlign(edited, on = false), "offset $offset")
+        }
+    }
+
+    @Test
+    fun `a move that only sets the aligned rotation stays when align to path is turned off`() {
+        // A path that comes back to where it starts needs no frame.
+        val loop = doc().withChange { it.copy(set = JsonObject(emptyMap()), path = "M 0 0 C 100 0 0 -100 0 0") }
+        val on = setAlign(loop, on = true)
+        assertEquals(setOf("rotation"), on.change().set.keys)
+        assertEquals(loop, setAlign(on, on = false))
+    }
+
+    @Test
+    fun `a later aligned move aims again when an earlier one stops aligning`() {
+        val two = doc().withCar { car ->
+            val second = Build.Change(
+                beat = 2,
+                set = buildJsonObject { put("frame", buildJsonObject { put("x", 500); put("y", 500) }) },
+                path = "M 0 0 C 100 0 200 100 200 200",
+            )
+            car.copy(builds = car.builds + second)
+        }.let { d -> d.copy(slides = d.slides.map { it.copy(beats = listOf(BeatSpec(), BeatSpec(), BeatSpec())) }) }
+        val both = setAlign(setAlign(two, on = true), on = true, build = 1)
+        assertEquals(setAlign(two, on = true, build = 1), setAlign(both, on = false))
+    }
+
+    /** A guard: this also holds without the clean-up of the aligned rotation. */
+    @Test
+    fun `turning align to path off keeps an end rotation that somebody chose`() {
+        val on = setAlign(doc(), on = true)
+        val chosen = on.withCar { ChangePropertyEdits.withValue(it, 0, ChangePropertyEdits.Property.Rotation, 0, 45.0) }
+        assertEquals(JsonPrimitive(45.0), setAlign(chosen, on = false).change().set["rotation"])
+
+        // A move that does not align keeps its rotation, also when it is the one the path would give.
+        val own = on.withChange { it.copy(alignToPath = false) }
+        assertEquals(own, setAlign(own, on = false))
+    }
+
+    @Test
+    fun `turning align to path off is one undo step`() {
+        val store = DeckDocumentStore(doc(), initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentTimelineController(store = store)
+        val ref = controller.snapshot.trackRefsByTrackId.values
+            .filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
+            .single { it.nodeId == "car" }
+        assertTrue(controller.setPathAlign(ref, true, 90.0))
+        val aligned = store.document
+        assertTrue(controller.setPathAlign(ref, false, 90.0))
+        assertEquals(doc(), store.document)
+        store.undo()
+        assertEquals(aligned, store.document)
     }
 
     @Test
