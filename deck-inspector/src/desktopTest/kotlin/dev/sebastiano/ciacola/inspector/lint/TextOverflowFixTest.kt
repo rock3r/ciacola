@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.inspector.lint
 
 import androidx.compose.ui.geometry.Offset
 import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
@@ -9,6 +10,10 @@ import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.ParticlePhysics
+import dev.sebastiano.ciacola.document.ParticlesPayload
+import dev.sebastiano.ciacola.document.PhysicsBodyShapes
+import dev.sebastiano.ciacola.document.PhysicsBodySpec
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.ScaleValue
 import dev.sebastiano.ciacola.document.SlideSpec
@@ -26,6 +31,8 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /**
  * The quick fixes for `TEXT_EXCEEDS_FRAME`: `Fit frame to text` makes the frame a text box, and
@@ -93,6 +100,46 @@ class TextOverflowFixTest {
         assertEquals(listOf(TextOverflowFixes.FIT_FRAME), lintFixOptions(issue).map { it.id })
         assertEquals("Make it a text box, so the frame grows with its text", lintFixDescription(issue), "one fix reads as a plain Fix")
         assertNull(lintFixPatch(issue, deck(cramped), TextOverflowFixes.SHRINK_TEXT), "and it cannot be applied either")
+    }
+
+    /** The slide of [deck] with [headline] and a physics body made from it, over two Build Steps. */
+    private fun deckWithBodyFrom(headline: NodeSpec): DeckDocument {
+        val balls = NodeSpec(
+            id = "balls",
+            frame = FrameSpec(x = 0.0, y = 0.0, w = 1920.0, h = 1080.0),
+            particles = ParticlesPayload(
+                physics = ParticlePhysics(bodies = listOf(PhysicsBodySpec(id = "body", shape = PhysicsBodyShapes.NODE, node = headline.id))),
+            ),
+        )
+        val document = deck(headline, balls)
+        return document.copy(slides = listOf(document.slides.single().copy(beats = listOf(BeatSpec(), BeatSpec()))))
+    }
+
+    /** The fixes offered for the overflow in [document]; each of them must work. */
+    private fun workingFixes(document: DeckDocument): List<String> {
+        val issue = overflowIssues(document).first()
+        return lintFixOptions(issue).map { it.id }.onEach { fix ->
+            val store = DeckDocumentStore(document, initialLoad = DeckLoadState.Loaded)
+            assertTrue(DocumentDeckLintController(store).fixIssue(issue, fix), "$fix is offered and does nothing")
+        }
+    }
+
+    @Test
+    fun `fit frame is not offered for a text that a physics body is made from`() {
+        assertEquals(listOf(TextOverflowFixes.SHRINK_TEXT), workingFixes(deckWithBodyFrom(shrinkable)))
+        // The fix for an element that enters later goes to its own frame too.
+        val entersLater = shrinkable.copy(builds = listOf(Build.Enter(beat = 1, effect = "dissolve")))
+        assertEquals(listOf(TextOverflowFixes.SHRINK_TEXT), workingFixes(deckWithBodyFrom(entersLater)))
+    }
+
+    @Test
+    fun `fit frame is offered for a text with a physics body when only a later step overflows`() {
+        val frame = buildJsonObject { put("frame", buildJsonObject { put("h", 170.0) }) }
+        val shorterLater = shrinkable.copy(
+            frame = shrinkable.frame!!.copy(h = 600.0),
+            builds = listOf(Build.Change(beat = 1, set = frame)),
+        )
+        assertEquals(listOf(TextOverflowFixes.FIT_FRAME, TextOverflowFixes.SHRINK_TEXT), workingFixes(deckWithBodyFrom(shorterLater)))
     }
 
     @Test

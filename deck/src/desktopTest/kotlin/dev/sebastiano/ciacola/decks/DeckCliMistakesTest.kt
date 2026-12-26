@@ -17,6 +17,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -240,6 +241,34 @@ class DeckCliMistakesTest {
         val queue = Files.createDirectories(root.resolve("storyboard/decks/moved-talk"))
         Files.writeString(queue.resolve(DeckReviewCli.COMMENTS_FILE_NAME), "[]")
         assertEquals(DeckReviewCli.EXIT_TIMEOUT, reviewWait("moved-talk").code)
+    }
+
+    @Test
+    fun `review-export for a deck that does not exist says so, and an open deck without comments has none`() {
+        val missingFile = root.resolve("nope.deck.json")
+        val storyboard = root.resolve("storyboard")
+        for (deck in listOf("nope", "$missingFile")) {
+            val command = arrayOf("review-export", "--deck=$deck", "--storyboard-dir=$storyboard")
+            val text = cli(*command)
+            assertEquals(1, text.code, "$deck: ${text.out}")
+            assertEquals("", text.out)
+            assertEquals(reviewWait(deck).err, text.err, "the same error as review-wait")
+
+            val json = cli(*command, "--json")
+            assertEquals(1, json.code, "$deck: ${json.out}")
+            assertEquals("", json.err)
+            val report = Json.parseToJsonElement(json.out).jsonObject
+            assertEquals(false, report.getValue("ok").jsonPrimitive.boolean)
+            assertTrue(deck in report.getValue("error").jsonPrimitive.content, json.out)
+            assertTrue(Files.notExists(storyboard), "$deck left a folder")
+        }
+
+        persistActiveDeck(storyboard, DeckEntry("open-talk", "Talk", externalFilePath = "$root/talk.deck.json"))
+        for (deck in listOf("foundation", "open-talk")) {
+            val result = cli("review-export", "--deck=$deck", "--storyboard-dir=$storyboard", "--json")
+            assertEquals(0, result.code, "$deck: ${result.err}")
+            assertEquals(0, Json.parseToJsonElement(result.out).jsonArray.size, "$deck: ${result.out}")
+        }
     }
 
     @Test

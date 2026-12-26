@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.capture
 
 import dev.bnorm.storyboard.easel.export.FfmpegVideoFrameSink
 import dev.bnorm.storyboard.easel.export.VideoFrameSink
+import dev.bnorm.storyboard.easel.export.requireFfmpeg
 import dev.sebastiano.ciacola.core.logging.CiacolaLoggers
 import dev.sebastiano.ciacola.decks.DeckAgentCli
 import dev.sebastiano.ciacola.decks.DeckFileWrites
@@ -31,6 +32,8 @@ class CaptureException(message: String) : IllegalArgumentException(message)
  * and closes it. Call it from any thread except the AWT event thread.
  */
 class CaptureService(
+    /** Throws an [IOException] that says what to do when ffmpeg cannot run. Only a request with videos needs it. */
+    private val checkFfmpeg: suspend () -> Unit = { requireFfmpeg() },
     private val sinkFactory: (path: Path, width: Int, height: Int, fps: Int) -> VideoFrameSink = ::FfmpegVideoFrameSink,
 ) {
 
@@ -64,6 +67,14 @@ class CaptureService(
             CapturePlanner(doc, slides, timeline).plan(request)
         } catch (e: IllegalArgumentException) {
             throw e as? CaptureException ?: CaptureException(e.message ?: "The request does not fit this deck")
+        }
+
+        if (plan.clips.isNotEmpty()) {
+            try {
+                runBlocking { checkFfmpeg() }
+            } catch (e: IOException) {
+                throw CaptureException(e.message ?: "ffmpeg does not work")
+            }
         }
 
         val outDir = (request.outDir?.let { Path.of(it) } ?: Files.createTempDirectory("ciacola-capture"))
@@ -310,10 +321,6 @@ internal class CapturePlanner(
     private fun safe(id: String): String = id.replace(Regex("""[^A-Za-z0-9._-]"""), "_")
 }
 
-/** Why an MP4 could not be started: `ffmpeg` did not run, or its files could not be created. */
+/** Why an MP4 could not be started, for example because its files could not be created. */
 internal fun clipStartError(error: IOException): String =
-    if (error.message.orEmpty().startsWith("Cannot run program")) {
-        "MP4 capture needs ffmpeg (${error.message})"
-    } else {
-        "The MP4 could not be created: ${error::class.simpleName} ${error.message.orEmpty()}".trim()
-    }
+    "The MP4 could not be created: ${error::class.simpleName} ${error.message.orEmpty()}".trim()

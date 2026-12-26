@@ -18,8 +18,10 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.KeyInjectionScope
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertContentDescriptionContains
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.test.performTextInputSelection
@@ -407,6 +409,26 @@ class StageTextToolbarTest {
         assertEquals(listOf("Style size"), selectedIn(controller, "size"), "the text typed next takes the style's size")
         keys { selectBack(5) }
         assertEquals(emptyList(), selectedIn(controller, "size"), "the selection has both")
+    }
+
+    @Test
+    fun theColourPickerStartsFromTheFirstColourOfTheSelectionAndWritesNothingUntilAPick() = runComposeUiTest {
+        val blueThenRed = RichTextValue.Runs(listOf(TextRun(text = "Init", color = "#0000FF"), TextRun(text = "ial", color = "#FF0000")))
+        val controller = controller(text = blueThenRed)
+        openEditor(controller)
+        keys { selectBack(5) }
+        onNodeWithTag("$TOOLBAR-color").performClick()
+        waitForIdle()
+        assertEquals("240 degrees", stateOf("$TOOLBAR-color-hue-bar"), "the hue of blue")
+        onNodeWithTag("$TOOLBAR-color-input", useUnmergedTree = true).assertTextEquals("")
+        onNodeWithTag("$TOOLBAR-color").assertContentDescriptionContains("Mixed", substring = true)
+        assertEquals(blueThenRed, controller.headline().value)
+
+        runOnIdle { StageTextToolbars.of(controller)!!.openPicker = null }
+        waitForIdle()
+        keys { pressKey(Key.Escape) }
+        assertEquals(blueThenRed, controller.headline().value)
+        assertFalse(controller.store.canUndo, "nothing was picked, so there is nothing to undo")
     }
 
     private fun ComposeUiTest.pickStyle(style: String) {
