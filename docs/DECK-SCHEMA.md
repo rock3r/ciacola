@@ -218,7 +218,7 @@ Common layout/transform properties on `NodeSpec`:
 
 1. **`text` (`TextPayload`)**:
    - `value`: `"Plain text"` or array of `TextRun` objects (`{ "text": "...", "font": ..., "size": ..., "weight": 700, "italic": true, "color": "accent", "tracking": ..., "underline": true, "strike": true, "baselineShift": ..., "background": "#...", "axes": { "wdth": 85 } }`)
-   - `style`: theme typography role (e.g. `"hero"`, `"title"`, `"heading"`, `"subheading"`, `"body"`, `"bodyEmphasis"`, `"callout"`, `"caption"`, `"eyebrow"`, `"cardTitle"`, `"cardBody"`, `"stamp"`)
+   - `style`: theme typography role (e.g. `"hero"`, `"title"`, `"heading"`, `"subheading"`, `"body"`, `"bodyEmphasis"`, `"callout"`, `"caption"`, `"eyebrow"`, `"cardTitle"`, `"cardBody"`, `"stamp"`). A text without `style` is drawn with the body style of the preset, and the theme's own `body` values do not apply to it.
    - `font`, `size`, `weight`, `italic`, `color`, `lineHeight`, `tracking`, `align` (`"start"|"center"|"end"|"justify"`), `surface`, `axes`, `morph` (`{ "by": "word"|"character"|"line"|"paragraph", "pruneStopwords": true, "phases": ..., "stagger": ... }`)
    - `layout`: how the frame relates to the text, as in Keynote. `"area"` (the default when the key is absent) is a fixed box: the text sits inside `frame.w` × `frame.h`. `"box"` is a text box: its height always follows the text, so `frame.h` is ignored. Its `frame.w` is the wrap width; without `frame.w` the text box is one line as wide as its text. Lint: `INVALID_TEXT_LAYOUT` for other values.
    - `verticalAlign`: where the text sits vertically inside a text area: `"top"` (the default), `"middle"` or `"bottom"`. A text box ignores it, because its height follows the text. Lint: `INVALID_TEXT_VERTICAL_ALIGN` for other values.

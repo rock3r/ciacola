@@ -87,6 +87,7 @@ import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.TextArea
 import org.jetbrains.jewel.ui.component.TriStateCheckboxRow
+import org.jetbrains.jewel.ui.component.separator
 import org.jetbrains.jewel.foundation.shortcut.shortcut
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 
@@ -295,19 +296,24 @@ internal fun DocumentTextSection(
                 .testTag("ciacola-doc-text-value-input"),
         )
 
-        val mixedStyle = mixed { it.style ?: "body" }
+        val mixedStyle = mixed { it.style }
         InspectorLabeledRow("Style") {
             InspectorMenuComboBox(
                 labelContent = {
-                    Text(if (mixedStyle) MIXED_VALUE_PLACEHOLDER else humanizeTokenKey(textPayload.style ?: "body"), style = inspectorBodyStyle())
+                    Text(if (mixedStyle) MIXED_VALUE_PLACEHOLDER else textStyleLabel(textPayload.style), style = inspectorBodyStyle())
                 },
                 enabled = LocalInspectorEnabled.current,
                 modifier = Modifier.fillMaxWidth().height(InspectorTokens.RowHeight).testTag("ciacola-doc-text-style-dropdown"),
                 content = {
+                    selectableItem(
+                        selected = !mixedStyle && textPayload.style == null,
+                        onClick = { controller.setTextChoice<String?>("style", JsonNull, null) { it.style } },
+                    ) { Text(NO_TEXT_STYLE, style = inspectorBodyStyle()) }
+                    separator()
                     for (role in DOCUMENT_TYPOGRAPHY_ROLES) {
                         selectableItem(
                             selected = !mixedStyle && textPayload.style == role,
-                            onClick = { controller.setTextChoice("style", JsonPrimitive(role), role) { it.style ?: "body" } },
+                            onClick = { controller.setTextChoice("style", JsonPrimitive(role), role) { it.style } },
                         ) { Text(humanizeTokenKey(role), style = inspectorBodyStyle()) }
                     }
                 },

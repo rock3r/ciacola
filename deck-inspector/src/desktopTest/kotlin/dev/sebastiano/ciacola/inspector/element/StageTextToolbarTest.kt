@@ -409,6 +409,50 @@ class StageTextToolbarTest {
         assertEquals(emptyList(), selectedIn(controller, "size"), "the selection has both")
     }
 
+    private fun ComposeUiTest.pickStyle(style: String) {
+        onNodeWithTag("$TOOLBAR-style").performClick()
+        waitForIdle()
+        onNodeWithTag("$TOOLBAR-style-choice-$style", useUnmergedTree = true).performClick()
+        waitForIdle()
+    }
+
+    @Test
+    fun theStyleMenuTellsNoStyleFromBodyAndSetsEachInOneUndoStep() = runComposeUiTest {
+        val controller = controller()
+        showStage(controller)
+        assertEquals(listOf("None"), selectedIn(controller, "style"))
+
+        pickStyle("body")
+        assertEquals("body", controller.headline().style, "Body is a change on a text without a style")
+        assertEquals(listOf("Body"), selectedIn(controller, "style"))
+
+        pickStyle("none")
+        assertNull(controller.headline().style)
+        assertEquals(listOf("None"), selectedIn(controller, "style"))
+
+        controller.performUndo()
+        assertEquals("body", controller.headline().style, "one undo step brings Body back")
+        controller.performUndo()
+        assertNull(controller.headline().style)
+        assertFalse(controller.store.canUndo)
+    }
+
+    @Test
+    fun noStyleOnALaterBuildStepFollowsAllBuildsAndThisBuild() {
+        for (allBuilds in listOf(true, false)) {
+            val controller = controller(beats = 2, beat = 1)
+            controller.selectNode("s1:headline")
+            StageTextFormatOps.applyToBlock(controller, TextFormat.Style("body"))
+            assertEquals("body", controller.headline(beat = 0).style)
+            controller.editAllBuilds = allBuilds
+            assertTrue(StageTextFormatOps.applyToBlock(controller, TextFormat.Style(null)))
+            assertEquals(if (allBuilds) null else "body", controller.headline(beat = 0).style, "all builds: $allBuilds")
+            assertNull(controller.headline(beat = 1).style)
+            controller.performUndo()
+            assertEquals(listOf<String?>("body", "body"), listOf(controller.headline(beat = 0).style, controller.headline(beat = 1).style))
+        }
+    }
+
     @Test
     fun theFontMenuSelectsThemeDefaultForAFontThatComesFromTheTheme() = runComposeUiTest {
         val controller = controller()

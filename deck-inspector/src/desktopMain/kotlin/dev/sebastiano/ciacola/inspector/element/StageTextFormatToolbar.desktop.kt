@@ -321,12 +321,16 @@ internal fun StageTextFormatToolbar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         fun item(entry: TextToolbarItem) = Modifier.rovingFocusItem(roving, items.indexOf(entry), ring).width(entry.width.dp)
-        val styleLabel = humanizeTokenKey(values.style ?: "body")
+        val styleLabel = textStyleLabel(values.style)
         val menus = mapOf<TextToolbarPicker, @Composable () -> Unit>(
             TextToolbarPicker.Style to {
                 ToolbarMenu(state, TextToolbarPicker.Style, ::closePicker, "style") {
+                    selectableItem(selected = values.style == null, onClick = { pick(TextFormat.Style(null)) }) {
+                        Text(NO_TEXT_STYLE, style = inspectorBodyStyle(), modifier = Modifier.testTag("ciacola-text-toolbar-style-choice-none"))
+                    }
+                    separator()
                     for (role in DOCUMENT_TYPOGRAPHY_ROLES) {
-                        selectableItem(selected = (values.style ?: "body") == role, onClick = { pick(TextFormat.Style(role)) }) {
+                        selectableItem(selected = values.style == role, onClick = { pick(TextFormat.Style(role)) }) {
                             Text(humanizeTokenKey(role), style = inspectorBodyStyle(), modifier = Modifier.testTag("ciacola-text-toolbar-style-choice-$role"))
                         }
                     }

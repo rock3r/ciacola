@@ -4,6 +4,7 @@ import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.inspector.design.FontSheetTarget
+import dev.sebastiano.ciacola.inspector.design.humanizeTokenKey
 import dev.sebastiano.ciacola.inspector.design.pairRoleOfTypography
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -30,6 +31,12 @@ fun DocumentElementInspectorController.setTextFont(
     )
 }
 
+/** The name of "no text style" in the style menus. Such a text has the preset's body style, without the theme's own `body` values. */
+internal const val NO_TEXT_STYLE = "None"
+
+/** What the style menus show for a text with [style]. */
+internal fun textStyleLabel(style: String?): String = style?.let(::humanizeTokenKey) ?: NO_TEXT_STYLE
+
 /**
  * Writes [value] to `text.<field>` when a choice row picks [picked]. [shown] reads what the row
  * shows for a text, with the default of a value the deck leaves out (see [choiceTarget]). It goes to
@@ -51,13 +58,14 @@ internal fun <T> DocumentElementInspectorController.setTextChoice(
 
 /**
  * The target of Design → Text → Font for the font sheets: Add sets the selected text's font at the
- * active build, as [setTextFont] does. [style] is the text's typography role (`body` when unset),
- * which picks the role that Pair Fonts locks first.
+ * active build, as [setTextFont] does. [style] is the text's typography role, which
+ * picks the role that Pair Fonts locks first. A text without a style has no font from the theme, so
+ * it picks no role.
  */
 fun DocumentElementInspectorController.textFontSheetTarget(style: String?): FontSheetTarget {
     val ids = targetsFor(null)
     return FontSheetTarget(
-        pairRole = pairRoleOfTypography(style ?: "body"),
+        pairRole = style?.let(::pairRoleOfTypography),
         applyLabel = { family -> "Add font “$family” to the text" },
         apply = if (ids.isEmpty()) null else { doc, family ->
             val patch = JsonMergePatch.nestedPatch(listOf("text", "font"), JsonPrimitive(family))

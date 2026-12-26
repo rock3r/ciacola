@@ -420,7 +420,7 @@ private fun drawsInForeground(node: NodeSpec, slide: SlideSpec, document: DeckDo
     val palette = slide.palette?.let { document.palettes[it] }
     fun colorOf(raw: String?) = DocumentThemeResolver.resolveColor(raw, palette, theme)
         ?: DocumentThemeResolver.resolveDefaultInkColor(slide, document, theme)
-    val current = text.color ?: DocumentThemeResolver.resolveTypographyRole(text.style, theme).color
+    val current = text.color ?: DocumentThemeResolver.resolveTextStyle(text.style, theme).color
     return colorOf(current) == colorOf("foreground")
 }
 

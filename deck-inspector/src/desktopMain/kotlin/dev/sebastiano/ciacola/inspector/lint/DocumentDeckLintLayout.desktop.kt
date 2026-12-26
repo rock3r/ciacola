@@ -284,7 +284,7 @@ internal object DocumentDeckLintLayout {
         }
 
         val palette = slide.palette?.let { document.palettes[it] }
-        val resolvedStyle = DocumentThemeResolver.resolveTypographyRole(textPayload.style, themeSpec)
+        val resolvedStyle = DocumentThemeResolver.resolveTextStyle(textPayload.style, themeSpec)
         val fontSizeUnits = textPayload.size ?: resolvedStyle.size
 
         val foreground = resolveWorstTextForeground(textPayload, resolvedStyle.color, slide, document, palette, themeSpec)
@@ -432,9 +432,9 @@ internal object DocumentDeckLintLayout {
     /** The typography role that the renderer draws [code] with. */
     private fun codeRole(code: CodePayload): String = if (code.fit == "compact") "codeCompact" else "code"
 
-    /** The line height that [role] gives to its text: as in the renderer, a size without a line height drops the preset's. */
-    private fun inheritedLineHeight(role: String, style: ResolvedTypographyStyle, themeSpec: DeckThemeSpec): Double {
-        val override = themeSpec.typography[role]
+    /** The line height that [role] gives to its text, `null` for no role: as in the renderer, a size without a line height drops the preset's. */
+    private fun inheritedLineHeight(role: String?, style: ResolvedTypographyStyle, themeSpec: DeckThemeSpec): Double {
+        val override = role?.let { themeSpec.typography[it] }
         return if (override?.size != null && override.lineHeight == null) 0.0 else style.lineHeight
     }
 
@@ -470,7 +470,7 @@ internal object DocumentDeckLintLayout {
                     sb.append(n.id).append(':').append(n.kind?.payloadKey).append(':')
                         .append(n.opacity).append(':')
                     n.text?.let { t ->
-                        val role = DocumentThemeResolver.resolveTypographyRole(t.style, themeSpec)
+                        val role = DocumentThemeResolver.resolveTextStyle(t.style, themeSpec)
                         val fg = resolveTextColor(t.color ?: role.color, slide, document, palette, themeSpec)
                         sb.append("font=").append(t.font ?: role.font)
                             .append(",sz=").append(t.size ?: role.size)
@@ -814,9 +814,9 @@ internal object DocumentDeckLintLayout {
         return when (node.kind) {
             NodeKind.Text -> {
                 val t = node.text!!
-                val style = DocumentThemeResolver.resolveTypographyRole(t.style, themeSpec)
+                val style = DocumentThemeResolver.resolveTextStyle(t.style, themeSpec)
                 val fontSize = (t.size ?: style.size).toFloat()
-                val inherited = if (t.size != null) 0.0 else inheritedLineHeight(t.style ?: "body", style, themeSpec)
+                val inherited = if (t.size != null) 0.0 else inheritedLineHeight(t.style, style, themeSpec)
                 val lineHeight = max((t.lineHeight ?: inherited).toFloat(), fontSize * 1.25f)
                 val pad = t.surface?.padding ?: PaddingSpec()
                 val maxW = (f?.w?.toFloat() ?: parentRect.width.coerceAtLeast(64f)) - (pad.left + pad.right).toFloat()
@@ -910,7 +910,7 @@ internal object DocumentDeckLintLayout {
         themeSpec: DeckThemeSpec,
         fonts: DeckFontResolver? = null,
     ): List<DrawnTextColor> {
-        val style = DocumentThemeResolver.resolveTypographyRole(text.style, themeSpec)
+        val style = DocumentThemeResolver.resolveTextStyle(text.style, themeSpec)
         fun requiredRatioOf(run: TextRun) = requiredContrast(text, run, style, themeSpec, fonts)
         val ofBlock = TextRun(text = "")
         val runs = (text.value as? RichTextValue.Runs)?.runs ?: return listOf(DrawnTextColor(fallback, null, listOf(0), requiredRatioOf(ofBlock)))
@@ -958,7 +958,7 @@ internal object DocumentDeckLintLayout {
         themeSpec: DeckThemeSpec,
     ): Boolean {
         val palette = slide.palette?.let { document.palettes[it] }
-        val roleColor = DocumentThemeResolver.resolveTypographyRole(text.style, themeSpec).color
+        val roleColor = DocumentThemeResolver.resolveTextStyle(text.style, themeSpec).color
         val baseFg = DocumentThemeResolver.resolveColor(text.color ?: roleColor, palette, themeSpec)
         return when (val value = text.value) {
             is dev.sebastiano.ciacola.document.RichTextValue.Plain ->
