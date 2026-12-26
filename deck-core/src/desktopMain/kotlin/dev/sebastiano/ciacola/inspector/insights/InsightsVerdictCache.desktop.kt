@@ -133,28 +133,18 @@ class InsightsVerdictCache(
         }
     }
 
-    fun clear(): Int {
-        if (!Files.isDirectory(normalizedDir)) return 0
-        var deleted = 0
-        Files.list(normalizedDir).use { stream ->
-            stream.forEach { path ->
-                if (Files.isRegularFile(path) && path.fileName.toString().endsWith(".json")) {
-                    val file = path.toAbsolutePath().normalize()
-                    synchronized(lockFor(file)) {
-                        if (runCatching { Files.deleteIfExists(file) }.getOrDefault(false)) {
-                            deleted++
-                        }
-                    }
-                }
-            }
-        }
-        return deleted
+    /** Removes the entries, and returns how many it removed. An entry that it cannot delete stays. Throws like [entryCount]. */
+    fun clear(): Int = entryFiles().count { file ->
+        synchronized(lockFor(file)) { runCatching { Files.deleteIfExists(file) }.getOrDefault(false) }
     }
 
-    fun entryCount(): Int {
-        if (!Files.isDirectory(normalizedDir)) return 0
-        Files.list(normalizedDir).use { stream ->
-            return stream.filter { Files.isRegularFile(it) && it.fileName.toString().endsWith(".json") }.count().toInt()
+    /** How many entries the cache has. Throws when the cache folder is there but cannot be read. */
+    fun entryCount(): Int = entryFiles().size
+
+    private fun entryFiles(): List<Path> {
+        if (Files.notExists(normalizedDir)) return emptyList()
+        return Files.list(normalizedDir).use { stream ->
+            stream.filter { it.fileName.toString().endsWith(".json") && !Files.isDirectory(it) }.toList()
         }
     }
 
