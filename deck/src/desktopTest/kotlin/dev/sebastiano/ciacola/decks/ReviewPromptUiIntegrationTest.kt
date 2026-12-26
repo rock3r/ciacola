@@ -31,6 +31,7 @@ import dev.sebastiano.ciacola.review.waitUntilShown
 import dev.sebastiano.ciacola.ui.decorateInTheme
 import java.nio.file.Files
 import kotlin.test.Test
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
@@ -123,6 +124,8 @@ class ReviewPromptUiIntegrationTest {
             onNodeWithTag("ciacola-review-queue-button").performClick()
             waitUntil(timeoutMillis = 10_000) { store.comments.size == 1 }
             val savedId = store.comments.toList().single().id
+            assertTrue("Comment ID: `$savedId`" in copiedPrompts.single(), "the copied prompt names the saved comment")
+            assertTrue("was not in the review queue" in copiedPrompts.single())
             waitUntilShown("ciacola-review-copy-prompt-$savedId")
 
             // 3. Copy Prompt from Review Feed header.
@@ -130,6 +133,7 @@ class ReviewPromptUiIntegrationTest {
             waitUntil(timeoutMillis = 10_000) { copiedPrompts.size == 2 }
             assertTrue(copiedPrompts.last().contains(savedId))
             assertTrue(copiedPrompts.last().contains("Align headline with left grid"))
+            assertFalse("was not in the review queue" in copiedPrompts.last(), "the comment is in the queue now")
 
             // 4. Copy Prompt from individual comment card.
             onNodeWithTag("ciacola-review-copy-prompt-$savedId")

@@ -185,6 +185,8 @@ internal fun AnchoredCommentComposerPopup(
     // Everything about a target conversation is push furniture; with nothing to push to it is a
     // field that cannot change any outcome.
     val convIdState = rememberTextFieldState(initialText = store.effectiveConversationId())
+    // Copy, Queue and Send use the same ID, so an agent can close the comment from a copied prompt.
+    var commentId by remember(pending) { mutableStateOf(generateReviewCommentId()) }
     var submitting by remember(pending) { mutableStateOf(false) }
     var validationError by remember(pending) { mutableStateOf<String?>(null) }
     // The message is about the text at the last send, so it goes away when the author edits it.
@@ -213,7 +215,7 @@ internal fun AnchoredCommentComposerPopup(
     }
 
     fun buildCommentDraft(noteText: String): SlideReviewComment = SlideReviewComment(
-        id = generateReviewCommentId(),
+        id = commentId,
         sceneIndex = pending.sceneIndex,
         frameIndex = pending.frameIndex,
         sceneCount = pending.sceneCount,
@@ -270,6 +272,8 @@ internal fun AnchoredCommentComposerPopup(
                 highlightRects = highlightRectsFor(pending),
             )
             onSubmit(comment, dispatchImmediate, pngBytes)
+            // An equal selection opened at once keeps this composer, and its comment is another one.
+            commentId = generateReviewCommentId()
         } finally {
             submitting = false
         }
@@ -435,7 +439,7 @@ internal fun AnchoredCommentComposerPopup(
                             testTag = "ciacola-review-composer-copy-prompt",
                             onCopy = {
                                 val draft = buildCommentDraft(noteState.text.toString().trim())
-                                scope.launch { store.copyPromptToClipboardAsync(listOf(draft)) }
+                                scope.launch { store.copyPromptToClipboardAsync(listOf(draft), inQueue = false) }
                             },
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

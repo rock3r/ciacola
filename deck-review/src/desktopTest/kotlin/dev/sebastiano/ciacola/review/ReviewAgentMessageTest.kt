@@ -259,4 +259,50 @@ class ReviewAgentMessageTest {
             tempRoot.toFile().deleteRecursively()
         }
     }
+
+    @Test
+    fun thePromptOfANoteOutsideTheQueueSaysSo() {
+        val tempRoot = Files.createTempDirectory("review-agent-msg-unsaved")
+        try {
+            val copied = mutableListOf<String>()
+            val store = reviewStores.track(ReviewCommentStore(
+                storyboardDir = Files.createDirectories(tempRoot.resolve(".storyboard")),
+                workspaceRoot = tempRoot,
+                defaultDeckId = "my-talk",
+                clipboardWriter = { copied += it },
+            ))
+            val comment = SlideReviewComment(
+                id = "rc-1",
+                sceneIndex = 0,
+                frameIndex = 0,
+                sceneCount = 1,
+                frameCount = 1,
+                stageX = 100f,
+                stageY = 100f,
+                target = ReviewTargetHit(kind = "Text", label = "Title"),
+                note = "placeholder",
+                createdAt = "2026-11-21T10:00:00Z",
+            )
+
+            val saved = runBlocking { store.copyPromptToClipboardAsync(listOf(comment)) }
+            val unsaved = runBlocking { store.copyPromptToClipboardAsync(listOf(comment), inQueue = false) }
+
+            val lastStep = "3. Close each comment with `./gradlew :deck:reviewResolve -Pciacola.deck=my-talk " +
+                "-Pciacola.comment=<commentId> -Pciacola.resolution=\"<what you changed>\"`, which takes the " +
+                "queue lock and turns the live viewer's pin green. Do not edit " +
+                "`${store.commentsFile.toAbsolutePath()}` by hand: that bypasses the lock and can erase a " +
+                "comment queued at the same moment.\n"
+            assertTrue(saved.endsWith(lastStep), saved)
+            assertEquals(
+                saved + "   This comment was not in the review queue when this prompt was copied, but it may be " +
+                    "there now. If the command says that there is no review comment with this id, there is " +
+                    "nothing to close.\n",
+                unsaved,
+            )
+            assertEquals(listOf(saved, unsaved), copied)
+        } finally {
+            reviewStores.closeAll()
+            tempRoot.toFile().deleteRecursively()
+        }
+    }
 }

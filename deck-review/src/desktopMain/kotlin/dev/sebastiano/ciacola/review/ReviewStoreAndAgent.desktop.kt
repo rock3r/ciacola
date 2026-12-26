@@ -978,16 +978,18 @@ class ReviewCommentStore(
         dispatchItemsToAgent(listOf(item))
     }
 
-    suspend fun copyPromptToClipboardAsync(items: List<SlideReviewComment>): String {
+    /** [inQueue] is `false` for a note that the author has not queued or sent yet. */
+    suspend fun copyPromptToClipboardAsync(items: List<SlideReviewComment>, inQueue: Boolean = true): String {
         val message = withContext(ioDispatcher) {
             warmAgentMessagePathCacheInternal(items)
-            formatAgentMessage(items)
+            formatAgentMessage(items, inQueue)
         }
         clipboardWriter(message)
         return message
     }
 
-    fun formatAgentMessage(items: List<SlideReviewComment>): String = formatAgentMessageInternal(items)
+    fun formatAgentMessage(items: List<SlideReviewComment>, inQueue: Boolean = true): String =
+        formatAgentMessageInternal(items, inQueue)
 
     companion object {
         private val OPEN_STORES = AtomicInteger(0)
