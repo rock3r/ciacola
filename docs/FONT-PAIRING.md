@@ -169,9 +169,15 @@ picker in Deck Theme → Type and in Design → Text.
   whose font nobody changed in the sheet, so a style of that role with its own font keeps it. A font
   that the author picks for a role goes to every style of the role. `codeCompact` gets no font of its
   own and uses the font of `code`, unless a text in the deck has the `codeCompact` style.
+  After a change to a lock, the style range or Shuffle, `Use pairing` waits for the new suggestions.
 - **Browse Google Fonts** searches the offline catalog by text, category, variable fonts and
   multi-axis fonts. `Add` embeds a family and, from a picker, sets the picker to it in one undo
   step. `Pair…` opens Pair Fonts with that family locked. Tab reaches both actions of the active row.
+
+The deck can declare a family without files that load. It can be a system font, or a font file can be
+missing or broken. For such a family, Browse Google Fonts shows `Add files`, and `Use pairing` adds the
+files of the families that it sets. The new files replace the old declaration in the same undo step. A
+face that still loads stays when the new files have no face for its weight and slant.
 
 The previews use the deck renderer. A candidate family loads from the app's font cache through
 `DocumentRenderConfig.extraFontDirs`, so nothing is written to the deck until the author applies

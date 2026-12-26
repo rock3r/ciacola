@@ -624,11 +624,7 @@ class DeckFontResolver(
             val weightAxis = inspection.weightAxis
 
             if (decl.variable && weightAxis != null) {
-                val steps = computeVariableWeightSteps(
-                    minWeight = weightAxis.minWeightInt,
-                    maxWeight = weightAxis.maxWeightInt,
-                    candidateSteps = variableWeightSteps,
-                )
+                val steps = variableFontWeights(weightAxis.minWeightInt..weightAxis.maxWeightInt, variableWeightSteps)
                 for (w in steps) {
                     val key = FontFaceKey(weight = w, italic = decl.italic)
                     if (!seenKeys.add(key)) continue
@@ -833,8 +829,7 @@ class DeckFontResolver(
         )
 
     companion object {
-        val DEFAULT_VARIABLE_WEIGHT_STEPS: List<Int> =
-            listOf(100, 200, 300, 400, 500, 600, 700, 800, 900)
+        val DEFAULT_VARIABLE_WEIGHT_STEPS: List<Int> = VARIABLE_WEIGHT_STEPS
 
         /** Upper bound on memoized static-axis family variants per resolver. */
         const val MAX_AXIS_FAMILIES: Int = 64
@@ -842,23 +837,5 @@ class DeckFontResolver(
         /** Native typefaces the process-wide bundled face registry holds, for diagnostics and tests. */
         val bundledFaceTypefaceCount: Int
             get() = BundledTypefaceRegistry.faceCount
-
-        internal fun computeVariableWeightSteps(
-            minWeight: Int,
-            maxWeight: Int,
-            candidateSteps: List<Int> = DEFAULT_VARIABLE_WEIGHT_STEPS,
-        ): List<Int> {
-            val lo = minWeight.coerceIn(1, 1000)
-            val hi = maxWeight.coerceIn(lo, 1000)
-            val result = sortedSetOf<Int>()
-            result += lo
-            result += hi
-            for (step in candidateSteps) {
-                if (step in lo..hi) {
-                    result += step
-                }
-            }
-            return result.toList()
-        }
     }
 }

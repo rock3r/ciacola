@@ -110,8 +110,15 @@ data class PairFontsState(
         return if (next == families) this else copy(families = next, kept = kept.filterTo(HashSet()) { next[it] == families[it] })
     }
 
-    /** The fonts of a selected pairing with [kitFamilies]: its own, with the author's [picked] ones in their place. */
-    fun rolesFor(kitFamilies: Map<FontRole, String>): Map<FontRole, String> = kitFamilies + picked
+    /**
+     * The fonts of a selected pairing with [kitFamilies]: its own, with the locked fonts and the author's
+     * [picked] ones in their place. The bar shows those, so they also win over a pairing of older locks.
+     */
+    fun rolesFor(kitFamilies: Map<FontRole, String>): Map<FontRole, String> = kitFamilies + locks + picked
+
+    /** What the suggestions depend on. Suggestions for another key belong to an earlier state. */
+    val suggestionsKey: PairFontsSuggestionsKey
+        get() = PairFontsSuggestionsKey(locks, options.register, options.preferVariable, history)
 
     /**
      * The fonts that `Use pairing` sets for a selected pairing with [kitFamilies]: those of [rolesFor],
@@ -157,6 +164,14 @@ data class PairFontsState(
     }
 }
 
+/** The parts of [PairFontsState] that the engine reads: the locked fonts, the two options and the Shuffle history. */
+data class PairFontsSuggestionsKey(
+    val locks: Map<FontRole, String>,
+    val register: PairingRegister,
+    val preferVariable: Boolean,
+    val history: PairingHistory,
+)
+
 /**
  * What Use pairing changes: the theme roles in [roles], the Google Fonts families in [download]
  * that the deck needs to embed first, and the bundled families in [builtIn] that it declares.
@@ -172,14 +187,22 @@ data class PairFontsApplyPlan(
          * declared from the bundled files; any other family comes from [catalog]. A family that is
          * in none of them throws [IllegalArgumentException]. Each role in [roles] uses the exact
          * spelling it will have in the deck: the deck's own, the bundled one, or the catalog's.
+         * A declared family in [familiesWithoutFiles] is planned like one that the deck does not have, so it
+         * gets its files. When there are no files for it, the deck's declaration stays.
          */
-        fun of(kit: Map<FontRole, String>, declaredFamilies: List<String>, catalog: GoogleFontsCatalog): PairFontsApplyPlan {
+        fun of(
+            kit: Map<FontRole, String>,
+            declaredFamilies: List<String>,
+            catalog: GoogleFontsCatalog,
+            familiesWithoutFiles: Set<String> = emptySet(),
+        ): PairFontsApplyPlan {
             val download = LinkedHashMap<String, GoogleFontFamily>()
             val builtIn = LinkedHashMap<String, List<DeckFontDeclaration>>()
             val names = LinkedHashMap<String, String>()
             for (family in kit.values.distinct()) {
                 val declared = DeckFontFamilyChoices.declaredName(family, declaredFamilies)
-                if (declared != null) {
+                val complete = familiesWithoutFiles.none { DeckFontFamilyChoices.sameFamily(it, family) }
+                if (declared != null && complete) {
                     names[family] = declared
                     continue
                 }
@@ -191,7 +214,13 @@ data class PairFontsApplyPlan(
                     names[family] = bundled.first().family
                     continue
                 }
-                val entry = requireNotNull(catalog.family(family)) { "The font \"$family\" is not in the deck or the Google Fonts catalog." }
+                val entry = catalog.family(family)
+                    ?: declared?.let { name -> catalog.families.firstOrNull { DeckFontFamilyChoices.sameFamily(it.family, name) } }
+                if (entry == null && declared != null) {
+                    names[family] = declared
+                    continue
+                }
+                requireNotNull(entry) { "The font \"$family\" is not in the deck or the Google Fonts catalog." }
                 download[entry.key] = entry
                 names[family] = entry.family
             }

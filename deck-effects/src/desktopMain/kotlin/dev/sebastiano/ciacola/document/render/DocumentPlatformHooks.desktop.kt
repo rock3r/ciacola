@@ -221,7 +221,7 @@ actual fun rememberDocumentFontResolverHandle(
     document: DeckDocument,
     fontsDir: String?,
     extraFontDirs: List<String>,
-): Any? = remember(document.id, document.fonts, fontsDir, extraFontDirs) {
+): Any? = remember(document.id, document.fonts, fontsDir, extraFontDirs, DocumentFontFilesRevision.current) {
     // The deck id picks the `<deckId>.assets/` folder, so two decks in one folder never share one.
     createDocumentFontResolver(document, fontsDir, extraFontDirs)
 }
