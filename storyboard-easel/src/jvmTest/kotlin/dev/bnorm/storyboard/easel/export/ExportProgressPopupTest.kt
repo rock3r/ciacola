@@ -33,6 +33,11 @@ import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalTestApi::class)
 class ExportProgressPopupTest {
@@ -101,6 +106,51 @@ class ExportProgressPopupTest {
         presenting = false
         waitForIdle()
         onNodeWithTag("export-progress-message").assertTextEquals("No space left")
+    }
+
+    @Test
+    fun anErrorStaysUntilTheUserPressesEscape() = runComposeUiTest {
+        val coordinator = ExportCoordinator()
+        setContent {
+            CompositionLocalProvider(LocalEaselColors provides EaselColors.dark()) {
+                ExportStatusPopup(coordinator, isShownToAudience = { false })
+            }
+        }
+        runOnIdle { coordinator.status = ExportStatus.Failed("No space left") }
+        waitForIdle()
+        mainClock.advanceTimeBy(600_000)
+        onNodeWithTag("export-progress-message").assertTextEquals("No space left")
+
+        onNodeWithTag("export-progress-popup").performKeyInput { pressKey(Key.Escape) }
+        waitForIdle()
+        onNodeWithTag("export-progress-popup").assertDoesNotExist()
+    }
+
+    @Test
+    fun aNewExportReplacesTheOldError() = runComposeUiTest {
+        val coordinator = ExportCoordinator()
+        setContent {
+            CompositionLocalProvider(LocalEaselColors provides EaselColors.dark()) {
+                ExportStatusPopup(coordinator, isShownToAudience = { false })
+            }
+        }
+        runOnIdle { coordinator.status = ExportStatus.Failed("No space left") }
+        onNodeWithTag("export-progress-message").assertTextEquals("No space left")
+
+        val finish = CompletableDeferred<Unit>()
+        val export = CoroutineScope(Dispatchers.Unconfined).launch {
+            coordinator.runExclusive(kind = "PDF", failureMessage = { "Failed" }) { updateStatus ->
+                updateStatus(ExportStatus.Exporting(0.5f, "Generating PDF"))
+                finish.await()
+                updateStatus(null)
+            }
+        }
+        waitForIdle()
+        onNodeWithTag("export-progress-message").assertTextEquals("Generating PDF")
+        finish.complete(Unit)
+        waitForIdle()
+        assertTrue(export.isCompleted)
+        onNodeWithTag("export-progress-popup").assertDoesNotExist()
     }
 
     @Test

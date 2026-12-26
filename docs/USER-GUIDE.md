@@ -14,7 +14,18 @@ Launch the desktop app from the repository root (Gradle auto-provisions JetBrain
 ./gradlew :deck:run
 ```
 
-By default, Ciacola opens the **Ciacola Foundation** deck (`foundation`) in a 1280×720 window (remembering window size, open tools, and slide position in `session.json` in the app config folder; Studio copies an older `.storyboard/session.json` there once).
+By default, Ciacola opens the **Ciacola Foundation** deck (`foundation`) in a 1280×720 window. The next start opens the deck that was open last.
+
+Studio saves what it remembers in `session.json` in the app config folder. It copies an older `.storyboard/session.json` there once. The file holds:
+
+- the deck that was open last, and its last slide and Build Step;
+- the theme that you pick for each deck;
+- the width of the inspector, the height of the Speaker Notes in it, and the sections that you collapsed;
+- the size of the notes text in the presenter view;
+- the screens that you choose for the slides and for the presenter view;
+- whether presenting starts with a warm-up, and where its notice sits.
+
+The size and the position of the main window, and of tool windows such as the Timeline window, are in files of their own. Studio does not remember which tools were open, whether you hid the inspector, which inspector tab you used, or the height of the Timeline.
 
 Four canonical decks are included out of the box:
 

@@ -395,14 +395,11 @@ class StudioInsightsController(
     }
 
     fun clearVerdictCache() {
-        val cleared = runCatching { evaluator.verdictCache.clear() }.getOrDefault(0)
+        val cleared = runCatching { evaluator.verdictCache.clear() }.getOrNull()
         evaluatorHolder?.clearSessionCalibrationCache()
-        cacheEntryCount = runCatching { evaluator.verdictCache.entryCount() }.getOrDefault(0)
-        cacheClearFeedback = when (cleared) {
-            0 -> "Verdict cache is already empty."
-            1 -> "Cleared 1 cached verdict."
-            else -> "Cleared $cleared cached verdicts."
-        }
+        val left = runCatching { evaluator.verdictCache.entryCount() }.getOrNull()
+        cacheEntryCount = left ?: 0
+        cacheClearFeedback = verdictCacheClearMessage(cleared, left)
     }
 
     fun showLogsInFileManager() {

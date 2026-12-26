@@ -43,14 +43,11 @@ import dev.bnorm.storyboard.easel.internal.EaselSurface
 import dev.bnorm.storyboard.easel.internal.EaselTextButton
 import dev.bnorm.storyboard.text.Text
 import kotlin.math.roundToInt
-import kotlinx.coroutines.delay
-
-private const val FAILURE_AUTO_DISMISS_MILLIS = 8_000L
 
 /**
  * The progress or the error of [coordinator]'s export, if any. Hidden while [isShownToAudience]: the
  * popup takes the keyboard focus, so it would cover the slides and also stop the keys that drive them.
- * An error waits, and shows for its full time afterwards.
+ * An error waits, and shows afterwards.
  */
 @Composable
 internal fun ExportStatusPopup(coordinator: ExportCoordinator, isShownToAudience: () -> Boolean) {
@@ -63,6 +60,10 @@ internal fun ExportStatusPopup(coordinator: ExportCoordinator, isShownToAudience
     )
 }
 
+/**
+ * Shows [status]. An error stays until the user dismisses it: an export can take long, so the user may
+ * be away when it fails.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ExportProgressPopup(
@@ -70,13 +71,6 @@ fun ExportProgressPopup(
     onDismiss: () -> Unit = {},
     onCancel: () -> Unit = {},
 ) {
-    if (status is ExportStatus.Failed) {
-        LaunchedEffect(status) {
-            delay(FAILURE_AUTO_DISMISS_MILLIS)
-            onDismiss()
-        }
-    }
-
     val onEscapeOrClose: () -> Unit = when (status) {
         is ExportStatus.Exporting -> onCancel
         is ExportStatus.Failed -> onDismiss
