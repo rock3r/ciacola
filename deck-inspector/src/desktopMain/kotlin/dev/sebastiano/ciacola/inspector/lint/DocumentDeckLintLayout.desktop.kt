@@ -71,6 +71,8 @@ internal sealed interface StaticContrastDecision {
         val fontSizeUnits: Double,
         /** The indices of the runs that do not reach the contrast that their size and weight need. */
         val unreadableRuns: Set<Int> = emptySet(),
+        /** Those of [unreadableRuns] that reach it in the foreground color of the theme. */
+        val runsFixedByForeground: Set<Int> = emptySet(),
     ) : StaticContrastDecision
 
     @Immutable
@@ -391,7 +393,9 @@ internal object DocumentDeckLintLayout {
         }
 
         val drawn = drawnTextColors(textPayload, foreground, slide, document, themeSpec, fonts)
-            .map { TextColorContrast(it, contrastRatio(it.foreground, it.highlight ?: bg)) }
+            .mapNotNull { colors ->
+                colors.measured({ themeForeground(slide, document, themeSpec) }) { contrastRatio(it.foreground, it.highlight ?: bg) }
+            }
         val worst = drawn.worst()
         return StaticContrastDecision.Eligible(
             foreground = worst.colors.foreground,
@@ -400,6 +404,7 @@ internal object DocumentDeckLintLayout {
             requiredRatio = worst.colors.requiredRatio,
             fontSizeUnits = fontSizeUnits,
             unreadableRuns = drawn.unreadableRuns(),
+            runsFixedByForeground = drawn.runsFixedByForeground(),
         )
     }
 
@@ -896,6 +901,11 @@ internal object DocumentDeckLintLayout {
         }
         return DocumentThemeResolver.resolveDefaultInkColor(slide, document, themeSpec)
     }
+
+    /** The color that text on [slide] gets from the token `foreground`, which the contrast fix writes. */
+    fun themeForeground(slide: SlideSpec, document: DeckDocument, themeSpec: DeckThemeSpec): Color =
+        DocumentThemeResolver.resolveColor("foreground", slide.palette?.let { document.palettes[it] }, themeSpec)
+            ?: DocumentThemeResolver.resolveDefaultInkColor(slide, document, themeSpec)
 
     /**
      * The colors that [text] is drawn in, one for each different pair of text color and highlight, and

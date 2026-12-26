@@ -390,22 +390,24 @@ private fun drawnWhereLaidOut(slide: SlideSpec, beat: Int, node: NodeSpec): Bool
 
 /**
  * Gives the words of [node] that are hard to read the foreground colour, and leaves the other words as
- * they are. `null` when they already draw in it.
+ * they are. It changes only words that the check found readable in that colour. `null` when there are none,
+ * or when they already draw in it.
  */
 private fun contrastPatch(issue: DocumentLintIssue, node: NodeSpec, slide: SlideSpec, document: DeckDocument): JsonObject? {
     val text = node.text ?: return null
     val runs = (text.value as? RichTextValue.Runs)?.runs
     if (runs == null) {
-        if (drawsInForeground(node, slide, document, issue.themeName)) return null
+        if (issue.runsFixedByForeground?.isEmpty() == true || drawsInForeground(node, slide, document, issue.themeName)) return null
         return buildJsonObject { put("text", buildJsonObject { put("color", JsonPrimitive("foreground")) }) }
     }
     val theme = DocumentThemeResolver.resolveThemeSpec(document, issue.themeName)
     val ink = DocumentThemeResolver.resolveDefaultInkColor(slide, document, theme)
-    val foreground = DocumentThemeResolver.resolveColor("foreground", slide.palette?.let { document.palettes[it] }, theme) ?: ink
+    val foreground = DocumentDeckLintLayout.themeForeground(slide, document, theme)
     val unreadable = DocumentDeckLintLayout.drawnTextColors(text, ink, slide, document, theme)
         .filter { it.foreground != foreground }
         .flatMapTo(HashSet()) { it.runs }
     if (issue.unreadableRuns.isNotEmpty()) unreadable.retainAll(issue.unreadableRuns)
+    issue.runsFixedByForeground?.let { unreadable.retainAll(it) }
     if (unreadable.isEmpty()) return null
     val fixed = runs.mapIndexed { index, run -> if (index in unreadable) run.copy(color = "foreground") else run }
     return buildJsonObject {

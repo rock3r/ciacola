@@ -797,6 +797,7 @@ class DocumentDeckLintEngine(
                                     requiredRatio = decision.requiredRatio,
                                     note = "static analytical contrast",
                                     unreadableRuns = decision.unreadableRuns,
+                                    runsFixedByForeground = decision.runsFixedByForeground,
                                 )
                             }
                         }
@@ -888,6 +889,7 @@ class DocumentDeckLintEngine(
                     return backdropRenderer.textContrast(
                         buffer = buffer,
                         colors = DocumentDeckLintLayout.drawnTextColors(text, fg, slide, document, themeSpec, fonts),
+                        themeForeground = { DocumentDeckLintLayout.themeForeground(slide, document, themeSpec) },
                         runAreas = areas,
                         textRect = sampleRect,
                         stageWidth = stageW,
@@ -916,6 +918,7 @@ class DocumentDeckLintEngine(
                                 requiredRatio = worst.colors.requiredRatio,
                                 note = "real 480x270 render (${req.reason})",
                                 unreadableRuns = sampled.unreadableRuns(),
+                                runsFixedByForeground = sampled.runsFixedByForeground(),
                             )
                         }
                     } else {
