@@ -165,6 +165,9 @@ class ClipPlayhead {
      * entered forward, falling back to the derived anchor. Going from a shown beat back to
      * [ClipPlayback.BEFORE_FIRST_BEAT] (stepping backward off the slide) [hold]s the frame instead
      * of jumping to the poster.
+     *
+     * A new rate on the beat that is already shown changes only the speed. The clip keeps its frame,
+     * and a clip that the presenter paused stays paused.
      */
     fun enterBeat(beat: Int, state: ClipBeatState, window: ClipWindow) {
         val previous = currentBeat
@@ -173,7 +176,12 @@ class ClipPlayhead {
             return
         }
         held = false
-        if (previous == beat && currentState == state) return
+        val current = currentState
+        if (previous == beat && current != null && current.copy(rate = state.rate) == state) {
+            currentState = state
+            rate = state.rate
+            return
+        }
         val forwardStep = previous != null && beat == previous + 1
         val position = when {
             state.pinnedAtBeat -> state.anchorMs.toDouble()
