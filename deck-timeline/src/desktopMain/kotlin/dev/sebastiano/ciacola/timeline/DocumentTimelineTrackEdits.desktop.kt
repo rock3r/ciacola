@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.timeline
 
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.KeyboardTyping
 import dev.sebastiano.ciacola.document.LoopConfigSpec
 import dev.sebastiano.ciacola.document.SlotPhase
 import dev.sebastiano.ciacola.document.Stagger
@@ -285,9 +286,9 @@ internal object DocumentTimelineTrackEdits {
         ref: DocumentTimelineTrackRef.SlideBuildTrack,
         spanMs: Int,
     ): Int {
-        // Typing fits its keystrokes into the duration, whatever the repeat count.
-        if (TimelineGroupBarEdit.typesWholeText(doc, snapshot, ref)) return spanMs
         val planned = TimelineGroupBarEdit.plannedTrack(snapshot, ref) ?: ref.trackPlan
+        // Typing fits its keystrokes into the duration, whatever the repeat count.
+        if (TimelineGroupBarEdit.typesWholeText(doc, snapshot, ref)) return KeyboardTyping.durationForSpan(planned.pieces, spanMs)
         val slots = planned.pieces?.slots.orEmpty()
         if (slots.isEmpty() || !TimelineGroupBarEdit.chartPiecesSpacedByDuration(doc, ref)) {
             return DocumentTimelineMutationSupport.buildDurationForTotalSpan(snapshot, ref, spanMs)

@@ -556,13 +556,14 @@ object SegmentPlanner {
                         args = args,
                         isExit = build is Build.Exit,
                         themeTypography = themeTypography,
-                    ).let { if (typesWhole) KeyboardTyping.fitToDuration(it, build.durationMs ?: phaseTiming?.durationMs) else it }
+                        fit = { if (typesWhole) KeyboardTyping.fitToDuration(it, build.durationMs ?: phaseTiming?.durationMs) else it },
+                    )
                     TrackPlan(
                         nodeId = node.id,
                         buildId = build.id,
                         startMs = startMs,
                         // Empty text has no pieces: it keeps the build's whole-node timing.
-                        endMs = startMs + if (schedule.slots.isEmpty()) spanMs else schedule.spanMs,
+                        endMs = startMs + if (schedule.slots.isEmpty()) spanMs else KeyboardTyping.trackSpanMs(schedule),
                         curve = curve,
                         pieces = schedule.takeIf { it.slots.isNotEmpty() },
                         kind = kind,
@@ -720,6 +721,8 @@ object SegmentPlanner {
         args: Map<String, kotlinx.serialization.json.JsonElement>,
         isExit: Boolean,
         themeTypography: Map<String, TextStyleOverride> = emptyMap(),
+        /** Changes the automatic starts. The hand-set ones go on top, as they are. */
+        fit: (PieceSchedule) -> PieceSchedule = { it },
     ): PieceSchedule {
         // `by: character` delivers a programming ligature in a ligating font as one unit (#306):
         // its characters keep their own addresses but share one rank, so they start together.
@@ -787,7 +790,6 @@ object SegmentPlanner {
             val addr = item.first
             val rank = rankByOrigIndex[origIdx]
             val slotStart = when {
-                stagger != null && addr in stagger.manual -> stagger.manual.getValue(addr)
                 effectDecl?.pieceStartMs != null -> effectDecl.pieceStartMs.invoke(rank, unitCount, stagger, args)
                 stagger != null -> StaggerShaping.delayMs(stagger, rank, rankCount)
                 else -> 0
@@ -800,7 +802,7 @@ object SegmentPlanner {
                 phase = phase,
             )
         }
-        return PieceSchedule(slots)
+        return fit(PieceSchedule(slots)).withManualStarts(stagger?.manual.orEmpty())
     }
 
     /**

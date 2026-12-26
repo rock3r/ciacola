@@ -56,9 +56,15 @@ data class PieceSchedule(
      * word start. Slot starts add those on top, so they do not show the phase's own delay.
      */
     val phaseDelaysMs: Map<SlotPhase, Int> = emptyMap(),
+    /** How long whole-text typing takes without its hand-set starts. `null` for any other schedule. */
+    val typing: TypingLength? = null,
 ) {
     val spanMs: Int
         get() = slots.maxOfOrNull { it.endMs } ?: 0
+
+    /** This schedule with the hand-set start of each piece that has one in [manual]. */
+    fun withManualStarts(manual: Map<String, Int>): PieceSchedule =
+        if (manual.isEmpty()) this else copy(slots = slots.map { slot -> manual[slot.address]?.let { slot.copy(startMs = it) } ?: slot })
 
     fun slot(address: String): Slot? = slots.firstOrNull { it.address == address }
 }

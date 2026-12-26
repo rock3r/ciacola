@@ -62,6 +62,8 @@ import dev.sebastiano.ciacola.document.DataDelivery
 import dev.sebastiano.ciacola.document.DeliveryBy
 import dev.sebastiano.ciacola.document.CurveEvaluator
 import dev.sebastiano.ciacola.document.FragmentProvenance
+import dev.sebastiano.ciacola.document.KeyboardTyping
+import dev.sebastiano.ciacola.document.PieceSchedule
 import dev.sebastiano.ciacola.document.Slot
 import dev.sebastiano.ciacola.document.SlotPhase
 import dev.sebastiano.ciacola.document.Stagger
@@ -705,12 +707,30 @@ private fun PhaseTimingGrid(
  * The Enter, Exit or Emphasis build behind [ref] when its plan delivers it in pieces (paragraphs,
  * words, characters, children or chart pieces); `null` for a whole-object build or any other track.
  */
-internal fun DocumentTimelineController.pieceDeliveryBuild(ref: DocumentTimelineTrackRef): Build? {
+internal fun DocumentTimelineController.pieceDeliveryBuild(ref: DocumentTimelineTrackRef): Build? =
+    buildWithPieces(ref)?.takeIf { BuildEffectEdits.byOf(it) != DeliveryBy.Whole }
+
+/** [pieceDeliveryBuild], and also Keyboard on whole text, which the planner types by character. */
+internal fun DocumentTimelineController.buildWithPieces(ref: DocumentTimelineTrackRef): Build? {
     if (ref !is DocumentTimelineTrackRef.SlideBuildTrack || ref.trackPlan.pieces == null) return null
     val build = DocumentTimelineMutationSupport.findNodeOnSlide(store.document, ref.slideId, ref.nodeId)
         ?.builds?.getOrNull(ref.buildIndex) ?: return null
     if (build !is Build.Enter && build !is Build.Exit && build !is Build.Emphasis) return null
-    return build.takeIf { BuildEffectEdits.byOf(it) != DeliveryBy.Whole }
+    return build
+}
+
+/** The Pieces line for [build], which plays as [schedule] and shows [slots]. */
+internal fun deliverySummaryLabel(build: Build, schedule: PieceSchedule?, slots: List<Slot>, startTogether: Boolean): String {
+    val by = BuildEffectEdits.byOf(build)
+    val typing = schedule?.typing
+    return deliverySummaryLabel(
+        slots = slots,
+        by = if (typing != null) DeliveryBy.Character else by,
+        // Typing that fits a duration scales its gaps to it, so the stagger does not set them.
+        stagger = pieceStaggerOf(build).takeUnless { typing?.fitsDuration == true },
+        startTogether = startTogether,
+        spacesItself = DocumentTimelineAxisEdits.effectOf(build) == KeyboardTyping.EFFECT_ID,
+    )
 }
 
 /** The piece stagger of an Enter, Exit or Emphasis [build]; `null` when it has none (pieces start together). */
@@ -726,18 +746,31 @@ internal fun pieceStaggerOf(build: Build): Stagger? = when (build) {
  * series, sets or values, so they do not count. Pieces that all start at the same time play together,
  * whatever the stagger is: Appear takes no time, so its pieces do not wait for each other.
  */
-internal fun deliverySummaryLabel(slots: List<Slot>, by: DeliveryBy, stagger: Stagger?, startTogether: Boolean = false): String {
+internal fun deliverySummaryLabel(
+    slots: List<Slot>,
+    by: DeliveryBy,
+    stagger: Stagger?,
+    startTogether: Boolean = false,
+    spacesItself: Boolean = false,
+): String {
     val pieces = if (DataDelivery.isDataUnit(by)) slots.filter { it.address != ChartDelivery.AXES } else slots
     val sameStart = pieces.distinctBy { it.startMs }.size <= 1
-    return deliverySummaryLabel(pieces.size, by, stagger, startTogether || sameStart)
+    return deliverySummaryLabel(pieces.size, by, stagger, startTogether || sameStart, spacesItself)
 }
 
 /**
  * `5 words · together` or `5 words · 40ms cascade` for a build delivered [by] pieces. Chart and
  * table pieces with no stagger each wait for the one before: `5 rows · one after another`.
- * With [startTogether] all pieces have one start, whatever the stagger is.
+ * With [startTogether] all pieces have one start, whatever the stagger is. With [spacesItself] the
+ * effect sets the gaps when the stagger has no `ms`, as Keyboard does. It does not use `totalMs`.
  */
-internal fun deliverySummaryLabel(count: Int, by: DeliveryBy, stagger: Stagger?, startTogether: Boolean = false): String {
+internal fun deliverySummaryLabel(
+    count: Int,
+    by: DeliveryBy,
+    stagger: Stagger?,
+    startTogether: Boolean = false,
+    spacesItself: Boolean = false,
+): String {
     val one = count == 1
     val unit = when (by) {
         DeliveryBy.Paragraph -> if (one) "paragraph" else "paragraphs"
@@ -754,7 +787,8 @@ internal fun deliverySummaryLabel(count: Int, by: DeliveryBy, stagger: Stagger?,
     val ms = if (startTogether) 0 else stagger?.ms ?: 0
     return when {
         ms > 0 -> "$count $unit · ${ms}ms cascade"
-        !startTogether && count > 1 && stagger?.totalMs == null && DataDelivery.isDataUnit(by) -> "$count $unit · one after another"
+        !startTogether && count > 1 && (spacesItself || stagger?.totalMs == null && DataDelivery.isDataUnit(by)) ->
+            "$count $unit · one after another"
         else -> "$count $unit · together"
     }
 }
