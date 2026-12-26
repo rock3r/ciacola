@@ -200,7 +200,10 @@ fun PresenterDashboard(
                 modifier = Modifier
                     .fillMaxSize()
                     .weight(1f)
-                    .presenterPreviewSizes(previewSizes, notesFraction),
+                    .presenterPreviewSizes(previewSizes, notesFraction) {
+                        val stage = controller.animatic.storyboard.format.size
+                        stage.width.toFloat() / stage.height
+                    },
             ) {
                 PresenterPreviewColumn(
                     controller = controller,
@@ -264,7 +267,7 @@ val PresenterPreviewHeaderHeight: Dp = 26.dp
 val PresenterPreviewGap: Dp = 14.dp
 
 /**
- * Shared width of the `Current` and `Next` previews: the largest 16:9 frame such that both stacked
+ * Shared width of the `Current` and `Next` previews: the largest frame of [aspectRatio] such that both stacked
  * previews (plus their headers and the gap between them) fit in the column.
  */
 fun presenterPreviewWidth(
@@ -336,9 +339,9 @@ private fun PresenterPreviewColumn(
         modifier = modifier.padding(PresenterPreviewPadding),
     ) {
         val previewWidth = { sizes.layout.currentWidth }
-        val previewHeight = { sizes.layout.currentWidth / (16f / 9f) }
+        val previewHeight = { sizes.layout.currentWidth / sizes.aspectRatio }
         val nextWidth = { sizes.layout.nextWidth }
-        val nextHeight = { sizes.layout.nextWidth / (16f / 9f) }
+        val nextHeight = { sizes.layout.nextWidth / sizes.aspectRatio }
         // Stacked: `Current` and `Next` share one left edge and one width so the eye tracks straight
         // down. Side by side: top-aligned, `Current` larger.
         PresenterPreviewArrangement(

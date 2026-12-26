@@ -34,6 +34,7 @@ import dev.sebastiano.ciacola.createLoadedTestDeckStore
 import dev.sebastiano.ciacola.decks.AllDocumentDecks
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.RenderSession
+import dev.sebastiano.ciacola.document.StageSize
 import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
 import dev.sebastiano.ciacola.document.render.rememberDocumentStoryboard
 import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
@@ -156,6 +157,22 @@ class PresenterStageReadyTest {
             (wider.right - wider.left).value >= (current.right - current.left).value,
             "Previews must never shrink when the notes pane narrows",
         )
+    }
+
+    @Test
+    fun thePreviewsHaveTheShapeOfTheStage() {
+        val deck = createLoadedTestDeckStore().document
+        for (stage in listOf(StageSize(1080, 1920), StageSize(1440, 1080), StageSize(1920, 1080))) {
+            runComposeUiTest {
+                mountPresenter(createLoadedTestDeckStore(deck.copy(stage = stage)))
+                waitForIdle()
+                for (preview in listOf("current", "next")) {
+                    val bounds = onNodeWithTag("ciacola-presenter-$preview-preview").assertIsDisplayed().getBoundsInRoot()
+                    val shape = (bounds.right - bounds.left).value / (bounds.bottom - bounds.top).value
+                    assertEquals(stage.width.toFloat() / stage.height, shape, 0.02f, "$preview on $stage")
+                }
+            }
+        }
     }
 
     @Test
