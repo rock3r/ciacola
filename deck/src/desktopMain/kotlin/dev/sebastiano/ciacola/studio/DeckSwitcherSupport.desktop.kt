@@ -47,8 +47,10 @@ import dev.sebastiano.ciacola.core.paths.CiacolaAppPaths
 import dev.sebastiano.ciacola.core.paths.storyboardStateDir
 import dev.sebastiano.ciacola.decks.DECKS_DIR_SYSTEM_PROPERTY
 import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.StudioSessionStore
 import dev.sebastiano.ciacola.document.render.DocumentKeyboardCaptureController
+import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
 import dev.sebastiano.ciacola.isSameDeckTarget
 import dev.sebastiano.ciacola.listChosenDeck
 import dev.sebastiano.ciacola.presenter.PresenterController
@@ -378,6 +380,21 @@ fun resolveSelectedThemeForDeck(
         ?: available.firstOrNull()
         ?: "dark"
 }
+
+/**
+ * The Deck Theme controller of the open deck. It stores the theme that the author picks, and only that:
+ * a deck without a pick follows its own `defaultTheme` the next time it opens.
+ */
+internal fun createDeckThemeController(
+    store: DeckDocumentStore,
+    rootStoryboardDir: Path,
+    deckId: String,
+    initialThemeName: String,
+): DocumentThemeInspectorController = DocumentThemeInspectorController(
+    store = store,
+    initialThemeName = initialThemeName,
+    onThemePicked = { persistSelectedThemeForDeck(rootStoryboardDir, deckId, it) },
+)
 
 /** Persists the selected theme name for [deckId] in [StudioSessionStore]. */
 fun persistSelectedThemeForDeck(rootStoryboardDir: Path, deckId: String, themeName: String) {

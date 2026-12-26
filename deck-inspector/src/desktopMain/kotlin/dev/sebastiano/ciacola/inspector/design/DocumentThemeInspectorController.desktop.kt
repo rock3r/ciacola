@@ -120,6 +120,8 @@ internal fun modifiedTypographyRoles(theme: DeckThemeSpec): Set<String> {
 class DocumentThemeInspectorController(
     val store: DeckDocumentStore,
     initialThemeName: String? = null,
+    /** Called when the author picks a theme of the deck, also when it is the one already shown. */
+    private val onThemePicked: (String) -> Unit = {},
 ) {
     private var requestedThemeName: String by mutableStateOf(
         DocumentThemeResolver.resolveActiveThemeName(store.document, initialThemeName),
@@ -218,6 +220,7 @@ class DocumentThemeInspectorController(
     fun selectTheme(themeName: String) {
         activeThemeName = themeName
         codeSchemeStatus = null
+        if (themeName in store.document.themes) onThemePicked(themeName)
     }
 
     fun setDefaultTheme(themeName: String): Boolean =
@@ -531,7 +534,10 @@ class DocumentThemeInspectorController(
     fun selectPreview(light: Boolean): Boolean {
         val pair = themePreviewPair() ?: return false
         val name = if (light) pair.light else pair.dark
-        if (name == activeThemeName) return false
+        if (name == activeThemeName) {
+            onThemePicked(name)
+            return false
+        }
         selectTheme(name)
         return true
     }

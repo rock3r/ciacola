@@ -38,7 +38,6 @@ import dev.sebastiano.ciacola.document.render.resolveDeckTheme
 import dev.sebastiano.ciacola.inspector.StageDragPreview
 import dev.sebastiano.ciacola.inspector.StageInspectionRegistry
 import dev.sebastiano.ciacola.inspector.StageInteractiveRegistry
-import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
 import dev.sebastiano.ciacola.inspector.design.rememberDocumentThemeInspectorWindow
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
@@ -80,6 +79,7 @@ import dev.sebastiano.ciacola.studio.closeStudioAuthoringChrome
 import dev.sebastiano.ciacola.studio.rememberStudioDeckLintWindow
 import dev.sebastiano.ciacola.studio.clearDesktopQuitHandler
 import dev.sebastiano.ciacola.studio.createDebouncedNotesFontSizeSaver
+import dev.sebastiano.ciacola.studio.createDeckThemeController
 import dev.sebastiano.ciacola.studio.exportWithTypedText
 import dev.sebastiano.ciacola.studio.externalDeckEntryFor
 import dev.sebastiano.ciacola.studio.flushOutgoingBeforeSwap
@@ -92,7 +92,6 @@ import dev.sebastiano.ciacola.studio.loadPersistedPresenterNotesFontSizeSp
 import dev.sebastiano.ciacola.studio.mergeDiscoveredAndExternalDecks
 import dev.sebastiano.ciacola.studio.persistActiveDeck
 import dev.sebastiano.ciacola.studio.BindNoUsableDeck
-import dev.sebastiano.ciacola.studio.persistSelectedThemeForDeck
 import dev.sebastiano.ciacola.studio.requestCurrentSlideImageExport
 import dev.sebastiano.ciacola.studio.pickCodeSchemeFile
 import dev.sebastiano.ciacola.studio.pickDeckFileForCopyThemes
@@ -363,16 +362,12 @@ private fun ApplicationScope.CiacolaStudioApplication(
         )
     }
     val themeController = remember(store, activeDeck.id) {
-        DocumentThemeInspectorController(
-            store = store,
-            initialThemeName = resolvedThemeName,
-        )
+        createDeckThemeController(store, rootStoryboardDir, activeDeck.id, resolvedThemeName)
     }
     LaunchedEffect(themeController.activeThemeName, currentDoc.themes) {
         val next = themeController.activeThemeName
         if (currentDoc.themes.isNotEmpty() && next.isNotBlank() && next in currentDoc.themes && next != selectedThemeName) {
             selectedThemeName = next
-            persistSelectedThemeForDeck(rootStoryboardDir, activeDeck.id, next)
         }
     }
 
