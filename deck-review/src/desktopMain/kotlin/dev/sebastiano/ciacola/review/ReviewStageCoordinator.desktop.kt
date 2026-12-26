@@ -23,6 +23,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -245,9 +246,24 @@ class ReviewStageCoordinator : ReviewStageBridge {
         }
     }
 
+    /** Goes up when a popup closes on purpose, and not when the stage only goes away for a rebuild. */
+    internal var popupDismissals by mutableIntStateOf(0)
+        private set
+
     fun dismissActivePopups() {
+        popupDismissals++
+        dropPopupsWithStage()
+    }
+
+    internal fun dropPopupsWithStage() {
         pendingSelection = null
         selectedPinCommentId = null
+    }
+
+    internal fun togglePin(commentId: String) {
+        val wasSelected = selectedPinCommentId == commentId
+        dismissActivePopups()
+        if (!wasSelected) selectedPinCommentId = commentId
     }
 
     override fun updateSceneHeader(header: String) {
@@ -694,7 +710,7 @@ private fun ReviewStageLayer(
             coordinator.dragCurrentStagePoint = null
             coordinator.stagePinsVisible = false
             coordinator.clearPinCoordinates()
-            coordinator.dismissActivePopups()
+            coordinator.dropPopupsWithStage()
         }
     }
 
@@ -813,9 +829,7 @@ private fun ReviewStageLayer(
                                         coordinator.hoverStagePoint = null
                                         if (event.buttons.isSecondaryPressed) {
                                             event.changes.forEach { it.consume() }
-                                            coordinator.pendingSelection = null
-                                            coordinator.selectedPinCommentId =
-                                                if (coordinator.selectedPinCommentId == hitPin.id) null else hitPin.id
+                                            coordinator.togglePin(hitPin.id)
                                         }
                                         continue
                                     }
@@ -1009,11 +1023,7 @@ private fun ReviewStageHighlightsAndPins(
                         .clip(CircleShape)
                         .background(pinColor)
                         .border(1.5.dp, borderOutline, CircleShape)
-                        .clickable {
-                            coordinator.pendingSelection = null
-                            coordinator.selectedPinCommentId =
-                                if (coordinator.selectedPinCommentId == comment.id) null else comment.id
-                        }
+                        .clickable { coordinator.togglePin(comment.id) }
                         .testTag("ciacola-review-pin-$displayNumber"),
                     contentAlignment = Alignment.Center,
                 ) {

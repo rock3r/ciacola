@@ -250,7 +250,16 @@ private fun ReviewOuterWindowOverlay(
     var lastSeenPending by remember(store) { mutableStateOf<PendingReviewSelection?>(null) }
     var lastStoryboard by remember(store) { mutableStateOf(animatic.storyboard) }
     var rebuildRestoredSelection by remember(store) { mutableStateOf<PendingReviewSelection?>(null) }
+    var seenDismissals by remember(store) { mutableStateOf(coordinator.popupDismissals) }
+    val overviewOpen = LocalOverviewOpen.current
 
+    // The stage can outlive a rebuild, or go away some frames after it, so the copy below may stay for
+    // long. A composer closed on purpose must not come back from it.
+    if (coordinator.popupDismissals != seenDismissals) {
+        seenDismissals = coordinator.popupDismissals
+        rebuildRestoredSelection = null
+        lastSeenPending = null
+    }
     if (animatic.storyboard !== lastStoryboard) {
         val openBeforeRebuild = coordinator.pendingSelection ?: lastSeenPending
         if (openBeforeRebuild != null) {
@@ -258,6 +267,8 @@ private fun ReviewOuterWindowOverlay(
         }
         lastStoryboard = animatic.storyboard
     }
+    // The Overview takes the stage away without a rebuild, and closes the composer.
+    if (overviewOpen) rebuildRestoredSelection = null
 
     val rawPending = coordinator.pendingSelection
     var prefilled: String? = null
@@ -426,7 +437,6 @@ private fun ReviewOuterWindowOverlay(
         val isAudience = LocalPresentingFullscreen.current || LocalAudiencePresenting.current
         val hideForAudience = isAudience && !coordinator.inspectModeEnabled &&
             pending == null && coordinator.selectedPinCommentId == null
-        val overviewOpen = LocalOverviewOpen.current
         val showHud = coordinator.showStageBadges &&
             !hideForAudience &&
             !overviewOpen &&
