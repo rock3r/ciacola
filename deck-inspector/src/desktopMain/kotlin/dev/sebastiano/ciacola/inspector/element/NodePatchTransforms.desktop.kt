@@ -28,17 +28,25 @@ fun DocumentElementInspectorController.patchNodesTransform(
     val allBuilds = at?.allBuilds ?: (editAllBuilds && beat > 0)
     return { doc ->
         val slide = doc.slides.firstOrNull { it.id == slideId }
+        val card by lazy { defaultCodeCard(slideId, doc) }
         patches.entries.fold(prepare(doc)) { acc, (id, patch) ->
             val anchorBeats = slide?.let { JsonMergePatch.referencedNodeAnchorBeats(it, id) }.orEmpty()
+            var stored: NodeSpec? = null
             val patched = DocumentThemeResolver.updateNodeInSlide(acc, slideId, id) { node ->
-                when {
+                // One value in the surface of code would hide the rest of its default card, so the card is stored first.
+                val start = if (editsCodeSurface(patch)) withStoredCodeCard(node, card, beat.takeUnless { allBuilds }, anchorBeats) else node
+                val edited = when {
                     !isPatchCompatible(node, patch.keys) -> node
-                    allBuilds -> JsonMergePatch.applyToAllBeats(node, patch, anchorBeats)
-                    beat == 0 -> JsonMergePatch.applyEditAtBeat(node, beat, patch, anchorBeats)
-                    else -> JsonMergePatch.applyEditAtBeat(node, beat, patch, anchorBeats).takeUnless { showsTheSame(node, it, beat) } ?: node
+                    allBuilds -> JsonMergePatch.applyToAllBeats(start, patch, anchorBeats)
+                    beat == 0 -> JsonMergePatch.applyEditAtBeat(start, beat, patch, anchorBeats)
+                    else -> JsonMergePatch.applyEditAtBeat(start, beat, patch, anchorBeats).takeUnless { showsTheSame(start, it, beat) } ?: start
                 }
+                if (start !== node && drawsTheSameCard(node, edited, card)) return@updateNodeInSlide node
+                if (start !== node) stored = start
+                edited
             }
-            growFrameAfterTextEdit(acc, patched, slideId, id, beat, allBuilds, patch)
+            val grown = growFrameAfterTextEdit(acc, patched, slideId, id, beat, allBuilds, patch)
+            stored?.let { withReturnCodeSurfaces(acc, grown, slideId, it, (jsonPathValue(patch, CODE_SURFACE) as JsonObject).keys) } ?: grown
         }
     }
 }
@@ -87,7 +95,8 @@ internal val NodeSpec.surfaceKind: NodeKind? get() = kind?.takeIf { it in SURFAC
 /** Sets the surface fill of every selected element that can have one, or clears it with `null`. One undo step. */
 internal fun DocumentElementInspectorController.setSurfaceFill(color: String?, useActiveGesture: Boolean = false): Boolean {
     // Clear on an element without a surface must not add an empty one to this build.
-    val at = choiceTarget<Any?>(color) { node -> surfaceOf(node)?.fill.let { (it as? Fill.Solid)?.color ?: it } } ?: return false
+    val card = defaultCodeCard()
+    val at = choiceTarget<Any?>(color) { node -> shownSurfaceOf(node, card)?.fill.let { (it as? Fill.Solid)?.color ?: it } } ?: return false
     val nodes = activeSlide()?.nodes ?: return false
     val value = color?.let(::JsonPrimitive) ?: JsonNull
     // Each kind stores its surface under its own key, so each element gets a patch of its own.
