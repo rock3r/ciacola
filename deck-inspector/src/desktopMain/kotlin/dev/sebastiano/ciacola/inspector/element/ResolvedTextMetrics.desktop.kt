@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.inspector.element
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.isSpecified
+import dev.sebastiano.ciacola.core.fonts.DrawnFontWeights
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TextRoleBase
 import dev.sebastiano.ciacola.document.TextStyleOverride
@@ -53,14 +54,21 @@ internal fun resolveTextMetrics(
     )
 }
 
-/** The weight and slant a text node inherits from its role (the preset's style, then the deck theme's override). */
-internal fun resolveTextRoleBase(payload: TextPayload, theme: DeckTheme, themeOverrides: Map<String, TextStyleOverride>): TextRoleBase {
+/** The weight, slant and font a text node inherits from its role (the preset's style, then the deck theme's override). */
+internal fun resolveTextRoleBase(
+    payload: TextPayload,
+    theme: DeckTheme,
+    themeOverrides: Map<String, TextStyleOverride>,
+    fonts: DrawnFontWeights,
+): TextRoleBase {
     val base = theme.typography.roleStyle(payload.style)
     val override = payload.style?.let { themeOverrides[it] }
     return TextRoleBase(
         weight = override?.weight ?: base.fontWeight?.weight ?: DEFAULT_TEXT_WEIGHT,
         italic = override?.italic ?: (base.fontStyle == FontStyle.Italic),
         axisWeight = override?.axes?.get("wght"),
+        font = override?.font,
+        fonts = fonts,
     )
 }
 

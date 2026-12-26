@@ -228,7 +228,7 @@ internal fun StageTextFormatToolbar(
     val themeName = controller.stageThemeName()
     val values = remember(doc, payload, range, revision, themeName) {
         val (start, end) = if (range != null) range.min to range.max else 0 to payload.value.plainText.length
-        toolbarValuesFor(doc, payload, start, end, { editor?.pendingAt(it) }, themeName) { editor?.pendingValue(it) }
+        toolbarValuesFor(doc, payload, start, end, { editor?.pendingAt(it) }, themeName, controller.drawnFontWeights) { editor?.pendingValue(it) }
     }
 
     val density = LocalDensity.current
@@ -427,7 +427,7 @@ internal fun StageTextFormatToolbar(
                 }
                 else -> {
                     val toggle = checkNotNull(entry.toggle)
-                    ToggleButton(toggle, values.stateOf(toggle), item(entry)) { state.toggle(toggle) }
+                    ToggleButton(toggle, values.stateOf(toggle), item(entry), blocked = values.boldBlocked.takeIf { toggle == TextFormatToggle.Bold }) { state.toggle(toggle) }
                 }
             }
         }
@@ -551,10 +551,11 @@ private fun ToolbarColorPopup(state: StageTextToolbarState, values: TextToolbarV
 
 /**
  * A Jewel toggle button for one on/off format, with its name and its key (from the keymap) in the
- * tooltip. A mixed selection shows the button off, with a short bar under the icon.
+ * tooltip. A mixed selection shows the button off, with a short bar under the icon. When the format
+ * can do nothing, [blocked] says why: the button is disabled, with that text as its tooltip.
  */
 @Composable
-private fun ToggleButton(toggle: TextFormatToggle, formatState: FormatState, modifier: Modifier, onToggle: () -> Unit) {
+private fun ToggleButton(toggle: TextFormatToggle, formatState: FormatState, modifier: Modifier, blocked: String?, onToggle: () -> Unit) {
     val mixedColor: Color = JewelTheme.globalColors.text.info
     val name = toggle.label
     val tag = "ciacola-text-toolbar-${toggle.name.lowercase()}"
@@ -563,14 +564,17 @@ private fun ToggleButton(toggle: TextFormatToggle, formatState: FormatState, mod
         contentDescription = name,
         value = formatState == FormatState.On,
         onValueChange = { onToggle() },
+        enabled = blocked == null,
         focusable = false,
         modifier = modifier
             .height(ToggleSize)
             .then(if (formatState == FormatState.Mixed) Modifier.mixedMark(mixedColor) else Modifier)
-            .semantics { stateDescription = formatState.name }
+            .semantics { stateDescription = listOfNotNull(formatState.name, blocked).joinToString() }
             .testTag(tag)
             .clipDisabledFilter(),
-        tooltip = { ShortcutTooltipContent(name, toggle.action()?.let(StudioKeymap.Default::shortcutText)) },
+        tooltip = {
+            if (blocked != null) Text(blocked) else ShortcutTooltipContent(name, toggle.action()?.let(StudioKeymap.Default::shortcutText))
+        },
     )
 }
 

@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.core.fonts
 
 import androidx.compose.runtime.Immutable
+import kotlin.math.roundToInt
 
 /**
  * Helpers for static OpenType variable font axis coordinates declared as `axes` on `.deck.json`
@@ -132,6 +133,17 @@ fun interface FontAxisCatalog {
 
     companion object {
         val Empty: FontAxisCatalog = FontAxisCatalog { _, _ -> emptyList() }
+    }
+}
+
+/** The weight that a font family draws text at, which can differ from the one the text asks for. */
+fun interface DrawnFontWeights {
+    /** What [familyName]'s face for [italic] draws text at that asks for [weight] and for the coordinates [axes]. */
+    fun drawnWeight(familyName: String?, weight: Int, axes: Map<String, Double>, italic: Boolean): Int
+
+    companion object {
+        /** Without fonts to ask: every weight and every `wght` coordinate is drawn as asked for. */
+        val AsRequested: DrawnFontWeights = DrawnFontWeights { _, weight, axes, _ -> axes[FontAxes.WEIGHT]?.roundToInt() ?: weight }
     }
 }
 
