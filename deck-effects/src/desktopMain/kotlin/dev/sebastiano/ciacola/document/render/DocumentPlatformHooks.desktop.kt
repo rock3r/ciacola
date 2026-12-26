@@ -53,6 +53,8 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import dev.bnorm.storyboard.text.magic.MorphBy as MagicMorphBy
 import dev.sebastiano.ciacola.LocalDeckTextRenderer
@@ -516,18 +518,15 @@ actual fun DocumentImagePayloadView(
                 val srcSize = painter?.intrinsicSize ?: Size.Unspecified
                 val target = if (srcSize.width.isFinite() && srcSize.height.isFinite() && srcSize.width > 0f && srcSize.height > 0f) {
                     val contentScale = DocumentAssetLoader.parseContentScale(active.fit)
-                    val bounded = Size(
-                        width = if (constraints.hasBoundedWidth) minOf(srcSize.width, constraints.maxWidth.toFloat()) else srcSize.width,
-                        height = if (constraints.hasBoundedHeight) minOf(srcSize.height, constraints.maxHeight.toFloat()) else srcSize.height,
+                    // The size that `Image` takes at rest: fit the source into the box that the constraints allow.
+                    val box = Size(
+                        width = constraints.constrainWidth(srcSize.width.roundToInt()).toFloat(),
+                        height = constraints.constrainHeight(srcSize.height.roundToInt()).toFloat(),
                     )
-                    val sf = if (bounded.width < srcSize.width || bounded.height < srcSize.height) {
-                        contentScale.computeScaleFactor(srcSize, bounded)
-                    } else {
-                        ScaleFactor(1f, 1f)
-                    }
+                    val scale = if (box.isEmpty()) ScaleFactor(0f, 0f) else contentScale.computeScaleFactor(srcSize, box)
                     IntSize(
-                        (srcSize.width * sf.scaleX).roundToInt().coerceIn(constraints.minWidth, constraints.maxWidth),
-                        (srcSize.height * sf.scaleY).roundToInt().coerceIn(constraints.minHeight, constraints.maxHeight),
+                        constraints.constrainWidth((srcSize.width * scale.scaleX).roundToInt()),
+                        constraints.constrainHeight((srcSize.height * scale.scaleY).roundToInt()),
                     )
                 } else {
                     IntSize(constraints.minWidth, constraints.minHeight)
