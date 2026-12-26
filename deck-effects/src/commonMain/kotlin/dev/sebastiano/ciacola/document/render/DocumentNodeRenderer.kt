@@ -981,7 +981,7 @@ internal fun DocumentNodeItem(
                     tint = img.tint?.let { ctx.colorResolver.resolveOrNull(it) },
                     assetsRootDir = ctx.config.assetsRootDir,
                     modifier = nodeModifier,
-                    playback = documentImagePlayback(nodeCtx, rawNode, img),
+                    playback = documentImagePlayback(nodeCtx, rawNode, img, changes = desc.hasBeatChangeBuild),
                     payloadProvider = if (desc.hasBeatChangeBuild) ({ evalProvider().resolvedNode.image ?: img }) else null,
                     colorResolver = ctx.colorResolver,
                 )

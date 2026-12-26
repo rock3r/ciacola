@@ -8,10 +8,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -92,6 +94,40 @@ internal fun DocumentClipView(
     val decoded = rememberClipFrames(deckId, src, assetsRootDir, payload.maxPixels) ?: return false
     LiveClip(decoded, src, contentScale, colorFilter, playback, modifier)
     return true
+}
+
+/**
+ * The playback of the image to draw now. While an image changes to or from a clip, that is the image
+ * [payloadProvider] gives: the outgoing one until the midpoint, then the incoming one, as for stills.
+ * The caller recomposes only when that image switches, not on every frame.
+ */
+@Composable
+internal fun rememberShownPlayback(
+    deckId: String,
+    assetsRootDir: String?,
+    playback: DocumentImagePlayback,
+    payloadProvider: (() -> ImagePayload)?,
+): DocumentImagePlayback {
+    val change = playback.change
+    if (change == null || payloadProvider == null) return playback
+    val leavesClip = rememberIsClip(deckId, change.outgoing.src, assetsRootDir)
+    val becomesClip = rememberIsClip(deckId, change.incoming.src, assetsRootDir)
+    if (!leavesClip && !becomesClip) return playback
+    if (playback.live || playback.mirrorOf != null) {
+        // Both sides decode from the start, so the incoming clip is ready at the midpoint.
+        if (leavesClip) rememberClipFrames(deckId, change.outgoing.src, assetsRootDir, change.outgoing.maxPixels)
+        if (becomesClip) rememberClipFrames(deckId, change.incoming.src, assetsRootDir, change.incoming.maxPixels)
+    }
+    val shown by remember(payloadProvider) {
+        derivedStateOf(structuralEqualityPolicy()) { payloadProvider().copy(tint = null) }
+    }
+    return playback.showing(shown)
+}
+
+@Composable
+private fun rememberIsClip(deckId: String, src: String, assetsRootDir: String?): Boolean {
+    val version = rememberDocumentImageVersion(deckId, src, assetsRootDir)
+    return remember(deckId, src, assetsRootDir, version) { DocumentAssetLoader.probeAnimation(deckId, src, assetsRootDir) != null }
 }
 
 /**
@@ -176,7 +212,7 @@ private fun LiveClip(
 /**
  * Shows the frame of [source]'s playhead for the same node (the presenter's `Current` preview
  * mirroring the stage): no ticker and no scrubbing of its own, and the poster until the stage clip
- * has decoded.
+ * has decoded. A clip that waits for its slide to arrive stays on its poster.
  */
 @Composable
 private fun MirroredClip(
@@ -191,11 +227,12 @@ private fun MirroredClip(
     val payload = playback.payload
     val window = remember(payload, frames) { ClipWindow.of(payload, animationDurationMs(frames)) }
     // Keyed state, so a new source or key starts from that key's playhead, never the previous one.
-    val head = remember(source, playback.retainKey) {
-        mutableStateOf(source.retainedOrNull<ClipPlayhead>(playback.retainKey))
+    val waits = playback.waitsOnPoster
+    val head = remember(source, playback.retainKey, waits) {
+        mutableStateOf(if (waits) null else source.retainedOrNull<ClipPlayhead>(playback.retainKey))
     }
     LaunchedEffect(head) {
-        while (head.value == null) {
+        while (!waits && head.value == null) {
             delay(MIRROR_LOOKUP_INTERVAL_MS)
             head.value = source.retainedOrNull<ClipPlayhead>(playback.retainKey)
         }

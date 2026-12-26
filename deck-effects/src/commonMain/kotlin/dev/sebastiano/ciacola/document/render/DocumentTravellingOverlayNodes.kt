@@ -367,7 +367,7 @@ internal fun DocumentTravellingOverlayNode(
                 tint = img.tint?.let { ctx.colorResolver.resolveOrNull(it) },
                 assetsRootDir = ctx.config.assetsRootDir,
                 modifier = overlayTransformMod,
-                playback = overlayImagePlayback(ctx, fromSlideId, pair.fromNodeId, img),
+                playback = overlayImagePlayback(ctx, fromSlideId, pair.fromNodeId, img, outgoing = pair.fromNode.image),
                 payloadProvider = if (pair.fromNode.image != pair.toNode.image) {
                     { evalProvider().resolvedNode.image ?: img }
                 } else {

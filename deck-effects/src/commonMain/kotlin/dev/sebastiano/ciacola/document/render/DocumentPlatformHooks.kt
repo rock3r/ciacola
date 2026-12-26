@@ -314,6 +314,9 @@ expect fun DocumentShapePayloadView(
  * @property scrubbable hovering shows the progress bar and clicking or dragging seeks (show mode).
  * @property mirrorOf session whose playhead for [retainKey] a non-live mount shows instead of the
  *   poster (the presenter's `Current` preview, magicMove overlays carrying a playing clip).
+ * @property waitsOnPoster the poster shows even when [mirrorOf] has a playhead: the clip belongs to a
+ *   slide that is still arriving.
+ * @property change the two images that the node changes between now, or `null` when it keeps its image.
  */
 @Immutable
 data class DocumentImagePlayback(
@@ -326,6 +329,24 @@ data class DocumentImagePlayback(
     val present: Boolean,
     val scrubbable: Boolean,
     val mirrorOf: RenderSession? = null,
+    val waitsOnPoster: Boolean = false,
+    val change: DocumentImageChange? = null,
+)
+
+/**
+ * The two images of a node during a `change` build or a `magicMove`.
+ *
+ * @property slideId the slide whose clip playheads the node shows.
+ * @property nodeId the node's id on [slideId].
+ * @property incomingArrives [incoming] belongs to the next slide, so a new clip has not started yet.
+ */
+@Immutable
+data class DocumentImageChange(
+    val outgoing: ImagePayload,
+    val incoming: ImagePayload,
+    val slideId: String,
+    val nodeId: String,
+    val incomingArrives: Boolean,
 )
 
 /**

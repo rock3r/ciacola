@@ -532,10 +532,15 @@ internal fun parseVerticalArrangement(justify: String?, gapDp: androidx.compose.
         else -> Arrangement.spacedBy(gapDp, Alignment.Top)
     }
 
+/**
+ * Playback for the [image] of [rawNode]. With [changes], a `change` build of the node plays now, and
+ * [image] is the one before it.
+ */
 internal fun documentImagePlayback(
     ctx: DocumentNodeRenderContext,
     rawNode: NodeSpec,
     image: ImagePayload,
+    changes: Boolean = false,
 ): DocumentImagePlayback {
     val live = ctx.isAnimatedMount && ctx.session.purpose == RenderPurpose.Present && !ctx.isGhostSubtree
     val beat = clipBeat(ctx)
@@ -553,6 +558,38 @@ internal fun documentImagePlayback(
         present = present,
         scrubbable = live && present && ctx.config.clipScrubbing,
         mirrorOf = ctx.session.clipMirrorSource,
+        change = if (changes && beat != null && beat >= 0) {
+            imageChange(image, ctx.resolveNodeAtBeat(rawNode, beat).image, ctx.slide.id, rawNode.id, incomingArrives = false)
+        } else {
+            null
+        },
+    )
+}
+
+/** The change from [outgoing] to [incoming], or `null` when nothing but the tint differs. */
+private fun imageChange(
+    outgoing: ImagePayload?,
+    incoming: ImagePayload?,
+    slideId: String,
+    nodeId: String,
+    incomingArrives: Boolean,
+): DocumentImageChange? {
+    if (outgoing == null || incoming == null || outgoing.copy(tint = null) == incoming.copy(tint = null)) return null
+    return DocumentImageChange(outgoing, incoming, slideId, nodeId, incomingArrives)
+}
+
+/**
+ * This playback for [shown], the image that the running change draws now. [shown] comes without its
+ * tint, which can blend on every frame: a clip takes the tint of the side that it belongs to.
+ */
+internal fun DocumentImagePlayback.showing(shown: ImagePayload): DocumentImagePlayback {
+    val change = change ?: return this
+    val side = if (shown == change.incoming.copy(tint = null)) change.incoming else change.outgoing
+    val image = shown.copy(tint = side.tint)
+    return copy(
+        payload = image,
+        retainKey = clipRetainKey(change.slideId, change.nodeId, image),
+        waitsOnPoster = change.incomingArrives && image.src != change.outgoing.src,
     )
 }
 
@@ -571,9 +608,16 @@ fun clipRetainKey(slideId: String, nodeId: String, image: ImagePayload): String 
 
 /**
  * Playback for an image drawn by a magicMove overlay: in show mode it shows the frame the node's
- * clip on [slideId] is on, elsewhere its poster frame.
+ * clip on [slideId] is on, elsewhere its poster frame. [outgoing] is the image that the node has on
+ * [slideId], when it moves to a node with [image].
  */
-internal fun overlayImagePlayback(ctx: DocumentNodeRenderContext, slideId: String, nodeId: String, image: ImagePayload) =
+internal fun overlayImagePlayback(
+    ctx: DocumentNodeRenderContext,
+    slideId: String,
+    nodeId: String,
+    image: ImagePayload,
+    outgoing: ImagePayload? = null,
+) =
     DocumentImagePlayback(
         payload = image,
         builds = emptyList(),
@@ -584,4 +628,5 @@ internal fun overlayImagePlayback(ctx: DocumentNodeRenderContext, slideId: Strin
         present = true,
         scrubbable = false,
         mirrorOf = if (ctx.isAnimatedMount && ctx.session.purpose == RenderPurpose.Present) ctx.session else ctx.session.clipMirrorSource,
+        change = imageChange(outgoing, image, slideId, nodeId, incomingArrives = true),
     )
