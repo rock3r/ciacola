@@ -25,6 +25,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.ColorListArg
+import dev.sebastiano.ciacola.document.ColorLiterals
 import dev.sebastiano.ciacola.document.DeckDisplayNames
 import dev.sebastiano.ciacola.document.TextGlyphPresetDeclarations
 import dev.sebastiano.ciacola.document.ThemeColorTokens
@@ -253,6 +254,10 @@ private fun ColorListEntryRow(
     }
 }
 
+/** The custom colour that typed [text] names, also as a short hex, or `null` when it names none. */
+private fun customColor(text: String): ColorListArg.Entry.Custom? =
+    ColorListArg.parseEntry(ColorLiterals.withLongHex(text)) as? ColorListArg.Entry.Custom
+
 /** Hex field of a custom colour: Enter or leaving the field commits; text that is not a colour shows an error. */
 @Composable
 private fun ColorListHexField(
@@ -266,12 +271,13 @@ private fun ColorListHexField(
 ) {
     val shown = entry.text
     val edit = rememberColorFieldEdit(shown, isCurrent) { text ->
-        val next = ColorListArg.parseEntry(text) as? ColorListArg.Entry.Custom
+        val next = customColor(text)
         if (next != null && next.text != shown) onCommit(next)
         next?.text
     }
     val typed = edit.textState.text.toString()
-    val typedColor = ColorListArg.parseEntry(typed) as? ColorListArg.Entry.Custom
+    // A short hex already in the deck is not drawn, so it stays an error until it is typed again.
+    val typedColor = if (typed == shown) entry as? ColorListArg.Entry.Custom else customColor(typed)
     // A colour typed but not yet committed (no blur) is saved when Studio leaves the deck.
     // Undo from the App Bar or a menu while typing here puts the colour back, as `⌘Z` in the field does.
     val leaving = RegisterPendingTextEdit(flush = { if (edit.isFocused) edit.save() }, revert = edit::revert)

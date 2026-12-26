@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
@@ -172,6 +173,38 @@ class ColorFieldEditTest {
         assertEquals("accent, #112233", controller.arg("s1:aside", "colors"), "the other animation keeps its own colors")
         runOnIdle { controller.store.undo() }
         assertFalse(controller.store.canUndo, "the typed color was one undo step")
+    }
+
+    /** Types [text] one character at a time, which saves nothing, and confirms it with Enter. */
+    private fun ComposeUiTest.typeOneByOneAndConfirm(tag: String, text: String, saved: () -> String?) {
+        val before = saved()
+        type(tag, "")
+        val field = onNodeWithTag(tag, useUnmergedTree = true)
+        for (character in text) {
+            field.performTextInput(character.toString())
+            waitForIdle()
+            assertEquals(before, saved(), "typing $text saves nothing yet")
+        }
+        field.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+    }
+
+    @Test
+    fun `a short hex is saved in the long form that effects read`() = runComposeUiTest {
+        val controller = show(listOf(pulse()), listOf(aurora()))
+        val tint = { controller.arg("s1:prose", "color") }
+        typeOneByOneAndConfirm(TINT, "#f80", tint)
+        assertEquals("#FF8800", tint())
+        typeOneByOneAndConfirm(TINT, "#8abc", tint)
+        assertEquals("#88AABBCC", tint())
+
+        runOnIdle { controller.select("s1:aside") }
+        waitForIdle()
+        val colors = { controller.arg("s1:aside", "colors") }
+        typeOneByOneAndConfirm(AURORA, "#f80", colors)
+        assertEquals("accent, #FF8800", colors())
+        typeOneByOneAndConfirm(AURORA, "#8abc", colors)
+        assertEquals("accent, #88AABBCC", colors())
     }
 
     private companion object {
