@@ -13,6 +13,7 @@ import dev.sebastiano.ciacola.document.DeckClock
 import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.GradientSpec
+import dev.sebastiano.ciacola.document.ImagePayload
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.MarkPayload
 import dev.sebastiano.ciacola.document.MarkStyles
@@ -245,6 +246,7 @@ internal fun interpolateDocumentNodeProperties(
         scale = scale,
         origin = origin,
         shape = shape,
+        image = interpolateImage(from.image, to.image, clampedT, colorResolver),
         text = text,
         stack = stack,
         row = row,
@@ -620,6 +622,20 @@ private fun blendGradients(a: GradientSpec, b: GradientSpec, t: Float, colorReso
         to.copy(color = blendColors(from.color, to.color, t, colorResolver) ?: return null)
     }
     return b.copy(stops = stops)
+}
+
+/**
+ * The image between [a] and [b]. Two tints on the same file blend. Everything else switches at the
+ * midpoint, also a tint that only one side has: a tint replaces the colours of the image.
+ */
+private fun interpolateImage(a: ImagePayload?, b: ImagePayload?, t: Float, colorResolver: DocumentColorResolver): ImagePayload? {
+    val base = if (t >= 0.5f) b else a
+    if (a == null || b == null || a.src != b.src) return base
+    val from = a.tint
+    val to = b.tint
+    if (from == null || to == null || from == to) return base
+    val tint = blendColors(from, to, t, colorResolver) ?: return base
+    return (if (t >= 0.5f) b else a).copy(tint = tint)
 }
 
 private fun interpolateStroke(
