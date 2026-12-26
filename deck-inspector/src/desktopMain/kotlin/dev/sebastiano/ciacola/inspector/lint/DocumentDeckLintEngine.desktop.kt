@@ -762,7 +762,7 @@ class DocumentDeckLintEngine(
                     val (natW, natH) = DocumentDeckLintLayout.estimateCodeNaturalSize(n, themeSpec)
                     if (natW > n.frame!!.w!! + 4.0 || natH > n.frame!!.h!! + 4.0) {
                         issues += DocumentLintIssue(
-                            id = "code-overflow:${slide.id}:$beat:${n.id}",
+                            id = "code-overflow:${slide.id}:$beat:${n.id}:$themeName",
                             code = "CODE_NATURAL_SIZE_EXCEEDS_BOX",
                             severity = LintSeverity.Warning,
                             source = DocumentLintSource.Layout,

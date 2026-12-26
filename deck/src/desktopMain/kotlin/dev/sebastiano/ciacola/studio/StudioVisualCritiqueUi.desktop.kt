@@ -43,6 +43,10 @@ fun visualCritiqueStatusText(state: VisualCritiqueRunState): String? = when (sta
             },
         )
         if (!state.usedDeckBrief) append(" · no deck brief")
+        if (state.undrawnSlides.isNotEmpty()) {
+            append(if (state.undrawnSlides.size == 1) " · could not draw slide " else " · could not draw slides ")
+            append(state.undrawnSlides.joinToString())
+        }
     }
     is VisualCritiqueRunState.Cancelled ->
         if (state.byPresentMode) "Paused while presenting" else "Visual critique cancelled"

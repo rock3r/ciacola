@@ -72,7 +72,7 @@ private class ComposeSlideStillRenderSession(
 ) : SlideStillRenderSession {
     private val storyboard: Storyboard
     private val sceneFailure = OffscreenSceneFailure()
-    private val scene: ImageComposeScene
+    private var scene: ImageComposeScene? = null
     private val info = ImageInfo(width, height, ColorType.RGBA_8888, ColorAlphaType.UNPREMUL)
     private val bitmap = Bitmap().apply { allocPixels(info) }
     private var animatic: Animatic? = null
@@ -102,24 +102,27 @@ private class ComposeSlideStillRenderSession(
             stageDecorator = stageDecorator,
         )
         storyboard = buildDocumentStoryboard(session = RenderSession.forStill(documentSnapshot = document), config = config)
-        val initialIndex = storyboard.indices.firstOrNull() ?: Storyboard.Index(0, 0)
-        scene = ImageComposeScene(
-            width = width,
-            height = height,
-            density = storyboard.format.density,
-            coroutineContext = OffscreenSceneThread.dispatcher + sceneFailure,
-        ) {
-            scope = rememberCoroutineScope()
-            val active = rememberAnimatic(initialIndex = initialIndex, storyboard = { storyboard })
-            animatic = active
-            Easel(active, mode = SceneMode.Preview)
-        }
-        settle()
+    }
+
+    /** The scene, opened on [first]: a slide that crashes must not stop a session that draws other slides. */
+    private fun sceneFor(first: Storyboard.Index): ImageComposeScene = scene ?: ImageComposeScene(
+        width = width,
+        height = height,
+        density = storyboard.format.density,
+        coroutineContext = OffscreenSceneThread.dispatcher + sceneFailure,
+    ) {
+        scope = rememberCoroutineScope()
+        val active = rememberAnimatic(initialIndex = first, storyboard = { storyboard })
+        animatic = active
+        Easel(active, mode = SceneMode.Preview)
+    }.also {
+        scene = it
+        settle(it)
     }
 
     private fun nextNanos(): Long = (tick++) * FRAME_NANOS
 
-    private fun settle() {
+    private fun settle(scene: ImageComposeScene) {
         scene.render(nextNanos()).close()
         var passes = 0
         while (scene.hasInvalidations() && passes < SETTLE_PASSES) {
@@ -133,22 +136,21 @@ private class ComposeSlideStillRenderSession(
         OffscreenSceneThread.invokeAndWait { renderPngOnSceneThread(sceneIndex, beatIndex) }
 
     private fun renderPngOnSceneThread(sceneIndex: Int, beatIndex: Int): ByteArray {
+        val target = Storyboard.Index(sceneIndex, beatIndex)
+        check(target in storyboard.indices) { "The deck has no $target" }
+        val scene = sceneFor(target)
         val active = checkNotNull(animatic) { "Still scene did not compose" }
         val launchScope = checkNotNull(scope) { "Still scene did not compose" }
-        val target = Storyboard.Index(sceneIndex, beatIndex)
         if (active.currentIndex != target) {
-            var found = false
-            val job = launchScope.launch { found = active.jumpTo(target) }
+            val job = launchScope.launch { active.jumpTo(target) }
             var pump = 0
             while (!job.isCompleted && pump++ < MAX_JUMP_PUMPS) {
                 scene.render(nextNanos()).close()
             }
             sceneFailure.throwIfFailed()
             check(job.isCompleted) { "Timed out jumping to $target after $pump frames" }
-            // Without this, the still would show the slide that was rendered before.
-            check(found) { "The deck has no $target" }
         }
-        settle()
+        settle(scene)
         scene.render(nextNanos()).close()
         val image = scene.render(nextNanos())
         try {
@@ -163,9 +165,11 @@ private class ComposeSlideStillRenderSession(
         }
     }
 
-    override fun close() = OffscreenSceneThread.invokeAndWait {
-        bitmap.close()
-        scene.close()
+    override fun close() {
+        OffscreenSceneThread.invokeAndWait {
+            bitmap.close()
+            scene?.close()
+        }
     }
 
     private companion object {

@@ -15,7 +15,6 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SpecimenPayload
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.deckSpecimens
-import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.Test
@@ -387,14 +386,15 @@ class SlideStillCaptureTest {
     }
 
     @Test
-    fun aSlideThatCrashesAsItAppearsFailsTheCaptureAndSaysWhy() = runBlocking {
+    fun aSlideThatCrashesAsItAppearsIsNamedAndTheOthersAreCaptured() = runBlocking {
         val specimens = deckSpecimens {
             specimen("test.broken") { content { error("broken slide") } }
         }
-        val (error, kept) = captureWithBrokenSecondSlide(specimens)
+        val result = captureWithBrokenSlides(specimens, broken = setOf("s1", "s3"))
 
-        assertTrue("broken slide" in error.message.orEmpty(), error.message)
-        assertEquals(listOf("s1"), kept)
+        assertEquals(listOf("s2", "s4"), result.allStills.map { it.key.slideId })
+        assertEquals(listOf("s1", "s3"), result.failed.keys.map { it.slideId })
+        assertTrue(result.failed.values.all { "broken slide" in it }, "${result.failed}")
     }
 
     @Test
@@ -409,33 +409,40 @@ class SlideStillCaptureTest {
                 }
             }
         }
-        val (error, kept) = captureWithBrokenSecondSlide(specimens)
+        val result = captureWithBrokenSlides(specimens, broken = setOf("s2"))
+        val whole = captureWithBrokenSlides(specimens, broken = emptySet())
 
-        assertTrue("broken animation" in error.message.orEmpty(), error.message)
-        assertEquals(listOf("s1"), kept, "No later slide may be stored with the picture of the broken one")
+        fun VisualCaptureResult.picture(id: String) = Files.readAllBytes(allStills.single { it.key.slideId == id }.pngPath)
+        assertEquals(listOf("s2"), result.failed.keys.map { it.slideId })
+        assertContentEquals(whole.picture("s3"), result.picture("s3"))
     }
 
-    /** Captures three slides, the second with the specimen `test.broken`. Returns the error and the ids of the stored slides. */
-    private suspend fun captureWithBrokenSecondSlide(specimens: DeckSpecimenRegistry): Pair<IOException, List<String>> {
-        val broken = slide("s2", "Two").let { spec ->
+    @Test
+    fun aDeckWithNoSlideThatCanBeDrawnFailsTheCaptureAndSaysWhy() = runBlocking {
+        val specimens = deckSpecimens {
+            specimen("test.broken") { content { error("broken slide") } }
+        }
+        val error = assertFailsWith<Exception> { captureWithBrokenSlides(specimens, broken = setOf("s1", "s2", "s3", "s4")) }
+        assertTrue("broken slide" in error.message.orEmpty(), error.message)
+    }
+
+    /** Captures four slides. Those in [broken] have the specimen `test.broken`. */
+    private suspend fun captureWithBrokenSlides(specimens: DeckSpecimenRegistry, broken: Set<String>): VisualCaptureResult {
+        val slides = listOf("s1", "s2", "s3", "s4").map { id ->
+            val spec = slide(id, "Text of $id")
+            if (id !in broken) return@map spec
             spec.copy(
                 nodes = spec.nodes + NodeSpec(
-                    id = "s2:broken",
+                    id = "$id:broken",
                     frame = FrameSpec(x = 0.0, y = 0.0, w = 100.0, h = 100.0),
                     specimen = SpecimenPayload(ref = "test.broken"),
                 ),
             )
         }
-        val store = VisualCaptureStore(Files.createTempDirectory("visual-capture-crash"))
-        val coordinator = SlideStillCaptureCoordinator(
-            store = store,
+        return SlideStillCaptureCoordinator(
+            store = VisualCaptureStore(Files.createTempDirectory("visual-capture-crash")),
             rendererFactory = ComposeSlideStillRendererFactory(specimens = specimens, assetsRootDir = null, fontsDir = null),
             specimens = specimens,
-        )
-        val request = VisualCaptureRequest(themeNames = listOf("dark"), width = 320, height = 180)
-        val error = assertFailsWith<IOException> {
-            coordinator.capture(deck(slide("s1", "One"), broken, slide("s3", "Three")), request)
-        }
-        return error to store.load()?.entries.orEmpty().map { it.key.slideId }
+        ).capture(deck(*slides.toTypedArray()), VisualCaptureRequest(themeNames = listOf("dark"), width = 320, height = 180))
     }
 }

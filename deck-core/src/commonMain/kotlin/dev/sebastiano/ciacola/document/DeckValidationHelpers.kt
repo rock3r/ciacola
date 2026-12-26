@@ -493,6 +493,11 @@ internal object DeckValidationHelpers {
         }
     }
 
+    private val CONNECTOR_ENDS = listOf(
+        Triple("DANGLING_CONNECTOR_FROM", "from", ConnectorPayload::from),
+        Triple("DANGLING_CONNECTOR_TO", "to", ConnectorPayload::to),
+    )
+
     fun validateSlideReferences(
         slide: SlideSpec,
         allNodesById: Map<String, NodeSpec>,
@@ -501,12 +506,21 @@ internal object DeckValidationHelpers {
         // 1. Validate connectors
         for ((nodeId, node) in allNodesById) {
             val addr = "${slide.id}/$nodeId"
-            node.connector?.let { conn ->
-                if (conn.from !in allNodesById) {
-                    issues += lintError("DANGLING_CONNECTOR_FROM", addr, "Connector 'from' references missing node '${conn.from}'.")
-                }
-                if (conn.to !in allNodesById) {
-                    issues += lintError("DANGLING_CONNECTOR_TO", addr, "Connector 'to' references missing node '${conn.to}'.")
+            val stored = node.connector ?: continue
+            // A change can join an end to another node, so the ends of each step with a build count too.
+            val onSteps = node.builds.map { it.beat }.distinct().sorted()
+                .mapNotNull { beat -> resolvedAtBeatOrNull(node, beat)?.connector?.let { beat to it } }
+            for ((code, field, end) in CONNECTOR_ENDS) {
+                for ((beat, id) in (listOf(null to stored) + onSteps).map { (beat, conn) -> beat to end(conn) }.distinctBy { it.second }) {
+                    if (id in allNodesById) continue
+                    issues += DocumentIssue(
+                        severity = IssueSeverity.LintError,
+                        code = code,
+                        address = addr,
+                        message = "Connector '$field' references missing node '$id'.",
+                        nodeId = nodeId,
+                        beat = beat,
+                    )
                 }
             }
         }
@@ -912,7 +926,7 @@ internal object DeckValidationHelpers {
                 issues += lintError("BUILD_REPEAT_INVALID", "$address/repeat", "'repeat' must be at least 1 or \"loop\" (got ${repeat.times}).")
             }
             BuildRepeat.Loop -> {
-                val later = node.builds.drop(buildIdx + 1).firstOrNull { it.beat == build.beat }
+                val later = node.builds.drop(buildIdx + 1).firstOrNull { it.playsOn(build.beat) }
                 if (later != null) {
                     issues += lintWarning(
                         "BUILD_LOOP_NOT_LAST",

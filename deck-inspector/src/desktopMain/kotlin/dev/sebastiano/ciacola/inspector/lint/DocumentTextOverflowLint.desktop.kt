@@ -54,7 +54,7 @@ internal class DocumentTextOverflowLint(
         val height = frame.h ?: return null
         val needed = ceil((height + overflow) * 2.0) / 2.0
         val issue = DocumentLintIssue(
-            id = "text-overflow:${slide.id}:${node.id}",
+            id = "text-overflow:${slide.id}:${node.id}:$themeName",
             code = CODE,
             severity = LintSeverity.Warning,
             source = DocumentLintSource.Layout,

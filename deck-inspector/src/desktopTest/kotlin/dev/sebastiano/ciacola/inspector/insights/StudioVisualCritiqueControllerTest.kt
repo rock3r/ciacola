@@ -70,14 +70,17 @@ class StudioVisualCritiqueControllerTest {
     )
 
     /** Records the themes it renders; each PNG is `deck:<slideId>` so the fake model can tell stills apart. */
-    private inner class RecordingRenderer : SlideStillRendererFactory {
+    private inner class RecordingRenderer(private val broken: String? = null) : SlideStillRendererFactory {
         val themes = CopyOnWriteArraySet<String>()
 
         override fun open(document: DeckDocument, themeName: String, width: Int, height: Int): SlideStillRenderSession {
             themes += themeName
             return object : SlideStillRenderSession {
-                override fun renderPng(sceneIndex: Int, beatIndex: Int): ByteArray =
-                    "deck:${document.slides[sceneIndex].id}".toByteArray()
+                override fun renderPng(sceneIndex: Int, beatIndex: Int): ByteArray {
+                    val id = document.slides[sceneIndex].id
+                    check(id != broken) { "$id is broken" }
+                    return "deck:$id".toByteArray()
+                }
 
                 override fun close() = Unit
             }
@@ -187,6 +190,29 @@ class StudioVisualCritiqueControllerTest {
                 assertIs<VisualCritiqueRunState.Completed>(visual.state)
                 assertEquals(0, (visual.state as VisualCritiqueRunState.Completed).findingCount)
 
+                visual.close()
+                insights.close()
+                lint.close()
+            }
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `a slide that cannot be drawn is named and the others are critiqued`() {
+        val root = Files.createTempDirectory("visual-critique-broken")
+        try {
+            runBlocking {
+                val (lint, insights, visual) =
+                    controllers(root, CompletableDeferred(Unit), RecordingRenderer(broken = "b"), deckHasProblems = true)
+                visual.start(this)
+                withTimeout(30_000) { while (visual.isRunning) delay(10) }
+                assertEquals(listOf(2), assertIs<VisualCritiqueRunState.Completed>(visual.state).undrawnSlides)
+                assertEquals(
+                    setOf("a", "c"),
+                    lint.issues.filter { it.source == DocumentLintSource.VisualInsight }.map { it.slideId }.toSet(),
+                )
                 visual.close()
                 insights.close()
                 lint.close()

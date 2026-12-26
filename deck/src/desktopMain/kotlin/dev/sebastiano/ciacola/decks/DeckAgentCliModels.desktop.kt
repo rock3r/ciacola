@@ -283,6 +283,7 @@ internal fun printAgentCliUsage(out: PrintStream) {
           --select=<id>          With --style-guides: pick the style guide the critique uses
           --before=<text|@file>  Original copy text or @path for --verify-rewrite
           --after=<text|@file>   Rewritten copy text or @path for --verify-rewrite
+                                 (write @@ for text that itself starts with @)
           --rule=<RULE_ID>       Insight rule ID for --insights-ignore-add / --insights-ignore-restore
           --scope=<element|slide|deck>
                                  Suppression scope (default: element when --node set, slide when

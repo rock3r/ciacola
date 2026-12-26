@@ -38,7 +38,12 @@ sealed interface VisualCritiqueRunState {
     /** Asking the visual checks; cached verdicts count as done immediately. */
     data class Critiquing(val done: Int, val total: Int) : VisualCritiqueRunState
 
-    data class Completed(val findingCount: Int, val usedDeckBrief: Boolean) : VisualCritiqueRunState
+    data class Completed(
+        val findingCount: Int,
+        val usedDeckBrief: Boolean,
+        /** Numbers of the slides that could not be drawn, so that nothing looked at them. */
+        val undrawnSlides: List<Int> = emptyList(),
+    ) : VisualCritiqueRunState
 
     /** Cancelled by the user, or silently paused by Present mode (resumes when it ends). */
     data class Cancelled(val byPresentMode: Boolean) : VisualCritiqueRunState
@@ -120,7 +125,7 @@ class StudioVisualCritiqueController(
             }
 
             try {
-                val (findings, usedBrief) = withContext(backgroundDispatcher) {
+                val (findings, usedBrief, undrawn) = withContext(backgroundDispatcher) {
                     val capture = coordinator.capture(doc, VisualCaptureRequest(themeNames = listOf(themeName))) { done, total ->
                         update(VisualCritiqueRunState.Capturing(done, total))
                     }
@@ -148,14 +153,15 @@ class StudioVisualCritiqueController(
                         assetFingerprints = { _, index -> capture.assetFingerprints[index].orEmpty() },
                         onProgress = { done, total -> update(VisualCritiqueRunState.Critiquing(done, total)) },
                     )
-                    issues to (brief != null)
+                    val failedIds = capture.failed.keys.mapTo(HashSet()) { it.slideId }
+                    Triple(issues, brief != null, doc.slides.indices.filter { doc.slides[it].id in failedIds }.map { it + 1 })
                 }
                 if (runId == currentRun && !closed) {
                     if (insights.level == InsightsLevel.All) {
                         insights.lintController.replaceVisualInsights(findings)
                         // Count what Issues shows: hidden findings and those of slides edited meanwhile are not there.
                         val shown = insights.lintController.issues.count { it.source == DocumentLintSource.VisualInsight }
-                        state = VisualCritiqueRunState.Completed(shown, usedBrief)
+                        state = VisualCritiqueRunState.Completed(shown, usedBrief, undrawn)
                     } else {
                         state = VisualCritiqueRunState.Idle
                     }

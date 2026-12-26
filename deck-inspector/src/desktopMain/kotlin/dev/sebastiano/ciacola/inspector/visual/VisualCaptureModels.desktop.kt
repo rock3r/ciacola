@@ -112,6 +112,8 @@ data class VisualCaptureResult(
     val allStills: List<CapturedStill> = critiqueStills,
     /** Asset fingerprints per document slide index, as read when the stills were planned. */
     val assetFingerprints: Map<Int, Map<String, String>> = emptyMap(),
+    /** The stills that could not be drawn, each with the reason. [allStills] does not have them. */
+    val failed: Map<SlideStillKey, String> = emptyMap(),
 )
 
 /** Observable progress of a capture run. */

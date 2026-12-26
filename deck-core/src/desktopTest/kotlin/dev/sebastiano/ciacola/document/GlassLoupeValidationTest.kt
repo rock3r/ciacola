@@ -300,4 +300,29 @@ class GlassLoupeValidationTest {
         assertEquals(1, wrongModeIssues(rounded, *backToCircle).size)
         assertEquals(emptyList(), wrongModeIssues(rounded, loupeChange(0) { put("shape", "roundedRect") }))
     }
+
+    @Test
+    fun `a value that only a later step sets is checked too`() {
+        val glass = LoupePayload(target = "target", mode = "glass", maxZoom = 4.0)
+        fun found(patch: JsonObjectBuilder.() -> Unit) = issuesFor(glass, listOf(loupeChange(1, patch = patch)))
+            .filter { it.code.startsWith("INVALID_") }
+            .map { Triple(it.code, it.address, it.beat) }
+        fun onStep1(code: String) = listOf(Triple(code, "s0/lens#builds[0]", 1))
+
+        assertEquals(onStep1("INVALID_LOUPE_ZOOM"), found { put("zoom", 0.0) })
+        assertEquals(onStep1("INVALID_LOUPE_MODE"), found { put("mode", "fisheye") })
+        assertEquals(onStep1("INVALID_LOUPE_SHAPE"), found { put("shape", "hexagon") })
+        assertEquals(onStep1("INVALID_LOUPE_BITMAP_SAMPLING"), found { put("bitmapSampling", "cubic") })
+        assertEquals(onStep1("INVALID_LOUPE_GEOMETRY"), found { put("size", 0.0) })
+        assertEquals(onStep1("INVALID_LOUPE_OPTICS"), found { put("ior", 0.8) })
+        assertEquals(onStep1("INVALID_LOUPE_LIFT"), found { put("lift", 1.5) })
+        assertEquals(emptyList(), found { put("size", 200.0) })
+    }
+
+    @Test
+    fun `a wrong value that stays on later steps is reported once`() {
+        val lens = LoupePayload(target = "target", mode = "glass", size = 0.0, maxZoom = 4.0)
+        val issues = issuesFor(lens, listOf(loupeChange(1) { put("zoom", 2.0) }, loupeChange(2) { put("zoom", 3.0) }))
+        assertEquals(listOf("INVALID_LOUPE_GEOMETRY" to "s0/lens"), issues.map { it.code to it.address })
+    }
 }

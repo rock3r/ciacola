@@ -107,11 +107,15 @@ class DeckVisualCritiqueCliTest {
     }
 
     /** Renders each slide as the bytes of its ID, so no Compose scene is needed. */
-    private object IdRenderer : SlideStillRendererFactory {
+    private class IdRenderer(private val broken: String? = null) : SlideStillRendererFactory {
         override fun open(document: DeckDocument, themeName: String, width: Int, height: Int) =
             object : SlideStillRenderSession {
                 private val ids = document.slides.filterNot { it.skipped }.map { it.id }
-                override fun renderPng(sceneIndex: Int, beatIndex: Int): ByteArray = ids[sceneIndex].toByteArray()
+                override fun renderPng(sceneIndex: Int, beatIndex: Int): ByteArray {
+                    val id = ids[sceneIndex]
+                    check(id != broken) { "$id is broken" }
+                    return id.toByteArray()
+                }
                 override fun close() = Unit
             }
     }
@@ -153,7 +157,6 @@ class DeckVisualCritiqueCliTest {
             DeckInsightsCli.evaluatorFactory = { p ->
                 SystemOneInsightsEvaluator(client = CleanCopyClient(), verdictCache = InsightsVerdictCache(p), logger = InsightsLogger(p))
             }
-            DeckVisualCritiqueCli.rendererFactoryOverride = IdRenderer
             DeckVisualCritiqueCli.evaluatorFactory = { p ->
                 VisualCritiqueEvaluator(
                     client = ScriptedVisualClient(
@@ -174,6 +177,18 @@ class DeckVisualCritiqueCliTest {
             }
             assertNotEquals(0, needsAllExit)
             assertTrue("VISUAL_CRITIQUE_REQUIRES_ALL" in needsAllOut, needsAllOut)
+
+            // One slide that cannot be drawn is named, and the others are still critiqued.
+            DeckVisualCritiqueCli.rendererFactoryOverride = IdRenderer(broken = "s3")
+            val warnings = captureStderr {
+                val (brokenExit, brokenOut) = captureStdout {
+                    DeckAgentCli.runCli(arrayOf("--lint", "--deck=$deckFile", "--insights=all", "--visual-critique", "--json"))
+                }
+                assertEquals(0, brokenExit, brokenOut)
+                assertTrue(VisualCritiqueCheckIds.FOCAL_POINT in brokenOut, brokenOut)
+            }
+            assertTrue("slide 3 (s3)" in warnings && "s3 is broken" in warnings, warnings)
+            DeckVisualCritiqueCli.rendererFactoryOverride = IdRenderer()
 
             val (exit, out) = captureStdout {
                 DeckAgentCli.runCli(arrayOf("--lint", "--deck=$deckFile", "--insights=all", "--visual-critique", "--json"))
@@ -265,7 +280,27 @@ class DeckVisualCritiqueCliTest {
             "No visual findings · no deck brief",
             visualCritiqueStatusText(VisualCritiqueRunState.Completed(0, usedDeckBrief = false)),
         )
+        assertEquals(
+            "1 visual finding · could not draw slide 3",
+            visualCritiqueStatusText(VisualCritiqueRunState.Completed(1, usedDeckBrief = true, undrawnSlides = listOf(3))),
+        )
+        assertEquals(
+            "1 visual finding · could not draw slides 3, 5",
+            visualCritiqueStatusText(VisualCritiqueRunState.Completed(1, usedDeckBrief = true, undrawnSlides = listOf(3, 5))),
+        )
         assertEquals("Paused while presenting", visualCritiqueStatusText(VisualCritiqueRunState.Cancelled(byPresentMode = true)))
+    }
+
+    private fun captureStderr(block: () -> Unit): String {
+        val original = System.err
+        val buf = ByteArrayOutputStream()
+        System.setErr(PrintStream(buf, true, StandardCharsets.UTF_8))
+        try {
+            block()
+        } finally {
+            System.setErr(original)
+        }
+        return buf.toString(StandardCharsets.UTF_8)
     }
 
     private fun captureStdout(block: () -> Int): Pair<Int, String> {

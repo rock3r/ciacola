@@ -80,6 +80,12 @@ internal object DeckVisualCritiqueCli {
             )
             val capture = coordinator.capture(document, VisualCaptureRequest(themeNames = listOf(theme)))
             val targets = slideIndices0Based?.mapNotNullTo(HashSet()) { document.slides.getOrNull(it)?.id }
+            val playing = document.slides.filterNot { it.skipped }
+            for ((still, reason) in capture.failed) {
+                if (targets != null && still.slideId !in targets) continue
+                val number = playing.indexOfFirst { it.id == still.slideId } + 1
+                System.err.println("Warning: The visual critique skipped slide $number (${still.slideId}), which could not be drawn: $reason")
+            }
             evaluatorFactory(appPaths).use { evaluator ->
                 val calibration = evaluator.calibrate(config)
                 if (!calibration.passed) {

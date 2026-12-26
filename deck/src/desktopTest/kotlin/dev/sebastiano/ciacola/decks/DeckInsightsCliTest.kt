@@ -340,6 +340,19 @@ class DeckInsightsCliTest {
                 assertEquals(0, passObj["exitCode"]?.jsonPrimitive?.int)
                 assertEquals("s04", passObj["slideId"]?.jsonPrimitive?.content)
 
+                // @@ -> text that itself starts with @
+                val (annotationExit, annotationOut) = captureStdout {
+                    DeckAgentCli.runCli(
+                        arrayOf(
+                            "--verify-rewrite",
+                            "--before=@@Composable functions can run in any order.",
+                            "--after=PRESERVED: Composables run in any order.",
+                            "--json",
+                        ),
+                    )
+                }
+                assertEquals(0, annotationExit, annotationOut)
+
                 // Fail -> exit 1
                 val (failExit, failOut) = captureStdout {
                     DeckAgentCli.runCli(

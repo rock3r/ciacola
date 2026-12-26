@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.document
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -66,6 +67,13 @@ class ConnectorEndLeftLintTest {
         assertEquals(listOf(startsAt("a", 2)), warnings(box("a", exit(2)), box("b"), link()))
         assertEquals(listOf(startsAt("a", 3), endsAt("b", 1)), warnings(box("a", exit(3)), box("b", exit(1)), link()))
         assertEquals(listOf(endsAt("b", 0)), warnings(box("a"), box("b", exit(0)), link()), "it leaves as the slide starts")
+    }
+
+    @Test
+    fun `an end that a later step joins to a missing element is reported on that step`() {
+        val dangling = issues(box("a"), box("b"), link(joinTo(1, "ghost"), joinTo(2, "b"))).filter { it.code.startsWith("DANGLING_") }
+        assertEquals(listOf(Triple("DANGLING_CONNECTOR_TO", "s/link", 1)), dangling.map { Triple(it.code, it.address, it.beat) })
+        assertTrue("'ghost'" in dangling.single().message, dangling.single().message)
     }
 
     @Test

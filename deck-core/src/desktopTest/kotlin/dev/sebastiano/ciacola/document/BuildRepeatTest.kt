@@ -86,6 +86,9 @@ class BuildRepeatTest {
         val later = Build.Emphasis(beat = 1, effect = "spin")
         val issues = DeckDocumentCodec.validate(doc(pulse(repeat = BuildRepeat.Loop), later))
         assertTrue(issues.any { it.code == "BUILD_LOOP_NOT_LAST" && it.severity == IssueSeverity.LintWarning }, "$issues")
+        // Playback and particle commands do not wait for the builds of the step, so the loop does not hold them up.
+        val clip = Build.Playback(beat = 1, action = PlaybackAction.Play)
+        assertTrue(DeckDocumentCodec.validate(doc(pulse(repeat = BuildRepeat.Loop), clip)).none { it.code == "BUILD_LOOP_NOT_LAST" })
         val otherBeat = Build.Emphasis(beat = 0, effect = "spin")
         assertTrue(DeckDocumentCodec.validate(doc(otherBeat, pulse(repeat = BuildRepeat.Loop))).none { it.code == "BUILD_LOOP_NOT_LAST" })
     }

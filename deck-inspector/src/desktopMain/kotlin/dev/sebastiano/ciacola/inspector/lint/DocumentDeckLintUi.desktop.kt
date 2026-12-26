@@ -737,7 +737,7 @@ private fun LintIssueRow(
         if (!isInsight) {
             issue.themeName?.let { theme ->
                 val themeLabel = humanizeTokenKey(theme)
-                InspectorTooltip("Only in the $themeLabel theme") {
+                InspectorTooltip("Found in the $themeLabel theme") {
                     Text(
                         "$themeLabel theme",
                         style = inspectorCaptionStyle(),
