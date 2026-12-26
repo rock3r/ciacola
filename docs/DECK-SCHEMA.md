@@ -601,7 +601,7 @@ way, at `…/set/repeat`, and such a `change` counts as a `repeat` for
   - `distribution` spreads offsets across ranks: `fromCenter` starts the middle piece first, `fromEdges` the outer ones, `random` shuffles deterministically by `seed`.
   - `curve` shapes the offsets over the normalized rank (a Cavalry-style falloff); `totalMs` sets the last offset directly instead of `ms * (count - 1)`.
   - With the defaults (`linear`, no `curve`, no `totalMs`) offsets are exactly `rank * ms`. `manual` entries always win.
-  - Text piece keys in `manual` are `<piece>#<n>`: the piece's text and which of the same pieces it is, from 0 (`the#1` is the second `the`). In a text morph a piece that leaves has a `-` in front (`-the#0`), and the others are counted in the new text. In enter, exit and emphasis builds a `-` is always part of the text.
+  - Text piece keys in `manual` are `<piece>#<n>`: the piece's text and which of the same pieces it is, from 0 (`the#1` is the second `the`). In a text morph a piece that leaves has a `-` in front (`-the#0`), and the others are counted in the new text. In enter, exit and emphasis builds a `-` is always part of the text, and the keys are those of the text on the slide when the build starts, after earlier `change` builds. Lint warns `MANUAL_DELAY_DANGLING_FRAGMENT` for a key that names no piece.
   - In a text morph a leaving `>` and an arriving `->` would both be `->#0`. The arriving piece keeps `->#0` and the leaving one gets a zero before its number: `->#00`. A key with that zero always means a leaving piece.
   - `reverse` flips the rank order before the distribution and curve apply, the same way on enter, exit and emphasis builds and for every `order`. With `linear` the last piece starts first; `fromCenter` and `fromEdges` are symmetric, so they look the same reversed; `random` mirrors its seeded offsets (deterministic for a given `seed`). `manual` entries are not reversed. Without `ms` or `totalMs` every piece starts together and `reverse` changes nothing (lint warning `STAGGER_REVERSE_NO_SPREAD`), except on `keyboard`, which spaces its own keystrokes.
   - `keyboard` exits already run backwards (they backspace from the end); `reverse: true` on a `keyboard` exit removes characters from the start instead.
@@ -725,7 +725,7 @@ its final left edge for the whole build.
 
 Which `by` units split a build into pieces. Enter, exit and emphasis builds behave the same; every
 other combination plays on the whole node with the build's own duration, and lint warns
-`BUILD_BY_UNSUPPORTED` with the reason.
+`BUILD_BY_UNSUPPORTED` with the reason. A chart is judged by the type it has when the build starts.
 
 | Effects | `whole` | `child` (container with children) | `paragraph`, `word`, `character` (`text` nodes) | `code`, `shape`, `image` and other nodes |
 |---|---|---|---|---|

@@ -535,11 +535,8 @@ object SegmentPlanner {
                         repeat = repeat,
                     )
                 } else {
-                    // Text pieces too are those of the text when the build starts: changes before it on this
-                    // beat count, later ones do not. Step 0's changes are the resting state of the slide.
-                    val resolvedNode = dataNode
-                        ?: (if (build.beat > 0) ChartDelivery.nodeAtBuild(node, task.buildIndex) else null)
-                        ?: JsonMergePatch.resolveNodeAtBeat(node, if (build is Build.Exit && build.beat > 0) build.beat - 1 else build.beat)
+                    // Text pieces too are those of the text when the build starts.
+                    val resolvedNode = dataNode ?: PieceDelivery.nodeWhenBuildStarts(node, build, task.buildIndex, by)
                     val schedule = if (DataDelivery.isDataUnit(by)) {
                         DataDelivery.schedule(resolvedNode, by, stagger, spanMs, curve, task.phase, build is Build.Exit, task.step)
                     } else buildDeliveryPieceSchedule(
