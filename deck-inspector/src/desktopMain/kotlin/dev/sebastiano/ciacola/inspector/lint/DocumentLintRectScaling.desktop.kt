@@ -17,16 +17,16 @@ internal fun List<TransformedContainer>.plusTransformOf(node: NodeSpec, bounds: 
     if (node.isScaled || node.rotation % 360.0 != 0.0) this + TransformedContainer(node, bounds) else this
 
 /**
- * The box around this node as the stage draws it: scaled, then turned, about its `origin`, and then the
+ * The box around this node, or around [part] of its box, as the stage draws it: scaled, then turned, about its `origin`, and then the
  * same for each container that it is in, from the inside out.
  */
-internal fun LaidOutNode.drawnBounds(): Rect = drawnBox { it.rotation % 360.0 != 0.0 }
+internal fun LaidOutNode.drawnBounds(part: Rect = bounds): Rect = drawnBox(part) { it.rotation % 360.0 != 0.0 }
 
 /**
  * The box to compare with other text and with the size of the slide. Around text turned by an odd
  * angle, the drawn box is mostly empty, so only quarter turns count there.
  */
-internal fun LaidOutNode.overlapBounds(): Rect = drawnBox { it.rotation % 360.0 != 0.0 && it.rotation % 90.0 == 0.0 }
+internal fun LaidOutNode.overlapBounds(): Rect = drawnBox(bounds) { it.rotation % 360.0 != 0.0 && it.rotation % 90.0 == 0.0 }
 
 /**
  * How much taller or shorter than its font size this node's text is drawn, with its own scale and those
@@ -50,8 +50,8 @@ internal fun LaidOutNode.drawnTextScale(): Double {
 private val NodeSpec.isScaled: Boolean
     get() = scale?.let { it.scaleX != 1.0 || it.scaleY != 1.0 } ?: false
 
-private fun LaidOutNode.drawnBox(turns: (NodeSpec) -> Boolean): Rect {
-    var corners = listOf(bounds.topLeft, bounds.topRight, bounds.bottomLeft, bounds.bottomRight)
+private fun LaidOutNode.drawnBox(part: Rect, turns: (NodeSpec) -> Boolean): Rect {
+    var corners = listOf(part.topLeft, part.topRight, part.bottomLeft, part.bottomRight)
     fun draw(drawn: NodeSpec, box: Rect) {
         if (drawn.isScaled || turns(drawn)) corners = corners.map { it.drawnWith(drawn, box, turns(drawn)) }
     }

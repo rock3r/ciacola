@@ -1,7 +1,8 @@
 package dev.sebastiano.ciacola.document
 
 /**
- * Lint for the highlighted lines of a code node, as stored and after each change of the code.
+ * Lint for the highlighted lines of a code node, as stored and on each step that changes the code. The
+ * changes of one step play together, so only what all of them leave counts.
  *
  * `CODE_HIGHLIGHT_LINE_MISSING`: the code has no line with that number, so the stage highlights nothing for it.
  */
@@ -24,8 +25,10 @@ internal object CodeHighlightLineValidation {
             )
         }
         check(stored, addr, beat = null)
-        for ((index, build) in node.builds.withIndex()) {
-            if (build !is Build.Change || "code" !in build.set) continue
+        val lastChangeOfEachStep = node.builds.withIndex()
+            .filter { (_, build) -> build is Build.Change && "code" in build.set }
+            .associateBy { it.value.beat }
+        for ((index, build) in lastChangeOfEachStep.values) {
             // A patch that does not decode is reported as SET_INVALID_PATCH by the build checks.
             val code = runCatching { JsonMergePatch.resolveNodeAfterBuild(node, index) }.getOrNull()?.code ?: continue
             check(code, build.id?.let { "$addr#$it" } ?: "$addr#builds[$index]", build.beat)

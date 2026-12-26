@@ -37,6 +37,13 @@ class CodeHighlightLineValidationTest {
     }
 
     @Test
+    fun `changes that play on one step are checked together`() {
+        val longer = "value" to JsonPrimitive("a\nb\nc\nd")
+        assertEquals(emptyList(), found(emptyList(), change(1, lines(3)), change(1, longer)), "the step has the line")
+        assertEquals(listOf("s1/code#builds[0]"), found(emptyList(), change(1, lines(3)), change(2, longer)), "only the next step has it")
+    }
+
+    @Test
     fun `a later step is checked with the code that it has`() {
         assertEquals(listOf("s1/code#builds[0]"), found(emptyList(), change(1, lines(5))))
         assertEquals(emptyList(), found(emptyList(), change(1, "value" to JsonPrimitive("a\nb\nc\nd"), lines(3))), "the new code has it")

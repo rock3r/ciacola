@@ -106,6 +106,27 @@ class TableTextLintTest {
     }
 
     @Test
+    fun `text in a mirrored table is compared with what is behind it where the slide shows it`() {
+        // Light behind the second column, up to its right edge and beyond.
+        val light = NodeSpec(
+            id = "light",
+            frame = FrameSpec(x = 800.0, y = 200.0, w = 550.0, h = 500.0),
+            shape = ShapePayload(geometry = ShapeGeometry.Rect, fill = Fill.Solid("#FFFFFF")),
+        )
+        val firstColumn = table(TablePayload(rows = List(3) { listOf("Tool", "") }, headerRows = 0, textColor = "#FFFFFF"))
+        assertEquals(emptyList(), flagged("LOW_CONTRAST", light, firstColumn), "on the dark side")
+        val mirrored = ScaleValue.NonUniform(-1.0, 1.0)
+        assertEquals(found, flagged("LOW_CONTRAST", light, firstColumn.copy(scale = mirrored)), "on the light side")
+        val group = NodeSpec(
+            id = "group",
+            frame = FrameSpec(x = 0.0, y = 0.0, w = 1500.0, h = 1000.0),
+            scale = mirrored,
+            stack = ContainerPayload(children = listOf(firstColumn)),
+        )
+        assertEquals(found, flagged("LOW_CONTRAST", light, group), "in a mirrored group")
+    }
+
+    @Test
     fun `a color that a later step sets is checked on that step`() {
         val change = Build.Change(beat = 1, set = buildJsonObject { put("table", buildJsonObject { put("textColor", "#222222") }) })
         val node = table(TablePayload(rows = cells, textColor = "#FFFFFF", headerFill = "#333333"), builds = listOf(change))

@@ -86,20 +86,23 @@ internal class DocumentTableTextLint(
         val bandFill = color(table.bandFill) ?: surface.copy(alpha = surface.alpha * 0.5f)
         // Slide units are 2x sp.
         val sizeSp = table.drawnTextSize / 2.0
-        val drawn = entry.drawnBounds()
-        val isTurned = (listOf(entry.node) + entry.containers.map { it.node }).any { it.rotation % 360.0 != 0.0 }
         val lefts = tableColumnWidths(table, entry.bounds.width.roundToInt()).runningFold(0, Int::plus)
         val tops = tableRowHeights(table.rows.size, entry.bounds.height.roundToInt()).runningFold(0, Int::plus)
-        fun x(units: Int) = drawn.left + units * drawn.width / entry.bounds.width.coerceAtLeast(1f)
-        fun y(units: Int) = drawn.top + units * drawn.height / entry.bounds.height.coerceAtLeast(1f)
+        fun cellArea(row: Int, column: Int) = entry.drawnBounds(
+            Rect(
+                entry.bounds.left + lefts[column],
+                entry.bounds.top + tops[row],
+                entry.bounds.left + lefts[column + 1],
+                entry.bounds.top + tops[row + 1],
+            ),
+        )
 
         return table.rows.flatMapIndexed { row, texts ->
             texts.indices.filter { texts[it].isNotBlank() }.map { column ->
                 val isHeader = table.isHeader(row, column)
                 val bodyRow = row - table.headerRows.coerceIn(0, table.rows.size)
                 CellText(
-                    // The cells of a turned table are somewhere in its box.
-                    area = if (isTurned) drawn else Rect(x(lefts[column]), y(tops[row]), x(lefts[column + 1]), y(tops[row + 1])),
+                    area = cellArea(row, column),
                     fill = when {
                         isHeader -> headerFill
                         table.banded && bodyRow >= 0 && bodyRow % 2 == 1 -> bandFill
