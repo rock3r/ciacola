@@ -21,7 +21,7 @@ package dev.sebastiano.ciacola.document
  */
 object PieceDelivery {
 
-    private val TEXT_UNITS: Set<DeliveryBy> = setOf(DeliveryBy.Paragraph, DeliveryBy.Word, DeliveryBy.Character)
+    internal val TEXT_UNITS: Set<DeliveryBy> = setOf(DeliveryBy.Paragraph, DeliveryBy.Word, DeliveryBy.Character)
 
     /**
      * Why [by] cannot deliver pieces of [node] with [effect], or `null` when it can (or when [by] is

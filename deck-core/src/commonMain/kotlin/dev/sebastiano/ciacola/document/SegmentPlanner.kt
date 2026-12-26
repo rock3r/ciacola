@@ -2,6 +2,8 @@ package dev.sebastiano.ciacola.document
 
 import dev.sebastiano.ciacola.theme.REDUCED_MOTION_FADE_DURATION_MS
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 /**
  * Pure, layout-free, composition-free motion planner.
@@ -496,12 +498,17 @@ object SegmentPlanner {
                     is Build.Emphasis -> build.args
                 }
                 val effectDecl = effects.find(effectId)
+                // A unit the effect or node cannot split plays on the whole node (lint: BUILD_BY_UNSUPPORTED).
+                // Chart and table pieces are those of the node when the build starts, after earlier changes.
+                val dataNode = if (DataDelivery.isDataUnit(by)) ChartDelivery.nodeAtBuild(node, task.buildIndex) else null
+                val inPieces = PieceDelivery.deliversPieces(effectDecl, by, dataNode ?: node, isEmphasis = build is Build.Emphasis)
                 val explicitCurve = build.curve
                     ?: phaseTiming?.curve
                     ?: effectDecl?.defaultCurve
                 val useEffectDefaultCurve = explicitCurve == null
+                val playsOnSlots = inPieces && (by in PieceDelivery.TEXT_UNITS || ChartDelivery.isChartUnit(by))
                 val curve = explicitCurve
-                    ?: defaultBuildEffectDisplayCurve(effectId, build)
+                    ?: defaultBuildEffectDisplayCurve(effectId, build, playsOnSlots)
                 val durationMs = resolveCurveDurationMs(
                     curve = curve,
                     explicitDurationMs = build.durationMs ?: phaseTiming?.durationMs,
@@ -516,10 +523,7 @@ object SegmentPlanner {
                 val repeat = (build as? Build.Emphasis)?.let { BuildRepeatTiming.trackRepeat(it.repeat, it.autoReverse, durationMs) }
                 val spanMs = durationMs * (repeat?.passes ?: 1)
 
-                // A unit the effect or node cannot split plays on the whole node (lint: BUILD_BY_UNSUPPORTED).
-                // Chart and table pieces are those of the node when the build starts, after earlier changes.
-                val dataNode = if (DataDelivery.isDataUnit(by)) ChartDelivery.nodeAtBuild(node, task.buildIndex) else null
-                if (!PieceDelivery.deliversPieces(effectDecl, by, dataNode ?: node, isEmphasis = build is Build.Emphasis)) {
+                if (!inPieces) {
                     TrackPlan(
                         nodeId = node.id,
                         buildId = build.id,
@@ -1039,15 +1043,29 @@ object SegmentPlanner {
         else -> Curve.EaseInOut
     }
 
-    internal fun defaultBuildEffectDisplayCurve(effectId: String, build: Build): Curve = when (effectId) {
-        "appear" -> Curve.Linear
+    /**
+     * The curve that Studio shows for a [build] without a curve: the one that its effect plays. The effect
+     * keeps its own curve ([TrackPlan.effectCurveOverride] is `null`), so this value does not move anything.
+     * With [playsOnSlots] it does: text and chart pieces take their curve from the slots of the plan.
+     */
+    internal fun defaultBuildEffectDisplayCurve(effectId: String, build: Build, playsOnSlots: Boolean = false): Curve = when (effectId) {
+        // A content effect without a curve gets the plain progress.
+        "appear", "trace", "sparkle", "shimmer", EmphasisPresetDeclarations.SHEEN, LoupeGlass.EMERGE, LoupeGlass.MELT -> Curve.Linear
         "fadeMove" -> if (build is Build.Exit) Curve.Preset("keynote.fadeMoveExit") else Curve.Preset("keynote.fadeMovePos")
         "moveIn" -> if (build is Build.Exit) Curve.Preset("keynote.moveOut") else Curve.Preset("keynote.moveIn")
-        "zoom" -> if (build is Build.Exit) Curve.EaseIn else Curve.EaseOut
+        "zoom" -> when {
+            build !is Build.Exit -> Curve.EaseOut
+            !playsOnSlots && zoomExitGrowsAway(build) -> Curve.Preset("keynote.zoomBigExit")
+            else -> Curve.EaseIn
+        }
         "blur" -> Curve.EaseOut
         "pop" -> Curve.Preset("keynote.pop")
         else -> Curve.EaseInOut
     }
+
+    /** Whether a zoom exit ends so large that the effect plays its own curve for that. The same limit as `LayerEffects.evaluateZoom`. */
+    private fun zoomExitGrowsAway(build: Build.Exit): Boolean =
+        ((build.args["toScale"] as? JsonPrimitive)?.contentOrNull?.toFloatOrNull() ?: 0f) > 1.5f
 
     private fun isTextMorphChange(node: NodeSpec, build: Build.Change, buildIndex: Int): Boolean {
         val textObj = build.set["text"] as? JsonObject ?: return false

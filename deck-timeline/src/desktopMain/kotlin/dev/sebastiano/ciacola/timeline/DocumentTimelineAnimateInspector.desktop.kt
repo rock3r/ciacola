@@ -901,6 +901,7 @@ private fun SelectedTrackInspectorSection(
             targetKey = ref.trackId,
             curve = plan.curve,
             onBeginGesture = { controller.beginGesture("Edit curve of $nodeName") },
+            onBeginNudge = { burst -> controller.beginGesture("Edit curve of $nodeName", mergeKey = burst) },
             onCommitGesture = { controller.commitActiveGesture() },
             onCancelGesture = { controller.cancelActiveGesture() },
             onCurveChanged = { curve, inGesture -> controller.updateTrackCurve(ref, curve, useActiveGesture = inGesture) },
