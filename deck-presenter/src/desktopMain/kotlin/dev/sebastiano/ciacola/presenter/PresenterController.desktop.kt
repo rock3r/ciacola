@@ -186,6 +186,10 @@ class PresenterController(
     isInspectOpenProvider: () -> Boolean = { false },
     openAuthoringToolsProvider: () -> List<String> = { emptyList() },
     onEnterCleanShowModeAction: () -> Unit = {},
+    /** Whether a show runs. By default a host has no shows of its own: a chosen screen only moves the slides. */
+    isShowRunningProvider: () -> Boolean = { true },
+    /** Starts a show as the host's own command does. Returns `false` when it cannot start one now. */
+    onStartShow: () -> Boolean = { false },
     isExternalTextInputActiveProvider: () -> Boolean = { false },
     onRestoreStageFocus: () -> Unit = {},
     previewStoryboardProvider: (() -> Storyboard)? = null,
@@ -217,6 +221,8 @@ class PresenterController(
     internal var isInspectOpenProvider: () -> Boolean by mutableStateOf(isInspectOpenProvider, referentialEqualityPolicy())
     internal var openAuthoringToolsProvider: () -> List<String> by mutableStateOf(openAuthoringToolsProvider, referentialEqualityPolicy())
     internal var onEnterCleanShowModeAction: () -> Unit by mutableStateOf(onEnterCleanShowModeAction, referentialEqualityPolicy())
+    internal var isShowRunningProvider: () -> Boolean by mutableStateOf(isShowRunningProvider, referentialEqualityPolicy())
+    internal var onStartShow: () -> Boolean by mutableStateOf(onStartShow, referentialEqualityPolicy())
     internal var isExternalTextInputActiveProvider: () -> Boolean by mutableStateOf(isExternalTextInputActiveProvider, referentialEqualityPolicy())
     internal var onRestoreStageFocus: () -> Unit by mutableStateOf(onRestoreStageFocus, referentialEqualityPolicy())
     internal var previewStoryboardProvider: (() -> Storyboard)? by mutableStateOf(previewStoryboardProvider, referentialEqualityPolicy())
@@ -619,18 +625,28 @@ class PresenterController(
     }
 
     /**
-     * Moves the slides to [screen]. The menu that lists the screens can be older than the last change
-     * to them, so this reads them again: a screen that is gone is refused, and one that moved or
-     * changed size is used as it is now.
+     * Presents on [screen]: starts a show there, or moves the slides of the show that runs. The menu
+     * that lists the screens can be older than the last change to them, so this reads them again: a
+     * screen that is gone is refused, and one that moved or changed size is used as it is now.
      *
-     * When the presenter view is on that screen, it first moves to the screen the slides leave, or else
-     * to another one. The slides would cover it otherwise.
+     * A new show starts as with the host's own command. The choice is remembered, so
+     * [startPresenting] plans that show with [screen] for the slides.
+     *
+     * When the presenter view is on the screen that the slides of a running show move to, it first
+     * moves to the screen the slides leave, or else to another one. The slides would cover it otherwise.
      */
     fun presentOnDisplay(screen: DisplayScreenInfo): Boolean {
         val connected = refreshDisplays().firstOrNull { it.id == screen.id }
         if (connected == null) {
-            CiacolaLoggers.Present.warn("Not moving the slides: {} is not connected any more", screen.logDescription())
+            CiacolaLoggers.Present.warn("Not presenting there: {} is not connected any more", screen.logDescription())
             return false
+        }
+        if (!isShowRunningProvider()) {
+            val started = onStartShow()
+            CiacolaLoggers.Present.info("Starting a show on {} (started: {})", connected.logDescription(), started)
+            // The show itself starts when the mode change reaches the host, after this.
+            if (started) rememberSlidesScreen(connected.id)
+            return started
         }
         if (displayRouter.presenterScreenId() == connected.id) {
             val others = availableDisplays.filter { it.id != connected.id }

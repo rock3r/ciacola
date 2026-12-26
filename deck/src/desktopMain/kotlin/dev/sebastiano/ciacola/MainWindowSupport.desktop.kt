@@ -54,6 +54,8 @@ import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintStageOverlay
 import dev.sebastiano.ciacola.inspector.lint.DocumentLintIssue
 import dev.sebastiano.ciacola.inspector.sync.DeckErrorAgentHandoff
 import dev.sebastiano.ciacola.inspector.sync.LocalDeckErrorAgentHandoff
+import dev.sebastiano.ciacola.presenter.AwtDisplayRouter
+import dev.sebastiano.ciacola.presenter.DisplayRoutingAdapter
 import dev.sebastiano.ciacola.presenter.PresentScreenMemory
 import dev.sebastiano.ciacola.presenter.PresenterController
 import dev.sebastiano.ciacola.presenter.PresenterWindow
@@ -436,6 +438,7 @@ internal fun rememberMainPresenterWindow(
     initialNotesFontSizeSp: Float = PresenterController.DEFAULT_NOTES_FONT_SP,
     onNotesFontSizeChanged: ((Float) -> Unit)? = null,
     presentScreenMemory: PresentScreenMemory? = null,
+    displayRouter: DisplayRoutingAdapter = remember { AwtDisplayRouter() },
 ): PresenterWindow {
     val speakerNotesMemo = remember(store) { DocumentSpeakerNotesMemo() }
     // The window gets this document together with the animatic that plays it. Reading the store itself
@@ -461,6 +464,11 @@ internal fun rememberMainPresenterWindow(
             closeStudioAuthoringChrome(timelineWindow, elementController, reviewStageCoordinator)
             studioWorkspace.markPresentMode()
         },
+        isShowRunningProvider = { studioWorkspace.mode == StudioMode.Present },
+        onStartShow = {
+            studioWorkspace.switchMode(StudioMode.Present) // As F5 does. It refuses a deck with no slide to show.
+            studioWorkspace.mode == StudioMode.Present
+        },
         isExternalTextInputActiveProvider = {
             textInputTracker.hasFocusedTextInput ||
                 keyboardController.isCaptured ||
@@ -473,6 +481,7 @@ internal fun rememberMainPresenterWindow(
         onRestoreStageFocus = { runCatching { reviewStageCoordinator.stageFocusRequester.requestFocus() }.isSuccess },
         commandBindings = remember(studioWorkspace) { Modifier.presenterWindowCommandBindings(studioWorkspace) },
         presentScreenMemory = presentScreenMemory,
+        displayRouter = displayRouter,
     )
     // An edit in Studio can renumber the Build Steps, so a draft typed in this window is saved before it.
     DisposableEffect(window.controller, studioWorkspace.pendingTextEdits) {
