@@ -228,7 +228,7 @@ internal fun StageTextFormatToolbar(
     val themeName = controller.stageThemeName()
     val values = remember(doc, payload, range, revision, themeName) {
         val (start, end) = if (range != null) range.min to range.max else 0 to payload.value.plainText.length
-        toolbarValuesFor(doc, payload, start, end, { editor?.pendingAt(it) }, themeName, controller.drawnFontWeights) { editor?.pendingValue(it) }
+        toolbarValuesFor(doc, payload, start, end, { editor?.pendingAt(it) }, themeName, controller.drawnFontWeights, controller.fontAxisCatalog) { editor?.pendingValue(it) }
     }
 
     val density = LocalDensity.current

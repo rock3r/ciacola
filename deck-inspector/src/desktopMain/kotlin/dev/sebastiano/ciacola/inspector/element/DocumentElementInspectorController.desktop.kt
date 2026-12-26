@@ -998,7 +998,7 @@ class DocumentElementInspectorController(
     ): Boolean {
         val allBuilds = editAllBuilds && startBeat > 0 // Edits and formats replay on each build step.
         return applyTextEdits(listOf(id), startSlideId, startBeat, live, allBuilds, startFrom) { doc, slideId, nodeId, beat ->
-            applyInlineSessionToDocument(doc, slideId, nodeId, beat, oldText, finalText, editsToApply, formats, allBuilds, stageThemeName(), drawnFontWeights)
+            applyInlineSessionToDocument(doc, slideId, nodeId, beat, oldText, finalText, editsToApply, formats, allBuilds, stageThemeName(), drawnFontWeights, fontAxisCatalog)
         }
     }
 

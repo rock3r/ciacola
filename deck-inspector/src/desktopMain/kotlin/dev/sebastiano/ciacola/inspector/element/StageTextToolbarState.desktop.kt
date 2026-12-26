@@ -14,6 +14,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import dev.sebastiano.ciacola.core.fonts.DrawnFontWeights
+import dev.sebastiano.ciacola.core.fonts.FontAxisCatalog
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.FormatState
 import dev.sebastiano.ciacola.document.JsonMergePatch
@@ -283,7 +284,7 @@ internal object StageTextFormatOps {
         val beat = controller.activeBeat
         val allBuilds = controller.editAllBuilds && beat > 0
         return controller.applyMutation(label, useActiveGesture = false) { doc ->
-            formatBlockIn(doc, slideId, nodeId, beat, allBuilds, controller.stageThemeName(), controller.drawnFontWeights, formatFor)
+            formatBlockIn(doc, slideId, nodeId, beat, allBuilds, controller.stageThemeName(), controller.drawnFontWeights, controller.fontAxisCatalog, formatFor)
                 .let { growFrameToFitText(it, slideId, nodeId, beat, allBuilds, controller.textHeightMeasurer, before = doc) }
         }
     }
@@ -301,16 +302,17 @@ internal object StageTextFormatOps {
         allBuilds: Boolean,
         themeName: String?,
         fonts: DrawnFontWeights,
+        axisCatalog: FontAxisCatalog,
         formatFor: (TextPayload, TextRoleBase) -> TextFormat?,
     ): DeckDocument {
-        val roles = documentTextRoles(doc, themeName, fonts)
+        val roles = documentTextRoles(doc, themeName, fonts, axisCatalog)
         val payload = RichTextFormatEdits.resolvedPayload(doc, slideId, nodeId, beat) ?: return doc
         val format = formatFor(payload, roles(payload)) ?: return doc
         return if (allBuilds) {
             RichTextFormatEdits.formatBlockOnAllBeats(doc, slideId, nodeId, format, roles)
         } else {
             // A whole-block edit, also on empty text: the block keeps the format for text typed later.
-            RichTextFormatEdits.formatBlockAt(doc, slideId, nodeId, beat, format, roles(payload))
+            RichTextFormatEdits.formatBlockAt(doc, slideId, nodeId, beat, format, roles(payload), roles)
         }
     }
 }
@@ -468,12 +470,13 @@ internal fun toolbarValuesFor(
     pendingAt: (TextFormatToggle) -> Boolean? = { null },
     themeName: String? = null,
     fonts: DrawnFontWeights = DrawnFontWeights.AsRequested,
+    axisCatalog: FontAxisCatalog = FontAxisCatalog.Empty,
     pendingValue: (Class<out TextFormat>) -> TextFormat? = { null },
 ): TextToolbarValues {
     val theme = resolveDeckTheme(doc, themeName)
     val overrides = DocumentThemeResolver.resolveThemeSpec(doc, themeName).typography
     val metrics = resolveTextMetrics(payload, theme, overrides)
-    val role = resolveTextRoleBase(payload, theme, overrides, fonts, doc.fonts)
+    val role = resolveTextRoleBase(payload, theme, overrides, fonts, doc.fonts, axisCatalog)
     return TextToolbarValues.of(payload, start, end, role, metrics.size, metrics.font, metrics.color, pendingAt, pendingValue)
 }
 

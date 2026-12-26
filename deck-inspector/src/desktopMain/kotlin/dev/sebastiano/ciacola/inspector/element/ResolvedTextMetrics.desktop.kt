@@ -7,6 +7,8 @@ import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
 import dev.sebastiano.ciacola.core.fonts.DeckFontFamilyChoices
 import dev.sebastiano.ciacola.core.fonts.DefaultDeckFonts
 import dev.sebastiano.ciacola.core.fonts.DrawnFontWeights
+import dev.sebastiano.ciacola.core.fonts.FontAxisCatalog
+import dev.sebastiano.ciacola.document.DeckFontAxes
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TextRoleBase
 import dev.sebastiano.ciacola.document.TextStyleOverride
@@ -70,6 +72,7 @@ internal fun resolveTextRoleBase(
     themeOverrides: Map<String, TextStyleOverride>,
     fonts: DrawnFontWeights,
     declaredFonts: List<DeckFontDeclaration>,
+    axisCatalog: FontAxisCatalog,
 ): TextRoleBase {
     val base = theme.typography.roleStyle(payload.style)
     val override = payload.style?.let { themeOverrides[it] }
@@ -85,6 +88,7 @@ internal fun resolveTextRoleBase(
             ?: defaultFont.takeIf { declaredFonts.isNotEmpty() },
         styleSize = override?.size ?: base.fontSize.toDocumentUnits() ?: DEFAULT_TEXT_SIZE,
         styleColor = override?.color ?: DEFAULT_TEXT_COLOR,
+        fontAxes = DeckFontAxes(declaredFonts, axisCatalog),
     )
 }
 

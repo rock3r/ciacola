@@ -336,6 +336,20 @@ class StyleValuesOnSelectedWordsTest {
     }
 
     @Test
+    fun `the whole text keeps its weight in the static font of the style`() = runComposeUiTest {
+        val controller = controller(own.copy(axes = mapOf("wght" to 650.0)))
+        val before = controller.store.document
+        openEditor(controller)
+        keys { withKeyDown(PrimaryModifierKey) { pressKey(Key.A) } }
+        pick("font")
+        keys { pressKey(Key.Escape) }
+        assertEquals(own.copy(font = null, weight = 650), controller.store.document.text())
+        runOnIdle { controller.performUndo() }
+        waitForIdle()
+        assertEquals(before, controller.store.document)
+    }
+
+    @Test
     fun `the words and the default font come and go in one undo step`() = runComposeUiTest {
         val controller = controller(own.copy(style = null))
         val before = controller.store.document

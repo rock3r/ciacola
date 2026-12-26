@@ -2,20 +2,23 @@ package dev.sebastiano.ciacola.inspector.element
 
 import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
 import dev.sebastiano.ciacola.document.DeckDocument
-import dev.sebastiano.ciacola.document.FontChange
 import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.TextFontChange
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.inspector.design.FontSheetTarget
 import dev.sebastiano.ciacola.inspector.design.humanizeTokenKey
 import dev.sebastiano.ciacola.inspector.design.pairRoleOfTypography
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * Sets the font family of the selected text at the active build, or clears it back to the theme
  * default when [family] is `null`. The faces in [declare] (a built-in family the deck does not
- * declare yet) join the deck's fonts in the same undo step. The text keeps its own weight, and its
- * own variable axes that the new font has too (see [withTextFont]).
+ * declare yet) join the deck's fonts in the same undo step. The text keeps the weight that it shows, and
+ * its own variable axes that the new font has too (see [TextFontChange]). The font list of the text
+ * toolbar changes them in the same way.
  */
 fun DocumentElementInspectorController.setTextFont(
     family: String?,
@@ -35,19 +38,21 @@ private fun DocumentElementInspectorController.withFontOfTexts(doc: DeckDocument
     val slide = doc.slides.firstOrNull { it.id == slideId } ?: return doc
     val beat = activeBeat
     val allBuilds = editAllBuilds && beat > 0
-    val typography = DocumentThemeResolver.resolveThemeSpec(doc, stageThemeName()).typography
+    val roles = documentTextRoles(doc, stageThemeName(), drawnFontWeights, fontAxisCatalog)
+    val patch = JsonMergePatch.nestedPatch(listOf("text", "font"), family?.let(::JsonPrimitive) ?: JsonNull)
     return ids.fold(doc) { acc, id ->
         val edited = DocumentThemeResolver.updateNodeInSlide(acc, slideId, id) { node ->
-            withTextFont(
+            // A word with a font of its own keeps it here. The text toolbar gives it the new font too.
+            TextFontChange.setFont(
                 node = node,
                 family = family,
                 beat = beat.takeUnless { allBuilds },
                 anchorBeats = JsonMergePatch.referencedNodeAnchorBeats(slide, id),
-                typography = typography,
-                axisTags = { font, italic -> FontChange.axisTags(font, italic, doc.fonts, fontAxisCatalog) },
+                clearWords = false,
+                roleAt = roles,
             )
         }
-        growFrameAfterTextEdit(acc, edited, slideId, id, beat, allBuilds, textFontPatch(family))
+        growFrameAfterTextEdit(acc, edited, slideId, id, beat, allBuilds, patch)
     }
 }
 
