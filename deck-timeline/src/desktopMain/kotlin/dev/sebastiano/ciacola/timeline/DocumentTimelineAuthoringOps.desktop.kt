@@ -102,7 +102,7 @@ internal fun DocumentTimelineController.updateTransitionDirectionImpl(
     direction: String?,
 ): Boolean = applyDocumentMutation("Change transition direction", useActiveGesture = false) { doc ->
     DocumentTimelineMutationSupport.updateSlideTransition(doc, activeThemeName, fromSlideId) { tr ->
-        tr.copy(direction = direction)
+        ZoomNavigationEdits.withDirection(doc, fromSlideId, tr, direction)
     }
 }
 

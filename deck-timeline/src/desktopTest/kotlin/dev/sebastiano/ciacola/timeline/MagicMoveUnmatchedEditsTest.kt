@@ -22,6 +22,8 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.Stagger
+import dev.sebastiano.ciacola.document.ThemeMotionDefaults
 import dev.sebastiano.ciacola.document.TrackKind
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
@@ -169,6 +171,44 @@ class MagicMoveUnmatchedEditsTest {
         store.undo()
         assertEquals(40, store.transition.stagger?.manual?.get("hook"), "Undo restores everything at once")
         assertEquals(UnmatchedMotion(effect = "moveIn", delayMs = 100), store.motion(1, "hook")?.enter)
+    }
+
+    /** [deck], where the slide has no transition of its own and the theme has the Magic Move with [stagger]. */
+    private fun inheritingDeck(stagger: Stagger? = null) = deck().let { d ->
+        val transition = d.slides[0].transition!!.copy(stagger = stagger)
+        d.copy(
+            themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark", motion = ThemeMotionDefaults(transition = transition))),
+            slides = listOf(d.slides[0].copy(transition = null), d.slides[1]),
+        )
+    }
+
+    @Test
+    fun resetLeavesASlideOnTheThemesTransition() {
+        val doc = inheritingDeck()
+        val (store, c) = setup(doc)
+        assertTrue(MagicMoveUnmatchedEdits.setEffect(c, c.enter("hook"), "moveIn"))
+        assertNull(store.document.slides[0].transition, "The effect is saved on the element only")
+
+        assertTrue(MagicMoveUnmatchedEdits.resetToTransition(c, c.enter("hook")))
+        assertNull(store.document.slides[0].transition, "The slide still follows the theme")
+        assertEquals(doc.slides, store.document.slides)
+
+        store.undo()
+        assertEquals(UnmatchedMotion(effect = "moveIn"), store.motion(1, "hook")?.enter, "One undo brings the effect back")
+        store.undo()
+        assertEquals(doc.slides, store.document.slides)
+    }
+
+    @Test
+    fun resetRemovesAStaggerOffsetThatComesFromTheTheme() {
+        val doc = inheritingDeck(Stagger(manual = mapOf("hook" to 40, "twin" to 70)))
+        val (store, c) = setup(doc)
+        assertTrue(MagicMoveUnmatchedEdits.resetToTransition(c, c.enter("hook")))
+        assertEquals(mapOf("twin" to 70), store.document.slides[0].transition?.stagger?.manual)
+        assertEquals(doc.themes, store.document.themes, "The theme keeps its own")
+
+        store.undo()
+        assertEquals(doc.slides, store.document.slides)
     }
 
     @Test
