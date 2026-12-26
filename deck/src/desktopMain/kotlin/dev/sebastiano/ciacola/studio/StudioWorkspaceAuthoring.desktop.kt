@@ -513,6 +513,7 @@ fun StudioWorkspaceSyncEffects(
         activeBeatIndex = activeBeatIndex,
         animatic = animatic,
     )
+    StudioReloadSelectionEffect(workspace)
 }
 
 internal fun shouldSkipWorkspacePresentedLocationSync(
