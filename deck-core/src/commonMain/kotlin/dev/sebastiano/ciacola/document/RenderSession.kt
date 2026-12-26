@@ -475,10 +475,28 @@ class RenderSession private constructor(
     }
 
     /**
+     * How far through its cycle a still shows [loopId]: a quarter, which is a typical moment of a
+     * running loop. A loop that has not reached its own start at [segment] shows its first frame, as on
+     * the stage. A loop that already ran on the slide before does not wait. The start delay does not
+     * count, because a still has no clock. Without a [segment] the start is unknown and does not count.
+     */
+    private fun stillLoopFraction(loopId: String, segment: DocSegment?): Double {
+        val start = document.loopConfigs[loopId]?.start
+        val waits = start != null && segment != null &&
+            !start.isReached(segment, document.slides) &&
+            !document.carriesLoopInto(segment.loopStartSlideId(), loopId)
+        return if (waits) 0.0 else 0.25
+    }
+
+    /**
      * Normalized active loop progress in `[0.0, 1.0]`: sweeps cleanly from `0.0` to `1.0` across
      * the active band `[0, period - pause)` and holds at `1.0` across any trailing pause band or
-     * settled finite repetition end (`0.25` for [RenderPurpose.Still], `0.0` during Video
-     * measurement passes).
+     * settled finite repetition end (`0.0` during Video measurement passes). [RenderPurpose.Still]
+     * has no clock: it gives `0.25`, or `0.0` when the loop still waits for its start at
+     * [stillSegment] (see [stillLoopFraction]).
+     *
+     * [stillSegment] is where the slide that shows the loop rests. One Still session can draw several
+     * slides and steps, so each caller passes its own. Other purposes ignore it.
      */
     fun loopActiveFraction(
         loopId: String,
@@ -487,6 +505,7 @@ class RenderSession private constructor(
         exportFps: Int? = null,
         declaredPauseMs: Long = 0L,
         declaredIterations: Int? = null,
+        stillSegment: DocSegment? = null,
     ): Double {
         val period = effectiveLoopPeriodMs(loopId, declaredPeriodMs)
         val pause = effectiveLoopPauseMs(loopId, declaredPauseMs, period)
@@ -506,7 +525,7 @@ class RenderSession private constructor(
         }
 
         return when (purpose) {
-            RenderPurpose.Still -> 0.25
+            RenderPurpose.Still -> stillLoopFraction(loopId, stillSegment)
             RenderPurpose.Video -> {
                 if (emittedFrameIndex == null || exportFps == null || exportFps <= 0) {
                     0.0
@@ -532,7 +551,8 @@ class RenderSession private constructor(
      *
      * - When `pause == 0`: exact cycle milliseconds modulo effective period (clamped to `period - 1`
      *   after finite [declaredIterations] cycles counted from activation origin; `period / 4` in
-     *   [RenderPurpose.Still]; `0L` during Video measurement passes).
+     *   [RenderPurpose.Still], or `0L` when the loop still waits for its start at [stillSegment];
+     *   `0L` during Video measurement passes).
      * - When `pause > 0`: normalizes the active band `[0, period - pause)` linearly across
      *   `[0, period - 1]` and holds at `period - 1` across the trailing pause band so raw-millisecond
      *   consumers complete a full cycle before pausing with no wrap discontinuity.
@@ -544,6 +564,7 @@ class RenderSession private constructor(
         exportFps: Int? = null,
         declaredPauseMs: Long = 0L,
         declaredIterations: Int? = null,
+        stillSegment: DocSegment? = null,
     ): Long {
         val period = effectiveLoopPeriodMs(loopId, declaredPeriodMs)
         val pause = effectiveLoopPauseMs(loopId, declaredPauseMs, period)
@@ -555,6 +576,7 @@ class RenderSession private constructor(
                 exportFps = exportFps,
                 declaredPauseMs = declaredPauseMs,
                 declaredIterations = declaredIterations,
+                stillSegment = stillSegment,
             )
             val maxMs = (period - 1L).coerceAtLeast(0L)
             return if (frac >= 1.0) maxMs else (frac * period.toDouble()).toLong().coerceIn(0L, maxMs)
@@ -572,7 +594,7 @@ class RenderSession private constructor(
         }
 
         return when (purpose) {
-            RenderPurpose.Still -> period / 4L
+            RenderPurpose.Still -> (stillLoopFraction(loopId, stillSegment) * period).toLong()
             RenderPurpose.Video -> {
                 if (emittedFrameIndex == null || exportFps == null || exportFps <= 0) {
                     0L
@@ -600,6 +622,7 @@ class RenderSession private constructor(
         exportFps: Int? = null,
         declaredPauseMs: Long = 0L,
         declaredIterations: Int? = null,
+        stillSegment: DocSegment? = null,
     ): Float {
         val frac = loopActiveFraction(
             loopId = loopId,
@@ -608,13 +631,15 @@ class RenderSession private constructor(
             exportFps = exportFps,
             declaredPauseMs = declaredPauseMs,
             declaredIterations = declaredIterations,
+            stillSegment = stillSegment,
         )
         return (frac * 2.0 * PI).toFloat()
     }
 
     /**
      * Composable variant of [loopMillis] that reads [LocalExportEmittedFrameIndex] and
-     * [LocalExportFps] automatically for [RenderPurpose.Video] mounts.
+     * [LocalExportFps] automatically for [RenderPurpose.Video] mounts. It does not know which step a
+     * still shows, so a [RenderPurpose.Still] session does not apply the loop's start here.
      */
     @Composable
     fun currentLoopMillis(loopId: String, declaredPeriodMs: Long): Long {
@@ -745,6 +770,15 @@ class DocumentSpecimenScope(
 
     private fun currentClock(): DeckClock = clockProvider?.invoke() ?: clock
 
+    /** Where this specimen's own slide is, for its loops in a still, else `null`. A slide that leaves is on its last beat. */
+    private val stillSegment: DocSegment?
+        get() {
+            if (session.purpose != RenderPurpose.Still) return null
+            val segment = clock.segment
+            val leaves = segment is DocSegment.Cross && segment.fromSlideId == slideId
+            return if (leaves) DocSegment.Rest(slideId, (beatsCount - 1).coerceAtLeast(0)) else segment
+        }
+
     override val purpose: RenderPurpose
         get() = session.purpose
 
@@ -794,6 +828,7 @@ class DocumentSpecimenScope(
             exportFps = exportFps,
             declaredPauseMs = pauseMs,
             declaredIterations = iterations,
+            stillSegment = stillSegment,
         )
     }
 
@@ -806,6 +841,7 @@ class DocumentSpecimenScope(
             exportFps = exportFps,
             declaredPauseMs = pauseMs,
             declaredIterations = iterations,
+            stillSegment = stillSegment,
         )
     }
 
@@ -833,6 +869,7 @@ class DocumentSpecimenScope(
             exportFps = exportFps,
             declaredPauseMs = pauseMs,
             declaredIterations = iterations,
+            stillSegment = stillSegment,
         ).toFloat()
     }
 
