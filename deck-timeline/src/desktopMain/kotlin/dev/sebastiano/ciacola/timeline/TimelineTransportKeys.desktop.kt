@@ -156,10 +156,11 @@ internal fun Modifier.timelineRootTransportBindings(
     )
 }
 
-/** Moves the playhead to the start or the end of the timeline, or of the open loop sub-composition. */
+/** Moves the playhead to the start or the end of the timeline, or of the open loop sub-composition. Playback stops there. */
 internal fun DocumentTimelineController.goToTimelineEdge(atStart: Boolean) {
     val openLoop = activeSubCompLoopRef()
     if (openLoop != null) {
+        isPlaying = false
         scrubLoopSubComp(if (atStart) 0L else openLoop.effectivePeriodMs)
     } else {
         seekToMs(if (atStart) 0 else snapshot.snapshot.totalDurationMs)

@@ -256,11 +256,6 @@ internal fun DocumentLoopSubCompTimelineView(
     val latestPeriodMs by rememberUpdatedState(periodMs)
     val scrubMs = (controller.subCompositionScrubMillis ?: 0L).coerceIn(0L, periodMs)
 
-    // Live 60 fps playback when Play is pressed inside the Loop Sub-Comp.
-    LaunchedEffect(controller.isPlaying, ref.loopId, periodMs, pauseMs, iterations) {
-        if (controller.isPlaying) playLoopSubComp(controller, periodMs, activeMs, iterations)
-    }
-
     val ribbonPx = with(density) { SUBCOMP_RIBBON_HEIGHT.toPx() }
     val rulerPx = with(density) { SUBCOMP_HEADER_HEIGHT.toPx() }
     // Tall enough for the label and a timing caption on two lines.
@@ -558,6 +553,22 @@ internal fun DocumentLoopSubCompTimelineView(
 }
 
 /**
+ * Plays the open loop on the stage while [DocumentTimelineController.isPlaying]. It belongs next to the
+ * stage and not in the loop's own view: that view is not there while the timeline tracks are collapsed
+ * or the Issues tab is open, and Play works then too.
+ */
+@Composable
+fun LoopSubCompPlaybackEffect(controller: DocumentTimelineController) {
+    val ref = controller.activeSubCompLoopRef() ?: return
+    val periodMs = ref.effectivePeriodMs.coerceAtLeast(100L)
+    val pauseMs = ref.effectivePauseMs.coerceIn(0L, periodMs - 1L)
+    val iterations = ref.effectiveIterations
+    LaunchedEffect(controller, controller.isPlaying, ref.loopId, periodMs, pauseMs, iterations) {
+        if (controller.isPlaying) playLoopSubComp(controller, periodMs, activeMs = periodMs - pauseMs, iterations)
+    }
+}
+
+/**
  * Plays the open loop at real speed while [DocumentTimelineController.isPlaying], from where it was
  * scrubbed to. A loop with a repeat count stops at the end of its last cycle.
  */
@@ -571,6 +582,8 @@ internal suspend fun playLoopSubComp(controller: DocumentTimelineController, per
     }
     while (controller.isPlaying) {
         withFrameNanos { nanos ->
+            // Stopped since the last frame, maybe with a jump: the playhead stays where that put it.
+            if (!controller.isPlaying) return@withFrameNanos
             if (prevNanos < 0L) {
                 prevNanos = nanos
                 return@withFrameNanos
