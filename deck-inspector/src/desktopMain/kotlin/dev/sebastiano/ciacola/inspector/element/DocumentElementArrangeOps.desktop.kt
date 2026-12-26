@@ -946,8 +946,9 @@ object DocumentElementArrangeOps {
         controller: DocumentElementInspectorController,
         targetNodeIds: Set<String>,
         pasteTargetPoint: Offset? = null,
+        editedNodeIds: Set<String> = targetNodeIds,
     ): List<CiacolaContextMenuEntry> =
-        DocumentElementAuthoringOps.buildNodeContextMenuEntries(controller, targetNodeIds, pasteTargetPoint)
+        DocumentElementAuthoringOps.buildNodeContextMenuEntries(controller, targetNodeIds, pasteTargetPoint, editedNodeIds)
 
     internal fun buildCanvasContextMenuEntries(
         controller: DocumentElementInspectorController,

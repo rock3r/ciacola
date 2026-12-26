@@ -3,6 +3,9 @@
 package dev.sebastiano.ciacola.studio
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.window.MenuScope
 import dev.sebastiano.ciacola.inspector.element.DocumentElementArrangeOps
 import dev.sebastiano.ciacola.timeline.deleteSelectedMotionPathPoint
@@ -13,7 +16,8 @@ import org.jetbrains.jewel.foundation.shortcut.JewelAction
 
 /**
  * Edit ▸ Cut, Copy, Paste, Duplicate, Delete and Select All, and the Arrange submenu, for the
- * elements selected on the stage in Edit mode. Each item is disabled when it has nothing to act on.
+ * elements selected on the stage in Edit mode. Each item is disabled when it has nothing to act on: Cut,
+ * Duplicate and Delete also when the active build shows none of the selected elements.
  *
  * An item carries its keymap accelerator only while the stage's own binding for that key is on
  * ([stageEditKeysLive]). Elsewhere the key belongs to whatever has focus (a text field cuts text,
@@ -27,6 +31,8 @@ internal fun MenuScope.ClipboardItems(workspace: StudioWorkspaceController) {
         !workspace.isTextEditingActive && !workspace.isKeyboardCapturedBySpecimen
     val writable = canEdit && !workspace.store.isReadOnly
     val hasSelection = element.selectedNodeIds.isNotEmpty()
+    // Derived: a drag edits the slide on every move, and the answer stays the same.
+    val showsSelection by remember(element) { derivedStateOf { DocumentElementArrangeOps.presentTargetIds(element).isNotEmpty() } }
     val keysLive = workspace.stageEditKeysLive()
 
     @Composable
@@ -36,12 +42,12 @@ internal fun MenuScope.ClipboardItems(workspace: StudioWorkspaceController) {
             workspace.timelineController.refreshSnapshot()
         }
 
-    item(StudioActions.CutElements, "Cut", writable && hasSelection) { DocumentElementArrangeOps.cutSelectedNodes(element) }
+    item(StudioActions.CutElements, "Cut", writable && showsSelection) { DocumentElementArrangeOps.cutSelectedNodes(element) }
     item(StudioActions.CopyElements, "Copy", canEdit && hasSelection) { DocumentElementArrangeOps.copySelectedNodes(element) }
     item(StudioActions.PasteElements, "Paste", writable && DocumentElementArrangeOps.canPasteNodes(element)) {
         DocumentElementArrangeOps.pasteNodes(element)
     }
-    item(StudioActions.DuplicateElements, "Duplicate", writable && hasSelection) {
+    item(StudioActions.DuplicateElements, "Duplicate", writable && showsSelection) {
         DocumentElementArrangeOps.duplicateSelectedNodes(element)
     }
     // A selected motion path point takes Delete from the element, as the stage key does (#375).
@@ -50,7 +56,7 @@ internal fun MenuScope.ClipboardItems(workspace: StudioWorkspaceController) {
             workspace.timelineController.deleteSelectedMotionPathPoint(element.selectedNodeIds)
         }
     } else {
-        item(StudioActions.DeleteElements, "Delete", writable && hasSelection) { DocumentElementArrangeOps.deleteSelectedNodes(element) }
+        item(StudioActions.DeleteElements, "Delete", writable && showsSelection) { DocumentElementArrangeOps.deleteSelectedNodes(element) }
     }
     // The stage binds ⌘A on the Design tab only; the Animate tab's timeline keeps it for its tracks.
     item(
