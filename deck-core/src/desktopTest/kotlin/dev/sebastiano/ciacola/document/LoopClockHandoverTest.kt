@@ -72,4 +72,53 @@ class LoopClockHandoverTest {
         freeMs = 10000L
         assertEquals(200L, present.loopMillis("shader/ambient", 5000L))
     }
+
+    /** Three slides with two steps each. "a" and "b" show the same loop, which starts on the second step. */
+    private fun carriedDoc(): DeckDocument {
+        fun slide(id: String, ref: String?) = SlideSpec(
+            id = id,
+            beats = listOf(BeatSpec(), BeatSpec()),
+            nodes = listOfNotNull(ref?.let { NodeSpec(id = "$id-loop", specimen = SpecimenPayload(ref = it)) }),
+        )
+        return DeckDocument(
+            id = "loop-carried",
+            loopPeriodsMs = mapOf("shader/ambient" to 2000L),
+            loopConfigs = mapOf("shader/ambient" to LoopConfigSpec(start = LoopStartSpec(after = LoopStartAnchor.Beat, beat = 1))),
+            slides = listOf(slide("a", "shader"), slide("b", "shader"), slide("c", null)),
+        )
+    }
+
+    /** The loop's progress after a scrub to 1300 ms ends with [segment] on stage, at once and 100 ms later. */
+    private fun progressAfterScrub(segment: DocSegment, thenAt: DocSegment? = null): List<Long> = runBlocking {
+        val store = DeckDocumentStore()
+        store.loadInitial(carriedDoc())
+        var freeMs = 300L
+        var masterMs: Long? = 1300L
+        val present = RenderSession.forPresent(
+            store = store,
+            freeClockMillis = { freeMs },
+            masterPlayheadMillis = { masterMs },
+            loopActivationOriginMillis = { _, _ -> if (masterMs != null) 0L else null },
+        )
+        present.onLoopMounted("shader/ambient", stillSegment = segment)
+        assertEquals(1300L, present.loopMillis("shader/ambient", 5000L))
+        masterMs = null
+        freeMs = 9000L
+        val first = present.loopMillis("shader/ambient", 5000L)
+        if (thenAt != null) present.onLoopMounted("shader/ambient", stillSegment = thenAt)
+        freeMs = 9100L
+        listOf(first, present.loopMillis("shader/ambient", 5000L))
+    }
+
+    @Test
+    fun aLoopCarriedOverFromTheSlideBeforeKeepsRunningAfterAScrub() {
+        // Slide "b" has not reached the loop's own start step, but the loop already runs since slide "a".
+        assertEquals(listOf(1300L, 1400L), progressAfterScrub(DocSegment.Rest("b", beat = 0)))
+    }
+
+    @Test
+    fun aStepBackToBeforeTheStartOnTheLoopsFirstSlideStillResetsItAfterAScrub() {
+        assertEquals(listOf(1300L, 0L), progressAfterScrub(DocSegment.Rest("a", beat = 1), thenAt = DocSegment.Rest("a", beat = 0)))
+        assertEquals(listOf(1300L, 0L), progressAfterScrub(DocSegment.Rest("b", beat = 0), thenAt = DocSegment.Rest("a", beat = 0)))
+    }
 }
