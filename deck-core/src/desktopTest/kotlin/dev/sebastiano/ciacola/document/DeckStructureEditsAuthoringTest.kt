@@ -174,6 +174,37 @@ class DeckStructureEditsAuthoringTest {
         assertEquals(4, store.document.slides[0].nodes.size)
     }
 
+    /** Inserts [count] elements of [kind] on the empty slide, at ([x], [y]) or without a point, and gives their positions. */
+    private fun insertInARow(kind: InsertElementKind, count: Int, stage: StageSize, x: Double? = null, y: Double? = null): List<Vec2?> {
+        val doc = (1..count).fold(sampleDocument().copy(stage = stage)) { doc, _ ->
+            DeckStructureEdits.insertNode(doc, "s1", kind, centerX = x, centerY = y, imageSrc = "assets/hero.png").first
+        }
+        return doc.slides[1].nodes.map { it.frame.explicitPosition }
+    }
+
+    @Test
+    fun elementsInsertedInARowWithoutAPointDoNotCoverEachOther() {
+        val stage = StageSize(1920, 1080)
+        for (kind in InsertElementKind.entries) {
+            val places = insertInARow(kind, 3, stage)
+            val first = checkNotNull(places.first())
+            assertEquals(listOf<Vec2?>(first, Vec2(first.x + 24.0, first.y + 24.0), Vec2(first.x + 48.0, first.y + 48.0)), places, "$kind")
+        }
+    }
+
+    @Test
+    fun elementsInsertedInARowStayOnTheStage() {
+        // A shape is 180 high, so only one shift leaves it on the stage. After that, it goes to the center again.
+        val places = insertInARow(InsertElementKind.Shape, 4, StageSize(800, 260))
+        assertEquals(listOf<Vec2?>(Vec2(260.0, 40.0), Vec2(284.0, 64.0), Vec2(260.0, 40.0), Vec2(260.0, 40.0)), places)
+    }
+
+    @Test
+    fun anElementInsertedAtAPointStaysThereAlsoOnAnotherElement() {
+        val places = insertInARow(InsertElementKind.Shape, 2, StageSize(1920, 1080), x = 500.0, y = 400.0)
+        assertEquals(listOf<Vec2?>(Vec2(360.0, 310.0), Vec2(360.0, 310.0)), places)
+    }
+
     @Test
     fun insertNodeCreatesValidTextShapeAndImageWithUniqueIds() {
         val store = DeckDocumentStore(sampleDocument(), initialLoad = DeckLoadState.Loaded)

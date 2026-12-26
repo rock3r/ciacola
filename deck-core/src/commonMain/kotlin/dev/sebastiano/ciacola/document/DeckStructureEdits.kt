@@ -449,6 +449,9 @@ object DeckStructureEdits {
      * Inserts a new default element of [kind] on [slideId], centered around `(centerX, centerY)`
      * (defaulting to the stage center), returning `(updatedDoc, newNodeId)`.
      *
+     * Without a point, it goes 24 units right and down while an element of the slide has exactly that
+     * position, so that several new elements in a row can be told apart. It stays on the stage.
+     *
      * When [kind] is [InsertElementKind.Image], [imageSrc] must be a non-blank resolved asset path.
      * The new id is none of [reservedIds], such as the ids of deleted elements that something outside the
      * deck still names.

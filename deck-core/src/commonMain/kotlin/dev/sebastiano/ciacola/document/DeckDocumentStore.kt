@@ -320,7 +320,8 @@ class DeckDocumentStore(
     /**
      * [edit] with a [mergeKey]. A non-null key joins this edit to the previous one when that edit had
      * the same key and nothing changed the document since: one undo then restores the document from
-     * before the first of them. Keyboard nudges use it, so a burst of arrow presses is one undo step.
+     * before the first of them. Keyboard nudges use it, so a burst of arrow presses is one undo step. An edit
+     * without a key takes the one of the [EditBurst] it is made in.
      */
     fun edit(label: String, mergeKey: Any?, transform: (DeckDocument) -> DeckDocument): Boolean =
         edit(label, mergeKey, target = null, transform)
@@ -396,8 +397,10 @@ class DeckDocumentStore(
     fun begin(label: String, mergeKey: Any? = null): EditTransaction? = beginTransaction(label, mergeKey)
 
     private fun beginTransaction(label: String, mergeKey: Any?, target: HistoryTarget? = null): EditTransaction? {
-        runBeforeEdit()
-        return openTransaction(label, mergeKey, target ?: historyTargetProvider?.invoke())
+        val key = mergeKey ?: EditBurst.currentKey
+        // What the hook saves, such as text typed on the stage, is an edit of its own.
+        EditBurst.join(null) { runBeforeEdit() }
+        return openTransaction(label, key, target ?: historyTargetProvider?.invoke())
     }
 
     private fun openTransaction(label: String, mergeKey: Any?, target: HistoryTarget?): EditTransaction? = mutateState {
