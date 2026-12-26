@@ -29,8 +29,8 @@ data class DeckFontReference(val family: String, val address: String, val kind: 
  * validation checks is also one that removal keeps.
  *
  * These are all the fields that name a family. Charts, tables, code, connectors and specimens have
- * no font field of their own: they draw with a theme typography role (code uses `code` and
- * `codeCompact`), so the theme roles cover them.
+ * no font field of their own: they draw with a theme typography role (charts and tables use `body`,
+ * code uses `code` and `codeCompact`), so the theme roles cover them.
  * - `themes.<name>.typography.<role>.font`
  * - `text.font` and `text.value[].font` (inline runs)
  * - `particles.look.font` (glyph particles)

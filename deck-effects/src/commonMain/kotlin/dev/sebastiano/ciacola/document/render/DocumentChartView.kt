@@ -267,15 +267,31 @@ internal fun ChartPayload.toChartSpec(): ChartSpec? {
     }
 }
 
-/** A chart style in the deck's colours: [ink] for text and guides over [surface], series in [palette]. */
-internal fun deckChartStyle(ink: Color, surface: Color, palette: List<Color>, labelSize: Double, density: Density): ChartStyle {
+/**
+ * A chart style in the deck's colours: [ink] for text and guides over [surface], series in [palette].
+ * All the text a deck's chart draws (axis and reference labels; a pie draws none) uses the two axis styles, in
+ * the `body` font of the theme that [resolver] knows ([inBodyRoleFont]). Without such a font the
+ * labels name none, and draw in the platform's default font.
+ */
+internal fun deckChartStyle(
+    ink: Color,
+    surface: Color,
+    palette: List<Color>,
+    labelSize: Double,
+    density: Density,
+    resolver: DocumentColorResolver? = null,
+): ChartStyle {
     val base = ChartStyle.clean(content = ink, surface = surface, palette = palette)
     // Label sizes are in slide units (stage pixels); the chart measures text in sp at the stage's density.
     val labelSp = (labelSize / (density.density * density.fontScale)).sp
+    fun label(style: TextStyle): TextStyle {
+        val sized = style.merge(TextStyle(fontSize = labelSp))
+        return resolver?.inBodyRoleFont(sized) ?: sized
+    }
     return base.copy(
         axis = AxisStyle(
-            labels = base.axis.labels.merge(TextStyle(fontSize = labelSp)),
-            referenceLabel = base.axis.referenceLabel.merge(TextStyle(fontSize = labelSp)),
+            labels = label(base.axis.labels),
+            referenceLabel = label(base.axis.referenceLabel),
         ),
     )
 }
@@ -364,9 +380,9 @@ internal fun DocumentChartPayloadView(
         }
     }
     val density = LocalDensity.current
-    val style = remember(ink, surface, palette, stylePayload.labelSize, density) {
+    val style = remember(ink, surface, palette, stylePayload.labelSize, density, ctx.colorResolver) {
         val labelSize = stylePayload.labelSize?.takeIf { it > 0.0 } ?: DEFAULT_CHART_LABEL_SIZE
-        deckChartStyle(ink, surface, palette, labelSize, density)
+        deckChartStyle(ink, surface, palette, labelSize, density, ctx.colorResolver)
     }
     val spec = to ?: from ?: return
     if (phase is ChartPhase.Hidden) return

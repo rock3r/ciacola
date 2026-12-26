@@ -48,7 +48,8 @@ Ciacola draws a table as a grid inside the node's `frame`:
 - Column widths follow `columnWidths`, or are equal when it is empty.
 - Each cell draws its fill, its text and the rule below it. Text is centred vertically, aligned by
   `columnAlign`, padded on both sides, and wraps. Text that does not fit ends with an ellipsis.
-- Header cells use the theme's body font in bold. Body cells use the body font at regular weight.
+- Header cells use the theme's `body` font in bold. Body cells use the `body` font at regular weight.
+  Other axes of the `body` role apply to both. Its `wght` axis applies to neither.
 - A thin rule in `lineColor` separates rows. The rule below the last header row and the rule after
   the last header column are twice as thick. The table has no outer border.
 
