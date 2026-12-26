@@ -42,6 +42,9 @@ class AwtDisplayRouterTest {
         private var exitStartedAtMs: Long? = null
         var nowMsProvider: () -> Long = { 0L }
 
+        /** The screens a maximized window fills. Empty: maximizing leaves the bounds alone. */
+        var maximizesOn: List<Rectangle> = emptyList()
+
         fun setFloatingRestoreBounds(bounds: Rectangle) {
             floatingRestoreBounds = Rectangle(bounds)
         }
@@ -77,6 +80,11 @@ class AwtDisplayRouterTest {
                     }
                 } else {
                     _placement = value
+                    if (value == WindowPlacement.Maximized) {
+                        val centerX = _bounds.x + _bounds.width / 2
+                        val centerY = _bounds.y + _bounds.height / 2
+                        maximizesOn.firstOrNull { it.contains(centerX, centerY) }?.let { _bounds = Rectangle(it) }
+                    }
                     if (value == WindowPlacement.Fullscreen) {
                         exitStartedAtMs = null
                         fullscreenEnteredOnBounds = Rectangle(_bounds)
@@ -818,5 +826,251 @@ class AwtDisplayRouterTest {
         // No screen to put it on: unchanged.
         val lost = Rectangle(5000, 100, 1280, 720)
         assertEquals(lost, AwtDisplayRouter.boundsOnConnectedScreens(lost, emptyList(), null))
+    }
+
+    /** A window maximized on [display1] that un-maximizes to 200,150 1000x600. */
+    private fun maximizedStory() =
+        FakeWindowTarget("Talk - Story", display1.bounds, WindowPlacement.Maximized).apply {
+            setFloatingRestoreBounds(Rectangle(200, 150, 1000, 600))
+            maximizesOn = listOf(display1.bounds, display2.bounds)
+        }
+
+    private fun assertMaximizedOnDisplay1(story: FakeWindowTarget, floating: Rectangle = Rectangle(200, 150, 1000, 600)) {
+        assertEquals(WindowPlacement.Maximized, story.placement)
+        assertEquals(display1.bounds, story.bounds)
+        story.placement = WindowPlacement.Floating
+        assertEquals(floating, story.bounds, "Un-maximizing gives the size from before the show")
+    }
+
+    @Test
+    fun aMaximizedWindowComesBackMaximizedOnItsScreenAfterAShowOnAnotherScreen() {
+        val scheduler = VirtualTransitionScheduler()
+        val story = maximizedStory()
+        val router = createRouter(listOf(story), scheduler = scheduler)
+
+        assertTrue(router.presentStoryOn(display2))
+        scheduler.drain()
+        assertEquals(WindowPlacement.Fullscreen, story.placement)
+
+        story.simulatedFullscreenExitDurationMs = 800L
+        assertTrue(router.exitStoryFullscreen())
+        scheduler.advanceBy(790L)
+        assertEquals(1, story.setBoundsCalls.size, "Only the move to the audience's screen: the exit still animates")
+        scheduler.drain()
+
+        assertMaximizedOnDisplay1(story)
+        assertEquals(2, story.setBoundsCalls.size, "The window moves back once")
+        assertEquals(0, scheduler.activeTaskCount)
+    }
+
+    @Test
+    fun aMaximizedWindowKeepsItsFloatingBoundsWithoutTheMacOsAnimations() {
+        val scheduler = VirtualTransitionScheduler()
+        val smaller = DisplayScreenInfo("d2", "Display 2 (900×500)", Rectangle(1920, 0, 900, 500), false)
+        val story = maximizedStory().apply { maximizesOn = listOf(display1.bounds, smaller.bounds) }
+        val router = createRouter(listOf(story), screens = listOf(display1, smaller), scheduler = scheduler, isMacOs = false)
+
+        assertTrue(router.presentStoryOn(smaller))
+        scheduler.drain()
+        assertEquals(WindowPlacement.Fullscreen, story.placement)
+        assertTrue(router.exitStoryFullscreen())
+        scheduler.drain()
+
+        assertMaximizedOnDisplay1(story)
+    }
+
+    @Test
+    fun aMaximizedWindowComesBackMaximizedWithOneScreen() {
+        val scheduler = VirtualTransitionScheduler()
+        val story = maximizedStory()
+        val router = createRouter(listOf(story), screens = listOf(display1), scheduler = scheduler)
+
+        assertTrue(router.presentStoryOn(display1))
+        scheduler.drain()
+        assertEquals(WindowPlacement.Fullscreen, story.placement)
+        assertTrue(router.exitStoryFullscreen())
+        scheduler.drain()
+
+        assertTrue(story.setBoundsCalls.isEmpty(), "Nothing moves the window on its own screen")
+        assertMaximizedOnDisplay1(story)
+    }
+
+    @Test
+    fun aMaximizedWindowThatMacOsLeavesMaximizedElsewhereGoesBackToItsScreen() {
+        val scheduler = VirtualTransitionScheduler()
+        val story = maximizedStory()
+        val router = createRouter(listOf(story), scheduler = scheduler)
+
+        assertTrue(router.presentStoryOn(display2))
+        scheduler.drain()
+        assertTrue(router.exitStoryFullscreen())
+        story.placement = WindowPlacement.Maximized
+        assertEquals(display2.bounds, story.bounds)
+        scheduler.drain()
+
+        assertMaximizedOnDisplay1(story)
+    }
+
+    @Test
+    fun presentingAgainDuringTheRestoreOfAMaximizedWindowStillEndsMaximized() {
+        // Before the restore acts, after the window moved back, and after it is maximized but not yet checked.
+        for (againAfterMs in listOf(300L, 700L, 1_000L)) {
+            val scheduler = VirtualTransitionScheduler()
+            val story = maximizedStory()
+            val router = createRouter(listOf(story), scheduler = scheduler)
+
+            assertTrue(router.presentStoryOn(display2))
+            scheduler.drain()
+            assertTrue(router.exitStoryFullscreen())
+            scheduler.advanceBy(againAfterMs)
+
+            assertTrue(router.presentStoryOn(display2))
+            scheduler.drain()
+            assertEquals(WindowPlacement.Fullscreen, story.placement)
+            assertTrue(router.exitStoryFullscreen())
+            scheduler.drain()
+
+            assertMaximizedOnDisplay1(story)
+        }
+    }
+
+    @Test
+    fun aMaximizedWindowComesBackMaximizedAfterTheScreensWereSwappedDuringTheShow() {
+        val scheduler = VirtualTransitionScheduler()
+        val story = maximizedStory()
+        val presenter = FakeWindowTarget("Talk - Presenter", Rectangle(300, 140, 1120, 680))
+        val router = createRouter(listOf(story, presenter), scheduler = scheduler)
+
+        assertTrue(router.presentStoryOn(display2))
+        scheduler.drain()
+        assertTrue(router.swapAudienceAndPresenter())
+        scheduler.drain()
+        assertTrue(display1.bounds.contains(story.fullscreenEnteredOnBounds!!))
+        assertTrue(router.exitStoryFullscreen())
+        scheduler.drain()
+
+        assertMaximizedOnDisplay1(story)
+    }
+
+    @Test
+    fun aMaximizedWindowIsMaximizedOnTheScreenThatIsLeftWhenItsOwnWasUnplugged() {
+        val scheduler = VirtualTransitionScheduler()
+        val story = FakeWindowTarget("Talk - Story", display2.bounds, WindowPlacement.Maximized).apply {
+            setFloatingRestoreBounds(Rectangle(2100, 100, 2200, 700))
+            maximizesOn = listOf(display1.bounds)
+            nowMsProvider = { scheduler.nowMs }
+        }
+        var screens = listOf(display1, display2)
+        val router = AwtDisplayRouter(
+            targetLister = { listOf(story) },
+            screensProvider = { screens },
+            scheduler = scheduler,
+            clockMillis = { scheduler.nowMs },
+            isMacOs = true,
+        )
+
+        assertTrue(router.presentStoryOn(display2))
+        scheduler.drain()
+        screens = listOf(display1)
+        story.setFloatingRestoreBounds(display1.bounds)
+        assertTrue(router.exitStoryFullscreen())
+        scheduler.drain()
+
+        assertMaximizedOnDisplay1(story, floating = Rectangle(0, 190, 1920, 700))
+    }
+
+    @Test
+    fun aWindowMaximizedAfterLeavingFullscreenAnotherWayComesBackMaximized() {
+        val scheduler = VirtualTransitionScheduler()
+        val story = FakeWindowTarget("Talk - Story", Rectangle(100, 80, 1280, 720))
+        story.maximizesOn = listOf(display1.bounds)
+        val router = createRouter(listOf(story), screens = listOf(display1), scheduler = scheduler)
+
+        assertTrue(router.presentStoryOn(display1))
+        scheduler.drain()
+        story.setFloatingRestoreBounds(Rectangle(100, 80, 1280, 720))
+        story.placement = WindowPlacement.Floating
+        scheduler.advanceBy(10_000L)
+        story.placement = WindowPlacement.Maximized
+
+        assertTrue(router.presentStoryOn(display1))
+        scheduler.drain()
+        assertTrue(router.exitStoryFullscreen())
+        scheduler.drain()
+
+        assertMaximizedOnDisplay1(story, floating = Rectangle(100, 80, 1280, 720))
+    }
+
+    @Test
+    fun theRestoreOfAMaximizedWindowStopsAtTheTimeout() {
+        val scheduler = VirtualTransitionScheduler()
+        val story = maximizedStory()
+        val router = createRouter(listOf(story), scheduler = scheduler)
+
+        assertTrue(router.presentStoryOn(display2))
+        scheduler.drain()
+        story.clampSetBoundsCount = Int.MAX_VALUE
+        assertTrue(router.exitStoryFullscreen())
+        scheduler.advanceBy(3_000L)
+
+        assertEquals(0, scheduler.activeTaskCount)
+        assertEquals(WindowPlacement.Floating, story.placement, "It is never maximized on the audience's screen")
+    }
+
+    @Test
+    fun aWindowLargerThanTheScreenThatIsLeftShrinksToIt() {
+        val laptop = Rectangle(0, 0, 1512, 982)
+        assertEquals(
+            Rectangle(0, 0, 1512, 982),
+            AwtDisplayRouter.boundsOnConnectedScreens(Rectangle(100, 60, 2400, 1300), listOf(laptop), laptop),
+        )
+        assertEquals(
+            Rectangle(0, 60, 1512, 800),
+            AwtDisplayRouter.boundsOnConnectedScreens(Rectangle(100, 60, 2400, 800), listOf(laptop), laptop),
+            "A side that fits keeps its size",
+        )
+    }
+
+    @Test
+    fun aWindowThatSpansTwoConnectedScreensKeepsItsBounds() {
+        val spanning = Rectangle(200, 40, 3400, 900)
+        assertEquals(
+            spanning,
+            AwtDisplayRouter.boundsOnConnectedScreens(spanning, listOf(display1.bounds, display2.bounds), display1.bounds),
+        )
+    }
+
+    @Test
+    fun aWindowLargerThanItsScreenGoesBackExactlyWhenTheScreensAreTheSame() {
+        val scheduler = VirtualTransitionScheduler()
+        val larger = Rectangle(100, 60, 2400, 1300)
+        val story = FakeWindowTarget("Talk - Story", larger)
+        val router = createRouter(listOf(story), scheduler = scheduler)
+
+        assertTrue(router.presentStoryOn(display2))
+        scheduler.drain()
+        assertTrue(router.exitStoryFullscreen())
+        scheduler.drain()
+
+        assertEquals(larger, story.bounds)
+    }
+
+    @Test
+    fun aShowOnAnotherScreenFromTheAuthorsOwnFullscreenPutsTheWindowBack() {
+        val scheduler = VirtualTransitionScheduler()
+        val story = FakeWindowTarget("Talk - Story", display1.bounds, WindowPlacement.Fullscreen).apply {
+            setFloatingRestoreBounds(Rectangle(200, 150, 1000, 600))
+            simulatedFullscreenExitDurationMs = 800L
+        }
+        val router = createRouter(listOf(story), scheduler = scheduler)
+
+        assertTrue(router.presentStoryOn(display2))
+        scheduler.drain()
+        assertEquals(WindowPlacement.Fullscreen, story.placement)
+        assertTrue(router.exitStoryFullscreen())
+        scheduler.drain()
+
+        assertEquals(WindowPlacement.Floating, story.placement)
+        assertEquals(Rectangle(200, 150, 1000, 600), story.bounds)
     }
 }
