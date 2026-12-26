@@ -106,6 +106,25 @@ class SlideStillCaptureTest {
     }
 
     @Test
+    fun `a return slide is captured at the one step it plays`() {
+        val back = SlideSpec(id = "back", reprise = "hub", beats = List(3) { BeatSpec() })
+        val document = deck(slide("hub", "Agenda", beats = 2), slide("a", "A"), back)
+        for (beats in VisualCaptureBeats.entries) {
+            val stills = VisualCapturePlanner.computeContentHashes(document, darkOnly.copy(beats = beats)).keys
+            assertEquals(listOf(0), stills.filter { it.slideId == "back" }.map { it.beatIndex }, "$beats")
+        }
+    }
+
+    @Test
+    fun `a step the deck does not have gives an error and not the picture of another slide`() {
+        val factory = ComposeSlideStillRendererFactory(DeckSpecimenRegistry.Empty, assetsRootDir = null, fontsDir = null)
+        factory.open(deck(slide("s1", "One"), slide("s2", "Two")), "dark", 320, 180).use { session ->
+            session.renderPng(0, 0)
+            assertFailsWith<IllegalStateException> { session.renderPng(1, 5) }
+        }
+    }
+
+    @Test
     fun firstRunCapturesEverySlideAndSecondRunCapturesNothing() = runBlocking {
         val store = tempStore()
         val renderer = FakeRendererFactory()

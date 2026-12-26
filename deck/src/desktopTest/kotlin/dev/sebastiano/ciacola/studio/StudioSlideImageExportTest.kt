@@ -3,7 +3,10 @@ package dev.sebastiano.ciacola.studio
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.export.StoryboardImageExporter
 import dev.sebastiano.ciacola.decks.DeckAgentCli
+import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.DeckDecodeResult
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
@@ -77,6 +80,14 @@ class StudioSlideImageExportTest {
         assertEquals("Foundation - Slide 1", slideImageFileName("Foundation", 1, 1, 1))
         assertEquals("A-B - C - Slide 2", slideImageFileName("A/B : C", 2, 1, 1))
         assertEquals("Slide - Slide 1", slideImageFileName("  ", 1, 1, 1))
+    }
+
+    @Test
+    fun suggestedFileNameCountsTheStepsThatAReturnSlidePlays() {
+        fun slide(id: String, reprise: String? = null) = SlideSpec(id = id, reprise = reprise, beats = List(3) { BeatSpec() })
+        val document = DeckDocument(id = "d", title = "D", slides = listOf(slide("hub"), slide("back", reprise = "hub")))
+        assertEquals("D - Slide 1 - Build 2", slideImageFileName(document, "D", Storyboard.Index(0, 1)))
+        assertEquals("D - Slide 2", slideImageFileName(document, "D", Storyboard.Index(1, 0)))
     }
 
     private fun renderSlidesPng(out: Path, slide: Int, beat: Int, width: Int, height: Int): BufferedImage {

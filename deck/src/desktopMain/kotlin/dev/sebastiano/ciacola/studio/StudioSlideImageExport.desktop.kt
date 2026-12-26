@@ -5,6 +5,7 @@ import dev.bnorm.storyboard.easel.Animatic
 import dev.bnorm.storyboard.easel.DesktopExportActions
 import dev.bnorm.storyboard.easel.export.exportFileName
 import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.ZoomNavigation
 import dev.sebastiano.ciacola.inspector.element.saveOpenTextEdits
 
 /**
@@ -20,15 +21,17 @@ internal fun requestCurrentSlideImageExport(
 ) {
     val actions = exportActions ?: return
     val frame = animatic.currentSlideImageFrame()
-    val slide = document.slides.filterNot { it.skipped }.getOrNull(frame.sceneIndex)
-    val name = slideImageFileName(
+    actions.exportImage(frame, slideImageFileName(document, deckName, frame))
+}
+
+/** The suggested file name for [frame] of [document], with the build steps that its slide plays. */
+internal fun slideImageFileName(document: DeckDocument, deckName: String, frame: Storyboard.Index): String =
+    slideImageFileName(
         deckName = deckName,
         slideNumber = frame.sceneIndex + 1,
         buildNumber = frame.frameIndex + 1,
-        buildCount = slide?.beats?.size ?: 1,
+        buildCount = ZoomNavigation.playedSlides(document).getOrNull(frame.sceneIndex)?.beats?.size ?: 1,
     )
-    actions.exportImage(frame, name)
-}
 
 /** The storyboard state Export Current Slide as Image… draws: the slide and build step on stage. */
 internal fun Animatic.currentSlideImageFrame(): Storyboard.Index {

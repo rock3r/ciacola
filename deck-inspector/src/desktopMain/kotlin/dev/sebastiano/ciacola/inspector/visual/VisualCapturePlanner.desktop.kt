@@ -69,7 +69,8 @@ object VisualCapturePlanner {
                     assetFingerprints = fingerprints,
                     fontResolverTag = tag,
                 )
-                for (beat in selectedBeats(slide.beats.size, request.beats)) {
+                // From the slide as it plays: a return slide has one step, whatever its `beats` list.
+                for (beat in selectedBeats(drawn.slides[docIndex].beats.size, request.beats)) {
                     val key = SlideStillKey(slideId = slide.id, beatIndex = beat, themeName = theme)
                     out[key] = VisualCaptureTarget(
                         key = key,
