@@ -4,6 +4,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.ColorLiterals
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.Fill
@@ -17,7 +18,6 @@ import dev.sebastiano.ciacola.document.SurfaceSpec
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TrackKind
 import dev.sebastiano.ciacola.inspector.design.humanizeTokenKey
-import dev.sebastiano.ciacola.inspector.design.parseHexColorOrNull
 import dev.sebastiano.ciacola.inspector.design.toHexString
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreStore
@@ -130,8 +130,8 @@ internal object DocumentDeckStructuralInsights {
         var anyTokenSolid = false
         var rawHexSolidCount = 0
         for (s in document.slides) {
-            val bg = (s.background as? Fill.Solid)?.color?.trim() ?: continue
-            if (bg.startsWith("#")) rawHexSolidCount++ else anyTokenSolid = true
+            val bg = (s.background as? Fill.Solid)?.color ?: continue
+            if (namesThemeColor(bg)) anyTokenSolid = true else rawHexSolidCount++
         }
         return DeckBackgroundColorStats(
             anyTokenSolidBackground = anyTokenSolid,
@@ -139,28 +139,26 @@ internal object DocumentDeckStructuralInsights {
         )
     }
 
+    /** Whether [raw] is the name of a colour, and not a colour written out (`#F80`, `rgb(...)`). */
+    private fun namesThemeColor(raw: String?): Boolean =
+        raw != null && !raw.trim().startsWith("#") && ColorLiterals.parse(raw) == null
+
     private fun hasNamedColorTokenInTextOrShape(target: SlideSpec): Boolean {
         fun scanNodes(nodes: List<NodeSpec>): Boolean {
             for (n in nodes) {
-                val tc = n.text?.color?.trim()
-                if (tc != null && !tc.startsWith("#")) return true
-                val shFill = (n.shape?.fill as? Fill.Solid)?.color?.trim()
-                if (shFill != null && !shFill.startsWith("#")) return true
-                val shStroke = n.shape?.stroke?.color?.trim()
-                if (shStroke != null && !shStroke.startsWith("#")) return true
+                if (namesThemeColor(n.text?.color)) return true
+                if (namesThemeColor((n.shape?.fill as? Fill.Solid)?.color)) return true
+                if (namesThemeColor(n.shape?.stroke?.color)) return true
                 val surfs = listOfNotNull(n.text?.surface, n.stack?.surface, n.row?.surface, n.column?.surface)
                 for (s in surfs) {
-                    val sf = (s.fill as? Fill.Solid)?.color?.trim()
-                    if (sf != null && !sf.startsWith("#")) return true
-                    val ss = s.stroke?.color?.trim()
-                    if (ss != null && !ss.startsWith("#")) return true
+                    if (namesThemeColor((s.fill as? Fill.Solid)?.color)) return true
+                    if (namesThemeColor(s.stroke?.color)) return true
                 }
                 if (n.children.isNotEmpty() && scanNodes(n.children)) return true
             }
             return false
         }
-        val bg = (target.background as? Fill.Solid)?.color?.trim()
-        if (bg != null && !bg.startsWith("#")) return true
+        if (namesThemeColor((target.background as? Fill.Solid)?.color)) return true
         return scanNodes(target.nodes)
     }
 
@@ -631,7 +629,7 @@ internal object DocumentDeckStructuralInsights {
     ) {
         val declaredTokens = themeSpec.colors.entries
             .mapNotNull { (name, rawHex) ->
-                val color = parseHexColorOrNull(rawHex) ?: return@mapNotNull null
+                val color = ColorLiterals.parse(rawHex) ?: return@mapNotNull null
                 if (color.alpha < 0.99f) return@mapNotNull null
                 name to color
             }
@@ -644,7 +642,7 @@ internal object DocumentDeckStructuralInsights {
         // default theme is `"dark"` `#594548`) and pure-legacy Keynote exports where neither the slide
         // nor the deck references named theme color tokens at all.
         val slideBgSolid = (slide.background as? Fill.Solid)?.color
-            ?.let { parseHexColorOrNull(it) }
+            ?.let { ColorLiterals.parse(it) }
         val themeCanvas = declaredTokens.firstOrNull { it.first in CANVAS_TOKENS }?.second
         val isInvertedLegacyBackdrop = slideBgSolid != null && themeCanvas != null &&
             (luminanceApprox(slideBgSolid) > 0.5) != (luminanceApprox(themeCanvas) > 0.5)
@@ -653,7 +651,6 @@ internal object DocumentDeckStructuralInsights {
         val bgStats = deckBackgroundColorStats(document)
         val hasNamedColorTokenOnSlide = hasNamedColorTokenInTextOrShape(slide)
         val isLegacyRawHexDeck = slide.background is Fill.Solid &&
-            (slide.background as Fill.Solid).color.trim().startsWith("#") &&
             !hasNamedColorTokenOnSlide &&
             !bgStats.anyTokenSolidBackground
         if (isLegacyRawHexDeck) return
@@ -662,9 +659,7 @@ internal object DocumentDeckStructuralInsights {
 
         fun inspectRawColor(raw: String?, nodeId: String?, bounds: Rect) {
             if (raw == null) return
-            val trimmed = raw.trim()
-            if (!trimmed.startsWith("#")) return
-            val parsed = parseHexColorOrNull(trimmed) ?: return
+            val parsed = ColorLiterals.parse(raw) ?: return
             if (parsed.alpha < 0.99f) return
             val match = findClosestToken(parsed, declaredTokens, maxRgbDistance = 6.0) ?: return
             val (tokenName, exact) = match

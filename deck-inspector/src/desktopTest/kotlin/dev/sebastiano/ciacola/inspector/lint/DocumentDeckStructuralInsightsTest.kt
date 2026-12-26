@@ -965,6 +965,48 @@ class DocumentDeckStructuralInsightsTest {
         }
     }
 
+    private fun rawColorSlide(background: String, text: String) = SlideSpec(
+        id = "s1",
+        title = "Raw colors",
+        background = Fill.Solid(background),
+        nodes = listOf(
+            textNode("accent-txt", 120.0, 120.0, 800.0, 90.0, "Hardcoded accent", size = 72.0, color = "#FF8800"),
+            textNode("other-txt", 120.0, 320.0, 800.0, 90.0, "Another color", size = 72.0, color = text),
+        ),
+    )
+
+    private fun bypassedBy(slide: SlideSpec): List<String?> = runBlocking {
+        val doc = DeckDocument(
+            id = "raw-colors",
+            themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark", colors = mapOf("canvas" to "#111", "accent" to "rgb(255, 136, 0)"))),
+            defaultTheme = "dark",
+            slides = listOf(slide),
+        )
+        DocumentDeckLintEngine().use { engine ->
+            engine.lintFullDeck(doc).issues.filter { it.code == StructuralInsightRules.THEME_TOKEN_BYPASS }.map { it.nodeId }
+        }
+    }
+
+    @Test
+    fun `theme token bypass compares every colour that the stage draws`() {
+        for (same in listOf("#F80", "#FF80", "rgb(255, 136, 0)", "rgba(255, 136, 0, 1)")) {
+            assertEquals(listOf<String?>("accent-txt", "other-txt"), bypassedBy(rawColorSlide("canvas", same)), same)
+        }
+        for (other in listOf("#08F", "rgb(0, 136, 255)", "rgba(255, 136, 0, 0.5)", "#8F80", "accent")) {
+            assertEquals(listOf<String?>("accent-txt"), bypassedBy(rawColorSlide("canvas", other)), other)
+        }
+    }
+
+    @Test
+    fun `a deck that names no theme colour gets no theme token bypass, however it writes its colours`() {
+        for (background in listOf("#111111", "#111", "rgb(17, 17, 17)")) {
+            for (text in listOf("#94A3B8", "#9AB", "rgb(148, 163, 184)")) {
+                assertEquals(emptyList(), bypassedBy(rawColorSlide(background, text)), "$text on $background")
+            }
+        }
+        assertTrue("accent-txt" in bypassedBy(rawColorSlide("#111", "accent")), "one theme colour name on the slide is enough")
+    }
+
     @Test
     fun `changing a distant slide background token invalidates theme bypass cache on other slides`() = runBlocking {
         val rawHexSlide1 = SlideSpec(
