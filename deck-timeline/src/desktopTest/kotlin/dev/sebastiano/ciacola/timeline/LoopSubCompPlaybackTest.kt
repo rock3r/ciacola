@@ -39,6 +39,26 @@ class LoopSubCompPlaybackTest {
     }
 
     @Test
+    fun `going to the start or the end of a playing loop stops there`() = runBlocking {
+        for (atStart in listOf(true, false)) {
+            val controller = openLoop()
+            val frames = BroadcastFrameClock()
+            val periodMs = assertNotNull(controller.activeSubCompLoopRef()).effectivePeriodMs
+            val player = launch(frames) { playLoopSubComp(controller, periodMs, activeMs = periodMs, iterations = null) }
+            yield()
+            for (frame in 0..40) {
+                if (frame == 20) controller.goToTimelineEdge(atStart)
+                frames.sendFrame(frame * 10_000_000L)
+                yield()
+            }
+            val shown = controller.subCompositionScrubMillis
+            player.cancel()
+            assertEquals(if (atStart) 0L else periodMs, shown)
+            assertFalse(controller.isPlaying, "as in the timeline of the deck")
+        }
+    }
+
+    @Test
     fun `a loop with a repeat count stops at the end of its last cycle`() = runBlocking {
         val controller = openLoop()
         val frames = BroadcastFrameClock()

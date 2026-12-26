@@ -16,6 +16,7 @@ import dev.bnorm.storyboard.easel.Animatic
 import dev.sebastiano.ciacola.timeline.DeckTimelineSnapshot
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.timeline.DocumentTimelineTrackRef
+import dev.sebastiano.ciacola.timeline.LoopSubCompPlaybackEffect
 import dev.sebastiano.ciacola.timeline.ScrubStepEndpoint
 import dev.sebastiano.ciacola.timeline.loopBarOriginMs
 import dev.sebastiano.ciacola.timeline.scrubStepPolicy
@@ -100,6 +101,7 @@ internal fun TimelineAnimaticSyncEffects(
     // Not snapshot state: only read when the snapshot changes (see the retime effect below).
     val stageMatch = remember(animatic) { arrayOfNulls<StageMatch>(1) }
     val composedLength = remember(animatic) { ComposedSegmentLength() }
+    if (!paused) LoopSubCompPlaybackEffect(timelineController)
     val latestPaused by rememberUpdatedState(paused)
     val latestReducedMotion by rememberUpdatedState(reducedMotion)
 
