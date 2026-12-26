@@ -10,10 +10,10 @@ import dev.sebastiano.ciacola.document.NodeSpec
  */
 object DocumentMarkOps {
 
-    /** The text node a mark would be added to: the single selected element, when it is a text. */
+    /** The text node a mark would be added to: the single selected element, when it is a text that the active build shows. */
     fun markTarget(controller: DocumentElementInspectorController): NodeSpec? {
         if (controller.store.isReadOnly) return null
-        val id = controller.selectedNodeIds.singleOrNull() ?: return null
+        val id = controller.selectedNodeIds.singleOrNull()?.takeIf { it in DocumentElementArrangeOps.presentTargetIds(controller) } ?: return null
         return findNode(controller.activeSlideNodes(), id)?.takeIf { it.text != null }
     }
 

@@ -22,6 +22,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.setContent
 import dev.sebastiano.ciacola.createLoadedTestDeckStore
 import dev.sebastiano.ciacola.decks.AllDocumentDecks
+import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
 import dev.sebastiano.ciacola.inspector.element.DocumentElementArrangeOps
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
@@ -35,6 +37,7 @@ import javax.swing.JMenuBar
 import javax.swing.JMenuItem
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -42,7 +45,8 @@ import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 
 /**
  * While the Overview covers the stage, no element command runs, by menu or by key: it would change
- * a selection that nobody can see. The slide commands, Undo and Redo stay on.
+ * a selection that nobody can see. The slide commands, Undo and Redo stay on. For the same reason,
+ * Add Highlight and Add Underline are off for a text that the current Build Step does not show.
  */
 @OptIn(ExperimentalTestApi::class)
 class OverviewEditCommandsTest {
@@ -217,6 +221,58 @@ class OverviewEditCommandsTest {
 
         pressWithPrimary(Key.Z)
         assertEquals(0, skipped(), "Undo runs from its key")
+    }
+
+    @Test
+    fun highlightAndUnderlineAreOffForATextThatTheStepDoesNotShow() = runComposeUiTest {
+        showStudio()
+        val slideId = assertNotNull(element.activeSlide()).id
+        val text = assertNotNull(element.selectedNodeId)
+        val marks = listOf(StudioActions.AddHighlight.title to Key.H, StudioActions.AddUnderline.title to Key.U)
+        fun showStep(step: Int) {
+            runOnIdle {
+                element.selectLocation(slideId, step)
+                element.selectNode(text)
+            }
+            waitForIdle()
+        }
+        fun pressMarkKey(key: Key) {
+            onNodeWithTag(STAGE).performKeyInput {
+                withKeyDown(PrimaryModifierKey) { withKeyDown(Key.ShiftLeft) { withKeyDown(Key.AltLeft) { pressKey(key) } } }
+            }
+            waitForIdle()
+        }
+        runOnIdle {
+            workspace.store.edit("Enter on step 1") { doc ->
+                doc.copy(
+                    slides = doc.slides.map { slide ->
+                        if (slide.id != slideId) return@map slide
+                        slide.copy(
+                            beats = listOf(BeatSpec(), BeatSpec()),
+                            nodes = slide.nodes.map { node ->
+                                node.copy(builds = if (node.id == text) listOf(Build.Enter(beat = 1, effect = "dissolve")) else emptyList())
+                            },
+                        )
+                    },
+                )
+            }
+        }
+
+        showStep(0)
+        val document = workspace.store.document
+        for ((title, key) in marks) {
+            assertFalse(item(title).isEnabled, "$title is off: the text enters on the next step")
+            pressMarkKey(key)
+            assertEquals(document, workspace.store.document, "the key of $title leaves the hidden text alone")
+        }
+
+        for ((title, key) in marks) {
+            showStep(1)
+            assertTrue(item(title).isEnabled, "$title is on: this step shows the text")
+            val before = workspace.store.document
+            pressMarkKey(key)
+            assertTrue(workspace.store.document != before, "and so is its key")
+        }
     }
 
     private companion object {
