@@ -12,10 +12,13 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.NonRestartableComposable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
@@ -157,6 +160,10 @@ internal data class DocumentNodeRenderContext(
      * from [document] and [slide]. See [particlesStableContext].
      */
     val particlesInputs: ParticlesSlideInputs? = null,
+    /** The root nodes of the live slide, for a draw that looks up other nodes: [slide] can be older than they are. */
+    val slideNodes: State<List<NodeSpec>>? = null,
+    /** In a Magic Move overlay: where the elements of the connectors rest on both slides. */
+    val magicMoveRestDirections: MagicMoveRestDirections? = null,
 ) {
     /** Live [DeckClock] for callers that read it inside draw/layout/evaluation scopes. */
     val clock: DeckClock
@@ -298,6 +305,7 @@ internal fun DocumentSlideRootNodes(
         parentContentPadLeftPx = 0.0,
         parentContentPadTopPx = 0.0,
         parentContentCoordsHolder = rootCoordsHolder,
+        slideNodes = rememberUpdatedState(nodes),
     )
     val rootRecordMod = if (ctx.lookaheadStore != null) {
         Modifier.layout { measurable, constraints ->
@@ -988,6 +996,8 @@ internal fun DocumentNodeItem(
             }
             NodeKind.Connector -> {
                 val settledConn = ctx.connectorPayload(settledNode.connector!!)
+                // Draws read the segment and not the clock, so a line that stays is not drawn again on every frame.
+                val segment = remember(ctx.clockProvider) { derivedStateOf { ctx.clockProvider().segment } }
                 DocumentConnectorPayloadView(
                     payload = settledConn,
                     colorResolver = ctx.colorResolver,
@@ -1001,6 +1011,9 @@ internal fun DocumentNodeItem(
                         null
                     },
                     elementId = rawNode.id.takeUnless { isGhost },
+                    restDirections = {
+                        ctx.slideNodes?.let { stepRestDirections(ctx.slide.copy(nodes = it.value), rawNode, segment.value, ctx.lookaheadStore) }
+                    },
                 )
             }
             NodeKind.Specimen -> {

@@ -243,6 +243,7 @@ internal fun RenderStaticOverlaySubtree(
             density = density,
             pathTrim = null,
             modifier = effectiveMod,
+            restDirections = { ctx.magicMoveRestDirections?.of(node, isFromSide) },
         )
         NodeKind.Code -> WarpCodeAdapter(
             rawNode = node,

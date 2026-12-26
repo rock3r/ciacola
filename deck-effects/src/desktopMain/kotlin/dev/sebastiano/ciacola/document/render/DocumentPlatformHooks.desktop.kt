@@ -1,5 +1,7 @@
 package dev.sebastiano.ciacola.document.render
 
+import dev.sebastiano.ciacola.effects.ConnectorAnchor
+import dev.sebastiano.ciacola.effects.connectorAnchorOf
 import dev.sebastiano.ciacola.effects.connectorStyleOf
 import dev.sebastiano.ciacola.effects.connectorHeadsOf
 import dev.sebastiano.ciacola.effects.LocalLoupeBitmapRegistry
@@ -651,6 +653,7 @@ actual fun DocumentConnectorPayloadView(
     pathTrimProvider: (() -> PathTrimState?)?,
     payloadProvider: (() -> ConnectorPayload)?,
     elementId: String?,
+    restDirections: (() -> ConnectorRestDirections?)?,
 ) {
     val anchorRegistry = LocalStageAnchorRegistry.current
     val overlayAnchorRegistry = LocalOverlayStageAnchorRegistry.current
@@ -695,8 +698,16 @@ actual fun DocumentConnectorPayloadView(
         val blend = activePayload.endsBlend
         val oldEnds = if (blend == null) null else targets.endpointsOf(blend.from, canvasCoords, layoutDirection)
         val newEnds = if (blend == null) null else targets.endpointsOf(blend.to, canvasCoords, layoutDirection)
+        val rest = if (blend == null && activePayload.hasAutoSide) restDirections?.invoke() else null
+        val moving = if (rest == null) null else targets.movingEndsOf(activePayload, rest, canvasCoords, layoutDirection)
         if (blend != null && oldEnds != null && newEnds != null) {
             routeBlend.build(oldEnds, newEnds, blend.share, style, bendMarginPx, sourcePath)
+        } else if (moving != null) {
+            when {
+                moving.share == 0f || moving.before == moving.after -> buildConnectorPath(moving.before, style, sourcePath, bendMarginPx = bendMarginPx)
+                moving.share == 1f -> buildConnectorPath(moving.after, style, sourcePath, bendMarginPx = bendMarginPx)
+                else -> routeBlend.build(moving.before, moving.after, moving.share, style, bendMarginPx, sourcePath)
+            }
         } else {
             // At rest, or with an element that is not on stage: the ends this payload names itself.
             val endpoints = targets.endpointsOf(activePayload, canvasCoords, layoutDirection) ?: return@Canvas
@@ -713,6 +724,9 @@ actual fun DocumentConnectorPayloadView(
         )
     }
 }
+
+private val ConnectorPayload.hasAutoSide: Boolean
+    get() = listOf(fromAnchor, toAnchor).any { (connectorAnchorOf(it) ?: ConnectorAnchor.Auto) == ConnectorAnchor.Auto }
 
 /** The thinnest line that a deck connector draws. */
 private const val MIN_CONNECTOR_STROKE_PX = 1f

@@ -165,6 +165,11 @@ internal fun DocumentMagicMoveOverlayLayer(
         (toIdByFromId + childFromIds.entries.associate { (to, from) -> from to to }).filter { (from, to) -> from != to }
     }
 
+    val restDirections = remember(fromSlide, toSlide, toIdByFromId, childFromIds, lookaheadStore) {
+        val travelling = toIdByFromId + childFromIds.entries.associate { (to, from) -> from to to }
+        lookaheadStore?.let { MagicMoveRestDirections(fromSlide, toSlide, travelling, it) }
+    }
+
     fun buildOverlayCtx(
         targetSlide: SlideSpec,
         sceneIdx: Int,
@@ -207,12 +212,13 @@ internal fun DocumentMagicMoveOverlayLayer(
         connectorEndpointRemap = if (targetSlide.id == fromSlide.id) renamedPairIds else emptyMap(),
         outgoingConnectorEndpointRemap = renamedPairIds,
         travellingChildFromIds = childFromIds,
+        magicMoveRestDirections = restDirections,
     )
 
     val overlayCtxA = remember(
         doc, fromSlide, overlaySceneIdxA, fromLastBeat, slidePaletteA, solidBgA, colorResolverA,
         structuralClock, clockProvider, plan, session, config, theme, fontResolverHandle, reducedMotion,
-        stageSize, toIdByFromId, renderCache, lookaheadStore, renamedPairIds, childFromIds,
+        stageSize, toIdByFromId, renderCache, lookaheadStore, renamedPairIds, childFromIds, restDirections,
     ) {
         buildOverlayCtx(
             targetSlide = fromSlide,
@@ -227,7 +233,7 @@ internal fun DocumentMagicMoveOverlayLayer(
     val overlayCtxB = remember(
         doc, toSlide, overlaySceneIdxB, slidePaletteB, solidBgB, colorResolverB,
         structuralClock, clockProvider, plan, session, config, theme, fontResolverHandle, reducedMotion,
-        stageSize, matchedPairIds, toIdByFromId, renderCache, lookaheadStore, transitionSpec, renamedPairIds, childFromIds,
+        stageSize, matchedPairIds, toIdByFromId, renderCache, lookaheadStore, transitionSpec, renamedPairIds, childFromIds, restDirections,
     ) {
         buildOverlayCtx(
             targetSlide = toSlide,

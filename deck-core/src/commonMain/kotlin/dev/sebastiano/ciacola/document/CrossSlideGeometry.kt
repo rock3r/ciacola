@@ -721,7 +721,7 @@ object CrossSlideGeometry {
     /** Whether [node] has exactly the `match` key [key]. */
     fun hasMatchKey(node: NodeSpec, key: String): Boolean = node.match == key
 
-    private fun findNodeChain(nodes: List<NodeSpec>, targetId: String): List<NodeSpec>? {
+    fun findNodeChain(nodes: List<NodeSpec>, targetId: String): List<NodeSpec>? {
         for (node in nodes) {
             if (node.id == targetId) return listOf(node)
             val sub = findNodeChain(node.children, targetId)

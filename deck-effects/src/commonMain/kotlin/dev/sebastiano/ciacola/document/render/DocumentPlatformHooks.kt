@@ -390,6 +390,7 @@ internal expect fun documentImageVersion(deckId: String, src: String, assetsRoot
 /**
  * Renders a document `connector` node between registered anchors with optional Path-tier `lineDraw`.
  * With an [elementId], it reports the line it draws to the stage inspection registry.
+ * [restDirections] says where its elements rest before and after the movement that plays now, if one does.
  */
 @Composable
 expect fun DocumentConnectorPayloadView(
@@ -401,4 +402,5 @@ expect fun DocumentConnectorPayloadView(
     pathTrimProvider: (() -> PathTrimState?)? = null,
     payloadProvider: (() -> ConnectorPayload)? = null,
     elementId: String? = null,
+    restDirections: (() -> ConnectorRestDirections?)? = null,
 )
