@@ -150,6 +150,26 @@ data class SlideSpec(
      * slide as not yet entered.
      */
     @Transient val settledFromBeat: Int? = null,
+    /**
+     * Set on a resolved reprise that shows a particle system (never serialized): what its particle
+     * systems read from their slide instead of [nodes]. `null` on every other slide.
+     */
+    @Transient val simulation: SimulationSource? = null,
+)
+
+/**
+ * The elements that the particle systems of a resolved reprise simulate with.
+ *
+ * A simulation starts when its node enters on the hub, and follows texts and nodes as the hub's first
+ * step has them, even after they have left the hub. The settled [SlideSpec.nodes] of a reprise have
+ * neither, so the renderer reads both from here.
+ */
+@Immutable
+data class SimulationSource(
+    /** The hub: its segment plans give the start of the entrances in [nodes]. */
+    val slideId: String,
+    /** The hub's nodes with all their builds, and with the reprise's overrides merged onto their first-step values. */
+    val nodes: List<NodeSpec>,
 )
 
 @Immutable

@@ -37,6 +37,7 @@ import java.nio.IntBuffer
 import java.nio.file.Path
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -164,8 +165,8 @@ internal class DocumentDeckLintBackdropRenderer(
 
     /**
      * A SHA-256 digest of every input of a render, so the cache keeps no document. It covers the masked
-     * document of one slide and the slides in its zoom thumbnails (serialized with defaults, plus the one field that serialization skips,
-     * [SlideSpec.settledFromBeat]), the beat, the render configuration and the asset fingerprints. Each
+     * document of one slide and the slides in its zoom thumbnails (serialized with defaults, plus the fields that serialization skips,
+     * [SlideSpec.settledFromBeat] and [SlideSpec.simulation]), the beat, the render configuration and the asset fingerprints. Each
      * part is length-prefixed, so two different inputs cannot produce the same byte stream. The specimen
      * registry is not hashed: it is fixed for this renderer, and so for its cache.
      */
@@ -178,6 +179,9 @@ internal class DocumentDeckLintBackdropRenderer(
         }
         part(digestJson.encodeToString(DeckDocument.serializer(), request.backdropDocument))
         part(request.backdropDocument.slides.map { it.settledFromBeat }.toString())
+        for (slide in request.backdropDocument.slides) {
+            part(slide.simulation?.let { digestJson.encodeToString(ListSerializer(NodeSpec.serializer()), it.nodes) })
+        }
         part(request.beat.toString())
         part(request.config.copy(specimens = DeckSpecimenRegistry.Empty).toString())
         for ((asset, fingerprint) in assetFingerprints.toSortedMap()) {
@@ -448,7 +452,13 @@ internal class DocumentDeckLintBackdropRenderer(
         slide: SlideSpec,
         excludedOverlayNodeIds: Set<String>,
     ): SlideSpec =
-        slide.copy(nodes = slide.nodes.map { hideTextGlyphsInNode(it, excludedOverlayNodeIds) })
+        slide.copy(
+            nodes = slide.nodes.map { hideTextGlyphsInNode(it, excludedOverlayNodeIds) },
+            // The letters of a return slide's particle systems come from here.
+            simulation = slide.simulation?.let { source ->
+                source.copy(nodes = source.nodes.map { hideTextGlyphsInNode(it, excludedOverlayNodeIds) })
+            },
+        )
 
     private fun hideTextGlyphsInNode(
         node: NodeSpec,

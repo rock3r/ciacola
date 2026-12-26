@@ -65,7 +65,8 @@ object ZoomNavigation {
      * A reprise shows its hub's nodes as they rest on the hub's last beat (without builds, so it
      * has a single settled beat), with [SlideSpec.overrides] merged onto them by id, under its own
      * id, notes and transition. Background and palette come from the hub unless the reprise sets
-     * them. An unknown hub or a reprise of a reprise leaves the slide as it is (lint flags both).
+     * them. Its particle systems simulate with the hub's own nodes (see [SlideSpec.simulation]).
+     * An unknown hub or a reprise of a reprise leaves the slide as it is (lint flags both).
      */
     fun resolveReprise(slide: SlideSpec, slidesById: Map<String, SlideSpec>): SlideSpec {
         val hub = slide.reprise?.let { slidesById[it] }?.takeIf { it.reprise == null } ?: return slide
@@ -77,7 +78,40 @@ object ZoomNavigation {
             palette = slide.palette ?: hub.palette,
             beats = listOf(slide.beats.firstOrNull() ?: BeatSpec()),
             settledFromBeat = last,
+            // Slides without particles pay nothing for this.
+            simulation = if (nodes.any(::holdsParticles)) {
+                SimulationSource(hub.id, hub.nodes.map { simulated(it, last, slide.overrides) })
+            } else {
+                null
+            },
         )
+    }
+
+    private fun holdsParticles(node: NodeSpec): Boolean = node.particles != null || node.children.any(::holdsParticles)
+
+    /**
+     * [raw] as the particle systems of a reprise read it: the hub's own node with its builds, with the
+     * values of its override merged on. So an override wins for the values it names, and every other
+     * value stays the one the hub simulates with. An override's `builds` do not count: when a system
+     * appears is up to the hub.
+     */
+    private fun simulated(raw: NodeSpec, beat: Int, overrides: Map<String, JsonObject>): NodeSpec {
+        if (overrides.isEmpty()) return raw
+        val children = raw.children
+        val newChildren = children.map { simulated(it, beat, overrides) }
+        val node = if (newChildren == children) raw else raw.withChildren(newChildren)
+        val patch = overrides[raw.id] ?: return node
+        // As in [settle], an override does not bring back the lens of a loupe that has left.
+        val lensGone = raw.kind == NodeKind.Loupe && !JsonMergePatch.isNodePresentAtBeat(raw, beat)
+        return patched(node, JsonObject(if (lensGone) patch - setOf("builds", "loupe", "stack") else patch - "builds"))
+    }
+
+    /** [node] with [patch] merged on, or [node] itself when the result does not decode. */
+    private fun patched(node: NodeSpec, patch: JsonObject): NodeSpec {
+        val json = JsonMergePatch.strictJson.encodeToJsonElement(NodeSpec.serializer(), node)
+        return runCatching {
+            JsonMergePatch.strictJson.decodeFromJsonElement(NodeSpec.serializer(), JsonMergePatch.apply(json, patch))
+        }.getOrDefault(node)
     }
 
     /**
@@ -113,13 +147,7 @@ object ZoomNavigation {
             node = node.copy(loupe = null, repeat = null, stack = ContainerPayload(children = node.children))
         }
         val patch = overrides[node.id]?.let { if (lensGone) JsonObject(it - "loupe") else it }
-        if (patch != null) {
-            val json = JsonMergePatch.strictJson.encodeToJsonElement(NodeSpec.serializer(), node)
-            node = runCatching {
-                JsonMergePatch.strictJson.decodeFromJsonElement(NodeSpec.serializer(), JsonMergePatch.apply(json, patch))
-            }.getOrDefault(node)
-        }
-        return node
+        return if (patch != null) patched(node, patch) else node
     }
 
     /**

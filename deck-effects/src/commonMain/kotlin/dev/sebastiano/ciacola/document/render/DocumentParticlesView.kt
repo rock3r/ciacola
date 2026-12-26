@@ -318,14 +318,16 @@ internal fun DocumentParticlesPayloadView(
     ctx: DocumentNodeRenderContext,
     modifier: Modifier,
 ) {
-    val w = rawNode.frame?.w
-    val h = rawNode.frame?.h
+    // A system on a stage gets these from its stack or row, so it skips edits that leave them equal.
+    val inputs = ctx.particlesInputs ?: rememberParticlesSlideInputs(rawNode, payload, ctx)
+    val w = inputs.width
+    val h = inputs.height
     // A build that resizes the frame changes the layout size, not node units: particle sizes, speeds
     // and coordinates stay in slide units, measured against the resolved width.
     val unitW = (resolvedNode.frame?.w ?: w)?.toFloat()?.coerceAtLeast(1f)
     if (w != null && h != null) {
         val frameW = w.toFloat().coerceAtLeast(1f)
-        ParticlesCanvas(rawNode, payload, ctx, modifier, frameW, h.toFloat().coerceAtLeast(1f), unitW ?: frameW)
+        ParticlesCanvas(rawNode, payload, ctx, inputs, modifier, frameW, h.toFloat().coerceAtLeast(1f), unitW ?: frameW)
         return
     }
     // Without an explicit frame size the system fills its parent (usually the whole stage), and its
@@ -334,7 +336,7 @@ internal fun DocumentParticlesPayloadView(
         val frameW = w?.toFloat() ?: if (constraints.hasBoundedWidth) constraints.maxWidth.toFloat() else ctx.stageSize.width
         val frameH = h?.toFloat() ?: if (constraints.hasBoundedHeight) constraints.maxHeight.toFloat() else ctx.stageSize.height
         val simW = frameW.coerceAtLeast(1f)
-        ParticlesCanvas(rawNode, payload, ctx, Modifier.fillMaxSize(), simW, frameH.coerceAtLeast(1f), unitW ?: simW)
+        ParticlesCanvas(rawNode, payload, ctx, inputs, Modifier.fillMaxSize(), simW, frameH.coerceAtLeast(1f), unitW ?: simW)
     }
 }
 
@@ -343,6 +345,7 @@ private fun ParticlesCanvas(
     rawNode: NodeSpec,
     payload: ParticlesPayload,
     ctx: DocumentNodeRenderContext,
+    inputs: ParticlesSlideInputs,
     modifier: Modifier,
     frameW: Float,
     frameH: Float,
@@ -353,8 +356,6 @@ private fun ParticlesCanvas(
     val colorResolver = ctx.colorResolver
     val defaultColor = colorResolver.resolve("accent", Color.White).toArgb()
     val retainKey = particleRuntimeKey(slide.id, rawNode.id)
-    // A system on a stage gets these from its stack or row, so it skips edits that leave them equal.
-    val inputs = ctx.particlesInputs ?: rememberParticlesSlideInputs(rawNode, payload, ctx)
     val configKey = listOf(payload, frameW, frameH, colorResolver, inputs)
     // The presenter's Current preview is not an animated mount, but it still shows the stage's simulation.
     val mirrorSource = session.clipMirrorSource?.takeIf { session.purpose == RenderPurpose.Present && !ctx.isGhostSubtree }

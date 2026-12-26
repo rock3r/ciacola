@@ -1,7 +1,9 @@
 package dev.sebastiano.ciacola.document
 
 import androidx.compose.runtime.Immutable
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -171,7 +173,7 @@ internal object SlidePlanCacheKeys {
             put(
                 "fonts",
                 JsonMergePatch.strictJson.encodeToJsonElement(
-                    kotlinx.serialization.builtins.ListSerializer(dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration.serializer()),
+                    ListSerializer(dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration.serializer()),
                     document.fonts,
                 ),
             )
@@ -233,8 +235,19 @@ internal object SlidePlanCacheKeys {
                 append('|').append(asset).append('=').append(assetFingerprints[asset].orEmpty())
             }
             for (target in zoomed) append("|zoom:").append(zoomedSlideKey(document, target, specimens))
+            slide.simulation?.let { append("|simulation:").append(CanonicalJson.print(simulationJson(document, it), rootDescriptor = null)) }
         }
         return fnv1a128Hex(extra)
+    }
+
+    /**
+     * What the particle systems of a reprise read from its hub: serializing the slide leaves it out.
+     * The hub's beats time the entrances of [SimulationSource.nodes].
+     */
+    private fun simulationJson(document: DeckDocument, source: SimulationSource): JsonObject = buildJsonObject {
+        put("nodes", JsonMergePatch.strictJson.encodeToJsonElement(ListSerializer(NodeSpec.serializer()), source.nodes))
+        val beats = document.slides.firstOrNull { it.id == source.slideId }?.beats.orEmpty().map { it.copy(notes = null) }
+        put("beats", JsonMergePatch.strictJson.encodeToJsonElement(ListSerializer(BeatSpec.serializer()), beats))
     }
 
     /** What a zoom thumbnail of [target] draws: its content, palette and specimens, but not its notes or transition. */
@@ -251,6 +264,7 @@ internal object SlidePlanCacheKeys {
         val payload = buildJsonObject {
             put("slide", JsonMergePatch.strictJson.encodeToJsonElement(SlideSpec.serializer(), drawn))
             put("settledFromBeat", JsonPrimitive(target.settledFromBeat))
+            target.simulation?.let { put("simulation", simulationJson(document, it)) }
             target.palette?.let { document.palettes[it] }?.let {
                 put("palette", JsonMergePatch.strictJson.encodeToJsonElement(SlidePaletteSpec.serializer(), it))
             }

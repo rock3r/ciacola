@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.document
 
 import androidx.compose.runtime.Immutable
+import dev.sebastiano.ciacola.sim.SimClock
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -93,6 +94,11 @@ object DeckSlideEdits {
      * beat (keeping the stored order within a beat), because clip playback and simulations apply
      * builds in beat order, so the same builds still apply in the same order.
      *
+     * A particle system without such builds gets the time it had run on the hub as pre-warm, up to
+     * [ParticlesDefaults.MAX_PRE_ROLL_MS], so it looks as it did on the reprise. With such builds this
+     * is not possible: a build cannot act during the pre-warm. Links to elements that had left the hub
+     * are dropped, because those elements are not on the new slide.
+     *
      * Each specimen track (declared in [specimens] or overridden on the node) keeps the state it had
      * on the reprise. A track whose beat is at most the hub's last beat had run: it now runs on beat
      * 0. A track declared on a later beat had not run (an override beat is always a beat of the hub,
@@ -128,10 +134,22 @@ object DeckSlideEdits {
             }
             return payload.copy(tracks = tracks.toMap())
         }
+        // The slide's clock starts over. Without builds that act on it, a system that had run on the hub
+        // for some steps gets that time as pre-warm.
+        fun warmed(node: NodeSpec, payload: ParticlesPayload): ParticlesPayload {
+            val source = resolved.simulation?.nodes
+            if (source == null || node.builds.any { it is Build.Sim }) return payload
+            val steps = settled - ParticlesSimMapping.appearance(source, node.id).beat
+            val ranMs = steps * (payload.beatMs ?: SimClock.DEFAULT_BEAT_MS.toInt()).coerceAtLeast(1).toLong()
+            if (ranMs <= 0) return payload
+            val preRollMs = (ParticlesSimMapping.preRollMs(payload) + ranMs).coerceAtMost(ParticlesDefaults.MAX_PRE_ROLL_MS.toLong())
+            return payload.copy(preRollMs = preRollMs.toInt())
+        }
         fun rebase(node: NodeSpec): NodeSpec {
             val rebased = node.copy(
                 builds = node.builds.sortedBy { it.beat }.map { it.withBeat(0) },
                 specimen = node.specimen?.let(::rebaseTracks),
+                particles = node.particles?.let { warmed(node, it) },
             )
             return rebased.withChildren(rebased.children.map(::rebase)).withoutParticleLinksTo { it !in shownIds }
         }
@@ -139,6 +157,7 @@ object DeckSlideEdits {
             reprise = null,
             overrides = emptyMap(),
             settledFromBeat = null,
+            simulation = null,
             beats = listOf(resolved.beats.firstOrNull() ?: BeatSpec()),
             nodes = resolved.nodes.map(::rebase),
         )

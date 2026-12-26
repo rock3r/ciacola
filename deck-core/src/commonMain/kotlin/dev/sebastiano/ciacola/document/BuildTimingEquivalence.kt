@@ -37,8 +37,9 @@ object BuildTimingEquivalence {
         for (i in a.nodes.indices) {
             if (!sameIgnoringBuildTiming(a.nodes[i], b.nodes[i])) return false
         }
-        return a.copy(nodes = emptyList(), beats = emptyList(), transition = a.transition?.withoutTiming()) ==
-            b.copy(nodes = emptyList(), beats = emptyList(), transition = b.transition?.withoutTiming())
+        // A reprise's simulation source holds its hub's builds. The chrome never reads it.
+        return a.copy(nodes = emptyList(), beats = emptyList(), transition = a.transition?.withoutTiming(), simulation = null) ==
+            b.copy(nodes = emptyList(), beats = emptyList(), transition = b.transition?.withoutTiming(), simulation = null)
     }
 
     /** Whether [a] and [b] differ at most in their builds' delays, here and in their children. */

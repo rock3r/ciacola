@@ -239,7 +239,9 @@ class ZoomNavigationTest {
         assertEquals(0.5, fx.opacity, 1e-9)
         assertEquals(null, ZoomNavigation.resolveReprises(d).slides.single { it.id == "hub" }.settledFromBeat)
         // Never serialized.
-        assertTrue("settledFromBeat" !in CanonicalJson.print(ZoomNavigation.resolveReprises(d)))
+        val saved = CanonicalJson.print(ZoomNavigation.resolveReprises(d))
+        assertTrue("settledFromBeat" !in saved)
+        assertTrue("simulation" !in saved)
     }
 
     @Test
