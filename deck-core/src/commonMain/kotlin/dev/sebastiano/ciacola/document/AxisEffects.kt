@@ -25,6 +25,12 @@ object AxisEffects {
     )
 
     /**
+     * The axis effects that move nothing but the axis. `axisRise` is not one of them: on a font without
+     * the axis its text still rises into place.
+     */
+    val AXIS_ONLY_IDS: Set<String> = setOf(MotionPresetDeclarations.AXIS_WAVE, EmphasisPresetDeclarations.WEIGHT_PULSE)
+
+    /**
      * The axis tag [effectId] needs: its `axis` argument in [args] when that is a valid tag, else
      * [DEFAULT_AXIS]. `null` when the effect needs no axis.
      */
@@ -49,16 +55,25 @@ object AxisEffects {
     /**
      * Why [effectId] cannot play on [faces], or `null` when it can: every face must declare the
      * effect's axis in [catalog]. Effects that need no axis are always available.
+     *
+     * A font that [catalog] does not know counts as a font without the axis. A [lenient] answer is for a
+     * caller that must be sure before it removes an effect: one face that has the axis, or whose axes are
+     * unknown, is enough, because that part of the text can move.
      */
     fun unavailableReason(
         effectId: String,
         faces: List<Pair<String?, Boolean>>,
         catalog: FontAxisCatalog,
         args: Map<String, JsonElement>? = null,
+        lenient: Boolean = false,
     ): String? {
         val axis = requiredAxis(effectId, args) ?: return null
         if (faces.isEmpty()) return UNAVAILABLE_REASON
-        val allHaveIt = faces.all { (family, italic) -> catalog.axesFor(family, italic).any { it.tag == axis } }
-        return if (allHaveIt) null else UNAVAILABLE_REASON
+        val canPlay = if (lenient) {
+            faces.any { (family, italic) -> catalog.knownAxesFor(family, italic)?.any { it.tag == axis } ?: true }
+        } else {
+            faces.all { (family, italic) -> catalog.axesFor(family, italic).any { it.tag == axis } }
+        }
+        return if (canPlay) null else UNAVAILABLE_REASON
     }
 }

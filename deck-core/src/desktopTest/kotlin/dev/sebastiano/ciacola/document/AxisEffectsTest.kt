@@ -69,6 +69,21 @@ class AxisEffectsTest {
     }
 
     @Test
+    fun `a lenient answer needs one face that can have the axis`() {
+        val partial = object : FontAxisCatalog {
+            override fun axesFor(familyName: String?, italic: Boolean) = knownAxesFor(familyName, italic).orEmpty()
+            override fun knownAxesFor(familyName: String?, italic: Boolean) = emptyList<VariationAxisRange>().takeIf { familyName == "Static" }
+        }
+        val pulse = EmphasisPresetDeclarations.WEIGHT_PULSE
+        val unknown = listOf<Pair<String?, Boolean>>("Unknown" to false)
+        val static = listOf<Pair<String?, Boolean>>("Static" to false)
+        assertEquals(AxisEffects.UNAVAILABLE_REASON, AxisEffects.unavailableReason(pulse, unknown, partial))
+        assertNull(AxisEffects.unavailableReason(pulse, unknown, partial, lenient = true))
+        assertEquals(AxisEffects.UNAVAILABLE_REASON, AxisEffects.unavailableReason(pulse, static, partial, lenient = true))
+        assertNull(AxisEffects.unavailableReason(pulse, unknown + static, partial, lenient = true))
+    }
+
+    @Test
     fun `mixed text is available only when every face has the axis`() {
         val mixed = textNode(font = "Var", runs = listOf(TextRun(text = "Var "), TextRun(text = "static", font = "Static")))
         val faces = AxisEffects.textFaces(mixed, theme = null)
