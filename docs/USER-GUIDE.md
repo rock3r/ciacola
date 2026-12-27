@@ -433,6 +433,13 @@ scripts/ciacola-cli capture-frames --deck=foundation --slide=beats --beat=2 --at
 scripts/ciacola-cli capture-frames --deck=foundation --time-ms=3600,9000
 scripts/ciacola-cli capture-frames --deck=foundation --slide=ambient-loop --loop-ms=0,1000
 
+# Capture one contact sheet: a single PNG with a grid of labelled frames.
+# The 800 ms around deck time 3600 ms:
+scripts/ciacola-cli capture-frames --deck=foundation --around=3600 --span-ms=800
+# All of beat 2 of slide "beats", then only the transition that leads into it:
+scripts/ciacola-cli capture-frames --deck=foundation --slide=beats --beat=2 --sheet=beat
+scripts/ciacola-cli capture-frames --deck=foundation --slide=beats --beat=2 --sheet=transition --tiles=20 --tile-width=480
+
 # Capture an MP4 of a range: beat to beat, a deck time range, or one beat's loops for a while
 scripts/ciacola-cli capture-video --deck=foundation --from=beats:1 --to=shared-move:0
 scripts/ciacola-cli capture-video --deck=foundation --from-ms=3000 --to-ms=6000 --fps=60
@@ -455,8 +462,25 @@ directory.
 - Deck time follows the Studio Timeline, including its 1.5-second click holds between beats.
 - The loop clock is the time since the slide started. It follows the deck time unless you set
   `--loop-ms`.
-- `capture-request <file.json>` runs a JSON capture request instead, with any mix of frames and
-  videos. The format is `CaptureRequest` in `deck/src/desktopMain/kotlin/dev/sebastiano/ciacola/capture/`.
+- `--around` and `--sheet` write one contact sheet instead of separate frames. Each tile has a label
+  under it with the deck time, the beat and the slide ID. "into beat 2" means that the frame is in
+  the transition that leads into beat 2. The sheet shows evenly spaced times.
+  - `--around=<ms>` covers `--span-ms` milliseconds (default 1000) with that deck time in the middle.
+    One tile always shows that exact time. Near the start or the end of the deck, the range is shorter.
+  - `--sheet=beat` starts with the first frame of the transition into the beat. It ends with the last
+    frame of the beat at rest.
+  - `--sheet=transition` starts with the last frame before that transition. For beat 0, this frame is on
+    the slide before. The sheet ends with the first frame of the beat at rest.
+  - `--tiles` is 2 to 64 (default 12), and `--tile-width` is 240 to 1280 pixels (default 320). A very
+    short range gives fewer tiles, one for each millisecond. A sheet of more than 40 million pixels is
+    an error.
+  - `--size` is the size at which each frame is drawn before it is scaled down into its tile.
+  - In the JSON, the file has a `sheet` with its `width`, `height`, `columns`, `rows` and `tiles`. Each
+    tile has a `rect` and a `moment`. The `rect` is `[x, y, w, h]` in pixels, without the label. The
+    `moment` holds the slide, beat, deck time and loop time.
+  - `--at-ms`, `--time-ms` and `--loop-ms` do not work with a contact sheet.
+- `capture-request <file.json>` runs a JSON capture request instead, with any mix of frames, contact
+  sheets and videos. The format is `CaptureRequest` in `deck/src/desktopMain/kotlin/dev/sebastiano/ciacola/capture/`.
 - `export-video` and `render-slides` are unchanged. Videos need `ffmpeg` on `PATH` or
   in Homebrew's folder. When it is there but does not work, the error says so.
 

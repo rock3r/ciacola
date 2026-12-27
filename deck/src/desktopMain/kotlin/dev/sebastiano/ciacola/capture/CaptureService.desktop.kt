@@ -25,7 +25,7 @@ private const val MAX_FPS = 120
 class CaptureException(message: String) : IllegalArgumentException(message)
 
 /**
- * Runs [CaptureRequest]s: renders still frames and video clips of a deck headlessly and returns
+ * Runs [CaptureRequest]s: renders still frames, contact sheets and video clips of a deck headlessly and returns
  * a [CaptureResult] with the absolute path of every file.
  *
  * The service keeps no state between calls. Each call loads the deck, builds its own renderer
@@ -112,6 +112,23 @@ class CaptureService(
                 Files.write(path, renderer.encodePng(renderer.captureRgba(still.frame)))
                 files += CaptureFile(kind = "png", path = path.toString(), start = still.frame.moment)
             }
+            for (sheet in plan.sheets) {
+                val path = outDir.resolve(sheet.fileName)
+                ContactSheet(sheet.layout).use { canvas ->
+                    sheet.frames.forEachIndexed { i, frame ->
+                        stage.frame = frame
+                        canvas.place(i, renderer.captureRgba(frame), renderer.width, renderer.height, sheetLabel(frame.moment))
+                    }
+                    Files.write(path, canvas.encodePng())
+                }
+                files += CaptureFile(
+                    kind = "png",
+                    path = path.toString(),
+                    start = sheet.frames.first().moment,
+                    end = sheet.frames.last().moment,
+                    sheet = sheet.info(),
+                )
+            }
             for (clip in plan.clips) {
                 val path = outDir.resolve(clip.fileName)
                 writeClip(renderer, stage, clip, path)
@@ -138,8 +155,9 @@ class CaptureService(
         )
         Files.writeString(manifest, CaptureJson.encodeResult(result) + "\n", StandardCharsets.UTF_8)
         CiacolaLoggers.Export.info(
-            "Captured {} stills and {} clips of deck {} at {}x{} to {} in {} ms",
+            "Captured {} stills, {} contact sheets and {} clips of deck {} at {}x{} to {} in {} ms",
             plan.stills.size,
+            plan.sheets.size,
             plan.clips.size,
             doc.id,
             request.width,
@@ -176,7 +194,10 @@ class CaptureService(
         }
         check(request.deck.isNotBlank()) { "The request names no deck" }
         check(request.width > 0 && request.height > 0) { "Size must be positive, got ${request.width}x${request.height}" }
-        check(request.frames.isNotEmpty() || request.videos.isNotEmpty()) { "The request asks for no frames and no videos" }
+        check(request.frames.isNotEmpty() || request.videos.isNotEmpty() || request.sheets.isNotEmpty()) {
+            "The request asks for no frames, no contact sheets and no videos"
+        }
+        for (s in request.sheets) s.problem(request.width, request.height)?.let { throw CaptureException(it) }
         for (f in request.frames) {
             check((f.timeMs != null) != (f.slide != null)) { "Give each frame either a slide or a deck time, not both or neither" }
             check(f.timeMs == null || (f.beat == null && f.atMs == null)) { "A beat or offset needs a slide, not a deck time" }
@@ -220,7 +241,11 @@ internal data class PlannedStill(val fileName: String, val frame: PlannedFrame)
 
 internal data class PlannedClip(val fileName: String, val fps: Int, val frames: List<PlannedFrame>)
 
-internal data class CapturePlan(val stills: List<PlannedStill>, val clips: List<PlannedClip>)
+internal data class CapturePlan(
+    val stills: List<PlannedStill>,
+    val clips: List<PlannedClip>,
+    val sheets: List<PlannedSheet>,
+)
 
 /** Turns a [CaptureRequest] into exact deck times, seeks and file names, without rendering. */
 internal class CapturePlanner(
@@ -238,7 +263,26 @@ internal class CapturePlanner(
             PlannedStill(name, frame)
         }
         val clips = request.videos.mapIndexed { i, v -> planClip(i, v) }
-        return CapturePlan(stills, clips)
+        val sheets = request.sheets.mapIndexed { i, s -> planSheet(i, s, request) }
+        return CapturePlan(stills, clips, sheets)
+    }
+
+    private fun planSheet(i: Int, target: SheetTarget, request: CaptureRequest): PlannedSheet {
+        val times: List<Int>
+        val part: String
+        if (target.aroundMs != null) {
+            times = SheetTimes.around(target.aroundMs, target.spanMs, target.tiles, timeline.totalDurationMs)
+            part = "around-${target.aroundMs}ms"
+        } else {
+            val scene = sceneIndexOf(target.slide!!)
+            val beat = target.beat ?: 0
+            val transition = target.part == SheetPart.Transition
+            val range = if (transition) timeline.transitionRangeMs(scene, beat) else timeline.beatRangeMs(scene, beat)
+            times = SheetTimes.spread(range.first, range.last, target.tiles)
+            part = "${safe(slides[scene].id)}-b$beat" + if (transition) "-transition" else ""
+        }
+        val name = String.format(Locale.US, "sheet-%02d-%s.png", i + 1, part)
+        return PlannedSheet(name, SheetLayout(times.size, target.tileWidth, request.width, request.height), times.map { frameAt(it) })
     }
 
     private fun planClip(i: Int, v: VideoTarget): PlannedClip {

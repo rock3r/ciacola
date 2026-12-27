@@ -66,6 +66,23 @@ internal class CaptureTimeline(private val snapshot: DeckTimelineSnapshot) {
         return (transitionStartMs(idx) + atMs).coerceAtMost(hold.startMs)
     }
 
+    /** First and last moment of a beat: the transition that leads into it, then the beat at rest. */
+    fun beatRangeMs(sceneIndex: Int, beat: Int): IntRange {
+        val idx = holdIndexOf(sceneIndex, beat)
+        val hold = holds[idx]
+        val end = hold.startMs + hold.durationMs
+        // A hold's end is already the first moment of the next transition, except at the end of the deck.
+        val last = if (idx == holds.lastIndex) end.coerceAtMost(totalDurationMs) else end - 1
+        return transitionStartMs(idx)..last.coerceAtLeast(hold.startMs)
+    }
+
+    /** From the last moment at rest before a beat to the moment that beat comes to rest. */
+    fun transitionRangeMs(sceneIndex: Int, beat: Int): IntRange {
+        val idx = holdIndexOf(sceneIndex, beat)
+        require(idx > 0) { "No transition leads into the first beat of the deck" }
+        return (transitionStartMs(idx) - 1).coerceAtLeast(holds[idx - 1].startMs)..holds[idx].startMs
+    }
+
     /** Where deck time [timeMs] falls. Times outside the Timeline are clamped to it. */
     fun locate(timeMs: Int): CaptureLocation {
         val t = timeMs.coerceIn(0, totalDurationMs)

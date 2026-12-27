@@ -148,6 +148,11 @@ class DeckCliTest {
             listOf("--capture-frames", "--dir=$decksDir", "--deck=d", "--slide=beats", "--at-ms=0,120"),
             invocation.args,
         )
+        val sheet = resolve("captureFrames", "-Pciacola.deck=d", "-Pciacola.around=900", "-Pciacola.spanMs=200", "-Pciacola.tiles=6")
+        assertEquals(
+            listOf("--capture-frames", "--dir=$decksDir", "--deck=d", "--around=900", "--span-ms=200", "--tiles=6"),
+            sheet.args,
+        )
     }
 
     @Test
