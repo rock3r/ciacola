@@ -54,6 +54,7 @@ import dev.sebastiano.ciacola.ui.LocalAuthoringTextInputTracker
 import dev.sebastiano.ciacola.ui.STUDIO_SPLITTER_KEY_STEP_DP
 import dev.sebastiano.ciacola.ui.shortcut.LocalStudioFocusRegionTracker
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -330,6 +331,57 @@ class StudioSplitterKeyboardTest {
         press(workspace, StudioActions.ResizePanelToMaximum)
         assertEquals(MAX_ISSUES_DOCK_HEIGHT_DP, range(issuesSplitter).current)
         assertEquals("560 dp", config(issuesSplitter).getOrNull(SemanticsProperties.StateDescription))
+    }
+
+    /** Drags the splitter [tag] by [past], far past its limit, and back in small steps to where it was pressed. */
+    private fun ComposeUiTest.dragPastLimitAndBack(tag: String, past: Offset, size: () -> Float) {
+        val start = size()
+        val splitter = onNodeWithTag(tag, useUnmergedTree = true)
+        splitter.performMouseInput {
+            moveTo(center)
+            press()
+            repeat(10) { moveBy(past / 10f) }
+        }
+        waitForIdle()
+        val limit = size()
+        assertTrue(abs(limit - start) > 0.01f, "$tag moved: $limit from $start")
+        splitter.performMouseInput { moveBy(-past / 10f) }
+        waitForIdle()
+        assertEquals(limit, size(), "$tag waits at its limit until the pointer is back at it")
+        repeat(9) {
+            splitter.performMouseInput { moveBy(-past / 10f) }
+            waitForIdle()
+        }
+        splitter.performMouseInput { release() }
+        settle()
+        assertEquals(start, size(), abs(start) * 0.01f, "$tag is back under the pointer")
+    }
+
+    @Test
+    fun `the inspector divider dragged past its limit waits there until the pointer is back`() = runComposeUiTest {
+        val studio = showStudio()
+        dragPastLimitAndBack(inspectorSplitter, Offset(-600f, 0f)) { studio.workspace.inspectorWidthDp }
+        assertEquals(studio.workspace.inspectorWidthDp, studio.savedInspectorWidths.last())
+    }
+
+    @Test
+    fun `the timeline divider dragged past its limit waits there until the pointer is back`() = runComposeUiTest {
+        val studio = showStudio()
+        press(studio.workspace, StudioActions.Timeline)
+        dragPastLimitAndBack(dockSplitter, Offset(0f, -600f)) { studio.timeline.splitFraction }
+    }
+
+    @Test
+    fun `the layer column divider dragged past its limit waits there until the pointer is back`() = runComposeUiTest {
+        val workspace = showStudio().workspace
+        press(workspace, StudioActions.Timeline)
+        dragPastLimitAndBack(layerSplitter, Offset(600f, 0f)) { workspace.timelineController.viewport.layerColumnWidthDp }
+    }
+
+    @Test
+    fun `the Issues divider dragged past its limit waits there until the pointer is back`() = runComposeUiTest {
+        press(showStudio().workspace, StudioActions.Issues)
+        dragPastLimitAndBack(issuesSplitter, Offset(0f, -600f)) { range(issuesSplitter).current }
     }
 
     @Test

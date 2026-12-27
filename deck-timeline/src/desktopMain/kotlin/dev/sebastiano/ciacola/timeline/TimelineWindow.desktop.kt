@@ -20,6 +20,7 @@ import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltip
 import dev.sebastiano.ciacola.ui.shortcut.resizePanelKeys
 import dev.sebastiano.ciacola.ui.STUDIO_SPLITTER_KEY_STEP_DP
+import dev.sebastiano.ciacola.ui.StudioSplitterDrag
 import dev.sebastiano.ciacola.ui.StudioSplitterKeyCue
 import dev.sebastiano.ciacola.ui.isLit
 import dev.sebastiano.ciacola.ui.splitterPercentText
@@ -589,9 +590,10 @@ class DocumentTimelineWindow(
                         detectTapGestures(onDoubleTap = { updateSplitFraction(DEFAULT_TIMELINE_SPLIT_FRACTION) })
                     }
                     .pointerInput(Unit) {
-                        detectVerticalDragGestures { change, dragAmount ->
+                        val drag = StudioSplitterDrag()
+                        detectVerticalDragGestures(onDragStart = { drag.start(splitFraction) }) { change, dragAmount ->
                             change.consume()
-                            updateSplitFraction(splitFraction + dragAmount / totalHeightPxForDrag)
+                            updateSplitFraction(drag.moveBy(dragAmount / totalHeightPxForDrag))
                         }
                     }
                     // Assistive technology reads the bottom dock's share of the height, and can set it.

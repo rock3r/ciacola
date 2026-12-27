@@ -5,6 +5,7 @@ import dev.sebastiano.ciacola.ui.StudioTabStrip
 import dev.sebastiano.ciacola.ui.StudioPointerIcons
 import dev.sebastiano.ciacola.ui.studioDividerColor
 import dev.sebastiano.ciacola.ui.STUDIO_SPLITTER_KEY_STEP_DP
+import dev.sebastiano.ciacola.ui.StudioSplitterDrag
 import dev.sebastiano.ciacola.ui.StudioSplitterKeyCue
 import dev.sebastiano.ciacola.ui.isLit
 import dev.sebastiano.ciacola.ui.splitterDpText
@@ -248,7 +249,6 @@ fun StudioIssuesDock(
         IssuesDockSplitter(
             heightDp = { heightDp },
             cue = splitterCue,
-            onDrag = { deltaDp -> setHeight(heightDp - deltaDp) },
             onSetHeight = ::setHeight,
         )
         PanelHeader(
@@ -288,7 +288,6 @@ fun StudioIssuesDock(
 private fun IssuesDockSplitter(
     heightDp: () -> Float,
     cue: StudioSplitterKeyCue,
-    onDrag: (Float) -> Unit,
     onSetHeight: (Float) -> Unit,
 ) {
     val density = LocalDensity.current
@@ -304,9 +303,10 @@ private fun IssuesDockSplitter(
             .hoverable(hover)
             .pointerHoverIcon(StudioPointerIcons.VerticalResize)
             .pointerInput(density) {
-                detectVerticalDragGestures { change, dragAmount ->
+                val drag = StudioSplitterDrag()
+                detectVerticalDragGestures(onDragStart = { drag.start(heightDp()) }) { change, dragAmount ->
                     change.consume()
-                    onDrag(with(density) { dragAmount.toDp().value })
+                    onSetHeight(drag.moveBy(-with(density) { dragAmount.toDp().value }))
                 }
             }
             .studioSplitterSemantics(
