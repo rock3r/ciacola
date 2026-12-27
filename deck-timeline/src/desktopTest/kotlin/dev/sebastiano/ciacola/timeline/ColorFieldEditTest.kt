@@ -238,21 +238,48 @@ class ColorFieldEditTest {
         assertEquals("accent, #88AABBCC", colors())
     }
 
-    /** Types a colour in the second row of [colors] while a reload leaves [reloaded], and returns the saved list. */
-    private fun ComposeUiTest.typeThenReload(colors: String, reloaded: String): String? {
-        fun aurora(list: String) = aurora().copy(args = mapOf("colors" to JsonPrimitive(list)))
-        val controller = show(listOf(aurora(colors)), listOf(pulse()))
-        type(AURORA, "#ff9f0a")
+    private fun aurora(colors: String) = aurora().copy(args = mapOf("colors" to JsonPrimitive(colors)))
+
+    /** Types [text] in the field [tag] of [build], and leaves the field after a reload that leaves [reloaded]. */
+    private fun ComposeUiTest.typeThenReload(tag: String, text: String, build: Build, reloaded: List<Build>): DocumentTimelineController {
+        val controller = show(listOf(build), listOf(pulse()))
+        type(tag, text)
         runOnIdle {
             controller.store.applyExternalChange(
-                DocumentTimelineMutationSupport.updateNodeOnSlide(controller.store.document, "s001", "s1:prose") { it.copy(builds = listOf(aurora(reloaded))) },
+                DocumentTimelineMutationSupport.updateNodeOnSlide(controller.store.document, "s001", "s1:prose") { it.copy(builds = reloaded) },
             )
             controller.refreshSnapshot()
         }
         waitForIdle()
         runOnIdle { focusManager.clearFocus() }
         waitForIdle()
-        return controller.arg("s1:prose", "colors")
+        return controller
+    }
+
+    /** Types a colour in the second row of [colors] while a reload leaves [reloaded], and returns the saved list. */
+    private fun ComposeUiTest.typeThenReload(colors: String, reloaded: String): String? =
+        typeThenReload(AURORA, "#ff9f0a", aurora(colors), listOf(aurora(reloaded))).arg("s1:prose", "colors")
+
+    private val fade = Build.Enter(beat = 1, effect = "fadeMove", durationMs = 300)
+
+    @Test
+    fun `a typed tint stays with its animation when a reload adds one before it`() = runComposeUiTest {
+        val controller = typeThenReload(TINT, "#ff0000", pulse(), listOf(fade, pulse()))
+        assertEquals("#FF0000", controller.arg("s1:prose", "color", build = 1))
+        assertNull(controller.arg("s1:prose", "color", build = 0))
+    }
+
+    @Test
+    fun `a typed tint is dropped when a reload gives its animation an effect without one`() = runComposeUiTest {
+        val controller = typeThenReload(TINT, "#ff0000", pulse(), listOf(Build.Emphasis(beat = 1, effect = "shake", durationMs = 800)))
+        assertNull(controller.arg("s1:prose", "color"))
+    }
+
+    @Test
+    fun `a typed colour stays with its animation when a reload adds one before it`() = runComposeUiTest {
+        val controller = typeThenReload(AURORA, "#ff9f0a", aurora(), listOf(fade, aurora()))
+        assertEquals("accent, #FF9F0A", controller.arg("s1:prose", "colors", build = 1))
+        assertNull(controller.arg("s1:prose", "colors", build = 0))
     }
 
     @Test

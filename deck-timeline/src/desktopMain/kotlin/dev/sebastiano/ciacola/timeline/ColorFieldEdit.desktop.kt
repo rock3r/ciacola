@@ -29,7 +29,6 @@ import org.jetbrains.jewel.foundation.shortcut.shortcut
 internal class ColorFieldEdit(
     val textState: TextFieldState,
     private val shown: State<String>,
-    private val isCurrent: State<() -> Boolean>,
     private val onSave: State<(String) -> String?>,
 ) {
     /** The last text that this class put in the field or saved. Any other text was typed. */
@@ -45,11 +44,10 @@ internal class ColorFieldEdit(
         if (textState.text.toString() != text) textState.setTextAndPlaceCursorAtEnd(text)
     }
 
-    /** Saves typed text; text that is not a colour, or whose build changed or is gone, is dropped. */
+    /** Saves typed text; text that is not a colour, or whose animation is gone, is dropped. */
     fun save() {
         if (!isTyped) return
-        val saved = if (isCurrent.value()) onSave.value(textState.text.toString()) else null
-        show(saved ?: shown.value)
+        show(onSave.value(textState.text.toString()) ?: shown.value)
     }
 
     /** Puts the document's colour back over typed text. Returns whether there was any. */
@@ -73,17 +71,16 @@ internal class ColorFieldEdit(
 
 /**
  * The [ColorFieldEdit] of a field that shows [shown]. [onSave] writes typed text and returns the
- * text the field then shows, or `null` when it is not a colour. [isCurrent] tells whether the
- * document still holds the build the field was composed for. Wrap the section in `key` with its
- * build, so a new selection gets a field of its own.
+ * text the field then shows, or `null` when it is not a colour. Wrap the section in `key` with its
+ * [EditedTiming], so a new selection gets a field of its own, and a reload that moves the animation
+ * keeps it.
  */
 @Composable
-internal fun rememberColorFieldEdit(shown: String, isCurrent: () -> Boolean, onSave: (String) -> String?): ColorFieldEdit {
+internal fun rememberColorFieldEdit(shown: String, onSave: (String) -> String?): ColorFieldEdit {
     val textState = rememberTextFieldState(initialText = shown)
     val latestShown = rememberUpdatedState(shown)
-    val latestIsCurrent = rememberUpdatedState(isCurrent)
     val latestOnSave = rememberUpdatedState(onSave)
-    val edit = remember(textState) { ColorFieldEdit(textState, latestShown, latestIsCurrent, latestOnSave) }
+    val edit = remember(textState) { ColorFieldEdit(textState, latestShown, latestOnSave) }
     LaunchedEffect(shown, edit.isFocused) { edit.followDocument() }
     return edit
 }
@@ -95,8 +92,11 @@ internal fun rememberColorFieldEdit(shown: String, isCurrent: () -> Boolean, onS
 internal fun Modifier.revertsTypedColorOnEsc(edit: ColorFieldEdit): Modifier =
     shortcut(StudioActions.Cancel, enabled = edit.isTyped, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) { edit.revert() }
 
-/** Whether the document still holds [build] at [ref], whatever its delay is now. */
-internal fun DocumentTimelineController.holdsBuild(ref: DocumentTimelineTrackRef.SlideBuildTrack, build: Build): Boolean {
-    val now = DocumentTimelineMutationSupport.findNodeOnSlide(store.document, ref.slideId, ref.nodeId)?.builds?.getOrNull(ref.buildIndex)
-    return now != null && now.withDelayMs(build.delayMs) == build
+/** Runs [edit] with where [edited] is now and its build, planned from the current document; does nothing once it is gone. */
+internal inline fun DocumentTimelineController.editBuild(
+    edited: EditedTiming<DocumentTimelineTrackRef.SlideBuildTrack>,
+    edit: (DocumentTimelineTrackRef.SlideBuildTrack, Build) -> Unit,
+) = editTiming(edited) { now ->
+    val build = DocumentTimelineMutationSupport.findNodeOnSlide(store.document, now.slideId, now.nodeId)?.builds?.getOrNull(now.buildIndex)
+    if (build != null) edit(now, build)
 }
