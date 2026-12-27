@@ -8,8 +8,10 @@ import dev.sebastiano.ciacola.capture.LoopSeamTarget
 import dev.sebastiano.ciacola.capture.SheetPart
 import dev.sebastiano.ciacola.capture.SheetTarget
 import dev.sebastiano.ciacola.capture.SlideBeat
+import dev.sebastiano.ciacola.capture.StripTarget
 import dev.sebastiano.ciacola.capture.VideoTarget
 import dev.sebastiano.ciacola.capture.parsePickPoint
+import dev.sebastiano.ciacola.capture.parseStripLine
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
@@ -103,6 +105,10 @@ internal object DeckAgentCliCapture {
         require(!loopSeams || !video) { "$LOOP_SEAMS_FLAG only works with $FRAMES_FLAG" }
         if (loopSeams) return base.copy(loopSeams = loopSeamTarget(flags))
         if (video) return base.copy(videos = listOf(videoTarget(flags)))
+        stripTarget(flags)?.let { strip ->
+            strip.problem()?.let { throw IllegalArgumentException(it) }
+            return base.copy(strips = listOf(strip))
+        }
         val sheet = sheetTarget(flags) ?: return base.copy(frames = frameTargets(flags))
         sheet.problem(base.width, base.height)?.let { throw IllegalArgumentException(it) }
         return base.copy(sheets = listOf(sheet))
@@ -130,7 +136,7 @@ internal object DeckAgentCliCapture {
 
     private fun loopSeamTarget(flags: Map<String, String>): LoopSeamTarget {
         for (name in VIDEO_ONLY_FLAGS) require(name !in flags) { "--$name only works with $VIDEO_FLAG" }
-        for (name in FRAME_ONLY_FLAGS + SHEET_FLAGS + "beat") {
+        for (name in FRAME_ONLY_FLAGS + SHEET_FLAGS + STRIP_FLAGS + "beat") {
             require(name !in flags) { "--$name does not work with $LOOP_SEAMS_FLAG" }
         }
         return LoopSeamTarget(slide = flags["slide"]?.takeIf { it.isNotEmpty() })
@@ -173,8 +179,23 @@ internal object DeckAgentCliCapture {
         )
     }
 
+    /** The motion strip that `--strip` asks for, or `null`. It takes its time range as a contact sheet does. */
+    private fun stripTarget(flags: Map<String, String>): StripTarget? {
+        val line = flags["strip"]?.let(::parseStripLine)
+        if (line == null) {
+            require("step-ms" !in flags) { "--step-ms needs --strip" }
+            return null
+        }
+        for (name in listOf("tiles", "tile-width")) require(name !in flags) { "--$name does not work with --strip" }
+        val range = requireNotNull(sheetTarget(flags)) {
+            "--strip needs --around=<ms>, or --slide=<id|number> with --sheet=beat or --sheet=transition"
+        }
+        val target = StripTarget(line, range.aroundMs, range.spanMs, range.slide, range.beat, range.part)
+        return target.copy(stepMs = flags["step-ms"]?.let { parseNonNegative("step-ms", it) } ?: target.stepMs)
+    }
+
     private fun videoTarget(flags: Map<String, String>): VideoTarget {
-        for (name in FRAME_ONLY_FLAGS + SHEET_FLAGS) require(name !in flags) { "--$name only works with $FRAMES_FLAG" }
+        for (name in FRAME_ONLY_FLAGS + SHEET_FLAGS + STRIP_FLAGS) require(name !in flags) { "--$name only works with $FRAMES_FLAG" }
         val fps = flags["fps"]?.let { parseNonNegative("fps", it) } ?: 30
         val loopDuration = flags["loop-duration-ms"]?.let { parseNonNegative("loop-duration-ms", it) }
         return VideoTarget(
@@ -223,9 +244,10 @@ internal object DeckAgentCliCapture {
     private const val LOOP_SEAMS_FLAG = "--loop-seams"
     private val FRAME_ONLY_FLAGS = setOf("at-ms", "time-ms", "loop-ms", "pick")
     private val SHEET_FLAGS = setOf("around", "span-ms", "sheet", "tiles", "tile-width")
+    private val STRIP_FLAGS = setOf("strip", "step-ms")
     private val VIDEO_ONLY_FLAGS = setOf("from", "to", "from-ms", "to-ms", "loop-duration-ms", "fps")
     private val KNOWN_FLAGS = setOf("deck", "dir", "size", "theme", "out", "slide", "beat") +
-        FRAME_ONLY_FLAGS + SHEET_FLAGS + VIDEO_ONLY_FLAGS
+        FRAME_ONLY_FLAGS + SHEET_FLAGS + STRIP_FLAGS + VIDEO_ONLY_FLAGS
 
     private fun printCaptureUsage(out: java.io.PrintStream) {
         out.println(
@@ -251,6 +273,11 @@ internal object DeckAgentCliCapture {
                                      The last frame before the transition into a beat, up to the beat at rest
               --tiles=<n>            Number of frames, 2 to 64 (default: 12)
               --tile-width=<px>      Width of one frame, 240 to 1280 (default: 320)
+            Motion strip (one PNG with the colours along a line, one row per frame, time runs down), with
+            --capture-frames and the --around or --sheet options above, without --tiles and --tile-width:
+              --strip=<x1,y1,x2,y2>  The line, in stage units. A smooth move draws a smooth curve, and a
+                                     jump or a kink breaks it
+              --step-ms=<ms>         Deck time between two rows, 1 to 1000 (default: 16)
             Loop check, with --capture-frames:
               --loop-seams [--slide=<id|number>]
                                      Report the endless loops that jump when they start again, on all

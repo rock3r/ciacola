@@ -157,6 +157,8 @@ internal object DeckCliCommands {
                 "sheet" to value("sheet"),
                 "tiles" to value("tiles"),
                 "tileWidth" to value("tile-width"),
+                "strip" to value("strip"),
+                "stepMs" to value("step-ms"),
             ),
         ),
         DeckCliCommand(

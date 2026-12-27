@@ -447,6 +447,10 @@ scripts/ciacola-cli capture-frames --deck=foundation --around=3600 --span-ms=800
 scripts/ciacola-cli capture-frames --deck=foundation --slide=beats --beat=2 --sheet=beat
 scripts/ciacola-cli capture-frames --deck=foundation --slide=beats --beat=2 --sheet=transition --tiles=20 --tile-width=480
 
+# Capture one motion strip: the colours along a line of the stage, one row for each frame.
+# The transition into beat 1 of slide "shared-move", along a horizontal line through the card that moves:
+scripts/ciacola-cli capture-frames --deck=foundation --slide=shared-move --beat=1 --sheet=transition --strip=0,480,1920,480
+
 # Find the loops that jump when they start again, in the whole deck or on one slide:
 scripts/ciacola-cli capture-frames --deck=foundation --loop-seams
 scripts/ciacola-cli capture-frames --deck=foundation --loop-seams --slide=ambient-loop
@@ -536,7 +540,7 @@ directory.
     check its period in `loopPeriodsMs`, or the code that draws it. Some loops start over on purpose, for
     example a demo that plays again. The check cannot know this and reports them too.
   - A jump is not an error: the command still ends with exit code 0.
-  - `--beat`, the options for moments, `--pick` and the contact sheet options do not work with it.
+  - `--beat`, the options for moments, `--pick`, `--strip` and the contact sheet options do not work with it.
 - `--around` and `--sheet` write one contact sheet instead of separate frames. Each tile has a label
   under it with the deck time, the beat and the slide ID. "into beat 2" means that the frame is in
   the transition that leads into beat 2. The sheet shows evenly spaced times.
@@ -554,8 +558,32 @@ directory.
     tile has a `rect` and a `moment`. The `rect` is `[x, y, w, h]` in pixels, without the label. The
     `moment` holds the slide, beat, deck time and loop time.
   - `--at-ms`, `--time-ms`, `--loop-ms` and `--pick` do not work with a contact sheet.
+- `--strip=<x1,y1,x2,y2>` writes one motion strip: a PNG that shows how the colours along a line change
+  over time. Each row is one frame. Time runs down, and the line runs from its first point at the left to
+  its second point at the right, whatever its direction on the stage. An element that moves smoothly along
+  the line draws a smooth curve. A jump breaks the curve, a sudden change of speed bends it, a stepped
+  motion looks like stairs, and an element at rest draws a straight vertical edge.
+  - The points are in stage units, like the `frame` of an element, and must be on the stage. The line can
+    have any direction. Put it where the elements move: motion across the line shows only as an element that
+    enters or leaves it.
+  - Choose the time as for a contact sheet: `--around=<ms>` with or without `--span-ms`, or `--slide` with
+    `--sheet=beat` or `--sheet=transition`.
+  - `--step-ms` is the deck time between two rows, 1 to 1000 (default 16, about 60 frames per second). The
+    step is always the same. With `--around`, one row shows that exact time. With `--sheet=transition`,
+    the strip also shows about 160 ms of rest before and after the transition, so that a jump at its start or
+    its end is easy to see.
+  - The strip has one column for each pixel of the line at the `--size` of the picture. A sample between
+    pixels mixes the four pixels around it.
+  - In the JSON, the file has a `strip` with its `width`, `height`, `timeAxis` (`y`),
+    `timeDirection` (`down`), `lineAxis` (`x`), `line`, `firstMs`, `lastMs` and `stepMs`. Rows and columns
+    count from 0 at the top left. Row `r` shows the deck time `firstMs + r * stepMs`. Column `c` shows the
+    place `(c + 0.5) / width` of the way from the first point of the line to the second.
+  - A strip has 2 to 2000 frames and at most 10 million pixels. Anything else is an error.
+  - A loop shows its restart only when the restart is in the chosen time. A beat at rest lasts 1.5 seconds
+    on the Timeline, so use `--loop-seams` for longer loops.
+  - `--tiles`, `--tile-width`, `--at-ms`, `--time-ms`, `--loop-ms` and `--pick` do not work with it.
 - `capture-request <file.json>` runs a JSON capture request instead, with any mix of frames, contact
-  sheets, videos and one loop check. The format is `CaptureRequest` in `deck/src/desktopMain/kotlin/dev/sebastiano/ciacola/capture/`.
+  sheets, motion strips, videos and one loop check. The format is `CaptureRequest` in `deck/src/desktopMain/kotlin/dev/sebastiano/ciacola/capture/`.
 - `export-video` and `render-slides` are unchanged. Videos need `ffmpeg` on `PATH` or
   in Homebrew's folder. When it is there but does not work, the error says so.
 

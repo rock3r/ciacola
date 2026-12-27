@@ -4,7 +4,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 /**
- * One capture job: still frames, contact sheets, video clips and a loop check of one deck.
+ * One capture job: still frames, contact sheets, motion strips, video clips and a loop check of one deck.
  *
  * The request is transport-neutral. The command-line tool builds it from flags, and any other
  * caller (for example a running Studio that reads it from a local socket) can send the same JSON.
@@ -27,6 +27,7 @@ data class CaptureRequest(
     val outDir: String? = null,
     /** Also look for loops that jump when they start again. */
     val loopSeams: LoopSeamTarget? = null,
+    val strips: List<StripTarget> = emptyList(),
 )
 
 /**
@@ -94,17 +95,19 @@ data class CaptureFile(
     val path: String,
     /** Where the file starts (for a single frame, the only moment it shows). */
     val start: CaptureMoment,
-    /** Where a video or a contact sheet ends. `null` for a single frame. */
+    /** Where a video, a contact sheet or a motion strip ends. `null` for a single frame. */
     val end: CaptureMoment? = null,
     val fps: Int? = null,
     val frameCount: Int? = null,
     /** The grid and the tiles, only for the PNG of a contact sheet. */
     val sheet: SheetInfo? = null,
+    /** How to read the picture, only for the PNG of a motion strip. */
+    val strip: StripInfo? = null,
     /** What is at the point of [FrameTarget.pick], only for a frame that asked for it. */
     val pick: CapturePick? = null,
     /**
      * SHA-256 of the pixels of a single frame, as RGBA bytes row by row. The same moment of the same deck
-     * gives the same value on the same machine. `null` for a contact sheet or a video.
+     * gives the same value on the same machine. `null` for a contact sheet, a motion strip or a video.
      */
     val pixelHash: String? = null,
 )

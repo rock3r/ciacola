@@ -29,8 +29,8 @@ private const val MAX_FPS = 120
 class CaptureException(message: String) : IllegalArgumentException(message)
 
 /**
- * Runs [CaptureRequest]s: renders still frames, contact sheets and video clips of a deck headlessly and returns
- * a [CaptureResult] with the absolute path of every file.
+ * Runs [CaptureRequest]s: renders still frames, contact sheets, motion strips and video clips of a deck
+ * headlessly and returns a [CaptureResult] with the absolute path of every file.
  *
  * The service keeps no state between calls. Each call loads the deck, builds its own renderer
  * and closes it. Call it from any thread except the AWT event thread.
@@ -142,6 +142,21 @@ class CaptureService(
                     sheet = sheet.info(),
                 )
             }
+            for (strip in plan.strips) {
+                val path = outDir.resolve(strip.fileName)
+                val png = strip.encodePng { frame ->
+                    stage.frame = frame
+                    renderer.captureRgba(frame)
+                }
+                Files.write(path, png)
+                files += CaptureFile(
+                    kind = "png",
+                    path = path.toString(),
+                    start = strip.frames.first().moment,
+                    end = strip.frames.last().moment,
+                    strip = strip.info(),
+                )
+            }
             for (clip in plan.clips) {
                 val path = outDir.resolve(clip.fileName)
                 writeClip(renderer, stage, clip, path)
@@ -173,9 +188,10 @@ class CaptureService(
         )
         Files.writeString(manifest, CaptureJson.encodeResult(result) + "\n", StandardCharsets.UTF_8)
         CiacolaLoggers.Export.info(
-            "Captured {} stills, {} contact sheets and {} clips of deck {} at {}x{} to {} in {} ms",
+            "Captured {} stills, {} contact sheets, {} motion strips and {} clips of deck {} at {}x{} to {} in {} ms",
             plan.stills.size,
             plan.sheets.size,
+            plan.strips.size,
             plan.clips.size,
             doc.id,
             request.width,
@@ -212,10 +228,12 @@ class CaptureService(
         }
         check(request.deck.isNotBlank()) { "The request names no deck" }
         check(request.width > 0 && request.height > 0) { "Size must be positive, got ${request.width}x${request.height}" }
-        check(request.frames.isNotEmpty() || request.videos.isNotEmpty() || request.sheets.isNotEmpty() || request.loopSeams != null) {
-            "The request asks for no frames, no contact sheets, no videos and no loop check"
+        val targets = listOf(request.frames, request.videos, request.sheets, request.strips)
+        check(targets.any { it.isNotEmpty() } || request.loopSeams != null) {
+            "The request asks for no frames, no contact sheets, no motion strips, no videos and no loop check"
         }
         for (s in request.sheets) s.problem(request.width, request.height)?.let { throw CaptureException(it) }
+        for (s in request.strips) s.problem()?.let { throw CaptureException(it) }
         for (f in request.frames) {
             check((f.timeMs != null) != (f.slide != null)) { "Give each frame either a slide or a deck time, not both or neither" }
             check(f.timeMs == null || (f.beat == null && f.atMs == null)) { "A beat or offset needs a slide, not a deck time" }
@@ -263,6 +281,7 @@ internal data class CapturePlan(
     val stills: List<PlannedStill>,
     val clips: List<PlannedClip>,
     val sheets: List<PlannedSheet>,
+    val strips: List<PlannedStrip>,
 )
 
 /** Turns a [CaptureRequest] into exact deck times, seeks and file names, without rendering. */
@@ -283,7 +302,8 @@ internal class CapturePlanner(
         }
         val clips = request.videos.mapIndexed { i, v -> planClip(i, v) }
         val sheets = request.sheets.mapIndexed { i, s -> planSheet(i, s, request) }
-        return CapturePlan(stills, clips, sheets)
+        val strips = request.strips.mapIndexed { i, s -> planStrip(i, s, request) }
+        return CapturePlan(stills, clips, sheets, strips)
     }
 
     private fun planSheet(i: Int, target: SheetTarget, request: CaptureRequest): PlannedSheet {
@@ -293,15 +313,41 @@ internal class CapturePlanner(
             times = SheetTimes.around(target.aroundMs, target.spanMs, target.tiles, timeline.totalDurationMs)
             part = "around-${target.aroundMs}ms"
         } else {
-            val scene = sceneIndexOf(target.slide!!)
-            val beat = target.beat ?: 0
-            val transition = target.part == SheetPart.Transition
-            val range = if (transition) timeline.transitionRangeMs(scene, beat) else timeline.beatRangeMs(scene, beat)
+            val (range, name) = beatPart(target.slide!!, target.beat ?: 0, target.part)
             times = SheetTimes.spread(range.first, range.last, target.tiles)
-            part = "${safe(slides[scene].id)}-b$beat" + if (transition) "-transition" else ""
+            part = name
         }
         val name = String.format(Locale.US, "sheet-%02d-%s.png", i + 1, part)
         return PlannedSheet(name, SheetLayout(times.size, target.tileWidth, request.width, request.height), times.map { frameAt(it) })
+    }
+
+    private fun planStrip(i: Int, target: StripTarget, request: CaptureRequest): PlannedStrip {
+        target.line.problem(document.stage)?.let { throw CaptureException(it) }
+        val totalMs = timeline.totalDurationMs
+        val times: IntProgression
+        val part: String
+        if (target.aroundMs != null) {
+            times = StripTimes.around(target.aroundMs, target.spanMs, target.stepMs, totalMs)
+            part = "around-${target.aroundMs}ms"
+        } else {
+            val (range, name) = beatPart(target.slide!!, target.beat ?: 0, target.part)
+            times = if (target.part == SheetPart.Transition) {
+                StripTimes.transition(range, target.stepMs, totalMs)
+            } else {
+                StripTimes.within(range, target.stepMs)
+            }
+            part = name
+        }
+        val sampler = StripSampler(target.line, document.stage, request.width, request.height)
+        return PlannedStrip.plan(String.format(Locale.US, "strip-%02d-%s.png", i + 1, part), target, sampler, times) { frameAt(it) }
+    }
+
+    /** The deck times of a [part] of a beat, and its name in a file name. */
+    private fun beatPart(slide: String, beat: Int, part: SheetPart?): Pair<IntRange, String> {
+        val scene = sceneIndexOf(slide)
+        val transition = part == SheetPart.Transition
+        val range = if (transition) timeline.transitionRangeMs(scene, beat) else timeline.beatRangeMs(scene, beat)
+        return range to "${safe(slides[scene].id)}-b$beat" + if (transition) "-transition" else ""
     }
 
     private fun planClip(i: Int, v: VideoTarget): PlannedClip {
