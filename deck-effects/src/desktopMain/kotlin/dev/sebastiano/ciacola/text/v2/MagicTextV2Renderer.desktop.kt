@@ -67,6 +67,8 @@ class MagicTextV2Renderer(
         var lastKind: Int = 0 // 1=Rest, 2=Morph, 3=Build
         var lastMinConstraintWidth: Int = 0
         var lastConstraintWidth: Int = Int.MAX_VALUE
+        var lastFromWidthOffset: Int = 0
+        var lastToWidthOffset: Int = 0
         var lastDensity: Float = Float.NaN
         var lastFontScale: Float = Float.NaN
         var lastLayoutDirection: LayoutDirection? = null
@@ -223,6 +225,8 @@ class MagicTextV2Renderer(
             config: MagicTextV2Config,
             preserveEndpointMaxWidths: Boolean = false,
             minConstraintWidthPx: Int = 0,
+            fromWidthOffsetPx: Int = 0,
+            toWidthOffsetPx: Int = 0,
         ): MorphPlanV2 {
             val effectiveMinConstraintWidth = if (preserveEndpointMaxWidths) 0 else minConstraintWidthPx
             val effectiveConstraintWidth = if (preserveEndpointMaxWidths) Int.MAX_VALUE else maxConstraintWidthPx
@@ -237,6 +241,8 @@ class MagicTextV2Renderer(
                 lastMorphCharNode == characterDeliveryNode &&
                 lastMinConstraintWidth == effectiveMinConstraintWidth &&
                 lastConstraintWidth == effectiveConstraintWidth &&
+                lastFromWidthOffset == fromWidthOffsetPx &&
+                lastToWidthOffset == toWidthOffsetPx &&
                 lastDensity == density.density &&
                 lastFontScale == density.fontScale &&
                 lastLayoutDirection == layoutDirection &&
@@ -244,8 +250,8 @@ class MagicTextV2Renderer(
             ) {
                 return cached
             }
-            val boundedFrom = if (preserveEndpointMaxWidths) from else from.withBoundedWidth(effectiveMinConstraintWidth, effectiveConstraintWidth)
-            val boundedTo = if (preserveEndpointMaxWidths) to else to.withBoundedWidth(effectiveMinConstraintWidth, effectiveConstraintWidth)
+            val boundedFrom = if (preserveEndpointMaxWidths) from else from.withBoundedWidth(effectiveMinConstraintWidth, effectiveConstraintWidth, fromWidthOffsetPx)
+            val boundedTo = if (preserveEndpointMaxWidths) to else to.withBoundedWidth(effectiveMinConstraintWidth, effectiveConstraintWidth, toWidthOffsetPx)
             val plan = caches.getOrBuildMorphPlan(
                 from = boundedFrom,
                 to = boundedTo,
@@ -269,6 +275,8 @@ class MagicTextV2Renderer(
             lastMorphCharNode = characterDeliveryNode
             lastMinConstraintWidth = effectiveMinConstraintWidth
             lastConstraintWidth = effectiveConstraintWidth
+            lastFromWidthOffset = fromWidthOffsetPx
+            lastToWidthOffset = toWidthOffsetPx
             lastDensity = density.density
             lastFontScale = density.fontScale
             lastLayoutDirection = layoutDirection
@@ -514,7 +522,7 @@ class MagicTextV2Renderer(
             val toV2 = hotCache.convertStyledB(active.to)
             val schedV2 = hotCache.convertSchedule(active.schedule)
             if (skipMorphPlanInLookahead) {
-                measureMorphLookaheadSize(fromV2, toV2, active.characterDeliveryNode, minW, maxW, false, schedV2, active.localMs, active.interpolateLayoutSize, measurer, density, layoutDirection, effConfig)
+                measureMorphLookaheadSize(fromV2, toV2, active.characterDeliveryNode, minW, maxW, false, 0, 0, schedV2, active.localMs, active.interpolateLayoutSize, measurer, density, layoutDirection, effConfig)
             } else {
                 val plan = hotCache.resolveMorph(
                     caches = caches,
@@ -679,6 +687,8 @@ class MagicTextV2Renderer(
                     minW = minW,
                     maxW = maxW,
                     preserveEndpointMaxWidths = active.preserveEndpointMaxWidths,
+                    fromWidthOffsetPx = active.fromWidthOffsetPx,
+                    toWidthOffsetPx = active.toWidthOffsetPx,
                     schedule = active.schedule,
                     elapsedMs = active.elapsedMs,
                     interpolateLayoutSize = active.interpolateLayoutSize,
@@ -704,6 +714,8 @@ class MagicTextV2Renderer(
                     config = config,
                     preserveEndpointMaxWidths = active.preserveEndpointMaxWidths,
                     minConstraintWidthPx = minW,
+                    fromWidthOffsetPx = active.fromWidthOffsetPx,
+                    toWidthOffsetPx = active.toWidthOffsetPx,
                 )
                 computeMorphMeasuredSize(plan, active.schedule, active.elapsedMs, active.interpolateLayoutSize)
             }
@@ -756,6 +768,8 @@ class MagicTextV2Renderer(
                     config = config,
                     preserveEndpointMaxWidths = active.preserveEndpointMaxWidths,
                     minConstraintWidthPx = minW,
+                    fromWidthOffsetPx = active.fromWidthOffsetPx,
+                    toWidthOffsetPx = active.toWidthOffsetPx,
                 )
                 MagicTextV2Drawing.run { drawMorphFrame(plan, active, config) }
             }
@@ -813,6 +827,8 @@ class MagicTextV2Renderer(
         minW: Int,
         maxW: Int,
         preserveEndpointMaxWidths: Boolean,
+        fromWidthOffsetPx: Int,
+        toWidthOffsetPx: Int,
         schedule: PieceScheduleV2,
         elapsedMs: Float,
         interpolateLayoutSize: Boolean,
@@ -821,8 +837,8 @@ class MagicTextV2Renderer(
         layoutDirection: LayoutDirection,
         config: MagicTextV2Config,
     ): IntSize {
-        val boundedFrom = if (preserveEndpointMaxWidths) from else from.withBoundedWidth(minW, maxW)
-        val boundedTo = if (preserveEndpointMaxWidths) to else to.withBoundedWidth(minW, maxW)
+        val boundedFrom = if (preserveEndpointMaxWidths) from else from.withBoundedWidth(minW, maxW, fromWidthOffsetPx)
+        val boundedTo = if (preserveEndpointMaxWidths) to else to.withBoundedWidth(minW, maxW, toWidthOffsetPx)
         val fromSize = caches.getOrMeasureWholeLayout(boundedFrom, characterDeliveryNode, measurer, density, layoutDirection, config).size
         val toSize = caches.getOrMeasureWholeLayout(boundedTo, characterDeliveryNode, measurer, density, layoutDirection, config).size
         return interpolateIntSizes(fromSize, toSize, schedule, elapsedMs, interpolateLayoutSize)
@@ -968,14 +984,15 @@ class MagicTextV2Renderer(
 private fun StyledTextV2.withBoundedWidth(
     minConstraintWidthPx: Int,
     maxConstraintWidthPx: Int,
+    offsetPx: Int = 0,
 ): StyledTextV2 {
     val boundedMax = if (maxWidthPx == Int.MAX_VALUE && maxConstraintWidthPx != Constraints.Infinity && maxConstraintWidthPx != Int.MAX_VALUE) {
-        maxConstraintWidthPx
+        if (offsetPx == 0) maxConstraintWidthPx else (maxConstraintWidthPx + offsetPx).coerceAtLeast(1)
     } else {
         maxWidthPx
     }
     val boundedMin = if (minWidthPx == 0 && minConstraintWidthPx > 0) {
-        minConstraintWidthPx.coerceAtMost(boundedMax.coerceAtLeast(1))
+        (minConstraintWidthPx + offsetPx).coerceAtLeast(0).coerceAtMost(boundedMax.coerceAtLeast(1))
     } else {
         minWidthPx
     }

@@ -438,8 +438,17 @@ private class DeferredTextPayloadHolder {
         return (liveClock.t - trackStartMs.toFloat()).coerceIn(notStartedMs, totalDurationMs.coerceAtLeast(1).toFloat())
     }
 
-    private fun livePadPx(): Int =
-        surfaceProvider?.invoke()?.padding?.let { (it.left + it.right).roundToInt() } ?: surfaceHorizontalPadPx
+    /** The padding drawn now. A live surface without a padding draws none, whatever the resting one has. */
+    private fun livePadPx(): Int {
+        val provider = surfaceProvider ?: return surfaceHorizontalPadPx
+        return provider().horizontalPadPx()
+    }
+
+    private fun SurfaceSpec?.horizontalPadPx(): Int = this?.padding?.let { (it.left + it.right).roundToInt() } ?: 0
+
+    /** The padding as [deferredPadding] takes it from the constraints: each side is rounded on its own. */
+    private fun SurfaceSpec?.drawnHorizontalPadPx(): Int =
+        this?.padding?.let { it.left.roundToInt().coerceAtLeast(0) + it.right.roundToInt().coerceAtLeast(0) } ?: 0
 
     private fun liveInnerMaxWidthPx(padPx: Int): Int {
         val rawMax = maxWidthPxProvider?.invoke()
@@ -456,20 +465,22 @@ private class DeferredTextPayloadHolder {
         }
     }
 
-    private fun morphEndpoints(
-        state: DocumentTextRenderState.Morph,
-        livePad: Int,
-        liveMaxW: Int,
-    ): Pair<StyledTextV2, StyledTextV2> {
+    /**
+     * The two ends of a morph. Each one wraps inside its own padding, not inside the moving one, so its
+     * lines keep their breaks during the morph and match the text at rest at both ends.
+     */
+    private fun morphEndpoints(state: DocumentTextRenderState.Morph): Pair<StyledTextV2, StyledTextV2> {
+        val fromPad = state.from.surface.horizontalPadPx()
+        val toPad = state.to.surface.horizontalPadPx()
         val fromMaxW = when {
             state.fromMaxWidthIsInner -> state.fromMaxWidthPx
-            state.fromMaxWidthPx != Int.MAX_VALUE -> (state.fromMaxWidthPx - livePad).coerceAtLeast(1)
-            else -> liveMaxW
+            state.fromMaxWidthPx != Int.MAX_VALUE -> (state.fromMaxWidthPx - fromPad).coerceAtLeast(1)
+            else -> liveInnerMaxWidthPx(fromPad)
         }
         val toMaxW = when {
             state.toMaxWidthIsInner -> state.toMaxWidthPx
-            state.toMaxWidthPx != Int.MAX_VALUE -> (state.toMaxWidthPx - livePad).coerceAtLeast(1)
-            else -> liveMaxW
+            state.toMaxWidthPx != Int.MAX_VALUE -> (state.toMaxWidthPx - toPad).coerceAtLeast(1)
+            else -> liveInnerMaxWidthPx(toPad)
         }
         return getOrBuildStyledA(state.from, fromMaxW, minWidthPx = state.fromMinWidthPx) to
             getOrBuildStyledB(state.to, toMaxW, minWidthPx = state.toMinWidthPx)
@@ -497,8 +508,7 @@ private class DeferredTextPayloadHolder {
         val gen = bindGeneration.intValue
         val state = renderStateProvider?.invoke() as? DocumentTextRenderState.Morph ?: return null
         if (state.interpolateLayoutSize) return null
-        val livePad = livePadPx()
-        val (fromStyled, toStyled) = morphEndpoints(state, livePad, liveInnerMaxWidthPx(livePad))
+        val (fromStyled, toStyled) = morphEndpoints(state)
         if (fromStyled !== cachedHeightFrom || toStyled !== cachedHeightTo) {
             cachedHeightFrom = fromStyled
             cachedHeightTo = toStyled
@@ -519,8 +529,7 @@ private class DeferredTextPayloadHolder {
         // Subscribe layout/draw phases directly to the root Animatic Transition's frame clock so
         // stationary text morphs & builds redraw on the exact same frame as live Transition ticks!
         val state = checkNotNull(renderStateProvider).invoke()
-        val livePad = livePadPx()
-        val liveMaxW = liveInnerMaxWidthPx(livePad)
+        val liveMaxW = liveInnerMaxWidthPx(livePadPx())
         return when (state) {
             is DocumentTextRenderState.Rest -> {
                 val isCharNode = state.characterDeliveryNode || state.payload.morph?.by == MorphBy.Character
@@ -534,7 +543,7 @@ private class DeferredTextPayloadHolder {
                     state.by == MorphBy.Character ||
                     state.from.morph?.by == MorphBy.Character ||
                     state.to.morph?.by == MorphBy.Character
-                val (fromStyled, toStyled) = morphEndpoints(state, livePad, liveMaxW)
+                val (fromStyled, toStyled) = morphEndpoints(state)
                 val schedV2 = cachedMorphSchedV2?.takeIf {
                     cachedMorphRawSched === state.schedule &&
                         cachedMorphTotalMs == state.totalDurationMs &&
@@ -550,6 +559,7 @@ private class DeferredTextPayloadHolder {
                     cachedMorphSchedV2 = it
                 }
                 val liveElapsed = morphElapsedMs(state)
+                val drawnPad = if (surfaceProvider != null) surfaceProvider?.invoke().drawnHorizontalPadPx() else null
                 TextContentV2.Morph(
                     from = fromStyled,
                     to = toStyled,
@@ -560,6 +570,8 @@ private class DeferredTextPayloadHolder {
                     moveCurve = state.moveCurve,
                     interpolateLayoutSize = state.interpolateLayoutSize,
                     preserveEndpointMaxWidths = state.fromMaxWidthIsInner || state.toMaxWidthIsInner,
+                    fromWidthOffsetPx = if (drawnPad == null) 0 else drawnPad - state.from.surface.drawnHorizontalPadPx(),
+                    toWidthOffsetPx = if (drawnPad == null) 0 else drawnPad - state.to.surface.drawnHorizontalPadPx(),
                     characterDeliveryNode = isCharNode,
                 )
             }

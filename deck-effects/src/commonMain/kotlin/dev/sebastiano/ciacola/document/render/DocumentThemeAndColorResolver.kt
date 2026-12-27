@@ -809,7 +809,7 @@ private fun DrawScope.drawSurfaceStroke(surface: SurfaceSpec, colorResolver: Doc
     if (stroke.width <= 0.0) return
     val strokeColor = colorResolver.resolve(stroke.color, Color.Transparent)
     if (strokeColor.alpha <= 0f) return
-    val radiusPx = (surface.cornerRadius ?: 0.0).toFloat().coerceAtLeast(0f)
+    val radiusPx = surface.drawnCornerRadius(size)
     val composeStroke = stroke.toComposeStroke(density)
     val strokeW = composeStroke.width
     val half = strokeW * 0.5f
@@ -854,7 +854,7 @@ fun Modifier.applyDocumentSurfaceChrome(
             val s = surfaceProvider() ?: return@drawBehind
             val surfaceAlpha = surfaceAlphaProvider?.invoke() ?: 1f
             if (surfaceAlpha <= 0f) return@drawBehind
-            val radiusPx = (s.cornerRadius ?: 0.0).toFloat().coerceAtLeast(0f)
+            val radiusPx = s.drawnCornerRadius(size)
             when (val fill = s.fill) {
                 is Fill.Image -> if (imagePainter != null) {
                     val painter = imagePainter.resolve(fill.image.src)
@@ -906,7 +906,7 @@ fun Modifier.applyDocumentSurfaceChrome(
         }
         .graphicsLayer {
             val s = surfaceProvider()
-            val radiusPx = (s?.cornerRadius ?: 0.0).toFloat().coerceAtLeast(0f)
+            val radiusPx = s?.drawnCornerRadius(size) ?: 0f
             if (radiusPx > 0f && clipToShapeProvider()) {
                 this.shape = RoundedCornerShape(radiusPx)
                 this.clip = true
