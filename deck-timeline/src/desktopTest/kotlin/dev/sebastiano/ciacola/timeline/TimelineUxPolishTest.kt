@@ -309,6 +309,18 @@ class TimelineUxPolishTest {
     }
 
     @Test
+    fun aLoopPauseLeavesTheTimeThatThePauseFieldLeaves() {
+        val controller = TimelineFixtures.controller()
+        val loopId = controller.snapshot.trackRefsByTrackId.values.filterIsInstance<DocumentTimelineTrackRef.LoopTrackBar>().first().loopId
+        fun pause() = controller.store.document.loopConfigs[loopId]?.pauseMs
+        assertTrue(controller.setLoopPeriodMs(loopId, 1_000L))
+        assertTrue(controller.setLoopPauseMs(loopId, 5_000L))
+        assertEquals(950L, pause())
+        assertTrue(controller.setLoopPeriodMs(loopId, 960L))
+        assertEquals(910L, pause(), "a shorter loop takes the pause along")
+    }
+
+    @Test
     fun loopPauseAndIterationsOverridesPersistClampAndResetUndoably() {
         val controller = TimelineFixtures.controller()
         val loopRef = controller.snapshot.trackRefsByTrackId.values

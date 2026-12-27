@@ -7,9 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -302,23 +300,35 @@ internal fun DocumentTimelineController.inspectedNode(): Pair<String, String>? {
     return slideId to nodeId
 }
 
-/** Copies the inspected node's builds; `false` when it has none. */
+/** What a copy of the inspected node's builds holds now; `null` when it has none. */
+private fun DocumentTimelineController.copyOfInspectedNode(): CopiedBuilds? {
+    val (slideId, nodeId) = inspectedNode() ?: return null
+    val node = DocumentTimelineMutationSupport.findNodeOnSlide(store.document, slideId, nodeId) ?: return null
+    return DocumentTimelineBuildClipboard.copy(slideId, node, ManualStarts.of(store.document, slideId, node))
+}
+
+/** Copies the inspected node's builds. When it has none, the clipboard row says so, and the result is `false`. */
 internal fun DocumentTimelineController.copyBuildsOfInspectedNode(): Boolean {
-    val (slideId, nodeId) = inspectedNode() ?: return false
-    val node = DocumentTimelineMutationSupport.findNodeOnSlide(store.document, slideId, nodeId) ?: return false
-    copiedBuilds = DocumentTimelineBuildClipboard.copy(slideId, node, ManualStarts.of(store.document, slideId, node)) ?: return false
+    val copy = copyOfInspectedNode()
+    if (copy == null) {
+        val facts = buildClipboardFacts(this)
+        buildClipboardReport = BuildClipboardReport(listOfNotNull("Nothing to copy.", facts.holding).joinToString(" "), facts)
+        return false
+    }
+    copiedBuilds = copy
     return true
 }
 
 /**
  * Pastes the copied builds onto the inspected node as one undoable edit. `null` when there is
- * nothing to paste or no valid target; otherwise the result, including why builds were left out
+ * nothing to paste or no valid target, also when the inspected node still has exactly what was copied
+ * from it; otherwise the result, including why builds were left out
  * when none could be pasted.
  */
 internal fun DocumentTimelineController.pasteBuildsOntoInspectedNode(): BuildPasteResult? {
     val copied = copiedBuilds ?: return null
     val (slideId, nodeId) = inspectedNode() ?: return null
-    if (store.isReadOnly || (slideId == copied.sourceSlideId && nodeId == copied.sourceNodeId)) return null
+    if (store.isReadOnly || copied == copyOfInspectedNode()) return null
     var result: BuildPasteResult? = null
     applyDocumentMutation("Paste builds", useActiveGesture = false) { doc ->
         val (next, r) = DocumentTimelineBuildClipboard.paste(
@@ -336,12 +346,11 @@ internal fun DocumentTimelineController.pasteBuildsOntoInspectedNode(): BuildPas
  */
 @Composable
 internal fun BuildClipboardRow(controller: DocumentTimelineController) {
-    var report by remember { mutableStateOf<BuildClipboardReport?>(null) }
     // One derived read: a bar drag changes neither answer, so it recomposes nothing here.
     val facts by remember(controller) { derivedStateOf { buildClipboardFacts(controller) } }
     val (hasCopyableBuilds, canPaste, holding) = facts
     fun showReport(text: String) {
-        report = BuildClipboardReport(text, controller.copiedBuilds, controller.inspectedNode())
+        controller.buildClipboardReport = BuildClipboardReport(text, buildClipboardFacts(controller))
     }
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -350,7 +359,7 @@ internal fun BuildClipboardRow(controller: DocumentTimelineController) {
     ) {
         CompactTextButton(
             label = "Copy Animations",
-            onClick = { showReport(if (controller.copyBuildsOfInspectedNode()) "Copied ${controller.copiedBuilds?.builds?.size} animations." else "Nothing to copy.") },
+            onClick = { if (controller.copyBuildsOfInspectedNode()) showReport("Copied ${controller.copiedBuilds?.builds?.size} animations.") },
             tag = "ciacola-builds-copy",
             enabled = hasCopyableBuilds,
         )
@@ -371,19 +380,20 @@ internal fun BuildClipboardRow(controller: DocumentTimelineController) {
             enabled = canPaste,
         )
     }
-    // A report stands only for the element and the copy it was about: the keys copy without a report.
-    val caption = report?.takeIf { it.copied == facts.copied && it.inspected == facts.inspected }?.text ?: holding
+    // A report stands only for what it was about: the keys copy without a report.
+    val caption = controller.buildClipboardReport?.takeIf { it.facts == facts }?.text ?: holding
     if (caption != null) {
         Text(caption, style = studioCaptionStyle(), color = JewelTheme.globalColors.text.normal.copy(alpha = 0.78f))
     }
 }
 
-/** What the row's last Copy or Paste did, with the clipboard and the inspected node it left behind. */
+/** What the last Copy or Paste did, with the [facts] it left behind. */
 @Immutable
-private data class BuildClipboardReport(val text: String, val copied: CopiedBuilds?, val inspected: Pair<String, String>?)
+internal data class BuildClipboardReport(val text: String, val facts: BuildClipboardFacts)
 
 /** What the clipboard row shows: whether Copy and Paste are enabled, and what it holds. */
-private data class BuildClipboardFacts(
+@Immutable
+internal data class BuildClipboardFacts(
     val canCopy: Boolean,
     val canPaste: Boolean,
     val holding: String?,
@@ -394,16 +404,11 @@ private data class BuildClipboardFacts(
 private fun buildClipboardFacts(controller: DocumentTimelineController): BuildClipboardFacts {
     val copied = controller.copiedBuilds
     val inspected = controller.inspectedNode()
-    val inspectedNode = inspected?.let { (slideId, nodeId) ->
-        DocumentTimelineMutationSupport.findNodeOnSlide(controller.store.document, slideId, nodeId)
-    }
-    val canCopy = inspected != null && inspectedNode != null &&
-        DocumentTimelineBuildClipboard.copy(inspected.first, inspectedNode) != null
-    val canPaste = copied != null && inspected != null && !controller.store.isReadOnly &&
-        inspected != (copied.sourceSlideId to copied.sourceNodeId)
+    val copyNow = controller.copyOfInspectedNode()
+    val canPaste = copied != null && inspected != null && !controller.store.isReadOnly && copied != copyNow
     val holding = copied?.let {
         "Holding ${it.builds.size} animations from ${stageNodeName(controller, it.sourceSlideId, it.sourceNodeId)} " +
             "(${StudioKeymap.Default.shortcutText(StudioActions.TimelinePasteBuilds)} pastes, replacing enter, exit and emphasis animations)."
     }
-    return BuildClipboardFacts(canCopy, canPaste, holding, copied, inspected)
+    return BuildClipboardFacts(copyNow != null, canPaste, holding, copied, inspected)
 }

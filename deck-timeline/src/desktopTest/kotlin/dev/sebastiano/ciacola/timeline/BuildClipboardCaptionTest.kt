@@ -24,6 +24,7 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** The line under Copy Animations and Paste Animations always tells what the clipboard holds now. */
@@ -48,6 +49,7 @@ class BuildClipboardCaptionTest {
                 title = "Boxes",
                 beats = listOf(BeatSpec(), BeatSpec()),
                 nodes = listOf(
+                    box("still", 500.0, emptyList()),
                     box("one", 100.0, listOf(Build.Enter(beat = 0, effect = "dissolve", durationMs = 300))),
                     box(
                         "two",
@@ -94,6 +96,24 @@ class BuildClipboardCaptionTest {
         runOnIdle { assertTrue(controller.copyBuildsOfInspectedNode()) }
         waitForIdle()
         assertEquals(1, captions("Holding 2 animations"), "the line tells what the keys copied")
+    }
+
+    @Test
+    fun `the keys say that an element has nothing to copy, and what is still held`() = runComposeUiTest {
+        val controller = showInspector()
+        runOnIdle {
+            assertTrue(controller.copyBuildsOfInspectedNode())
+            controller.selectTracksForNode("s1", "still")
+        }
+        waitForIdle()
+        assertEquals(0, captions("Nothing to copy."))
+        runOnIdle { assertFalse(controller.copyBuildsOfInspectedNode()) }
+        waitForIdle()
+        assertEquals(1, captions("Nothing to copy. Holding 1 animations from"))
+
+        runOnIdle { controller.selectTracksForNode("s1", "two") }
+        waitForIdle()
+        assertEquals(0, captions("Nothing to copy."), "that was about the other element")
     }
 
     @Test

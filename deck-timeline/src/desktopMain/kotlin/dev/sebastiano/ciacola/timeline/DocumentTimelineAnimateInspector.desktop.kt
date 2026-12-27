@@ -728,7 +728,7 @@ private fun LoopPeriodInspectorSection(
                 textInputModifier = Modifier.studioTextInputFocus(),
             )
         }
-        val maxPauseMs = (ref.effectivePeriodMs - 50L).coerceAtLeast(0L)
+        val maxPauseMs = DocumentTimelineTrackEdits.maxLoopPauseMs(ref.effectivePeriodMs)
         val pauseSliderMax = maxPauseMs.coerceAtLeast(50L).toFloat()
         val pauseScrub = rememberNumberScrubLink()
         InspectorRow("Pause", labelStyle = studioLabelStyle(), labelModifier = Modifier.numberScrubLabel(pauseScrub)) {

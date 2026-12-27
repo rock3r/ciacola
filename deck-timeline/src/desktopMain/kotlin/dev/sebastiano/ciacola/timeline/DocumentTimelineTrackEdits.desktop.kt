@@ -347,15 +347,18 @@ internal object DocumentTimelineTrackEdits {
         is DocumentTimelineTrackRef.LoopTrackBar -> false
     }
 
+    /** The longest pause Studio sets in a loop of [periodMs]: it leaves 50 ms to move. A deck file can hold a longer one. */
+    fun maxLoopPauseMs(periodMs: Long): Long = (periodMs - 50L).coerceAtLeast(0L)
+
     fun setLoopPeriodMs(c: DocumentTimelineController, loopId: String, periodMs: Long, useActiveGesture: Boolean): Boolean =
         c.applyDocumentMutation("Update loop period", useActiveGesture) { doc ->
             val safePeriod = periodMs.coerceAtLeast(100L)
             val updatedPeriods = LinkedHashMap(doc.loopPeriodsMs).apply { put(loopId, safePeriod) }
             val existingCfg = doc.loopConfigs[loopId]
             val existingPause = existingCfg?.pauseMs
-            val updatedConfigs = if (existingCfg != null && existingPause != null && existingPause >= safePeriod) {
+            val updatedConfigs = if (existingCfg != null && existingPause != null && existingPause > maxLoopPauseMs(safePeriod)) {
                 LinkedHashMap(doc.loopConfigs).apply {
-                    put(loopId, existingCfg.copy(pauseMs = (safePeriod - 50L).coerceAtLeast(0L)))
+                    put(loopId, existingCfg.copy(pauseMs = maxLoopPauseMs(safePeriod)))
                 }
             } else {
                 doc.loopConfigs
@@ -367,8 +370,7 @@ internal object DocumentTimelineTrackEdits {
         c.applyDocumentMutation("Update loop pause", useActiveGesture) { doc ->
             val ref = c.snapshot.trackRefsByTrackId["doc:loop:$loopId"] as? DocumentTimelineTrackRef.LoopTrackBar
             val effectivePeriod = doc.loopPeriodsMs[loopId] ?: ref?.defaultPeriodMs ?: 1_000L
-            val maxPause = (effectivePeriod - 1L).coerceAtLeast(0L)
-            val clampedPause = pauseMs.coerceIn(0L, maxPause)
+            val clampedPause = pauseMs.coerceIn(0L, maxLoopPauseMs(effectivePeriod))
             val prev = doc.loopConfigs[loopId] ?: LoopConfigSpec()
             val next = prev.copy(pauseMs = clampedPause)
             doc.copy(loopConfigs = LinkedHashMap(doc.loopConfigs).apply { put(loopId, next) })
