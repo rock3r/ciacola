@@ -1,9 +1,12 @@
 package dev.sebastiano.ciacola.timeline
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -506,5 +509,124 @@ class DocumentTimelinePointerDragTest {
             kotlin.math.abs(resizedDur - expectedDur) <= 15,
             "Expected short bar duration near ${expectedDur}ms after -${dragLeftPx}px drag (pxPerMs=$pxPerMs), got ${resizedDur}ms",
         )
+    }
+
+    @Test
+    fun `shortening the last bar of the deck keeps its end under the pointer`() =
+        dragsTheLastBarLeft("ciacola-doc-track-resize-") { it.startMs + it.durationMs }
+
+    @Test
+    fun `moving the last bar of the deck to the left keeps it under the pointer`() =
+        dragsTheLastBarLeft("ciacola-doc-track-bar-") { it.startMs }
+
+    @Test
+    fun `Esc during a drag that shortens the deck leaves the view where it was`() = runComposeUiTest {
+        val controller = showLastBar { DocumentTimelineStudioPanel(controller = it) }
+        val surface = TimelineSurface.Docked
+        val viewport = controller.viewport
+        // The whole bar shows, so the view has no reason to scroll to it when the drag ends.
+        viewport.zoomToRange(0, 3_000, surface = surface)
+        viewport.scrollHorizontallyTo(viewport.maxScrollX(surface), surface)
+        waitForIdle()
+        val scroll = viewport.scrollX(surface)
+        val node = onNodeWithTag("ciacola-doc-track-resize-${controller.lastBar().trackId}", useUnmergedTree = true)
+        node.performMouseInput {
+            moveTo(center)
+            press()
+            repeat(5) { moveBy(Offset(-20f, 0f)) }
+        }
+        waitForIdle()
+        assertTrue(runOnIdle { controller.cancelInnermost() })
+        waitForIdle()
+        node.performMouseInput { release() }
+        waitForIdle()
+        assertEquals(scroll, viewport.scrollX(surface))
+    }
+
+    @Test
+    fun `the collapsed bar does not zoom the detached timeline during a drag`() = runComposeUiTest {
+        val controller = showLastBar {
+            Column {
+                Box(Modifier.weight(1f)) { DocumentTimelineStudioPanel(controller = it, surface = TimelineSurface.Detached) }
+                DocumentTimelineCollapsedBar(controller = it)
+            }
+        }
+        runOnIdle { controller.viewport.zoomToFit(TimelineSurface.Detached) }
+        waitForIdle()
+        val zoom = controller.viewport.dpPerMs
+        val node = onNodeWithTag("ciacola-doc-track-resize-${controller.lastBar().trackId}", useUnmergedTree = true)
+        val lengthBefore = controller.snapshot.snapshot.totalDurationMs
+        node.performMouseInput {
+            moveTo(center)
+            press()
+            repeat(3) { moveBy(Offset(20f, 0f)) }
+        }
+        waitForIdle()
+        assertEquals(zoom, controller.viewport.dpPerMs, "the zoom stays during the drag")
+        assertTrue(controller.snapshot.snapshot.totalDurationMs > lengthBefore, "the drag makes the deck longer")
+        node.performMouseInput { release() }
+        waitForIdle()
+    }
+
+    /** Shows [timeline] on a two-slide deck whose last bar ends the deck. */
+    private fun ComposeUiTest.showLastBar(timeline: @Composable (DocumentTimelineController) -> Unit): DocumentTimelineController {
+        val deck = twoSlideDeck()
+        val enter = Build.Enter(beat = 2, id = "s2-last", effect = "dissolve", delayMs = 1_500, durationMs = 1_500)
+        val last = deck.slides[1].let { slide -> slide.copy(nodes = slide.nodes.map { it.copy(builds = listOf(enter)) }) }
+        val store = DeckDocumentStore()
+        store.loadInitial(deck.copy(slides = listOf(deck.slides[0], last)))
+        val controller = DocumentTimelineController(store = store, specimens = testSpecimens())
+        setContent {
+            IntUiTheme {
+                Box(Modifier.size(1280.dp, 620.dp)) { timeline(controller) }
+            }
+        }
+        // The last slide shows already, so the drag does not also scroll to another slide.
+        runOnIdle { controller.selectTrack(controller.lastBar().trackId) }
+        waitForIdle()
+        return controller
+    }
+
+    private fun DocumentTimelineController.lastBar(): TimelineBlockBar {
+        val trackId = snapshot.trackRefsByTrackId.values
+            .filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>().single { it.slideId == "s2" }.trackId
+        return snapshot.snapshot.tracks.flatMap { it.blocks }.single { it.trackId == trackId }
+    }
+
+    /**
+     * Drags the bar that ends the deck to the left, with the view scrolled to the end: the edit makes the
+     * deck shorter on each move. [grabbedMs] gives the time that must stay under the pointer.
+     */
+    private fun dragsTheLastBarLeft(tagPrefix: String, grabbedMs: (TimelineBlockBar) -> Int) = runComposeUiTest {
+        val controller = showLastBar { DocumentTimelineStudioPanel(controller = it) }
+        val viewport = controller.viewport
+        val surface = TimelineSurface.Docked
+        viewport.zoomToRange(0, 2_000, surface = surface)
+        viewport.scrollHorizontallyTo(viewport.maxScrollX(surface), surface)
+        waitForIdle()
+
+        val lengthBefore = controller.snapshot.snapshot.totalDurationMs
+        val msPerPx = 1f / viewport.pxPerMs(surface)
+        val from = grabbedMs(controller.lastBar())
+        val node = onNodeWithTag("$tagPrefix${controller.lastBar().trackId}", useUnmergedTree = true)
+        node.performMouseInput {
+            moveTo(center)
+            press()
+        }
+        for (move in 1..10) {
+            node.performMouseInput { moveBy(Offset(-20f, 0f)) }
+            waitForIdle()
+            val expected = from - move * 20 * msPerPx
+            assertTrue(
+                kotlin.math.abs(grabbedMs(controller.lastBar()) - expected) <= 3,
+                "move $move: the pointer is at $expected ms, the bar at ${grabbedMs(controller.lastBar())} ms",
+            )
+        }
+        assertTrue(controller.snapshot.snapshot.totalDurationMs < lengthBefore, "the drag makes the deck shorter")
+        node.performMouseInput { release() }
+        waitForIdle()
+        assertEquals(from - 200 * msPerPx, grabbedMs(controller.lastBar()).toFloat(), 3f, "the release keeps the position")
+        assertEquals(controller.snapshot.snapshot.totalDurationMs, viewport.contentDurationMs, "the view ends with the deck again")
+        assertEquals(viewport.maxScrollX(surface), viewport.scrollX(surface), 1f)
     }
 }

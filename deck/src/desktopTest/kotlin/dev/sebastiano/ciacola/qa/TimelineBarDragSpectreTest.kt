@@ -15,6 +15,7 @@ import java.awt.Rectangle
 import java.awt.event.KeyEvent
 import java.io.File
 import javax.imageio.ImageIO
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -163,9 +164,9 @@ class TimelineBarDragSpectreTest {
             saveRowCrop(trackId, "delayed-after-drop.png")
             println("BAR_DELAYED held starts=$shown before drop=$beforeDrop after drop=$afterDrop undo depth before=${undoBefore.size} after=${store.undoHistoryLabels().size}")
             assertTrue(shown.all { it == 0 }, "the bar stays at the step's start while the pointer holds still there: $shown")
-            // The pointer aims at 40 ms; the timeline can scroll a little while the drag holds the bar at
-            // the step's start, so only the side of the delay is checked, not the exact millisecond.
-            assertTrue(beforeDrop in 1 until DELAY_MS, "the bar follows the pointer back off the step's start: $beforeDrop")
+            // The pointer aims at 40 ms, and lands on a whole screen point.
+            val pointMs = ceil(1 / k).toInt()
+            assertTrue(beforeDrop in 40 - pointMs..40 + pointMs, "the bar follows the pointer back off the step's start: $beforeDrop, a point is $pointMs ms")
             assertEquals(beforeDrop, afterDrop, "the drop keeps the position the drag showed")
             assertEquals(undoBefore.size + 1, store.undoHistoryLabels().size, "the drag is one undo step")
         }

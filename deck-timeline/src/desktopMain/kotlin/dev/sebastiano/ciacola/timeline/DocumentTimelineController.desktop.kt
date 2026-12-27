@@ -232,7 +232,7 @@ class DocumentTimelineController(
     internal fun applyPlannedSnapshot(doc: DeckDocument, built: DocumentTimelineSnapshot, planNanos: Long): DocumentTimelineSnapshot {
         snapshot = built
         lastRefreshDurationNanos = planNanos
-        viewport.contentDurationMs = built.snapshot.totalDurationMs.coerceAtLeast(1)
+        updateViewportLength(built.snapshot.totalDurationMs)
         playheadMs = playheadMs.coerceIn(0, built.snapshot.totalDurationMs.coerceAtLeast(0))
 
         // Auto-default large decks (> 80 tracks) to CurrentSlide unless the user chose explicitly.
