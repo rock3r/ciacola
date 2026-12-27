@@ -17,6 +17,9 @@ import dev.bnorm.storyboard.easel.SceneMode
 import dev.bnorm.storyboard.easel.export.OffscreenSceneFailure
 import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
 import dev.bnorm.storyboard.easel.rememberAnimatic
+import dev.sebastiano.ciacola.document.render.LocalStagePicker
+import dev.sebastiano.ciacola.document.render.StagePicker
+import dev.sebastiano.ciacola.document.render.elementsAt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.jetbrains.skia.Bitmap
@@ -46,6 +49,8 @@ internal class CaptureRenderer(
     storyboard: Storyboard,
     val width: Int,
     val height: Int,
+    /** Set to answer [pick]. */
+    private val picker: StagePicker? = null,
 ) : AutoCloseable {
 
     private var deckClockMs by mutableLongStateOf(0L)
@@ -72,6 +77,7 @@ internal class CaptureRenderer(
                 CompositionLocalProvider(
                     LocalExportEmittedFrameIndex provides deckClockMs,
                     LocalExportFps provides 1_000,
+                    LocalStagePicker provides picker,
                 ) {
                     Easel(a, mode = SceneMode.Preview)
                 }
@@ -121,6 +127,13 @@ internal class CaptureRenderer(
         } finally {
             image.close()
         }
+    }
+
+    /** What the frame that [captureRgba] just returned as [rgba] shows at [point]. */
+    fun pick(point: PickPoint, rgba: ByteArray): CapturePick {
+        val stagePicker = checkNotNull(picker) { "This renderer has no picker" }
+        val result = OffscreenSceneThread.invokeAndWait { stagePicker.elementsAt(point.toOffset()) }
+        return capturePick(point, result, rgba, width, height)
     }
 
     fun encodePng(rgba: ByteArray): ByteArray =

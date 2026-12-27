@@ -33,7 +33,7 @@ data class CaptureRequest(
  * Set either [timeMs] (deck time) or [slide]. With [slide], [beat] picks the beat (default 0) and
  * [atMs] is the offset into the transition that leads into that beat. Without [atMs] the frame
  * shows the beat at rest. [loopMs] sets the loop clock (time since the slide started); without it
- * the loop clock follows the deck time.
+ * the loop clock follows the deck time. [pick] also reports what the frame shows at that point.
  */
 @Serializable
 data class FrameTarget(
@@ -42,6 +42,7 @@ data class FrameTarget(
     val atMs: Int? = null,
     val timeMs: Int? = null,
     val loopMs: Long? = null,
+    val pick: PickPoint? = null,
 )
 
 /**
@@ -95,6 +96,8 @@ data class CaptureFile(
     val frameCount: Int? = null,
     /** The grid and the tiles, only for the PNG of a contact sheet. */
     val sheet: SheetInfo? = null,
+    /** What is at the point of [FrameTarget.pick], only for a frame that asked for it. */
+    val pick: CapturePick? = null,
 )
 
 @Serializable

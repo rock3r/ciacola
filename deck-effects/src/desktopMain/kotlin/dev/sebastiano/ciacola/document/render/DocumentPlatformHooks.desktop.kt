@@ -677,6 +677,15 @@ actual fun DocumentConnectorPayloadView(
             onDispose { inspectionRegistry.removeDrawnLine(elementId, owner = drawnShapes) }
         }
     }
+    val pickSlide = LocalStagePickSlide.current
+    if (pickSlide != null && elementId != null) {
+        DisposableEffect(pickSlide, elementId) {
+            // Its own coordinates stand in for the stage, so the line answers in its own space.
+            val ownLine: () -> StageDrawnLine? = { canvasCoordsHolder.coords?.let { StageDrawnLine(drawnShapes.toList(), it, it) } }
+            pickSlide.lines[elementId] = ownLine
+            onDispose { pickSlide.lines.remove(elementId, ownLine) }
+        }
+    }
     // The default colour goes through the resolver, so a slide palette replaces it.
     val defaultColor = remember(colorResolver) {
         colorResolver.resolveToken("accent") ?: colorResolver.baseTheme.colors.accent

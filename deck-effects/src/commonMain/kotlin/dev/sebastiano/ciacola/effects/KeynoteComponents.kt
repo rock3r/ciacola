@@ -417,6 +417,8 @@ fun MagnifierLoupeStage(
     lensBackgroundColorProvider: (() -> Color)? = null,
     /** Reads, at draw time, the state that moves the target by its graphics layers alone. */
     targetMotion: () -> Unit = {},
+    /** Gets the outline of the lens and the coordinates it is in on each draw, or two `null`s when no lens is drawn. */
+    onLens: ((outline: Path?, coordinates: LayoutCoordinates?) -> Unit)? = null,
     content: @Composable DecorationScope.() -> Unit,
 ) {
     val theme = LocalDeckTheme.current
@@ -471,6 +473,7 @@ fun MagnifierLoupeStage(
         // Dotted connector tangents + tight pill source frame + iris-clipped live magnified loupe
         // In its own layer, so following a moving target does not record the slide content again.
         Canvas(Modifier.fillMaxSize().graphicsLayer {}) {
+            onLens?.invoke(null, null)
             val p = progress().coerceIn(0f, 1f)
             val src = targetRect() ?: return@Canvas
             val dst = loupeRect ?: return@Canvas
@@ -490,6 +493,11 @@ fun MagnifierLoupeStage(
             )
             val pillRadius = (pillRect.height / 2f).coerceAtMost(14.dp.toPx())
             val dstRadius = (dst.minDimension / 2f) * iris
+            if (onLens != null && dstRadius > 0.5f) {
+                // Half of the ring is outside the lens.
+                val outline = Path().apply { addOval(Rect(center = dst.center, radius = dstRadius + loupeStyle.ringWidth.toPx() / 2f)) }
+                onLens(outline, stageCoords)
+            }
 
             val dash = PathEffect.dashPathEffect(
                 floatArrayOf(loupeStyle.connectorDashOn.toPx(), loupeStyle.connectorDashOff.toPx()),

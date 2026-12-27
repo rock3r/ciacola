@@ -9,6 +9,8 @@ import dev.sebastiano.ciacola.decks.DeckFileWrites
 import dev.sebastiano.ciacola.document.DeckDecodeResult
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.render.StagePickUnsupportedException
+import dev.sebastiano.ciacola.document.render.StagePicker
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.timeline.DocumentTimelinePlannerCache
 import java.io.IOException
@@ -105,12 +107,19 @@ class CaptureService(
             },
         )
         val files = ArrayList<CaptureFile>()
-        CaptureRenderer(storyboard, request.width, request.height).use { renderer ->
+        val picker = if (plan.stills.any { it.pick != null }) StagePicker() else null
+        CaptureRenderer(storyboard, request.width, request.height, picker).use { renderer ->
             for (still in plan.stills) {
                 val path = outDir.resolve(still.fileName)
                 stage.frame = still.frame
-                Files.write(path, renderer.encodePng(renderer.captureRgba(still.frame)))
-                files += CaptureFile(kind = "png", path = path.toString(), start = still.frame.moment)
+                val rgba = renderer.captureRgba(still.frame)
+                val pick = try {
+                    still.pick?.let { renderer.pick(it, rgba) }
+                } catch (e: StagePickUnsupportedException) {
+                    throw CaptureException(e.message ?: "Could not pick at ${still.frame.moment.timeMs} ms")
+                }
+                Files.write(path, renderer.encodePng(rgba))
+                files += CaptureFile(kind = "png", path = path.toString(), start = still.frame.moment, pick = pick)
             }
             for (sheet in plan.sheets) {
                 val path = outDir.resolve(sheet.fileName)
@@ -237,7 +246,7 @@ internal data class PlannedFrame(
     val moment: CaptureMoment,
 )
 
-internal data class PlannedStill(val fileName: String, val frame: PlannedFrame)
+internal data class PlannedStill(val fileName: String, val frame: PlannedFrame, val pick: PickPoint? = null)
 
 internal data class PlannedClip(val fileName: String, val fps: Int, val frames: List<PlannedFrame>)
 
@@ -255,12 +264,13 @@ internal class CapturePlanner(
 ) {
     fun plan(request: CaptureRequest): CapturePlan {
         val stills = request.frames.mapIndexed { i, target ->
+            target.pick?.problem(document.stage)?.let { throw CaptureException(it) }
             val timeMs = target.timeMs ?: timeline.timeMsFor(sceneIndexOf(target.slide!!), target.beat ?: 0, target.atMs)
             val frame = frameAt(timeMs, loopOverride = target.loopMs)
             val m = frame.moment
             val loopPart = if (target.loopMs != null) "-loop${m.loopMs}ms" else ""
             val name = String.format(Locale.US, "frame-%02d-%s-b%d-%dms%s.png", i + 1, safe(m.slideId), m.beat, m.timeMs, loopPart)
-            PlannedStill(name, frame)
+            PlannedStill(name, frame, target.pick)
         }
         val clips = request.videos.mapIndexed { i, v -> planClip(i, v) }
         val sheets = request.sheets.mapIndexed { i, s -> planSheet(i, s, request) }
