@@ -22,8 +22,9 @@ import org.jetbrains.jewel.foundation.shortcut.JewelAction
 
 /**
  * Slide operations (insert, duplicate, rename, skip, move, delete) for the Studio. Each one is a
- * single undoable [DeckSlideEdits] edit through the document store, then shows the slide it left
- * behind. They act on the presented slide by default; the Overview, the timeline's slide band and
+ * single undoable [DeckSlideEdits] edit through the document store. An operation that adds a slide, or
+ * changes the presented one, then shows the slide it left behind; the others leave the stage where it is.
+ * They act on the presented slide by default; the Overview, the timeline's slide band and
  * the stage's right-click menu pass the slide under the pointer.
  */
 internal val StudioWorkspaceController.canEditSlides: Boolean
@@ -59,6 +60,21 @@ internal fun StudioWorkspaceController.showSlide(slideId: String) {
     elementController.selectNode(null)
     timelineController.updatePresentedLocation(slideId, sceneIdx, 0)
     if (timelineController.onPlayheadChanged != null) pendingSlideJump.request(slideId)
+    onRestoreStageFocus?.invoke()
+}
+
+/**
+ * After an edit that deleted, moved or skipped [changed]: the stage stays on [presented], the slide it
+ * showed before, with its Build Step and selection. When that is the changed slide, it shows [next].
+ */
+private fun StudioWorkspaceController.stayOrShow(presented: String?, changed: String, next: String?) {
+    val scene = store.document.slides.filter { !it.skipped }.indexOfFirst { it.id == presented }
+    if (presented == null || presented == changed || scene < 0) {
+        next?.let(::showSlide)
+        return
+    }
+    // The slide can have another number now. The rebuilt stage finds it by its id.
+    timelineController.updatePresentedLocation(presented, scene, elementController.activeBeat)
     onRestoreStageFocus?.invoke()
 }
 
@@ -123,12 +139,13 @@ internal fun StudioWorkspaceController.duplicateSlide(slideId: String? = present
 }
 
 /**
- * Deletes [slideId] and fixes what referred to it (see [DeckSlideEdits.deleteSlide]), then shows the
- * slide that took its place. When the deletion also changed other slides or added lint issues, the
+ * Deletes [slideId] and fixes what referred to it (see [DeckSlideEdits.deleteSlide]). When the stage
+ * showed it, the slide that took its place shows. When the deletion also changed other slides or added lint issues, the
  * banner under the App Bar says so: the stage does not show those changes.
  */
 internal fun StudioWorkspaceController.deleteSlide(slideId: String? = presentedSlideId): Boolean {
     val target = slideId ?: return false
+    val presented = presentedSlideId
     val before = store.document
     if (!DeckSlideEdits.canDeleteSlide(before, target)) {
         showNotice(LAST_PLAYING_SLIDE_MESSAGE, StudioNotice.Kind.Warning)
@@ -144,7 +161,7 @@ internal fun StudioWorkspaceController.deleteSlide(slideId: String? = presentedS
     if (!ok) return false
     val after = store.document.slides
     val next = after.drop(index).firstOrNull { !it.skipped } ?: after.take(index).lastOrNull { !it.skipped }
-    next?.let { showSlide(it.id) }
+    stayOrShow(presented, target, next?.id)
     val newIssues = store.lintIssues.count { (it.code to it.address) !in issuesBefore }
     val parts = buildList {
         addAll(
@@ -160,28 +177,31 @@ internal fun StudioWorkspaceController.deleteSlide(slideId: String? = presentedS
     return true
 }
 
-/** Moves [slideId] one playing slide up (`direction < 0`) or down, and keeps showing it. */
+/** Moves [slideId] one playing slide up (`direction < 0`) or down. The stage keeps its slide. */
 internal fun StudioWorkspaceController.moveSlide(direction: Int, slideId: String? = presentedSlideId): Boolean {
     val target = slideId ?: return false
     if (!DeckSlideEdits.canMoveSlideBy(store.document, target, direction)) return false
+    val presented = presentedSlideId
     val ok = slideEdit(if (direction < 0) "Move slide up" else "Move slide down") { doc ->
         DeckSlideEdits.moveSlideBy(doc, target, direction) ?: doc
     }
-    if (ok) showSlide(target)
+    if (ok) stayOrShow(presented, target, target)
     return ok
 }
 
-/** Moves [slideId] next to [anchorSlideId] (the Overview's drag and drop) and shows it. */
+/** Moves [slideId] next to [anchorSlideId] (the Overview's drag and drop). The stage keeps its slide. */
 internal fun StudioWorkspaceController.moveSlideNextTo(slideId: String, anchorSlideId: String, after: Boolean): Boolean {
     if (slideId == anchorSlideId) return false
+    val presented = presentedSlideId
     val ok = slideEdit("Move slide") { doc -> DeckSlideEdits.moveSlideNextTo(doc, slideId, anchorSlideId, after) }
-    if (ok) showSlide(slideId)
+    if (ok) stayOrShow(presented, slideId, slideId)
     return ok
 }
 
-/** Skips or unskips [slideId]. Skipping shows the next slide that plays; unskipping shows the slide. */
+/** Skips or unskips [slideId]. Skipping the presented slide shows the next one that plays; unskipping shows the slide. */
 internal fun StudioWorkspaceController.setSlideSkipped(skipped: Boolean, slideId: String? = presentedSlideId): Boolean {
     val target = slideId ?: return false
+    val presented = presentedSlideId
     val doc = store.document
     if (skipped && !DeckSlideEdits.canSkipSlide(doc, target)) {
         showNotice(LAST_PLAYING_SLIDE_MESSAGE, StudioNotice.Kind.Warning)
@@ -194,7 +214,7 @@ internal fun StudioWorkspaceController.setSlideSkipped(skipped: Boolean, slideId
         val slides = store.document.slides
         val next = slides.drop(index + 1).firstOrNull { !it.skipped } ?: slides.take(index).lastOrNull { !it.skipped }
         // The Overview and Edit ▸ Slide ▸ Skipped Slides show the slide as skipped: no message is needed.
-        next?.let { showSlide(it.id) }
+        stayOrShow(presented, target, next?.id)
     } else {
         showSlide(target)
     }

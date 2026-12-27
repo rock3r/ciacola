@@ -67,8 +67,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
- * Another program changes the deck file while a slide is on stage. The stage stays on that slide,
- * found by its id, and no other slide is composed on the way.
+ * Another program changes the deck file, or the author changes another slide, while a slide is on
+ * stage. The stage stays on that slide, found by its id, and no other slide is composed on the way.
  */
 @OptIn(ExperimentalTestApi::class)
 class StageKeepsSlideOnReloadTest {
@@ -305,6 +305,52 @@ class StageKeepsSlideOnReloadTest {
     @Test
     fun `a slide skipped before the one on stage leaves the stage on it`() =
         assertStays(sceneIndex = 0) { listOf(it[0].copy(skipped = true)) + it.drop(1) }
+
+    /** As [assertStays], but Studio's own slide command makes the change. */
+    private fun assertCommandStays(sceneIndex: Int, command: StudioWorkspaceController.() -> Boolean) = runComposeUiTest {
+        showStudio()
+        goTo(sceneIndex = 1, beatIndex = 2)
+        runOnIdle { workspace.elementController.selectNode("b-text") }
+        settle()
+        runOnIdle {
+            composed.clear()
+            onStage.clear()
+            presented.clear()
+            assertTrue(workspace.command())
+        }
+        settle()
+
+        assertStayedOn("b", sceneIndex, beatIndex = 2)
+        assertEquals("b-text", workspace.elementController.selectedNodeId, "the selection stays")
+        assertEquals(2, workspace.elementController.activeBeat)
+        assertEquals("b", workspace.timelineController.currentPresentedSlideId)
+    }
+
+    @Test
+    fun `deleting another slide leaves the stage where it is`() = assertCommandStays(sceneIndex = 0) { deleteSlide("a") }
+
+    @Test
+    fun `skipping another slide leaves the stage where it is`() = assertCommandStays(sceneIndex = 0) { setSlideSkipped(true, "a") }
+
+    @Test
+    fun `moving another slide leaves the stage where it is`() = assertCommandStays(sceneIndex = 0) { moveSlide(1, "a") }
+
+    @Test
+    fun `dragging another slide in the Overview leaves the stage where it is`() =
+        assertCommandStays(sceneIndex = 2) { moveSlideInOverview(from = 3, to = 0) }
+
+    @Test
+    fun `deleting or skipping the slide on stage shows the next one`() {
+        val commands = listOf<StudioWorkspaceController.() -> Boolean>({ deleteSlide("b") }, { setSlideSkipped(true, "b") })
+        for (command in commands) runComposeUiTest {
+            showStudio()
+            goTo(sceneIndex = 1, beatIndex = 2)
+            runOnIdle { assertTrue(workspace.command()) }
+            settle()
+            assertEquals(Storyboard.Index(1, 0), animatic.currentIndex)
+            assertEquals("c", workspace.elementController.activeSlideId)
+        }
+    }
 
     @Test
     fun `when the slide on stage is removed the next one shows from its first step`() = runComposeUiTest {
