@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.bnorm.storyboard.easel.LocalOverviewOpen
 import dev.bnorm.storyboard.easel.LocalPresentingFullscreen
+import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.Timing
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
@@ -725,6 +726,28 @@ class TimelineUiTest {
         val zoomedIn = controller.viewport.dpPerMs
         focusPanelAndPress(Key.Minus)
         assertTrue(controller.viewport.dpPerMs < zoomedIn, "- zooms out")
+    }
+
+    @Test
+    fun aHeldDeleteRemovesOneBuildStep() = runComposeUiTest {
+        val deck = TimelineFixtures.deck()
+        val controller = TimelineFixtures.controller(
+            deck.copy(slides = deck.slides.map { if (it.id == "s001") it.copy(beats = it.beats + List(4) { BeatSpec() }) else it }),
+        )
+        fun steps() = controller.store.document.slides.first { it.id == "s001" }.beats.size
+        val before = steps()
+        controller.updatePresentedLocation("s001", sceneIndex = 0, beatIndex = 1)
+        controller.selection = DocumentTimelineSelection.BeatHeader("s001", 1)
+        setTimelinePanel(controller, 1_200.dp)
+        focusTimelinePanel()
+        waitForIdle()
+        onNodeWithTag("ciacola-doc-timeline-panel", useUnmergedTree = true).performKeyInput {
+            keyDown(Key.Delete)
+            advanceEventTime(1_500)
+            keyUp(Key.Delete)
+        }
+        waitForIdle()
+        assertEquals(before - 1, steps())
     }
 
     @Test
