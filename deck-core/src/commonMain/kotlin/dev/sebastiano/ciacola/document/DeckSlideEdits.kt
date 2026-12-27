@@ -280,18 +280,8 @@ object DeckSlideEdits {
     /**
      * Inserts a copy of [slideId] right after it and returns `(document, newSlideId)`.
      *
-     * The copy and every node in it get fresh ids that no other slide uses (`<id>-copy`, then
-     * `<id>-copy-2`, …). Every node id the slide names follows them: build `after`, connector ends,
-     * loupe targets, particle goal targets and physics body `text` / `node`, the same references
-     * inside `change` patches (also on nodes a patch adds as container children), a zoom in's
-     * `via`, and the manual stagger delays of the build steps, the transition and the builds
-     * delivered `by: child`. The slide's loop settings are copied under the new ids.
-     *
-     * Some references are kept on purpose. Slide ids (zoom targets, `reprise`) still name the same
-     * slides. A zoom out's `via` and the keys of the transition's `text` and `elements` name nodes on
-     * the next slide, not on this one. A reprise copy's `overrides` patch the hub's nodes by the
-     * hub's ids. Magic Move `match` keys are kept, so keyed nodes still morph with the neighbouring
-     * slides; nodes that paired by `id` alone no longer do.
+     * The elements keep their ids and `match` keys, so Magic Move pairs each one with its original, and
+     * with the elements of the slide after the copy. The slide's loop settings are copied too.
      *
      * The source slide stays as it is, except that the last slide of a section gives its zoom out to
      * the copy, which ends the section now (see [SectionZoomOuts]).
@@ -305,69 +295,11 @@ object DeckSlideEdits {
     ): Pair<DeckDocument, String> {
         val index = document.slides.indexOfFirst { it.id == slideId }
         require(index >= 0) { "Slide '$slideId' not found." }
-        val source = document.slides[index]
         val newSlideId = nextCopyId(slideId, document.slides.mapTo(HashSet(reservedIds)) { it.id })
 
-        val usedNodeIds = HashSet<String>()
-        fun collect(nodes: List<NodeSpec>) {
-            for (n in nodes) {
-                usedNodeIds += n.id
-                collect(n.children)
-            }
-        }
-        document.slides.forEach { collect(it.nodes) }
-
-        val idMap = LinkedHashMap<String, String>()
-        fun assign(nodes: List<NodeSpec>) {
-            for (n in nodes) {
-                if (n.id !in idMap) {
-                    val fresh = nextCopyId(n.id, usedNodeIds)
-                    usedNodeIds += fresh
-                    idMap[n.id] = fresh
-                }
-                assign(n.children)
-            }
-        }
-        assign(source.nodes)
-
-        fun remap(id: String?): String? = id?.let { idMap[it] ?: it }
-        fun remapAfter(after: String?): String? {
-            if (after == null) return null
-            val node = after.substringBefore('#')
-            val suffix = after.substring(node.length)
-            return (idMap[node] ?: node) + suffix
-        }
-        fun copyBuild(build: Build): Build {
-            val moved = build.withAfter(remapAfter(build.after)).remapChildStaggerIds(idMap)
-            return if (moved is Build.Change) moved.copy(set = remapIdReferences(moved.set, node = { idMap[it] })) else moved
-        }
-        fun copyNode(node: NodeSpec): NodeSpec {
-            val copied = node.copy(
-                id = idMap.getValue(node.id),
-                builds = node.builds.map(::copyBuild),
-                connector = node.connector?.let { c -> c.copy(from = remap(c.from)!!, to = remap(c.to)!!) },
-                loupe = node.loupe?.let { l -> l.copy(target = remap(l.target)!!) },
-                mark = node.mark?.let { m -> m.copy(anchor = remap(m.anchor)!!) },
-                particles = node.particles?.remapNodeIds(idMap),
-            )
-            return copied.withChildren(node.children.map(::copyNode))
-        }
-
-        val copy = source.copy(
-            id = newSlideId,
-            nodes = source.nodes.map(::copyNode),
-            beats = source.beats.map { beat -> beat.copy(stagger = beat.stagger?.remapNodeIds(idMap)) },
-            transition = source.transition?.let { t ->
-                val zoomOut = ZoomNavigation.isZoomOut(t)
-                // A manual delay names an element that leaves this slide, or one on the next slide. Both
-                // can have the same id, so the copy's element gets the delay and the old key stays.
-                t.copy(via = if (zoomOut) t.via else remap(t.via), stagger = t.stagger?.withCopiedDelays(idMap))
-            },
-        )
-
-        fun copyId(nodeId: String) = idMap[nodeId] ?: nodeId
-        val loopPeriods = document.loopPeriodsMs + document.loopPeriodsMs.copiedLoops(slideId, newSlideId, ::copyId)
-        val loopConfigs = document.loopConfigs + document.loopConfigs.copiedLoops(slideId, newSlideId, ::copyId)
+        val copy = document.slides[index].copy(id = newSlideId)
+        val loopPeriods = document.loopPeriodsMs + document.loopPeriodsMs.copiedLoops(slideId, newSlideId) { it }
+        val loopConfigs = document.loopConfigs + document.loopConfigs.copiedLoops(slideId, newSlideId) { it }
 
         val slides = document.slides.toMutableList().apply { add(index + 1, copy) }
         val duplicated = document.copy(slides = slides, loopPeriodsMs = loopPeriods, loopConfigs = loopConfigs)

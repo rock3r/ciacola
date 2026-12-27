@@ -441,7 +441,7 @@ object DeckStructureEdits {
 
     /**
      * Duplicates every node in [nodeIds] on [slideId] in one edit, returning `(updatedDoc, newNodeIds)`.
-     * The new ids are none of [reservedIds] (see [insertNode]). [drawnFrames] has the place, in its parent,
+     * The new ids are none of [reservedIds] and pair with nothing (see [insertNode]). [drawnFrames] has the place, in its parent,
      * of each node that its parent places by `align`: its copy needs a position of its own to be offset.
      * The copies get the manual starts and the loop settings of their originals. The marks on a copied text
      * are copied too (see [CopiedMarks]), but their ids are not among the returned ones.
@@ -466,7 +466,7 @@ object DeckStructureEdits {
      *
      * When [kind] is [InsertElementKind.Image], [imageSrc] must be a non-blank resolved asset path.
      * The new id is none of [reservedIds], such as the ids of deleted elements that something outside the
-     * deck still names.
+     * deck still names. No other element of the deck has it, so the element pairs with nothing in Magic Move.
      */
     fun insertNode(
         document: DeckDocument,
@@ -497,10 +497,11 @@ object DeckStructureEdits {
         DeckStructureAuthoringEdits.offsetNodeFrame(node, dx, dy)
 
     /**
-     * Pastes [nodes] onto [slideId], assigning fresh unique IDs and offsetting frames by
-     * `(offsetX, offsetY)` (or centering the group at [targetStagePoint] when provided). [sourceSlideId]
-     * is the slide they were copied from. On another slide, their builds start only after each other.
-     * The new ids are none of [reservedIds] (see [insertNode]). With [keepReservedIds], for elements that
+     * Pastes [nodes] onto [slideId], offsetting frames by `(offsetX, offsetY)` (or centering the group at
+     * [targetStagePoint] when provided). [sourceSlideId] is the slide they were copied from. On another
+     * slide, their builds start only after each other, and they keep the ids and `match` keys that are free
+     * there, so Magic Move pairs them with their originals. The other copies get new ids that pair with nothing.
+     * The ids are none of [reservedIds] (see [insertNode]). With [keepReservedIds], for elements that
      * were cut and go back on their slide, a node whose id is still free gets it back, with its `match`
      * and its settings on the transitions around the slide, even when the id is reserved.
      * The group is centred as it is on build step

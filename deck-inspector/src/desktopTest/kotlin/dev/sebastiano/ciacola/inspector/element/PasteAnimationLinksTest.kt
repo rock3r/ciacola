@@ -56,11 +56,11 @@ class PasteAnimationLinksTest {
         for (otherTitle in listOf(shape("title"), shape("title", enter()))) {
             val alone = controller(otherTitle)
             assertTrue(DocumentElementArrangeOps.copySelectedNodes(alone, setOf("subtitle")))
-            assertEquals(mapOf<String, String?>("subtitle-copy" to null), alone.pasteOn("b"), "$otherTitle")
+            assertEquals(mapOf<String, String?>("subtitle" to null), alone.pasteOn("b"), "$otherTitle")
 
             val together = controller(otherTitle)
             assertTrue(DocumentElementArrangeOps.copySelectedNodes(together, setOf("title", "subtitle")))
-            assertEquals(mapOf("title-copy" to null, "subtitle-copy" to "title-copy"), together.pasteOn("b"), "$otherTitle")
+            assertEquals(mapOf("title-copy" to null, "subtitle" to "title-copy"), together.pasteOn("b"), "$otherTitle")
         }
     }
 

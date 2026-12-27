@@ -190,6 +190,7 @@ internal object DeckStructureAuthoringEdits {
         val targetSet = nodeIds.toSet() + marks.ids
         val createdIds = ArrayList<String>(nodeIds.size)
         var copyIds: Map<String, String> = emptyMap()
+        val takenIds = allNodeIds(document) + reservedIds
         val updated = DeckStructureEdits.updateSlide(document, slideId) { slide ->
             val usedIds = collectAllNodeIds(slide.nodes).toMutableSet()
             val combinedIdMap = HashMap<String, String>()
@@ -208,7 +209,7 @@ internal object DeckStructureAuthoringEdits {
                         val byOffset = (staysAligned || losesPosition(n)) && (hasPosition || drawnFrames[n.id]?.x != null)
                         val placed = if (staysAligned) n else placedAsDrawn(n, drawnFrames)
                         val shifted = shiftCopy(placed, offsetX, offsetY, byOffset)
-                        val (cloned, idMap) = cloneNodeSubtree(shifted, usedIds, reservedIds)
+                        val (cloned, idMap) = cloneNodeSubtree(shifted, usedIds, takenIds)
                         combinedIdMap.putAll(idMap)
                         copiedRootIds += cloned.id
                         if (n.id in marks.ids) markCopyIds += cloned.id
@@ -277,7 +278,7 @@ internal object DeckStructureAuthoringEdits {
         }
         var createdId = ""
         val updated = DeckStructureEdits.updateSlide(document, slideId) { slide ->
-            val usedIds = collectAllNodeIds(slide.nodes) + reservedIds
+            val usedIds = allNodeIds(document) + reservedIds
             val prefix = when (kind) {
                 InsertElementKind.Text -> "text"
                 InsertElementKind.Shape -> "shape"
@@ -434,8 +435,15 @@ internal object DeckStructureAuthoringEdits {
         val createdIds = ArrayList<String>(nodes.size)
         var copyIds: Map<String, String> = emptyMap()
         var lastStep = 0
+        val takenIds = allNodeIds(document) + reservedIds
         val updated = DeckStructureEdits.updateSlide(document, slideId) { slide ->
             val usedIds = collectAllNodeIds(slide.nodes).toMutableSet()
+            val usedMatches = SegmentStaggerOrdering.flattenSlideNodes(slide.nodes).mapNotNullTo(HashSet()) { it.node.match }
+            val identity = when {
+                keepReservedIds -> CopyIdentity.Back
+                sourceSlideId != slideId -> CopyIdentity.OnOtherSlide(reservedIds, usedMatches)
+                else -> CopyIdentity.New
+            }
             val maxBeat = slide.beats.lastIndex.coerceAtLeast(0)
             val placedNodes = nodes.map { placedAsDrawn(it, drawnFrames) }
             val (dx, dy) = if (targetStagePoint != null) {
@@ -459,7 +467,7 @@ internal object DeckStructureAuthoringEdits {
             val clonedRaw = (if (dx == 0.0 && dy == 0.0) nodes else placedNodes).map { original ->
                 val hasPosition = original.frame.explicitPosition != null
                 val byOffset = if (hasPosition) losesPosition(original) else original.id in drawnFrames
-                val (cloned, map) = cloneNodeSubtree(shiftCopy(original, dx, dy, byOffset), usedIds, reservedIds, keepReservedIds)
+                val (cloned, map) = cloneNodeSubtree(shiftCopy(original, dx, dy, byOffset), usedIds, takenIds, identity)
                 combinedIdMap.putAll(map)
                 cloned
             }
@@ -619,32 +627,53 @@ internal object DeckStructureAuthoringEdits {
             .map { "$basePrefix-$it" }
             .first { it !in usedIds }
 
-    /**
-     * The first free copy id for [sourceId], added to [usedIds]. It is none of [reservedIds]. When
-     * [keepReserved] is on, the source gets its own id back while no other element has it.
-     */
-    private fun nextCopyNodeId(sourceId: String, usedIds: MutableSet<String>, reservedIds: Set<String>, keepReserved: Boolean): String {
-        if (keepReserved && usedIds.add(sourceId)) return sourceId
+    /** The ids of all elements in [document]. A new element that takes none of them pairs with nothing in Magic Move. */
+    private fun allNodeIds(document: DeckDocument): Set<String> = document.slides.flatMapTo(HashSet()) { collectAllNodeIds(it.nodes) }
+
+    /** Which copies keep the id and the `match` key of their original, and so pair with the same elements in Magic Move. */
+    private sealed interface CopyIdentity {
+        /** A copy next to its original is a new element. */
+        data object New : CopyIdentity
+
+        /** Cut elements that go back on their slide are the same elements. */
+        data object Back : CopyIdentity
+
+        /**
+         * A copy on another slide pairs with its original. It takes none of [reservedIds], and none of
+         * [usedMatches], the keys that the slide has already.
+         */
+        class OnOtherSlide(val reservedIds: Set<String>, val usedMatches: Set<String>) : CopyIdentity
+    }
+
+    /** The first free copy id for [sourceId], added to [usedIds]. It is none of [takenIds]. */
+    private fun nextCopyNodeId(sourceId: String, usedIds: MutableSet<String>, takenIds: Set<String>): String {
         val stripped = sourceId.replace(Regex("-copy(?:-\\d+)?$"), "")
         return generateSequence(1) { it + 1 }
             .map { if (it == 1) "$stripped-copy" else "$stripped-copy-$it" }
-            .first { it !in reservedIds && usedIds.add(it) }
+            .first { it !in takenIds && usedIds.add(it) }
     }
 
     private fun cloneNodeSubtree(
         node: NodeSpec,
         usedIds: MutableSet<String>,
-        reservedIds: Set<String>,
-        keepReservedIds: Boolean = false,
+        takenIds: Set<String>,
+        identity: CopyIdentity = CopyIdentity.New,
     ): Pair<NodeSpec, Map<String, String>> {
         val idMap = HashMap<String, String>()
         fun clone(n: NodeSpec): NodeSpec {
-            val newId = nextCopyNodeId(n.id, usedIds, reservedIds, keepReservedIds)
+            val keepsId = when (identity) {
+                CopyIdentity.New -> false
+                CopyIdentity.Back -> true
+                is CopyIdentity.OnOtherSlide -> n.id !in identity.reservedIds
+            }
+            val newId = if (keepsId && usedIds.add(n.id)) n.id else nextCopyNodeId(n.id, usedIds, takenIds)
             idMap[n.id] = newId
-            val clonedChildren = n.children.map(::clone)
-            // An element that comes back under its own id still pairs with the same elements on other slides.
-            val isSameElement = keepReservedIds && newId == n.id
-            return n.copy(id = newId, match = if (isSameElement) n.match else null).withChildren(clonedChildren)
+            val keepsMatch = when (identity) {
+                CopyIdentity.New -> false
+                CopyIdentity.Back -> newId == n.id
+                is CopyIdentity.OnOtherSlide -> n.match !in identity.usedMatches
+            }
+            return n.copy(id = newId, match = n.match.takeIf { keepsMatch }).withChildren(n.children.map(::clone))
         }
         return clone(node) to idMap
     }

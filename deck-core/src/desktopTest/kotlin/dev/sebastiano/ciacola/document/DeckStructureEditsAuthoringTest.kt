@@ -521,14 +521,13 @@ class DeckStructureEditsAuthoringTest {
         val store = DeckDocumentStore(twoSlides(listOf(textNode("word"), particlesOn("word"))), initialLoad = DeckLoadState.Loaded)
         val clipboard = store.document.slides[0].nodes
 
-        // On another slide the old id does not exist, which is a load error: the paste was refused.
         assertTrue(
-            store.edit("Paste") { DeckStructureEdits.insertCopiedNodes(it, "s1", clipboard, offsetX = 0.0, offsetY = 0.0).first },
+            store.edit("Paste") { DeckStructureEdits.insertCopiedNodes(it, "s1", clipboard, sourceSlideId = "s0").first },
             "the paste was refused: ${store.lastRejectedEditErrors}",
         )
         val pasted = store.document.slides[1].nodes.first { it.particles != null }.particles!!
-        assertEquals("word-copy", pasted.fields.single().target)
-        assertEquals("word-copy", pasted.physics!!.bodies.single().text)
+        assertEquals("word", pasted.fields.single().target)
+        assertEquals("word", pasted.physics!!.bodies.single().text)
 
         val (both, _) = DeckStructureEdits.duplicateNodes(store.document, "s0", listOf("word", "dust"))
         assertEquals("word-copy", both.slides[0].nodes.first { it.id == "dust-copy" }.particles!!.fields.single().target)
@@ -770,12 +769,12 @@ class DeckStructureEditsAuthoringTest {
         assertEquals(mapOf("s0/a/time" to late, "s0/a-copy/time" to late), duplicated.loopConfigs)
 
         val pasted = doc.copyAndPaste("s1", "a")
-        assertEquals(periods + ("s1/a-copy/time" to 4000L), pasted.loopPeriodsMs)
-        assertEquals(1, pasted.loopConfigs.getValue("s1/a-copy/time").start?.beat, "the slide has no third step")
-        assertEquals(40L, pasted.loopConfigs.getValue("s1/a-copy/time").start?.delayMs)
+        assertEquals(periods + ("s1/a/time" to 4000L), pasted.loopPeriodsMs)
+        assertEquals(1, pasted.loopConfigs.getValue("s1/a/time").start?.beat, "the slide has no third step")
+        assertEquals(40L, pasted.loopConfigs.getValue("s1/a/time").start?.delayMs)
 
         val both = doc.copyAndPaste("s1", "a", "a/b")
-        assertEquals(7000L, both.loopPeriodsMs["s1/a/b-copy/time"])
+        assertEquals(7000L, both.loopPeriodsMs["s1/a/b/time"])
     }
 
     @Test
@@ -798,8 +797,8 @@ class DeckStructureEditsAuthoringTest {
         fun DeckDocument.pastedStarts() = copyAndPaste("s1", "box").slides[1].beats.map { it.stagger }
 
         val two = doc(enterOn(2), pulse, targetBeats = 2).withStarts(2, "box" to 800).withStarts(3, "box" to 500)
-        assertEquals(listOf(null, Stagger(manual = mapOf("box-copy" to 800))), two.pastedStarts(), "the first animation keeps its start")
-        assertEquals(800, two.copyAndPaste("s1", "box").startOf("s1", 1, "box-copy"))
+        assertEquals(listOf(null, Stagger(manual = mapOf("box" to 800))), two.pastedStarts(), "the first animation keeps its start")
+        assertEquals(800, two.copyAndPaste("s1", "box").startOf("s1", 1, "box"))
 
         // The second animation starts when the first one ends, so its own start says nothing about the first.
         val onlySecond = doc(enterOn(2), pulse, targetBeats = 2).withStarts(3, "box" to 500)
@@ -811,7 +810,7 @@ class DeckStructureEditsAuthoringTest {
 
         // With room for every step, each start stays where it was.
         val same = doc(enterOn(2), pulse, targetBeats = 4).withStarts(2, "box" to 800).withStarts(3, "box" to 500)
-        assertEquals(listOf(null, null, 800, 500), same.pastedStarts().map { it?.manual?.get("box-copy") })
+        assertEquals(listOf(null, null, 800, 500), same.pastedStarts().map { it?.manual?.get("box") })
     }
 
     @Test
@@ -820,7 +819,7 @@ class DeckStructureEditsAuthoringTest {
             .withStarts(1, "box" to 800)
         assertEquals(300, doc.startOf("s0", 1, "box"), "it starts after the other element")
         // On another slide the copy starts after nothing.
-        assertEquals(0, doc.copyAndPaste("s1", "box").startOf("s1", 1, "box-copy"))
+        assertEquals(0, doc.copyAndPaste("s1", "box").startOf("s1", 1, "box"))
         // On the same slide it still starts after the same element.
         assertEquals(300, doc.copyAndPaste("s0", "box").startOf("s0", 1, "box-copy"))
 
@@ -837,6 +836,6 @@ class DeckStructureEditsAuthoringTest {
             .withStarts(2, "chart" to 350)
         assertEquals(listOf(300, 350), listOf(1, 2).map { overSteps.startOf("s0", it, "chart") })
         val pastedChart = overSteps.copyAndPaste("s1", "chart")
-        assertEquals(listOf(0, 350), listOf(1, 2).map { pastedChart.startOf("s1", it, "chart-copy") })
+        assertEquals(listOf(0, 350), listOf(1, 2).map { pastedChart.startOf("s1", it, "chart") })
     }
 }

@@ -75,9 +75,9 @@ class CopiedStartTest {
         assertEquals(mapOf("box" to 800, "box-copy" to 800, "box-copy-2" to 800), c.starts("s1"))
         c.selectLocation("s2", 1)
         c.paste()
-        assertEquals(mapOf("box-copy" to 800), c.starts("s2"))
+        assertEquals(mapOf("box" to 800), c.starts("s2"))
         assertEquals(
-            setOf("s1/box/time", "s1/box-copy/time", "s1/box-copy-2/time", "s2/box-copy/time"),
+            setOf("s1/box/time", "s1/box-copy/time", "s1/box-copy-2/time", "s2/box/time"),
             c.store.document.loopPeriodsMs.keys,
         )
     }

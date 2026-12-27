@@ -34,7 +34,7 @@ class CopiedLoupeAnchorTest {
 
     private fun NodeSpec.anchors(): List<Vec2?> = (0..2).map { JsonMergePatch.resolveNodeAtBeat(this, it).loupe?.anchor }
 
-    private fun DeckDocument.copy(id: String) = slides.flatMap { it.nodes }.single { it.id == id }
+    private fun DeckDocument.copy(id: String, slideId: String = "s0") = slides.single { it.id == slideId }.nodes.single { it.id == id }
 
     @Test
     fun `the lens of a duplicate moves with it on every step`() {
@@ -46,13 +46,13 @@ class CopiedLoupeAnchorTest {
     fun `the lens of a pasted loupe moves with it on every step`() {
         // The loupe is 300 by 300 around (350, 250), so the paste moves it by (50, 150).
         val pasted = DeckStructureEdits.insertCopiedNodes(deck(lens), "s1", listOf(lens), targetStagePoint = 400.0 to 400.0, sourceSlideId = "s0")
-        assertEquals(listOf(Vec2(370.0, 370.0), Vec2(450.0, 410.0), null), pasted.first.copy("lens-copy").anchors())
+        assertEquals(listOf(Vec2(370.0, 370.0), Vec2(450.0, 410.0), null), pasted.first.copy("lens", "s1").anchors())
     }
 
     @Test
     fun `the lens stays when the copy is pasted in the same place`() {
         val pasted = DeckStructureEdits.insertCopiedNodes(deck(lens), "s1", listOf(lens), sourceSlideId = "s0")
-        assertEquals(lens.anchors(), pasted.first.copy("lens-copy").anchors())
+        assertEquals(lens.anchors(), pasted.first.copy("lens", "s1").anchors())
     }
 
     @Test

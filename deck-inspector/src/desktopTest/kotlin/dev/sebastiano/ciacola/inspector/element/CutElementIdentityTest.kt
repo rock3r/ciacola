@@ -173,12 +173,12 @@ class CutElementIdentityTest {
     }
 
     @Test
-    fun aCutElementPastedOnAnotherSlideIsANewElement() {
+    fun aCutElementPastedOnAnotherSlideKeepsItsIdAndMatchKey() {
         val c = controller(box("title", match = "headline"))
         c.cut("title")
         c.selectLocation("b", 0)
         c.paste()
-        assertEquals(mapOf<String, String?>("title-copy" to null), c.matches("b"))
+        assertEquals(mapOf<String, String?>("title" to "headline"), c.matches("b"))
     }
 
     @Test
