@@ -591,8 +591,8 @@ class FontSheetsSpectreTest {
         for (y in 0 until height) for (x in 0 until width) {
             val p = a.getRGB(x, y)
             val q = b.getRGB(x, y)
-            val delta = (0..2).maxOf { shift -> ((p shr (shift * 8)) and 0xFF) - ((q shr (shift * 8)) and 0xFF) }.absoluteValue
-            if (delta > 48) changed++
+            val delta = (0..2).maxOf { shift -> (((p shr (shift * 8)) and 0xFF) - ((q shr (shift * 8)) and 0xFF)).absoluteValue }
+            if (delta > MIN_PIXEL_CHANGE) changed++
         }
         return changed.toDouble() / (width * height)
     }
@@ -633,8 +633,14 @@ class FontSheetsSpectreTest {
         val CODE_BAND = 0.74..0.88
 
         /**
+         * A pixel changes when one of its channels moves by more than this many levels of 255. Two near
+         * weights of one design move a small line in the light theme by 38 levels at most.
+         */
+        const val MIN_PIXEL_CHANGE = 16
+
+        /**
          * Two fonts draw differently when more than this share of a line's pixels changes. The same
-         * file draws a pixel-identical line (0.0); two weights of one mono design differ by 0.004 or more.
+         * file draws a pixel-identical line (0.0); two weights of one mono design differ by 0.04 or more.
          */
         const val MIN_DIFFERENCE = 0.002
 

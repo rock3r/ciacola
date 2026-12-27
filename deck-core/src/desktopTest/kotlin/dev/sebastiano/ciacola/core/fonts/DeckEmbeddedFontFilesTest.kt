@@ -45,6 +45,15 @@ class DeckEmbeddedFontFilesTest {
     }
 
     @Test
+    fun aDeckFileNamedLikeABuiltInFontLoadsFromTheDeck() {
+        val bytes = byteArrayOf(1, 2, 3, 4)
+        write("talk.assets/fonts/mine/JetBrainsMono-Thin.ttf", bytes)
+        val loader = ClasspathFontResourceLoader(fallbackDirectories = listOf(File(root, "talk.assets"), root))
+
+        assertContentEquals(bytes, loader.load("fonts/mine/JetBrainsMono-Thin.ttf"))
+    }
+
+    @Test
     fun srcThatLeavesTheAssetsFolderIsRejected() {
         write("secret.ttf", byteArrayOf(9, 9))
         write("talk.assets/fonts/ok.ttf", byteArrayOf(1))

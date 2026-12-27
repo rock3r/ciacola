@@ -22,8 +22,9 @@ fun interface FontResourceLoader {
 }
 
 /**
- * Default resource loader reading bundled `.ttf` bytes from the JVM classpath (with fallback to
- * optional filesystem roots and `:deck-core`'s Compose resources path for `Inter` / `JetBrainsMono`).
+ * Default resource loader reading `.ttf` bytes from the optional filesystem roots, and then from the JVM
+ * classpath (with `:deck-core`'s Compose resources path for `Inter` / `JetBrainsMono`). The classpath comes
+ * last because it also finds a built-in font by its file name alone, and a deck can have another font there.
  *
  * A `src` path never leaves its root: a path with a `..` segment loads nothing, and a filesystem
  * candidate must stay inside the fallback directory it was resolved against.
@@ -69,6 +70,7 @@ class ClasspathFontResourceLoader(
 
     override fun load(src: String): ByteArray? {
         val clean = cleanSrc(src) ?: return null
+        locateFile(clean)?.let { return it.readBytes() }
         val defaultLoader = ClasspathFontResourceLoader::class.java.classLoader
         val loaders = loaders()
 
@@ -87,7 +89,7 @@ class ClasspathFontResourceLoader(
             }
         }
 
-        return locateFile(clean)?.readBytes()
+        return null
     }
 
     private companion object {
