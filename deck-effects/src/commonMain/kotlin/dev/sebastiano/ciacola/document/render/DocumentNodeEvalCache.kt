@@ -197,6 +197,7 @@ internal class NodeEvalCache(
     private var ctx: DocumentNodeRenderContext,
     private var densityValue: Float,
     private var inheritedDeliveriesProvider: (() -> Map<String, ChildDeliveryOverride>)?,
+    private val placedByFrame: Boolean = true,
 ) {
     private var settledEval: EvaluatedNodeFrame? = null
     private var lastClock: DeckClock? = null
@@ -312,6 +313,7 @@ internal class NodeEvalCache(
         resolveNodeAtBeat = ctx.resolveNodeAtBeat,
         resolveNodeAfterBuild = ctx.resolveNodeAfterBuild,
         heldLoop = heldLoop,
+        placedByFrame = placedByFrame,
     )
 }
 

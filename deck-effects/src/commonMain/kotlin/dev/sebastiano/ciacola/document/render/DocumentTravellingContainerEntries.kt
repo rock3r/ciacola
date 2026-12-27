@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
@@ -285,6 +286,8 @@ internal fun RenderTravellingChildEntry(
     ctx: DocumentNodeRenderContext,
     maxWidthPx: Int,
     modifier: Modifier,
+    /** What the child's layer adds to its whole-pixel place (see [travellingPlaceFraction]). */
+    placeFraction: () -> Offset,
 ) {
     val settledNode = entry.settledLayoutNode
     LocalNodeRecompositionObserver.current?.invoke("overlay-child:${settledNode.id}")
@@ -360,8 +363,9 @@ internal fun RenderTravellingChildEntry(
         val ev = evalProvider!!
         childMod = childMod.graphicsLayer {
             val node = ev().resolvedNode
-            translationX = (node.offset?.x ?: 0.0).toFloat()
-            translationY = (node.offset?.y ?: 0.0).toFloat()
+            val fraction = placeFraction()
+            translationX = (node.offset?.x ?: 0.0).toFloat() + fraction.x
+            translationY = (node.offset?.y ?: 0.0).toFloat() + fraction.y
             rotationZ = node.rotation.toFloat()
             scaleX = (node.scale?.scaleX ?: 1.0).toFloat()
             scaleY = (node.scale?.scaleY ?: 1.0).toFloat()

@@ -33,6 +33,7 @@ import java.io.File
 import javax.swing.SwingUtilities
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.roundToInt
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
@@ -237,6 +238,8 @@ internal class DocumentStageHarness(
     inspectionRegistry: StageInspectionRegistry? = null,
     /** When set, receives the keys of the stacks and nodes that compose ([LocalNodeRecompositionObserver]). */
     nodeRecompositionObserver: ((String) -> Unit)? = null,
+    /** Pixels per stage unit: below 1 the stage is scaled down, as in a window smaller than the slide. */
+    stageScale: Float = 1f,
 ) : AutoCloseable {
     val store: DeckDocumentStore = DeckDocumentStore(
         initialDocument = initialDocument,
@@ -260,8 +263,8 @@ internal class DocumentStageHarness(
     val animatic: Animatic get() = checkNotNull(_animatic)
     val scope: CoroutineScope get() = checkNotNull(_scope)
 
-    val width: Int = initialDocument.stage.width
-    val height: Int = initialDocument.stage.height
+    val width: Int = (initialDocument.stage.width * stageScale).roundToInt()
+    val height: Int = (initialDocument.stage.height * stageScale).roundToInt()
 
     private var clockNanos: Long = 0L
 
