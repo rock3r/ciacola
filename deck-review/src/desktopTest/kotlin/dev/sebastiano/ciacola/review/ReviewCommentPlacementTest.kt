@@ -43,6 +43,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
@@ -152,6 +153,36 @@ class ReviewCommentPlacementTest {
         waitUntil(timeoutMillis = 5_000) { animatic.targetIndex == Storyboard.Index(1, 0) }
         waitForIdle()
         assertEquals(listOf("rc-1"), commentsOnStage())
+    }
+
+    @Test
+    fun atTheStartOfATransitionReviewStaysOnTheSlideThatTheStageShows() = runComposeUiTest {
+        val store = openStore("talk")
+        runBlocking {
+            store.submitComment(comment("rc-intro", slideId = "intro").copy(frameIndex = 1, frameCount = 2), dispatchImmediate = false)
+            store.submitComment(comment("rc-end", slideId = "end").copy(frameCount = 2), dispatchImmediate = false)
+        }
+        setContent { ReviewedDeck(store, listOf("intro", "end"), steps = 2) }
+        waitForIdle()
+
+        // Where a click on the second slide, or on the transition before it, puts the playhead in the timeline.
+        val leaveIntro = animatic.stateDescriptors.first { it.sceneIndex == 0 && it.isBoundaryEnd }.stateIndex
+        lateinit var seek: Job
+        runOnIdle { seek = scope.launch { animatic.seekToSegment(leaveIntro, 0f) } }
+        waitUntil(timeoutMillis = 5_000) {
+            mainClock.advanceTimeByFrame()
+            seek.isCompleted
+        }
+        waitForIdle()
+        assertEquals(Storyboard.Index(0, 1), animatic.presentedIndex, "the stage shows the last step of the first slide")
+        assertEquals(Storyboard.Index(1, 0), animatic.targetIndex, "the playhead heads for the second slide")
+
+        assertEquals(listOf("rc-intro"), commentsOnStage(), "the pins are those of the slide on stage")
+        val slide = coordinator.currentSlideContextProvider()
+        assertEquals(0 to 1, slide.sceneIndex to slide.frameIndex, "a new comment goes to the slide on stage")
+        runOnIdle { coordinator.selectedPinCommentId = "rc-intro" }
+        waitForIdle()
+        assertEquals("rc-intro", coordinator.selectedPinCommentId, "the pin on stage opens")
     }
 
     @Test

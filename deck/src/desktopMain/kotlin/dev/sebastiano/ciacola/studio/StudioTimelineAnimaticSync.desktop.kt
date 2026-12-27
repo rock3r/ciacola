@@ -13,6 +13,7 @@ import androidx.compose.runtime.withFrameNanos
 import dev.bnorm.storyboard.AdvanceDirection
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
+import dev.sebastiano.ciacola.document.presentedStageIndex
 import dev.sebastiano.ciacola.timeline.DeckTimelineSnapshot
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.timeline.DocumentTimelineTrackRef
@@ -55,21 +56,9 @@ private data class TimelineStageSyncKey(
     val busy: Boolean,
 )
 
-/**
- * Storyboard `(sceneIndex, beatIndex)` represented by the stage's current [Animatic] position.
- * When resting at `0f` on a slide's `Frame.Start` boundary, reports `(activeDesc.sceneIndex, 0)`
- * rather than resolving backward into the previous slide so App Bar, Inspector, and Timeline agree.
- */
-internal fun Animatic.presentedLocation(): Pair<Int, Int> {
-    // One read of the presented position, so a frozen settle reports the frame on screen.
-    val position = presentedPosition
-    val activeDesc = stateDescriptors.getOrNull(position.fromStateIndex)
-    if (activeDesc?.isBoundaryStart == true && position.fraction <= 0f) {
-        return activeDesc.sceneIndex.coerceAtLeast(0) to 0
-    }
-    val idx = position.index
-    return idx.sceneIndex.coerceAtLeast(0) to idx.frameIndex.coerceAtLeast(0)
-}
+/** [presentedStageIndex] as `(sceneIndex, beatIndex)`, so App Bar, Inspector, Timeline and Review agree. */
+internal fun Animatic.presentedLocation(): Pair<Int, Int> =
+    presentedStageIndex().let { it.sceneIndex to it.frameIndex }
 
 /**
  * Connects Timeline scrubbing → [Animatic] through a conflated worker (so 60 Hz pointer drags never

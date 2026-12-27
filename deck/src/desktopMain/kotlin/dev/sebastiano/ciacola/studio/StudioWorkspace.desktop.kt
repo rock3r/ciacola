@@ -22,6 +22,7 @@ import dev.sebastiano.ciacola.document.DeckClipControls
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.InsertElementKind
 import dev.sebastiano.ciacola.document.render.DocumentKeyboardCaptureController
+import dev.sebastiano.ciacola.document.staysOn
 import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
 import dev.sebastiano.ciacola.inspector.insights.StudioInsightsController
@@ -909,7 +910,7 @@ class StudioWorkspaceController(
     ) {
         if (sceneIndex != null && beatIndex != null) {
             val target = Storyboard.Index(sceneIndex = sceneIndex, frameIndex = beatIndex)
-            if (animatic.targetIndex != target && target in animatic.storyboard.indices) {
+            if (!animatic.staysOn(target) && target in animatic.storyboard.indices) {
                 scope.launch { animatic.jumpTo(target) }
             }
         }
