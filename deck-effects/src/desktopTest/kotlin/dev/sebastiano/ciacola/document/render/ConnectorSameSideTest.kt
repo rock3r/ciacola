@@ -34,14 +34,14 @@ class ConnectorSameSideTest {
         shape = ShapePayload(geometry = ShapeGeometry.Rect, fill = black),
     )
 
-    private fun link(from: String, to: String, fromSide: String, toSide: String, builds: List<Build> = emptyList()) = NodeSpec(
+    private fun link(from: String, to: String, fromSide: String, toSide: String, builds: List<Build> = emptyList(), style: String = "orthogonal") = NodeSpec(
         id = "link",
         connector = ConnectorPayload(
             from = from,
             to = to,
             fromAnchor = fromSide,
             toAnchor = toSide,
-            style = "orthogonal",
+            style = style,
             stroke = StrokeSpec(color = "#FFFFFF", width = 4.0),
         ),
         builds = builds,
@@ -114,6 +114,36 @@ class ConnectorSameSideTest {
         harness(group).use { h ->
             val frame = h.settle(6)
             assertTrue((40..94).any { y -> frame.pixelColor(240, y).red > 0.3f }, "no line above the group")
+        }
+    }
+
+    @Test
+    fun `a group that is half transparent does not cut the curve above it`() {
+        for (side in listOf("top", "bottom")) {
+            // The highest or lowest row of the curve, halfway between its ends.
+            fun edge(opacity: Double): Int {
+                val group = NodeSpec(
+                    id = "group",
+                    frame = FrameSpec(100.0, 110.0, 280.0, 60.0),
+                    opacity = opacity,
+                    stack = ContainerPayload(
+                        children = listOf(
+                            box("a", Rect(0f, 0f, 80f, 60f)),
+                            box("b", Rect(200f, 0f, 280f, 60f)),
+                            link("a", "b", side, side, style = "curvedArrow"),
+                        ),
+                    ),
+                )
+                return harness(group).use { h ->
+                    val frame = h.settle(6)
+                    val rows = (0 until 320).filter { y -> frame.pixelColor(240, y).red > 0.2f }
+                    assertTrue(rows.isNotEmpty(), "no curve at the $side with opacity $opacity")
+                    if (side == "top") rows.first() else rows.last()
+                }
+            }
+            val solid = edge(1.0)
+            assertTrue(if (side == "top") solid < 80 else solid > 200, "the curve goes far outside the group, was $solid")
+            assertEquals(solid.toDouble(), edge(0.5).toDouble(), 2.0, "the edge of the curve at the $side")
         }
     }
 

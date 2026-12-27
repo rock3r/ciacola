@@ -7,6 +7,12 @@ import kotlin.math.min
 /** The bend margin of a path built without one: twice the 12 px head of an [ElementConnector]. */
 internal const val DEFAULT_CONNECTOR_BEND_MARGIN_PX = 24f
 
+/** The longest pull of a curved line, see [connectorCurvePullPx]. */
+private const val MAX_CURVE_PULL_PX = 160f
+
+/** How far a curved line between ends that are [distancePx] apart is pulled away from the side it leaves or arrives on. */
+internal fun connectorCurvePullPx(distancePx: Float): Float = (distancePx * 0.42f).coerceIn(28f, MAX_CURVE_PULL_PX)
+
 /**
  * How far past both ends an orthogonal line bends when it leaves and arrives on the same side.
  *
@@ -35,16 +41,25 @@ internal fun connectorBend(start: Float, end: Float, startNormal: Float, endNorm
 /**
  * How far the bend of [connector] can lie past the elements it joins, `0` when it bends between them.
  * A side on Auto depends on where the elements are, so it counts as one that can match the other side.
+ *
+ * A curve whose ends are both pulled the same way goes three quarters of the pull past them. Between two
+ * centres it bends sideways instead, and stays below this for ends up to about 1,100 px apart.
  */
 internal fun connectorBendOverflowPx(connector: ConnectorPayload, strokePx: Float): Float {
-    if (connectorStyleOf(connector.style) != ConnectorStyle.Orthogonal) return 0f
+    val style = connectorStyleOf(connector.style)
+    if (style != ConnectorStyle.Orthogonal && style != ConnectorStyle.CurvedArrow) return 0f
     val from = connectorAnchorOf(connector.fromAnchor) ?: ConnectorAnchor.Auto
     val to = connectorAnchorOf(connector.toAnchor) ?: ConnectorAnchor.Auto
+    val gap = (connector.gap ?: 0.0).toFloat().coerceAtLeast(0f)
+    if (style == ConnectorStyle.CurvedArrow) {
+        // Two sides on Auto face each other, so the curve stays between them.
+        return if (from == ConnectorAnchor.Auto && to == ConnectorAnchor.Auto) 0f else MAX_CURVE_PULL_PX * 0.75f + gap
+    }
     val canMatch = when {
         from == ConnectorAnchor.Center || to == ConnectorAnchor.Center -> false
         from == ConnectorAnchor.Auto -> to != ConnectorAnchor.Auto
         else -> to == ConnectorAnchor.Auto || to == from
     }
     if (!canMatch) return 0f
-    return connectorBendMarginPx(deckHeadLengthPx(strokePx)) + (connector.gap ?: 0.0).toFloat().coerceAtLeast(0f)
+    return connectorBendMarginPx(deckHeadLengthPx(strokePx)) + gap
 }
