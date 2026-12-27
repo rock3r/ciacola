@@ -321,7 +321,7 @@ internal fun DocumentTimelineController.deleteBeatImpl(slideId: String, beatInde
         // The steps after the deleted one move down, and the last step has no next one to take its place.
         val last = store.document.slides.firstOrNull { it.id == slideId }?.beats?.lastIndex ?: 0
         val next = (if (selected > beatIndex) selected - 1 else selected).coerceIn(0, last.coerceAtLeast(0))
-        if (next != selected) selectBeatHeader(slideId, next)
+        if (selection != DocumentTimelineSelection.BeatHeader(slideId, next)) selectBeatHeader(slideId, next)
     }
     return ok
 }

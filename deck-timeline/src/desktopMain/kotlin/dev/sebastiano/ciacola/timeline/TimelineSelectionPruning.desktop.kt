@@ -1,7 +1,11 @@
 package dev.sebastiano.ciacola.timeline
 
+import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.presenter.sameStep
 
 /**
  * Removes timeline selections that no longer exist in the document, for example after Undo or Redo
@@ -31,6 +35,37 @@ private fun DocumentTimelineController.dropMissingStep(): Boolean {
     val sel = selection as? DocumentTimelineSelection.BeatHeader ?: return false
     val slide = store.document.slides.firstOrNull { it.id == sel.slideId }
     return if (slide != null && sel.beatIndex in 0..slide.beats.lastIndex.coerceAtLeast(0)) false else dropSelectionQuietly()
+}
+
+/**
+ * Keeps the selection on the same Build Step when steps come or go before it: a step has no id, only a
+ * number, and Delete would then remove another step. A step that cannot be found leaves the selection.
+ */
+private fun DocumentTimelineController.followSelectedStep(oldDocument: DeckDocument, newDocument: DeckDocument): Boolean {
+    val sel = selection as? DocumentTimelineSelection.BeatHeader ?: return false
+    val old = oldDocument.slides.firstOrNull { it.id == sel.slideId }
+    val new = newDocument.slides.firstOrNull { it.id == sel.slideId }
+    // With as many steps as before, an edit changed them in place.
+    if (old == null || new == null || old.beats.size == new.beats.size || sel.beatIndex !in old.beats.indices) return dropMissingStep()
+    val step = sameStep(old.stepContents(), sel.beatIndex, new.stepContents()) ?: return dropSelectionQuietly()
+    if (step == sel.beatIndex) return false
+    selection = sel.copy(beatIndex = step)
+    return true
+}
+
+/** What each Build Step has, without what an edit of another step can rewrite; `null` for an empty step. */
+private fun SlideSpec.stepContents(): List<Any?> {
+    val builds = HashMap<Int, MutableList<Pair<String, Build>>>()
+    fun visit(node: NodeSpec) {
+        for (build in node.builds) builds.getOrPut(build.beat) { ArrayList() } += node.id to build.withoutLinks()
+        node.children.forEach(::visit)
+    }
+    nodes.forEach(::visit)
+    return beats.mapIndexed { index, beat ->
+        val settings = beat.copy(stagger = beat.stagger?.copy(manual = emptyMap()))
+        val played = builds[index].orEmpty()
+        if (played.isEmpty() && settings == BeatSpec()) null else settings to played
+    }
 }
 
 /**
@@ -86,7 +121,8 @@ private fun DocumentTimelineController.dropSelectionQuietly(): Boolean {
  * example when Undo puts back an animation before the selected one, or a reload adds one there. A
  * row id contains the animation's position in that list, so without this the selection would point
  * at another animation. A selected animation that is gone leaves the selection when another one
- * took its position. So does a transition that no longer plays, and a Build Step that is gone.
+ * took its position. So does a transition that no longer plays, and a Build Step that is gone. A selected
+ * Build Step is followed too, when other steps come or go before it.
  *
  * [before] is the snapshot planned from [oldDocument]; [DocumentTimelineController.snapshot] is
  * already planned from [newDocument]. Like [pruneMissingSelection], it never changes the stage selection.
@@ -97,7 +133,7 @@ internal fun DocumentTimelineController.keepSelectionOnSameBuilds(
     newDocument: DeckDocument,
 ) {
     if (oldDocument === newDocument) return
-    if (dropMissingTransition() || dropMissingStep()) return
+    if (dropMissingTransition() || followSelectedStep(oldDocument, newDocument)) return
     val rows = selectedTrackIds
     val expanded = expandedTextTrackId
     val morph = selectedMorphPhase

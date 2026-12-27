@@ -15,14 +15,23 @@ fun stepOfNote(before: List<String?>, step: Int, after: List<String?>): Int? {
     val new = after.map { it.comparableNote() }
     val sameCount = old.size == new.size
     if (sameCount && old[step] == new[step]) return step
-    if (new.size > step && old.take(step + 1) == new.take(step + 1)) return step
-    val fromStep = old.drop(step)
-    if (new.size >= fromStep.size && new.takeLast(fromStep.size) == fromStep) return new.size - fromStep.size
-    if (old[step] != null && old.count { it == old[step] } == 1) {
-        new.indices.singleOrNull { new[it] == old[step] }?.let { return it }
-    }
     // As many steps as before: the note itself changed.
-    return step.takeIf { sameCount }
+    return sameStep(old, step, new) ?: step.takeIf { sameCount }
+}
+
+/**
+ * The place in [after] of the Build Step that was at [step] in [before]. Both lists hold what each step has, and
+ * `null` for an empty step. It is the same place when the steps up to it are the same, or the same place counted
+ * from the end when the steps after it are. If not, it is the one step with the same content. `null` when none is.
+ */
+fun <T : Any> sameStep(before: List<T?>, step: Int, after: List<T?>): Int? {
+    val content = before.getOrNull(step)
+    if (step !in before.indices) return null
+    if (after.size > step && before.take(step + 1) == after.take(step + 1)) return step
+    val fromStep = before.drop(step)
+    if (after.size >= fromStep.size && after.takeLast(fromStep.size) == fromStep) return after.size - fromStep.size
+    if (content == null || before.count { it == content } != 1) return null
+    return after.indices.singleOrNull { after[it] == content }
 }
 
 private fun String?.comparableNote(): String? = this?.trimEnd()?.takeIf { it.isNotBlank() }
