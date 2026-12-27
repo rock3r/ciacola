@@ -20,6 +20,7 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.ui.CiacolaContextMenuEntry
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
@@ -27,6 +28,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /**
  * Timeline rows select like a desktop list: a plain click selects one row, `⌘`/`Ctrl`-click toggles
@@ -245,5 +248,28 @@ class TimelineMultiSelectionTest {
         assertTrue(controller.deleteSelectedBuilds())
         assertTrue(controller.builds("s1:prose").isEmpty() && controller.builds("s1:aside").isEmpty())
         assertTrue(controller.snapshot.trackRefsByTrackId.values.any { it is DocumentTimelineTrackRef.LoopTrackBar }, "the specimen loop row stays")
+    }
+
+    @Test
+    fun `Delete removes the selected animations when a typed value adds a Change before them`() {
+        val doc = TimelineFixtures.deck()
+        val enter = Build.Enter(beat = 1, effect = "fadeMove", durationMs = 300)
+        val pulse = Build.Emphasis(beat = 1, effect = "pulse", durationMs = 400)
+        val exit = Build.Exit(beat = 1, effect = "dissolve", durationMs = 200)
+        val typed = Build.Change(beat = 1, set = buildJsonObject { put("opacity", 0.5) })
+        fun DeckDocument.withProse(builds: (List<Build>) -> List<Build>) = copy(
+            slides = slides.map { s -> s.copy(nodes = s.nodes.map { if (it.id == "s1:prose") it.copy(builds = builds(it.builds)) else it }) },
+        )
+        val controller = TimelineFixtures.controller(doc.withProse { listOf(enter, pulse, exit) })
+        controller.updatePresentedLocation("s001", sceneIndex = 0, beatIndex = 1)
+        val rows = controller.snapshot.trackRefsByTrackId.values.filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
+            .filter { it.slideId == "s001" && it.nodeId == "s1:prose" }.sortedBy { it.buildIndex }.map { it.trackId }
+        controller.selectRow(rows[0])
+        controller.toggleTrackInSelection(rows[1], rows) { it }
+        assertEquals(2, controller.selectedBuildTracks().size)
+        controller.onBeforeBuildStepEdit = { controller.store.edit("Opacity") { d -> d.withProse { listOf(typed) + it } } }
+
+        assertTrue(controller.deleteSelectedBuilds())
+        assertEquals(listOf(typed, exit), controller.builds("s1:prose"))
     }
 }

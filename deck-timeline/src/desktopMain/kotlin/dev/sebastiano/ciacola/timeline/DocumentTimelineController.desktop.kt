@@ -53,7 +53,7 @@ class DocumentTimelineController(
 
     val plannerCache: DocumentTimelinePlannerCache = DocumentTimelinePlannerCache()
 
-    /** Runs before an edit that can add or delete a Build Step: text typed for a step is saved while its number is still right. */
+    /** Runs before an edit that can add, delete or move Build Steps or animations: typed text is saved while their numbers are still right. */
     var onBeforeBuildStepEdit: (() -> Unit)? = null
 
     /** Looks up the `fvar` axes of a text node's font for the Animate inspector's axis controls. */

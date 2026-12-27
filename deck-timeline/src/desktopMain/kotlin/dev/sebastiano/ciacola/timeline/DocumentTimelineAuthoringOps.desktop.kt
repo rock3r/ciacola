@@ -327,6 +327,51 @@ internal fun DocumentTimelineController.deleteBeatImpl(slideId: String, beatInde
 }
 
 /**
+ * Saves text typed for an animation while its index is still right, before an edit that moves the
+ * animations of [nodeId]. A field keeps its focus, and so its unsaved text, when the author clicks in
+ * another window. Returns the index of the animation at [buildIndex] now: the saved text can be a
+ * property, which can add a Change. `null` when the animation is gone or cannot be told apart, so that
+ * the edit does not change another one.
+ */
+internal fun DocumentTimelineController.saveTypingBeforeBuildEdit(slideId: String, nodeId: String, buildIndex: Int): Int? =
+    saveTypingBeforeBuildEdits(listOf(BuildPlace(slideId, nodeId, buildIndex))).single()?.index
+
+/** The animation at [index] in the list of the element [nodeId]. */
+internal data class BuildPlace(val slideId: String, val nodeId: String, val index: Int)
+
+/** [saveTypingBeforeBuildEdit] for several animations: where each of [places] is now. */
+internal fun DocumentTimelineController.saveTypingBeforeBuildEdits(places: List<BuildPlace>): List<BuildPlace?> {
+    fun buildsNow() = places.map { DocumentTimelineMutationSupport.findNodeOnSlide(store.document, it.slideId, it.nodeId)?.builds.orEmpty() }
+    val before = buildsNow()
+    onBeforeBuildStepEdit?.invoke()
+    val after = buildsNow()
+    return places.mapIndexed { i, place ->
+        if (before[i].size == after[i].size) return@mapIndexed place
+        indexAfterPropertyEdit(before[i], after[i], place.index)?.let { place.copy(index = it) }
+    }
+}
+
+/**
+ * The index in [after] of the build at [index] in [before], when a property edit added or removed Changes.
+ * Such an edit can also rewrite a later Change, for example the end of its motion path, but it keeps the
+ * order. So a build that has no match is the one of its kind and step between its matched neighbours. That is
+ * certain only when there was one of them before, and there is one now.
+ */
+private fun indexAfterPropertyEdit(before: List<Build>, after: List<Build>, index: Int): Int? {
+    val matches = matchBuilds(before, after)
+    val match = matches.getOrNull(index) ?: return null
+    if (match >= 0) return match
+    val previous = (index - 1 downTo 0).firstOrNull { matches[it] >= 0 }
+    val next = (index + 1..before.lastIndex).firstOrNull { matches[it] >= 0 }
+    val build = before[index]
+    fun Build.isAlike() = this::class == build::class && beat == build.beat
+    if (((previous ?: -1) + 1 until (next ?: before.size)).count { before[it].isAlike() } != 1) return null
+    val from = previous?.let { matches[it] } ?: -1
+    val to = next?.let { matches[it] } ?: after.size
+    return (from + 1 until to).singleOrNull { after[it].isAlike() }
+}
+
+/**
  * Deletes an animation. When it was the selected one, or nothing was selected, another animation of its
  * element is selected. Any other selection stays: the rows and the menus can delete an animation that
  * is not the one the author edits.
@@ -335,8 +380,9 @@ internal fun DocumentTimelineController.deleteBuildImpl(slideId: String, nodeId:
     val selected = selectedTrackRef() as? DocumentTimelineTrackRef.SlideBuildTrack
     val deletesSelected =
         selected != null && selected.slideId == slideId && selected.nodeId == nodeId && selected.buildIndex == buildIndex
+    val index = saveTypingBeforeBuildEdit(slideId, nodeId, buildIndex) ?: return false
     val ok = applyDocumentMutation("Delete build", useActiveGesture = false) { doc ->
-        DeckStructureEdits.deleteBuild(doc, slideId, nodeId, buildIndex)
+        DeckStructureEdits.deleteBuild(doc, slideId, nodeId, index)
     }
     if (ok && (deletesSelected || selection == DocumentTimelineSelection.None)) {
         val remaining = DocumentTimelineSelectionSupport
@@ -361,6 +407,7 @@ internal fun DocumentTimelineController.addBuildImpl(
     build: Build,
     insertBeatIfNeeded: Boolean,
 ): Int? {
+    onBeforeBuildStepEdit?.invoke()
     var insertedIndex = -1
     val ok = applyDocumentMutation("Add animation", useActiveGesture = false) { doc ->
         var prepared = doc
@@ -388,10 +435,14 @@ internal fun DocumentTimelineController.moveBuildImpl(
     fromIndex: Int,
     toIndex: Int,
 ): Boolean {
+    // Each on its own: the saved text can add a Change between the two.
+    val places = saveTypingBeforeBuildEdits(listOf(fromIndex, toIndex).map { BuildPlace(slideId, nodeId, it) })
+    val from = places[0]?.index ?: return false
+    val to = places[1]?.index ?: return false
     val ok = applyDocumentMutation("Reorder animation", useActiveGesture = false) { doc ->
-        DeckStructureEdits.moveBuild(doc, slideId, nodeId, fromIndex, toIndex)
+        DeckStructureEdits.moveBuild(doc, slideId, nodeId, from, to)
     }
-    if (ok) selectSlideBuildTrackImpl(slideId, nodeId, toIndex)
+    if (ok) selectSlideBuildTrackImpl(slideId, nodeId, to)
     return ok
 }
 
@@ -401,9 +452,10 @@ internal fun DocumentTimelineController.duplicateBuildImpl(
     buildIndex: Int,
     targetBeat: Int?,
 ): Boolean {
+    val index = saveTypingBeforeBuildEdit(slideId, nodeId, buildIndex) ?: return false
     var duplicatedIndex = -1
     val ok = applyDocumentMutation("Duplicate animation", useActiveGesture = false) { doc ->
-        val (updated, idx) = DeckStructureEdits.duplicateBuildWithIndex(doc, slideId, nodeId, buildIndex, targetBeat)
+        val (updated, idx) = DeckStructureEdits.duplicateBuildWithIndex(doc, slideId, nodeId, index, targetBeat)
         duplicatedIndex = idx
         updated
     }

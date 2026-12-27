@@ -105,12 +105,12 @@ fun DocumentTimelineController.deleteSelectedBuilds(): Boolean {
         val build = builds.single()
         return deleteBuild(build.slideId, build.nodeId, build.buildIndex)
     }
+    val places = saveTypingBeforeBuildEdits(builds.map { BuildPlace(it.slideId, it.nodeId, it.buildIndex) }).filterNotNull()
+    if (places.isEmpty()) return false
     // A node's later builds move down when an earlier one goes, so remove the highest index first.
-    val ordered = builds.sortedWith(
-        compareBy<DocumentTimelineTrackRef.SlideBuildTrack>({ it.slideId }, { it.nodeId }).thenByDescending { it.buildIndex },
-    )
-    val ok = applyDocumentMutation("Delete ${animationsLabel(builds.size)}", useActiveGesture = false) { doc ->
-        ordered.fold(doc) { acc, build -> DeckStructureEdits.deleteBuild(acc, build.slideId, build.nodeId, build.buildIndex) }
+    val ordered = places.sortedWith(compareBy<BuildPlace>({ it.slideId }, { it.nodeId }).thenByDescending { it.index })
+    val ok = applyDocumentMutation("Delete ${animationsLabel(places.size)}", useActiveGesture = false) { doc ->
+        ordered.fold(doc) { acc, build -> DeckStructureEdits.deleteBuild(acc, build.slideId, build.nodeId, build.index) }
     }
     if (ok) clearTrackSelectionForBuildDelete()
     return ok
