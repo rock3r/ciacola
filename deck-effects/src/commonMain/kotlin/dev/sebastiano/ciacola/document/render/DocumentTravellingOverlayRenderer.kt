@@ -43,7 +43,17 @@ import dev.sebastiano.ciacola.theme.SlidePalette
 private sealed interface RootOverlayEntry {
     data class Matched(val pair: MatchedPair) : RootOverlayEntry
     data class Exiting(val rawNode: NodeSpec, val node: NodeSpec) : RootOverlayEntry
-    data class Entering(val rawNode: NodeSpec, val node: NodeSpec) : RootOverlayEntry
+
+    /**
+     * [hiddenIds] are drawn by another copy of the same node. [abovePairId] is set on the copy that holds
+     * what the node draws over that travelling pair (see [arrivingGroupParts]).
+     */
+    data class Entering(
+        val rawNode: NodeSpec,
+        val node: NodeSpec,
+        val hiddenIds: Set<String> = emptySet(),
+        val abovePairId: String? = null,
+    ) : RootOverlayEntry
 }
 
 /** Where this entry paints at [beat] of the [source] slide, or `null` when the document does not tell. */
@@ -64,10 +74,7 @@ private fun RootOverlayEntry.Exiting.drawsOver(pair: MatchedPair, travellingIds:
         travels = { it.id in travellingIds },
         isPresent = { JsonMergePatch.isNodePresentAtBeat(it, beat) },
     )
-    return drawnAfter.any { other ->
-        val place = CrossSlideGeometry.computeDocumentTransform(source, other.id, beat) as? DocumentTransformResult.Determined
-        overlayBoundsOverlap(travelling, place?.let { contentStageBounds(JsonMergePatch.resolveNodeAtBeat(other, beat), it.affine) })
-    }
+    return drawnAfter.any { overlayBoundsOverlap(travelling, contentStageBoundsOn(source, it, beat)) }
 }
 
 private class RootOverlaySkeleton(
@@ -350,9 +357,12 @@ internal fun DocumentMagicMoveOverlayLayer(
                                 entries += RootOverlayEntry.Exiting(rawFrom, fromNode)
                             },
                             emitUnmatchedEntering = { (rawTo, toNode) ->
-                                entries += RootOverlayEntry.Entering(rawTo, toNode)
-                                nestedPairsByToRootId[toNode.id]?.forEach { nestedPair ->
+                                val nestedPairs = nestedPairsByToRootId[toNode.id].orEmpty()
+                                val (first, above) = arrivingGroupParts(toNode, nestedPairs, toSlide)
+                                entries += RootOverlayEntry.Entering(rawTo, first.node, first.hiddenIds)
+                                nestedPairs.forEachIndexed { index, nestedPair ->
                                     entries += RootOverlayEntry.Matched(nestedPair)
+                                    above[index]?.let { entries += RootOverlayEntry.Entering(rawTo, it.node, it.hiddenIds, nestedPair.nodeId) }
                                 }
                             },
                         )
@@ -567,7 +577,7 @@ internal fun DocumentMagicMoveOverlayLayer(
                                     effectLayerProvider = effectLayerProvider,
                                 )
                             }
-                            is RootOverlayEntry.Entering -> key("overlay-enter:${entry.node.id}") {
+                            is RootOverlayEntry.Entering -> key("overlay-enter:${entry.node.id}", entry.abovePairId) {
                                 val nodeId = entry.node.id
                                 val exitTrack = exitTracksById[nodeId]
                                 val enterTrack = enterTracksById[nodeId]
@@ -635,8 +645,11 @@ internal fun DocumentMagicMoveOverlayLayer(
                                     trackAlphaProvider = enterAlphaProvider,
                                     transitionSpec = transitionSpec,
                                     toSlideTransition = toSlideTransition,
-                                    ctx = overlayCtxB,
+                                    ctx = remember(overlayCtxB, entry.hiddenIds) {
+                                        if (entry.hiddenIds.isEmpty()) overlayCtxB else overlayCtxB.copy(suppressedNodeIds = overlayCtxB.suppressedNodeIds + entry.hiddenIds)
+                                    },
                                     hooksEnabled = hooksEnabled,
+                                    abovePairId = entry.abovePairId,
                                     effectLayerProvider = effectLayerProvider,
                                 )
                             }
