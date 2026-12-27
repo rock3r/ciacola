@@ -880,8 +880,8 @@ internal object MagicTextV2Drawing {
             val native = canvas.nativeCanvas
             native.save()
             try {
-                val restClip = state.clip
-                if (restClip is EffectClip.RestBounds) {
+                val restClip = state.clip.restBounds
+                if (restClip != null) {
                     // Fixed at the piece's resting box, so the piece slides in from behind its edge.
                     native.clipRect(
                         SkiaRect.makeLTRB(
@@ -908,6 +908,9 @@ internal object MagicTextV2Drawing {
                     is EffectClip.Mask -> {
                         val p = LayerEffects.buildMaskClipPath(Size(pieceW, pieceH), clip)
                         native.clipPath(p.asSkiaPath(), antiAlias = true)
+                    }
+                    is EffectClip.Combined -> clip.shapes.forEach {
+                        native.clipPath(LayerEffects.buildClipPath(Size(pieceW, pieceH), it, 0f).asSkiaPath(), antiAlias = true)
                     }
                     is EffectClip.RestBounds -> Unit
                 }

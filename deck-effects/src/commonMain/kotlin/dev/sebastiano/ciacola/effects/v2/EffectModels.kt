@@ -175,7 +175,37 @@ enum class ArrowHeadStyle {
 enum class MaskShape { Circle, Diamond, Plus, Bars, Split }
 
 sealed interface EffectClip {
+    /** The part of the clip that stays at the layer's resting place, outside the layer's own transform. */
+    val restBounds: RestBounds? get() = null
+
+    /** The parts of the clip that move with the layer. The content shows only where all of them show it. */
+    val shapes: List<Shaped> get() = emptyList()
+
+    /** A clip that shows only what both this clip and [other] show. Next to [None], it is the other clip itself. */
+    infix fun and(other: EffectClip): EffectClip {
+        if (this === None) return other
+        if (other === None) return this
+        val rest = restBounds?.let { own -> other.restBounds?.let(own::intersect) ?: own } ?: other.restBounds
+        val allShapes = shapes + other.shapes
+        return if (allShapes.isEmpty() && rest != null) rest else Combined(rest, allShapes)
+    }
+
     data object None : EffectClip
+
+    /** A clip with one outline inside the layer. */
+    sealed interface Shaped : EffectClip {
+        override val shapes: List<Shaped> get() = listOf(this)
+    }
+
+    /**
+     * Two or more clips at the same time ([and]): a child that wipes in while its container wipes it in too.
+     * The shapes stay apart, because each one is drawn as a clip of its own inside the others.
+     */
+    @Immutable
+    data class Combined(
+        override val restBounds: RestBounds?,
+        override val shapes: List<Shaped>,
+    ) : EffectClip
 
     /**
      * Linear 8-way half-plane clip.
@@ -188,7 +218,7 @@ sealed interface EffectClip {
         val direction: EffectDirection8,
         val revealFraction: Float,
         val isExit: Boolean = false,
-    ) : EffectClip
+    ) : Shaped
 
     /**
      * Circular iris clip centered at normalized [center] (`0..1`, default `(0.5, 0.5)`).
@@ -200,7 +230,7 @@ sealed interface EffectClip {
         val center: Offset = Offset(0.5f, 0.5f),
         val radiusFraction: Float,
         val keepInside: Boolean = true,
-    ) : EffectClip
+    ) : Shaped
 
     /**
      * Rectangular mask fixed at the layer's resting bounds (before the layer's own translation,
@@ -224,7 +254,7 @@ sealed interface EffectClip {
         val reverse: Boolean = false,
         val count: Int = 8,
         val keepInside: Boolean = true,
-    ) : EffectClip
+    ) : Shaped
 
     @Immutable
     data class RestBounds(
@@ -232,7 +262,17 @@ sealed interface EffectClip {
         val padTop: Float,
         val padRight: Float,
         val padBottom: Float,
-    ) : EffectClip
+    ) : EffectClip {
+        override val restBounds: RestBounds get() = this
+
+        /** The part of the two masks that both show. They lie around the same resting box. */
+        fun intersect(other: RestBounds): RestBounds = RestBounds(
+            padLeft = minOf(padLeft, other.padLeft),
+            padTop = minOf(padTop, other.padTop),
+            padRight = minOf(padRight, other.padRight),
+            padBottom = minOf(padBottom, other.padBottom),
+        )
+    }
 }
 
 /**

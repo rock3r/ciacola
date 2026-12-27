@@ -853,8 +853,8 @@ fun Modifier.slideLayerTransform(layer: LayerState): Modifier =
 fun Modifier.slideLayerTransform(layer: () -> LayerState): Modifier = this
     .drawWithContent {
         val state = layer()
-        val clip = state.clip
-        if (clip is EffectClip.RestBounds) {
+        val clip = state.clip.restBounds
+        if (clip != null) {
             clipRect(
                 left = -clip.padLeft,
                 top = -clip.padTop,
@@ -907,6 +907,7 @@ fun Modifier.slideLayerTransform(layer: () -> LayerState): Modifier = this
                     this@drawWithContent.drawContent()
                 }
             }
+            is EffectClip.Combined -> drawContentInside(clip.shapes, overflowPx = 0f)
         }
     }
 
