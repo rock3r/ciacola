@@ -176,6 +176,8 @@ class StudioWorkspaceController(
         get() = timelineWindowState
         set(value) {
             value?.onDockInMainWindow = ::dockTimelineInMainWindow
+            // Edit always has its timeline and its inspector: without either, nothing on the stage could be edited.
+            value?.onDetachedWindowClosed = { if (mode == StudioMode.Edit) dockTimelineInMainWindow() }
             // The docked Issues tab's focus covers its header (the tab strip and Collapse), so Esc closes it from there.
             value?.alternateBottomModifier = Modifier
                 .onFocusChanged { issuesDockHasFocus = it.hasFocus }

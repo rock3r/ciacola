@@ -40,6 +40,19 @@ class DetachedTimelineDockWorkspaceTest {
     }
 
     @Test
+    fun `the close button of the window docks the timeline in Edit, and only closes it in Review`() {
+        val (edit, window) = detachedWithIssuesOpen()
+        window.visible = false
+        assertTrue(window.dockedInStoryWindow && window.timelineExpanded && !window.detachedWindowVisible)
+        assertTrue(edit.isStudioOnStage, "the stage can still be edited")
+
+        val (review, reviewWindow) = detachedWithIssuesOpen()
+        review.switchMode(StudioMode.Review)
+        reviewWindow.visible = false
+        assertFalse(reviewWindow.dockedInStoryWindow || reviewWindow.detachedWindowVisible)
+    }
+
+    @Test
     fun `the Dock button and the menu dock through the same workspace action`() {
         val (workspace, window) = detachedWithIssuesOpen()
         window.requestDockInMainWindow()

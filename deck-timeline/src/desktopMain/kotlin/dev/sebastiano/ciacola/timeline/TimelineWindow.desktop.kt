@@ -350,10 +350,15 @@ class DocumentTimelineWindow(
         updateSplitFraction(fraction)
     }
 
+    /** Runs when the user closes the detached window with its own close button. The host then decides where the timeline goes. */
+    var onDetachedWindowClosed: (() -> Unit)? = null
+
     override var visible: Boolean
         get() = detachedWindowVisible
         set(value) {
+            val closes = detachedWindowVisible && !value
             detachedWindowVisible = value
+            if (closes) onDetachedWindowClosed?.invoke()
         }
 
     val authoringActive: Boolean
