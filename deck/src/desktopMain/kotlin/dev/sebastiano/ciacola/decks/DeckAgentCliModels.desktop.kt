@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.decks
 
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.export.BeatExportSpan
+import dev.bnorm.storyboard.easel.export.VideoMotionBlur
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TransitionSpec
@@ -240,6 +241,20 @@ internal fun otherVideoFormatProblem(outArg: String?): String? {
     return "only MP4 is exported, not .$extension. Give a file that ends in .mp4, or a folder that exists."
 }
 
+/** The blur that `--motion-blur`, `--motion-blur=<samples>` or `-Pciacola.motionBlur=true` asks for. */
+internal fun parseMotionBlur(arg: String): VideoMotionBlur? = when (val value = arg.substringAfter('=', "true").trim()) {
+    "true" -> VideoMotionBlur()
+    "false" -> null
+    else -> {
+        val range = VideoMotionBlur.SAMPLES
+        val samples = value.toIntOrNull()?.takeIf { it in range } ?: error(
+            "Invalid --motion-blur value '$value'. Give the number of samples per frame, from ${range.first} to ${range.last}, " +
+                "or only --motion-blur for ${VideoMotionBlur.DEFAULT_SAMPLES}.",
+        )
+        VideoMotionBlur(samples)
+    }
+}
+
 private val OTHER_VIDEO_EXTENSIONS = setOf("mov", "m4v", "webm", "mkv", "avi", "gif")
 
 /** Prints the usage text: to stdout when it was asked for, to stderr after an error. */
@@ -261,6 +276,8 @@ internal fun printAgentCliUsage(out: PrintStream) {
           --out=<dir|file>       Output directory (or .mp4 path for --export-video)
           --fps=<30|60>          Frame rate for --export-video (default: 30) or --playback-check (default: 60)
           --check-only           With --export-video: look for quick flashes and write no files
+          --motion-blur[=<2-32>] With --export-video: blur what moves, from this many pictures per frame
+                                 (default: 8). Moving frames take that many times longer to draw
           --size=<WxH>           Pixel resolution (default: 1280x720)
           --theme=<name>         Theme override (e.g. dark or light)
           --json                 Machine-readable JSON report (--lint, --verify-rewrite,

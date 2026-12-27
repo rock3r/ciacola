@@ -12,6 +12,7 @@ import dev.bnorm.storyboard.easel.SceneMode
 import dev.bnorm.storyboard.easel.export.ExportStatus
 import dev.bnorm.storyboard.easel.export.OffscreenSceneFailure
 import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
+import dev.bnorm.storyboard.easel.export.VideoMotionBlur
 import dev.bnorm.storyboard.easel.rememberAnimatic
 import dev.sebastiano.ciacola.theme.DeckHostTheme
 import dev.sebastiano.ciacola.DeckCatalog
@@ -217,6 +218,7 @@ object DeckAgentCli {
         val fps: Int?,
         val backward: Boolean = false,
         val checkOnly: Boolean = false,
+        val motionBlur: VideoMotionBlur? = null,
         val size: IntSize,
         val theme: String?,
         val jsonOutput: Boolean,
@@ -261,6 +263,7 @@ object DeckAgentCli {
         var fps: Int? = null
         var backward = false
         var checkOnly = false
+        var motionBlur: VideoMotionBlur? = null
         var size = IntSize(1280, 720)
         var theme: String? = null
         var jsonOutput = false
@@ -353,6 +356,7 @@ object DeckAgentCli {
                 }
                 arg == "--backward" -> backward = true
                 arg == "--check-only" -> checkOnly = true
+                arg.substringBefore('=') == "--motion-blur" -> motionBlur = parseMotionBlur(arg)
                 arg.startsWith("--size=") -> size = parseSize(arg.removePrefix("--size=").trim())
                 arg.startsWith("--theme=") -> theme = arg.removePrefix("--theme=").trim().takeIf { it.isNotEmpty() }
                 arg.startsWith("--fail-on=") -> failOn = DeckInsightsCli.parseFailOn(arg.removePrefix("--fail-on="))
@@ -417,6 +421,7 @@ object DeckAgentCli {
             fps = fps,
             backward = backward,
             checkOnly = checkOnly,
+            motionBlur = motionBlur,
             size = size,
             theme = theme,
             jsonOutput = jsonOutput,
@@ -941,13 +946,15 @@ object DeckAgentCli {
             },
             options.backward,
             flashCheck,
+            options.motionBlur,
         )
 
         println(
             (if (options.checkOnly) "Checking" else "Exporting") +
                 " '${rawDoc.id}' (${prepared.slides.size} slide(s), ${storyboard.indices.size} beat(s), " +
                 "${options.size.width}x${options.size.height} @ ${exportFps}fps" +
-                (if (options.backward) ", backward" else "") + ")" + if (options.checkOnly) "" else " -> $mp4Path",
+                (if (options.backward) ", backward" else "") +
+                options.motionBlur?.let { ", motion blur with ${it.samples} samples" }.orEmpty() + ")" + if (options.checkOnly) "" else " -> $mp4Path",
         )
         runBlocking {
             exporter.exportAsMp4(storyboard, mp4Path)

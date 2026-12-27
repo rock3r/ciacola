@@ -23,13 +23,17 @@ val LocalStoryboardTransition: ProvidableCompositionLocal<Transition<out Animati
  * Set to `k` before every render attempt for emitted frame `k` (including settle retries), never
  * incremented for discarded settle frames, and `null` outside video frame emission (including live
  * presentation, still previews, and export duration measurement passes).
+ *
+ * With motion blur, a frame is drawn at several moments. The index then counts these moments, and
+ * [LocalExportFps] is the number of moments per second, so the time from both is right at each moment.
  */
 val LocalExportEmittedFrameIndex: ProvidableCompositionLocal<Long?> = compositionLocalOf { null }
 
 /**
  * Target frame rate (frames per second) of the active video export session, or `null` outside
  * video frame emission. Together with [LocalExportEmittedFrameIndex], deterministic loop clocks can
- * derive exact emitted-frame time (`frameIndex * 1000.0 / fps`).
+ * derive exact emitted-frame time (`frameIndex * 1000.0 / fps`). With motion blur it is a multiple of
+ * the video's frame rate.
  */
 val LocalExportFps: ProvidableCompositionLocal<Int?> = compositionLocalOf { null }
 
