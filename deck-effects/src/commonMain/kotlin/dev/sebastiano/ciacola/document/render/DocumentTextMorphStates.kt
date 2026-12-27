@@ -7,6 +7,7 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.TextMorphSpec
 import dev.sebastiano.ciacola.document.TrackPlan
 import dev.sebastiano.ciacola.document.autofitFrameHeight
+import dev.sebastiano.ciacola.document.drawnTimeAt
 import dev.sebastiano.ciacola.document.needsTextMorph
 import kotlin.math.roundToInt
 
@@ -35,7 +36,7 @@ internal fun buildChangeTextMorphState(
     val morphSpec = change.morph ?: toTxt.morph ?: fromTxt.morph ?: TextMorphSpec()
     val durMs = track.durationMs.coerceAtLeast(1)
     val resized = fromNode.frame?.w != null && toNode.frame?.w != null && fromNode.frame?.w != toNode.frame?.w
-    val elapsedMs = (clock.t - track.startMs.toFloat()).coerceIn(0f, durMs.toFloat())
+    val elapsedMs = (track.drawnTimeAt(clock.t) - track.startMs.toFloat()).coerceIn(0f, durMs.toFloat())
     return DocumentTextRenderState.Morph(
         from = fromTxt,
         to = toTxt,
@@ -56,6 +57,7 @@ internal fun buildChangeTextMorphState(
         fromFit = fromNode.textFitFrame(),
         toFit = toNode.textFitFrame(),
         digits = morphSpec.digits,
+        fps = track.fps,
     )
 }
 

@@ -889,6 +889,7 @@ private fun SelectedTrackInspectorSection(
                 )
             }
         }
+        if (ref is DocumentTimelineTrackRef.SlideBuildTrack) BuildFrameRateRow(controller, remember(ref) { listOf(ref) })
         facts.sharedPhaseNote?.let { note ->
             Text(text = note, style = studioCaptionStyle(), color = JewelTheme.globalColors.text.normal.copy(alpha = 0.78f))
         }

@@ -17,6 +17,7 @@ import dev.sebastiano.ciacola.document.SegmentPlan
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TrackPlan
 import dev.sebastiano.ciacola.document.TrackRepeat
+import dev.sebastiano.ciacola.document.drawnTimeAt
 import dev.sebastiano.ciacola.effects.v2.CurveV2
 import dev.sebastiano.ciacola.theme.LocalAmbientLoopsPaused
 
@@ -47,9 +48,17 @@ private fun TrackPlan.activeRepeat(reducedMotion: Boolean): TrackRepeat? = repea
  * repeated tracks fold each pass, so the effect's own curve eases every pass.
  */
 internal fun TrackPlan.progressFor(tMs: Float, slotStartMs: Int, slotDurationMs: Int, reducedMotion: Boolean): Float {
-    val rep = activeRepeat(reducedMotion) ?: return rawProgress(tMs, startMs + slotStartMs, slotDurationMs)
-    return BuildRepeatTiming.progress(tMs - startMs - slotStartMs, rep)
+    val drawnMs = drawnTimeFor(tMs, slotStartMs, slotDurationMs)
+    val rep = activeRepeat(reducedMotion) ?: return rawProgress(drawnMs, startMs + slotStartMs, slotDurationMs)
+    return BuildRepeatTiming.progress(drawnMs - startMs - slotStartMs, rep)
 }
+
+/**
+ * The time that the piece starting [slotStartMs] in is drawn at ([drawnTimeAt]). [rawProgress] starts an
+ * instant piece at 0 only after 0, so that piece takes the real time: else it would come a step late.
+ */
+internal fun TrackPlan.drawnTimeFor(tMs: Float, slotStartMs: Int, slotDurationMs: Int): Float =
+    if (slotDurationMs <= 0 && startMs + slotStartMs <= 0) tMs else drawnTimeAt(tMs)
 
 /** Piece schedule the text renderer draws: a loop's slots run for the whole loop horizon. */
 internal fun TrackPlan.textSchedule(reducedMotion: Boolean): PieceSchedule? =

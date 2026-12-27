@@ -39,6 +39,7 @@ import dev.sebastiano.ciacola.TextBuildKind
 import dev.sebastiano.ciacola.TextContent
 import dev.sebastiano.ciacola.core.fonts.DeckFontResolver
 import dev.sebastiano.ciacola.core.fonts.FontAxes
+import dev.sebastiano.ciacola.document.BuildSteps
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.DeckClock
 import dev.sebastiano.ciacola.document.DeckDocument
@@ -430,13 +431,14 @@ private class DeferredTextPayloadHolder {
         trackStartMs: Int,
         totalDurationMs: Int,
         fallbackElapsedMs: Float,
+        fps: Int?,
         notStartedMs: Float = 0f,
     ): Float {
         val rootSeg = storyboardTransition?.rootSegment() ?: return fallbackElapsedMs
         if (expectedSegment == null || nonSkippedSlides.isEmpty()) return fallbackElapsedMs
         val liveClock = DeckClock.fromRootSegment(rootSeg, nonSkippedSlides)
         if (liveClock.segment != expectedSegment) return fallbackElapsedMs
-        return (liveClock.t - trackStartMs.toFloat()).coerceIn(notStartedMs, totalDurationMs.coerceAtLeast(1).toFloat())
+        return BuildSteps.hold(liveClock.t - trackStartMs.toFloat(), totalDurationMs, fps).coerceIn(notStartedMs, totalDurationMs.coerceAtLeast(1).toFloat())
     }
 
     /** The padding drawn now. A live surface without a padding draws none, whatever the resting one has. */
@@ -492,6 +494,7 @@ private class DeferredTextPayloadHolder {
         trackStartMs = state.trackStartMs,
         totalDurationMs = state.totalDurationMs,
         fallbackElapsedMs = state.elapsedMs,
+        fps = state.fps,
     )
 
     private var cachedHeightFrom: StyledTextV2? = null
@@ -609,6 +612,7 @@ private class DeferredTextPayloadHolder {
                     trackStartMs = state.trackStartMs,
                     totalDurationMs = state.totalDurationMs,
                     fallbackElapsedMs = state.elapsedMs,
+                    fps = state.fps,
                     // A build still in its delay has not started: no piece shows yet (#307).
                     notStartedMs = TEXT_BUILD_NOT_STARTED_MS,
                 )

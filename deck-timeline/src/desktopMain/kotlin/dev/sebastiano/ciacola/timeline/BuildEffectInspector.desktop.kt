@@ -280,6 +280,7 @@ internal object BuildChangeEdits {
             delayMs = build.delayMs,
             durationMs = build.durationMs,
             curve = build.curve,
+            fps = build.fps,
         )
         return node.copy(builds = node.builds.toMutableList().also { it[buildIndex] = change })
     }
@@ -803,16 +804,17 @@ internal object BuildEffectEdits {
             Kind.Enter -> Build.Enter(
                 beat = build.beat, id = build.id, effect = decl.id, direction = direction, args = args, channels = channels,
                 by = by, stagger = stagger, perBeat = perBeat, after = build.after,
-                delayMs = build.delayMs, durationMs = durationMs, curve = curve,
+                delayMs = build.delayMs, durationMs = durationMs, curve = curve, fps = build.fps,
             )
             Kind.Exit -> Build.Exit(
                 beat = build.beat, id = build.id, effect = decl.id, direction = direction, args = args, channels = channels,
                 by = by, stagger = stagger, after = build.after, delayMs = build.delayMs, durationMs = durationMs, curve = curve,
+                fps = build.fps,
             )
             Kind.Emphasis -> Build.Emphasis(
                 beat = build.beat, id = build.id, effect = decl.id, direction = direction, args = args, channels = channels,
                 by = by, stagger = stagger, after = build.after, delayMs = build.delayMs, durationMs = durationMs, curve = curve,
-                repeat = (build as? Build.Emphasis)?.repeat, autoReverse = (build as? Build.Emphasis)?.autoReverse ?: false,
+                fps = build.fps, repeat = (build as? Build.Emphasis)?.repeat, autoReverse = (build as? Build.Emphasis)?.autoReverse ?: false,
             )
         }
     }

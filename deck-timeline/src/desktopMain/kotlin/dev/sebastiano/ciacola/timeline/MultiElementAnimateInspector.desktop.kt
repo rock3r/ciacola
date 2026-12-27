@@ -107,7 +107,7 @@ internal fun multiElementSelection(controller: DocumentTimelineController): List
 }
 
 /**
- * Duration and curve (and with [showDelay] each build's own delay) shared by [tracks], applied to
+ * Duration, curve and frame rate (and with [showDelay] each build's own delay) shared by [tracks], applied to
  * all of them in one undo step.
  */
 @Composable
@@ -202,6 +202,7 @@ internal fun SharedStepFields(
             },
         )
     }
+    BuildFrameRateRow(controller, tracks)
 }
 
 private fun findNodeIn(nodes: List<NodeSpec>, id: String): NodeSpec? {

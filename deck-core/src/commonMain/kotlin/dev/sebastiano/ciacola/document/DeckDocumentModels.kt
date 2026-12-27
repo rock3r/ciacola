@@ -818,6 +818,9 @@ sealed interface Build {
     val durationMs: Int?
     val curve: Curve?
 
+    /** Steps per second of a build that moves like stop motion, or `null` for smooth motion; see [BuildSteps]. */
+    val fps: Int? get() = null
+
     @Immutable
     @Serializable
     @SerialName("enter")
@@ -837,6 +840,7 @@ sealed interface Build {
         override val delayMs: Int? = null,
         override val durationMs: Int? = null,
         override val curve: Curve? = null,
+        override val fps: Int? = null,
     ) : Build
 
     @Immutable
@@ -856,6 +860,7 @@ sealed interface Build {
         override val delayMs: Int? = null,
         override val durationMs: Int? = null,
         override val curve: Curve? = null,
+        override val fps: Int? = null,
     ) : Build
 
     @Immutable
@@ -875,6 +880,7 @@ sealed interface Build {
         override val delayMs: Int? = null,
         override val durationMs: Int? = null,
         override val curve: Curve? = null,
+        override val fps: Int? = null,
         /** Iterations (`null` plays once) or a loop while the beat is held; see [BuildRepeat]. */
         val repeat: BuildRepeat? = null,
         /** Plays each iteration forward, then the same pass mirrored back. */
@@ -943,6 +949,7 @@ sealed interface Build {
         override val delayMs: Int? = null,
         override val durationMs: Int? = null,
         override val curve: Curve? = null,
+        override val fps: Int? = null,
     ) : Build
 }
 

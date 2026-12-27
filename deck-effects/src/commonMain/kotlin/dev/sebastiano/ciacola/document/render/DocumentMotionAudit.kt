@@ -20,6 +20,7 @@ import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.document.ZoomNavigation
 import dev.sebastiano.ciacola.document.layoutFrameHeight
+import dev.sebastiano.ciacola.document.withoutSteps
 import dev.sebastiano.ciacola.effects.v2.LayerState
 import dev.sebastiano.ciacola.effects.v2.SlideLayerComposition
 import dev.sebastiano.ciacola.effects.v2.composeSlideTransition
@@ -81,6 +82,7 @@ data class MotionFinding(
  * - The transition `none`, and Magic Move without `fadeUnmatched`: the same, for slides and lone objects.
  * - An emphasis or a channel with a square or saw wave, two keyframes at one time or an empty window:
  *   those shapes have steps by definition.
+ * - The steps of a build with `fps`. The audit plays such a build smoothly, so it still finds other faults in it.
  *
  * These things are not measured, so they never give a finding:
  * - What a text, a chart or a table shows while it comes in by pieces (`keyboard`, `by: word`, `by: series`
@@ -180,7 +182,7 @@ private class DocumentMotionAudit(
     }
 
     private fun auditStep(slide: SlideSpec, beat: Int) {
-        val plan = skipInvalid { SegmentPlanner.planSegment(document, slide.id, beat, specimens = specimens) } ?: return
+        val plan = skipInvalid { SegmentPlanner.planSegment(document, slide.id, beat, specimens = specimens).withoutSteps() } ?: return
         if (plan.segmentMs <= 0) return
         val probe = probe(slide, plan)
         val effMs = plan.segmentMs.toFloat()

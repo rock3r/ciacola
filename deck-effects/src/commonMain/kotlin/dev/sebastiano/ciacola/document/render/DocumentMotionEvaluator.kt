@@ -34,6 +34,7 @@ import dev.sebastiano.ciacola.document.TrackKind
 import dev.sebastiano.ciacola.document.TrackPlan
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.autofitFrameHeight
+import dev.sebastiano.ciacola.document.drawnTimeAt
 import dev.sebastiano.ciacola.document.needsTextMorph
 import dev.sebastiano.ciacola.effects.v2.BuildEffects
 import dev.sebastiano.ciacola.effects.v2.EffectArgs
@@ -891,7 +892,7 @@ object DocumentMotionEvaluator {
             val durMs = track.textSpanMs(reducedMotion).coerceAtLeast(1)
             // Before the build starts (its delay) the elapsed time stays below 0, so an instant first
             // piece (appear, or the first character after skipped whitespace) is not shown early (#307).
-            val elapsedMs = (clock.t - startMs.toFloat()).coerceIn(TEXT_BUILD_NOT_STARTED_MS, durMs.toFloat())
+            val elapsedMs = (track.drawnTimeAt(clock.t) - startMs.toFloat()).coerceIn(TEXT_BUILD_NOT_STARTED_MS, durMs.toFloat())
             val effectiveBy = when {
                 glyphBy != null -> glyphBy
                 effectId == BuildEffects.KEYBOARD && by == DeliveryBy.Whole -> DeliveryBy.Character
@@ -911,6 +912,7 @@ object DocumentMotionEvaluator {
                     elapsedMs = elapsedMs,
                     clockSegment = clock.segment.takeIf { clock.isActive },
                     trackStartMs = startMs,
+                    fps = track.fps,
                 ),
             )
             return

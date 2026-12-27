@@ -158,7 +158,7 @@ object SegmentPlanner {
                 isSequenced = isSequenced,
                 dependencyEndMs = dependencyEndMs,
                 themeTypography = themeTypography,
-            )
+            ).let { if (reducedMotion || build.fps == null) it else it.copy(fps = build.fps) }
         }
 
         val allTracks = buildList(tasks.size + specimenTracks.size) {

@@ -91,6 +91,8 @@ data class TrackPlan(
     val dependencyEndMs: Int = 0,
     /** Repetition of an emphasis build with `repeat` or `autoReverse`, or `null` for a single pass. */
     val repeat: TrackRepeat? = null,
+    /** Steps per second of a build with `fps`, or `null` for smooth motion; see [drawnTimeAt]. */
+    val fps: Int? = null,
 ) {
     /**
      * [pieces] with each slot stretched over a loop's [TrackRepeat.renderPasses], so the renderer
@@ -114,7 +116,7 @@ data class TrackPlan(
 
     /** Evaluates this track's eased progress at canonical segment time [canonicalTimeMs]. */
     fun progressAt(canonicalTimeMs: Float): Float =
-        CurveEvaluator.evaluateAtMs(curve, canonicalTimeMs - startMs.toFloat(), durationMs)
+        CurveEvaluator.evaluateAtMs(curve, drawnTimeAt(canonicalTimeMs) - startMs.toFloat(), durationMs)
 }
 
 @Immutable
