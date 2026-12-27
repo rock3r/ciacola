@@ -176,6 +176,7 @@ object DeckStructureEdits {
     /**
      * Adds [build] to node [nodeId] on slide [slideId] (inserting at [insertIndex] when provided,
      * otherwise immediately after the last existing build with `beat <= build.beat`).
+     * What waited for the node's old last build on the beat still does ([EditedBuildLinks]).
      */
     fun addBuild(
         document: DeckDocument,
@@ -220,8 +221,18 @@ object DeckStructureEdits {
             }
             slide.copy(nodes = newNodes)
         }
-        return updated to insertedAt
+        return withLinksAfterInsert(document, updated, slideId, nodeId, insertedAt) to insertedAt
     }
+
+    /** [after], which is [before] with a new build of [nodeId] at [insertedAt], with the waits and hand-set starts kept. */
+    private fun withLinksAfterInsert(before: DeckDocument, after: DeckDocument, slideId: String, nodeId: String, insertedAt: Int): DeckDocument =
+        EditedBuildLinks.follow(before, after, slideId, nodeId) { index ->
+            when {
+                index == insertedAt -> null
+                index > insertedAt -> index - 1
+                else -> index
+            }
+        }
 
     /**
      * Moves build [fromIndex] to [toIndex] on node [nodeId] in slide [slideId]. Both are on the same beat.
@@ -338,6 +349,7 @@ object DeckStructureEdits {
      * optionally targeting [targetBeat]), returning the updated [DeckDocument].
      * The copy ends where the original ends, but it can start in another place, so its motion path
      * follows ([MotionPathEnds]), as does the path of a build that now starts after the copy.
+     * What waited for the original as the node's last build on the beat still does ([EditedBuildLinks]).
      */
     fun duplicateBuild(
         document: DeckDocument,
@@ -389,7 +401,7 @@ object DeckStructureEdits {
             }
             slide.copy(nodes = newNodes)
         }
-        return updated to insertedAt
+        return withLinksAfterInsert(document, updated, slideId, nodeId, insertedAt) to insertedAt
     }
 
     /**
@@ -722,7 +734,8 @@ object DeckStructureEdits {
         } else {
             updated
         }
-        return finalDoc to notices
+        // The edit can add a change to the text and to its marks, or take an empty one from them.
+        return EditedBuildLinks.followAll(document, finalDoc, slideId) to notices
     }
 
     /**

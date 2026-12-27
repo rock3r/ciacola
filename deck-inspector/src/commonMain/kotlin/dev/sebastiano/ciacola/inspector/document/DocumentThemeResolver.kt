@@ -6,6 +6,7 @@ import dev.sebastiano.ciacola.core.fonts.DefaultDeckFonts
 import dev.sebastiano.ciacola.core.fonts.FontAxes
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckThemeSpec
+import dev.sebastiano.ciacola.document.EditedBuildLinks
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlidePaletteSpec
 import dev.sebastiano.ciacola.document.SlideSpec
@@ -292,13 +293,21 @@ object DocumentThemeResolver {
         return document.copy(slides = next)
     }
 
+    /**
+     * [document] with the element [nodeId] of [slideId] edited by [transform], which writes values. It can add
+     * a change to a build step or take an empty one away. The other elements still wait for the same builds,
+     * and no hand-set start is left without its build: see [EditedBuildLinks].
+     */
     fun updateNodeInSlide(
         document: DeckDocument,
         slideId: String,
         nodeId: String,
         transform: (NodeSpec) -> NodeSpec,
-    ): DeckDocument = updateSlide(document, slideId) { slide ->
-        slide.copy(nodes = slide.nodes.map { rewriteNode(it, nodeId, transform) })
+    ): DeckDocument {
+        val edited = updateSlide(document, slideId) { slide ->
+            slide.copy(nodes = slide.nodes.map { rewriteNode(it, nodeId, transform) })
+        }
+        return EditedBuildLinks.follow(document, edited, slideId, nodeId)
     }
 
     private fun rewriteNode(node: NodeSpec, targetId: String, transform: (NodeSpec) -> NodeSpec): NodeSpec {

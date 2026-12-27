@@ -175,7 +175,7 @@ object LegacyOverridesImporter {
             }
             val (slideId, _) = located
             val targetBeat = beat ?: 0
-            doc = doc.copy(
+            val edited = doc.copy(
                 slides = doc.slides.map { slide ->
                     if (slide.id != slideId) {
                         slide
@@ -188,6 +188,7 @@ object LegacyOverridesImporter {
                     }
                 },
             )
+            doc = EditedBuildLinks.follow(doc, edited, slideId, baseId)
             applied += "element:$elementId -> $slideId/$baseId@b$targetBeat"
         }
         return doc
