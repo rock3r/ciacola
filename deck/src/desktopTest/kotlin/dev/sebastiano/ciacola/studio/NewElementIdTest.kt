@@ -61,14 +61,15 @@ class NewElementIdTest {
         root.toFile().deleteRecursively()
     }
 
-    /** A workspace that shows a slide `s1` with one box per id in [boxes]. */
-    private fun ComposeUiTest.elementsOf(vararg boxes: String): DocumentElementInspectorController {
+    /** A workspace that shows a slide `s1` with one box per id in [boxes]. With [returnSlide], `s3` returns to it. */
+    private fun ComposeUiTest.elementsOf(vararg boxes: String, returnSlide: Boolean = false): DocumentElementInspectorController {
         val document = DeckDocument(
             format = 1,
             id = "new-element-ids",
-            slides = listOf(
+            slides = listOfNotNull(
                 SlideSpec(id = "s1", nodes = boxes.map { NodeSpec(id = it, frame = FrameSpec(x = 100.0, y = 100.0, w = 80.0, h = 80.0), shape = ShapePayload(geometry = ShapeGeometry.Rect)) }),
                 SlideSpec(id = "s2"),
+                SlideSpec(id = "s3", reprise = "s1").takeIf { returnSlide },
             ),
         )
         val store = DeckDocumentStore(document, initialLoad = DeckLoadState.Loaded)
@@ -127,6 +128,14 @@ class NewElementIdTest {
         commentOn("shape-4", slideId = "s2")
         listOf("shape-1", "shape-2", "shape-3").forEach { elements.delete(it) }
         assertEquals("shape-4", elements.insertShape())
+    }
+
+    @Test
+    fun anInsertedElementDoesNotTakeAnIdThatACommentOnAReturnSlideNames() = runComposeUiTest {
+        val elements = elementsOf("shape-1", returnSlide = true)
+        commentOn("shape-1", slideId = "s3")
+        elements.delete("shape-1")
+        assertEquals("shape-2", elements.insertShape())
     }
 
     @Test

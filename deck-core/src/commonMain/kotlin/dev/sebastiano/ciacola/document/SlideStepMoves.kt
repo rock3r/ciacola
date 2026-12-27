@@ -1,5 +1,7 @@
 package dev.sebastiano.ciacola.document
 
+import kotlinx.serialization.json.JsonObject
+
 /**
  * Works out where the steps and the builds of a slide went in an edit, from the slide before and after it.
  *
@@ -51,17 +53,15 @@ object SlideStepMoves {
         if (buildIndex !in old.indices) return null
         val new = buildsOf(after, nodeId) ?: return BuildPlace(index = null, beat = null)
         val index = matchBuilds(old, new, steps)[buildIndex]
-        return when {
-            index != null -> BuildPlace(index, new[index].beat)
-            new.size < old.size -> BuildPlace(index = null, beat = null)
-            else -> null
-        }
+        return BuildPlace(index, index?.let { new[it].beat })
     }
 
     /**
      * The new index of each of the [old] builds. The surest signs go first for all builds, so that a
      * removed build does not take the place of an equal one that stays: the same object, the same id,
-     * equal content on the same step, and then equal content on any step.
+     * equal content on the same step, and then equal content on any step. When a move before it goes or
+     * changes place, a move gets another path to the same end ([MotionPathEnds]). So moves are at last
+     * compared without their path, but only a move that has no other like it is found that way.
      */
     private fun matchBuilds(old: List<Build>, new: List<Build>, steps: List<Int>): Array<Int?> {
         val match = arrayOfNulls<Int>(old.size)
@@ -80,14 +80,39 @@ object SlideStepMoves {
                 free.remove(found)
             }
         }
-        // One build left on each side: the edit changed its settings.
+        val movesWithoutPath = listOf<(Build, Build) -> Boolean>(
+            { was, now -> now.beat == steps.getOrNull(was.beat) && was.moveContent()?.let { it == now.moveContent() } == true },
+            { was, now -> was.moveContent()?.let { it == now.moveContent() } == true },
+        )
+        for (sign in movesWithoutPath) {
+            val pairs = match.indices.filter { match[it] == null }.flatMap { i -> free.filter { sign(old[i], new[it]) }.map { i to it } }
+            for ((i, found) in pairs) {
+                if (pairs.count { it.first == i || it.second == found } > 1) continue
+                match[i] = found
+                free.remove(found)
+            }
+        }
+        // One build left on each side: the edit changed its settings, or made it another kind of build.
         val left = match.indices.filter { match[it] == null }
-        if (left.size == 1 && free.size == 1) match[left.single()] = free.single()
+        if (left.size == 1 && free.size == 1) {
+            match[left.single()] = free.single()
+            return match
+        }
+        // Several builds changed, or pasted ones replaced them: as many of a kind as before keep their order.
+        for ((kind, was) in left.groupBy { old[it]::class }) {
+            val now = free.filter { new[it]::class == kind }
+            if (was.size == now.size) was.zip(now).forEach { (from, to) -> match[from] = to }
+        }
         return match
     }
 
     /** The build without the parts that a step edit sets on its own. */
     private fun Build.content(): Build = withBeat(0).withAfter(null).withId(null)
+
+    /** The [content] of a move without what [MotionPathEnds] sets: its path, and the end rotation of one that aligns to it. */
+    private fun Build.moveContent(): Build? = (content() as? Build.Change)?.takeIf { it.path != null }?.let {
+        it.copy(path = "", set = if (it.alignToPath) JsonObject(it.set - "rotation") else it.set)
+    }
 
     private fun buildsOf(slide: SlideSpec, nodeId: String): List<Build>? =
         SegmentStaggerOrdering.flattenSlideNodes(slide.nodes).firstOrNull { it.node.id == nodeId }?.node?.builds

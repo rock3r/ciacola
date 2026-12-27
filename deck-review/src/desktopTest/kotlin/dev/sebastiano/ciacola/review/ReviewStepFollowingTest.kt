@@ -7,6 +7,7 @@ import dev.sebastiano.ciacola.document.BuildStartEdits
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
+import dev.sebastiano.ciacola.document.DeckSlideEdits
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.DeckStructureEdits
 import dev.sebastiano.ciacola.document.FrameSpec
@@ -22,6 +23,8 @@ import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Rule
 
 /** Comments stay with their Build Step and their animation when the steps of the slide change. */
@@ -188,6 +191,53 @@ class ReviewStepFollowingTest {
         assertContains(review.formatAgentMessage(review.comments.toList()), """nodes[id="a"].builds[0]""")
         undo()
         assertEquals(written, review.comments.toList())
+    }
+
+    /** A second move starts where the one before it ends, so its path changes when that one goes or trades places with it. */
+    @Test
+    fun aCommentOnAMoveFollowsItWhenTheMovesChangePlacesOrOneIsDeleted() {
+        fun move(x: Double, y: Double, path: String) = Build.Change(
+            beat = 1,
+            set = JsonObject(mapOf("frame" to JsonObject(mapOf("x" to JsonPrimitive(x), "y" to JsonPrimitive(y))))),
+            path = path,
+        )
+        edit {
+            val right = DeckStructureEdits.addBuildWithIndex(it, "s", "b", move(100.0, 0.0, "M 0 0 L 100 0")).first
+            DeckStructureEdits.addBuildWithIndex(right, "s", "b", move(100.0, 100.0, "M 0 0 L 0 100")).first
+        }
+        fun ref(index: Int) = ReviewAnimationRef(slideId = "s", nodeId = "b", buildIndex = index, beat = 1)
+        write(comment("rc-right", step = 1, animation = ref(1)), comment("rc-down", step = 1, animation = ref(2)))
+        val written = review.comments.toList()
+
+        edit { DeckStructureEdits.moveBuild(it, "s", "b", 1, 2) }
+        assertEquals(listOf<Int?>(2, 1), review.comments.map { it.animation?.buildIndex })
+        assertEquals("b · animation 2", only("rc-down").target.label)
+        assertContains(review.formatAgentMessage(listOf(only("rc-down"))), """nodes[id="b"].builds[1]""")
+        undo()
+        assertEquals(written, review.comments.toList())
+
+        edit { DeckStructureEdits.deleteBuild(it, "s", "b", 1) }
+        assertEquals(listOf<Int?>(null, 1), review.comments.map { it.animation?.buildIndex })
+        undo()
+        assertEquals(written, review.comments.toList())
+    }
+
+    @Test
+    fun aCommentHasTheNewTitleOfItsSlideAndUndoGivesTheOldOne() {
+        edit { DeckSlideEdits.setTitle(it, "s", "Old") }
+        write(
+            comment("rc-1", step = 0).copy(sceneTitle = "Old", sceneHeader = "Old"),
+            comment("rc-other", step = 0).copy(sceneTitle = "Old", slideId = "other"),
+        )
+        val written = review.comments.toList()
+
+        edit { DeckSlideEdits.setTitle(it, "s", "New") }
+        assertEquals(listOf("New", "Old"), review.comments.map { it.sceneTitle }, "only on the slide that was renamed")
+        assertEquals("New", only("rc-1").sceneHeader)
+        undo()
+        assertEquals(written, review.comments.toList())
+        redo()
+        assertEquals("New", only("rc-1").sceneTitle)
     }
 
     @Test

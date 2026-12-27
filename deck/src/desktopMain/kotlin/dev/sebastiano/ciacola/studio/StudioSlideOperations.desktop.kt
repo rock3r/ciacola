@@ -104,16 +104,17 @@ private fun StudioWorkspaceController.slideIdsInUseOutsideDeck(): Set<String> = 
     lintController.effectiveIgnoreStore()?.load()?.ignores?.mapNotNullTo(this) { it.slideId }
 }
 
-/** As [slideIdsInUseOutsideDeck], for the elements of [slideId]. */
+/** As [slideIdsInUseOutsideDeck], for the elements of [slideId]. Its return slides show those elements too. */
 internal fun StudioWorkspaceController.elementIdsInUseOutsideDeck(slideId: String): Set<String> = buildSet {
+    val showing = store.document.slides.mapNotNullTo(mutableSetOf(slideId)) { slide -> slide.id.takeIf { slide.reprise == slideId } }
     reviewStore?.let { reviews ->
         for (comment in reviews.comments + reviews.trashedComments) {
-            if (comment.slideId != slideId) continue
+            if (comment.slideId !in showing) continue
             addAll(comment.allNodeIds)
             comment.animation?.nodeId?.let(::add)
         }
     }
-    lintController.effectiveIgnoreStore()?.load()?.ignores?.forEach { if (it.slideId == slideId) it.nodeId?.let(::add) }
+    lintController.effectiveIgnoreStore()?.load()?.ignores?.forEach { if (it.slideId in showing) it.nodeId?.let(::add) }
 }
 
 /** Inserts an empty slide after [afterSlideId] and shows it. */
