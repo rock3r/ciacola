@@ -517,8 +517,8 @@ object DeckStructureEdits {
     )
 
     /**
-     * How far right and down paste number [paste] of [nodes] goes on [slideId], so that every copy still shows
-     * on build step [targetBeat]. [firstPaste] is the number of the first paste. [drawnFrames] is as in
+     * How far paste number [paste] of [nodes] goes on [slideId], so that every copy still shows on build step
+     * [targetBeat]: right and down, or left and up where the slide ends. [firstPaste] is the number of the first paste. [drawnFrames] is as in
      * [insertCopiedNodes].
      */
     fun pasteShift(
@@ -529,7 +529,7 @@ object DeckStructureEdits {
         targetBeat: Int,
         paste: Int,
         firstPaste: Int,
-    ): Double = DeckStructureAuthoringEdits.pasteShift(document, slideId, nodes, drawnFrames, targetBeat, paste, firstPaste)
+    ): Vec2 = DeckStructureAuthoringEdits.pasteShift(document, slideId, nodes, drawnFrames, targetBeat, paste, firstPaste)
 
     /**
      * What [document] keeps for [nodeIds] on [slideId], and for the elements inside them, outside the

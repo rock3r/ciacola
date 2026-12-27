@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.inspector.element
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.ContainerPayload
@@ -309,16 +310,49 @@ class CopyPlaceTest {
     }
 
     @Test
-    fun `a copy of an element at the bottom right edge goes up and left`() {
+    fun `a copy of an element at an edge goes the other way there`() {
         val corner = FrameSpec(1890.0, 500.0, 200.0, 80.0)
         val c = controller(shape("box", corner))
         c.copy("box")
-        assertEquals(Vec2(1866.0, 476.0), c.pastePlace())
+        assertEquals(listOf(Vec2(1866.0, 524.0), Vec2(1842.0, 548.0)), List(2) { c.pastePlace() })
 
         val cut = controller(shape("box", corner))
         cut.selectNode("box")
         assertTrue(DocumentElementArrangeOps.cutSelectedNodes(cut))
         assertEquals(Vec2(1890.0, 500.0), cut.pastePlace(), "a cut element goes back to its place")
+    }
+
+    /** Where the copies of [frames] land when they are copied together. An element without a height is 300 high. */
+    private fun placesOfCopies(vararg frames: FrameSpec): List<Pair<Double?, Double?>> {
+        val stack = NodeSpec(
+            id = "stack",
+            frame = FrameSpec(0.0, 0.0, 1920.0, 1080.0),
+            stack = ContainerPayload(children = frames.mapIndexed { index, frame -> shape("box$index", frame) }),
+        )
+        val measured = frames.withIndex().associate { (index, f) ->
+            "box$index" to Rect(Offset(f.x!!.toFloat(), f.y!!.toFloat()), Size(f.w!!.toFloat(), (f.h ?: 300.0).toFloat()))
+        }
+        val c = controller(stack, measured)
+        c.selectNodes(measured.keys, primaryId = "box0")
+        assertTrue(DocumentElementArrangeOps.copySelectedNodes(c))
+        assertTrue(DocumentElementArrangeOps.pasteNodes(c))
+        return c.nodes("s1").takeLast(frames.size).map { it.frame?.x to it.frame?.y }
+    }
+
+    @Test
+    fun `copies of elements in the corners of the slide still show`() {
+        val topRight = FrameSpec(1890.0, 0.0, 30.0, 20.0)
+        val bottomLeft = FrameSpec(0.0, 1060.0, 30.0, 20.0)
+        assertEquals(listOf<Pair<Double?, Double?>>(24.0 to 24.0), placesOfCopies(FrameSpec(0.0, 0.0, 30.0, 20.0)), "top left")
+        assertEquals(listOf<Pair<Double?, Double?>>(1866.0 to 24.0), placesOfCopies(topRight), "top right")
+        assertEquals(listOf<Pair<Double?, Double?>>(24.0 to 1036.0), placesOfCopies(bottomLeft), "bottom left")
+        assertEquals(listOf<Pair<Double?, Double?>>(1866.0 to 1036.0), placesOfCopies(FrameSpec(1890.0, 1060.0, 30.0, 20.0)), "bottom right")
+        assertEquals(listOf<Pair<Double?, Double?>>(24.0 to 1036.0), placesOfCopies(FrameSpec(0.0, 1060.0, 1920.0, 20.0)), "as wide as the slide")
+
+        // Up or down, one of the two would be gone. To the right 6 units of the first one still show.
+        assertEquals(listOf<Pair<Double?, Double?>>(1914.0 to 0.0, 24.0 to 1060.0), placesOfCopies(topRight, bottomLeft), "opposite corners")
+        val tall = FrameSpec(x = 1890.0, y = 0.0, w = 30.0)
+        assertEquals(listOf<Pair<Double?, Double?>>(1914.0 to -24.0, 24.0 to 1036.0), placesOfCopies(tall, bottomLeft), "with a measured height")
     }
 
     @Test
