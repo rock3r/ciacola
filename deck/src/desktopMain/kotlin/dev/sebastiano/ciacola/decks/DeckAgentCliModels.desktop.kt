@@ -98,10 +98,13 @@ internal fun exportHoldDurationInternal(
     intraSlideHoldMs: Long = 1_000L,
     slideChangeHoldMs: Long = 2_000L,
 ): Duration {
-    val slide = document.playedSlides().getOrNull(index.sceneIndex) ?: return slideChangeHoldMs.milliseconds
+    val slides = document.playedSlides()
+    val slide = slides.getOrNull(index.sceneIndex) ?: return slideChangeHoldMs.milliseconds
     val beat = slide.beats.getOrNull(index.frameIndex)
-    beat?.autoAdvanceMs?.let { return it.toLong().coerceAtLeast(0L).milliseconds }
     val lastBeatIdx = slide.beats.lastIndex.coerceAtLeast(0)
+    // Nothing follows the last step of the video, so a step that moves on at once rests there instead.
+    val endsVideo = index.sceneIndex == slides.lastIndex && index.frameIndex >= lastBeatIdx
+    beat?.autoAdvanceMs?.takeUnless { endsVideo && it == 0 }?.let { return it.toLong().coerceAtLeast(0L).milliseconds }
     return if (index.frameIndex >= lastBeatIdx) {
         slideChangeHoldMs.milliseconds
     } else {

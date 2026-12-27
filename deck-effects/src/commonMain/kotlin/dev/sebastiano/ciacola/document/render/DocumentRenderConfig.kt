@@ -29,6 +29,7 @@ import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.presenter.DeckSpeakerNotes
 import dev.sebastiano.ciacola.presenter.SceneSpeakerNotes
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 /**
@@ -121,13 +122,17 @@ fun buildDocumentSpeakerNotes(document: DeckDocument): DeckSpeakerNotes {
 
 /**
  * Returns a `holdDurationForState` callback suitable for `StoryboardVideoExporter`.
- * Uses each beat's `autoAdvanceMs` when declared, falling back to [defaultHoldMs].
+ * Uses each beat's `autoAdvanceMs` when declared, falling back to [defaultHoldMs]. Nothing follows
+ * the last beat of the deck, so it also holds for [defaultHoldMs] when its `autoAdvanceMs` is 0.
  */
 fun holdDurationForState(
     session: RenderSession,
     defaultHoldMs: Long = 400L,
 ): (Storyboard.Index) -> Duration = { index ->
-    session.holdDurationForState(index, defaultHoldMs = defaultHoldMs)
+    val hold = session.holdDurationForState(index, defaultHoldMs = defaultHoldMs)
+    val slides = session.nonSkippedSlides
+    val endsDeck = index.sceneIndex == slides.lastIndex && index.frameIndex >= slides.last().beats.lastIndex
+    if (endsDeck && hold == Duration.ZERO) defaultHoldMs.milliseconds else hold
 }
 
 /**
