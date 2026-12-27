@@ -38,6 +38,7 @@ import dev.bnorm.storyboard.easel.Easel
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.presentedStageIndex
 import dev.sebastiano.ciacola.document.rememberDocumentAnimatic
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import dev.sebastiano.ciacola.ui.shortcut.StudioPopupShortcutRoot
@@ -46,6 +47,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 
 /** What the Presenter window keeps, and what it lets go, when it closes or the deck changes under it. */
@@ -61,6 +63,7 @@ class PresenterReloadAndCloseTest {
 
     private var document by mutableStateOf(DeckDocument(id = "deck"))
     private val savedNotes = mutableListOf<String?>()
+    private val savedOn = mutableListOf<String>()
     private lateinit var window: PresenterWindow
     private lateinit var animatic: Animatic
     private lateinit var scope: CoroutineScope
@@ -108,7 +111,10 @@ class PresenterReloadAndCloseTest {
                 animatic = animatic,
                 speakerNotesProvider = { notesOf(current) },
                 documentProvider = { current },
-                onSaveSpeakerNote = { _, _, note -> savedNotes.add(note) },
+                onSaveSpeakerNote = { slideId, _, note ->
+                    savedOn.add(slideId)
+                    savedNotes.add(note)
+                },
                 displayRouter = noScreens,
             )
             CompositionLocalProvider(LocalQuickSlideJumpDrawsInline provides true) {
@@ -136,6 +142,15 @@ class PresenterReloadAndCloseTest {
         runOnIdle { scope.launch { animatic.jumpTo(Storyboard.Index(sceneIndex, 0)) } }
         settle()
         assertEquals(Storyboard.Index(sceneIndex, 0), animatic.currentIndex)
+    }
+
+    /** Parks the stage where a click on the start of the transition that leaves a slide puts the playhead in the timeline. */
+    private fun ComposeUiTest.parkBeforeLeaving(sceneIndex: Int) {
+        val end = animatic.stateDescriptors.first { it.sceneIndex == sceneIndex && it.isBoundaryEnd }.stateIndex
+        runOnIdle { scope.launch { animatic.seekToSegment(end, 0f) } }
+        settle()
+        assertEquals(sceneIndex, animatic.presentedStageIndex().sceneIndex, "the stage shows the slide that it leaves")
+        assertEquals(Storyboard.Index(sceneIndex + 1, 0), animatic.targetIndex, "the playhead heads for the next slide")
     }
 
     /** Changes the deck as a reload of its file, or a switch to another deck, does. */
@@ -369,5 +384,76 @@ class PresenterReloadAndCloseTest {
         onNodeWithTag("ciacola-presenter-notes-save").performClick()
         settle()
         assertEquals(listOf<String?>("one\ntwo\nthree"), savedNotes)
+    }
+
+    @Test
+    fun aStageParkedBeforeATransitionShowsAndSavesTheNotesOfItsSlide() = runComposeUiTest {
+        showStageAndPresenter(slide("a", beats = 2), slide("b", beats = 2))
+        parkBeforeLeaving(sceneIndex = 0)
+
+        assertEquals(Storyboard.Index(0, 1), controller.currentIndex)
+        assertEquals("Title a", controller.currentSlideTitle())
+        assertEquals("Title a", controller.resolvedCurrentNotes().sceneTitle)
+        assertEquals("a", controller.currentNoteTarget()?.slideId)
+        assertEquals(Storyboard.Index(1, 0), controller.nextPreviewIndex, "the Next card shows the next slide")
+        assertFalse(controller.isTransitioning, "nothing plays")
+
+        runOnIdle { assertTrue(controller.beginEditingNotes()) }
+        settle()
+        onNodeWithTag("ciacola-presenter-notes-input").performTextReplacement("Typed")
+        onNodeWithTag("ciacola-presenter-notes-save").performClick()
+        settle()
+        assertEquals(listOf<String?>("Typed"), savedNotes)
+        assertEquals(listOf("a"), savedOn, "the note is saved on the slide on stage")
+    }
+
+    @Test
+    fun nextIsOnBeforeTheLastSlideWhileTheStageIsParkedBeforeIt() = runComposeUiTest {
+        showStageAndPresenter(slide("a"), slide("b"))
+        parkBeforeLeaving(sceneIndex = 0)
+
+        assertTrue(controller.canStepForward, "the last slide has not shown yet")
+        assertFalse(controller.canStepBackward, "the first slide is on stage")
+        onNodeWithTag("ciacola-presenter-next-beat").performClick()
+        mainClock.advanceTimeBy(5_000)
+        waitForIdle()
+        assertEquals(Storyboard.Index(1, 0), animatic.currentIndex)
+        assertFalse(controller.canStepForward)
+    }
+
+    /** Presses Next and checks that the presenter shows [next] at the press and in each frame until the stage rests there. */
+    private fun ComposeUiTest.assertNotesChangeAtThePress(next: Storyboard.Index) {
+        mainClock.autoAdvance = false
+        runOnIdle {
+            // Runs until the advance first waits, so no frame passes between the press and the check.
+            scope.launch(start = CoroutineStart.UNDISPATCHED) { animatic.advance(AdvanceDirection.Forward) }
+            assertEquals(next, controller.currentIndex, "at the press")
+            assertEquals(document.slides[next.sceneIndex].id, controller.currentNoteTarget()?.slideId, "the notes at the press")
+        }
+        var frames = 0
+        while (animatic.currentIndex != next && frames++ < 1_000) {
+            mainClock.advanceTimeByFrame()
+            assertEquals(next, controller.currentIndex, "frame $frames")
+        }
+        mainClock.autoAdvance = true
+        settle()
+        assertEquals(next, animatic.currentIndex, "one press goes one step")
+        assertFalse(controller.isTransitioning)
+    }
+
+    @Test
+    fun theNotesChangeAtThePressOfNext() = runComposeUiTest {
+        showStageAndPresenter(slide("a", beats = 2), slide("b", beats = 2))
+        runOnIdle { scope.launch { animatic.jumpTo(Storyboard.Index(0, 1)) } }
+        settle()
+        assertNotesChangeAtThePress(next = Storyboard.Index(1, 0))
+    }
+
+    @Test
+    fun theNotesChangeAtThePressOfNextFromAParkedStage() = runComposeUiTest {
+        showStageAndPresenter(slide("a", beats = 2), slide("b", beats = 2))
+        parkBeforeLeaving(sceneIndex = 0)
+        assertEquals("a", controller.currentNoteTarget()?.slideId)
+        assertNotesChangeAtThePress(next = Storyboard.Index(1, 0))
     }
 }

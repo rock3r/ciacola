@@ -42,6 +42,7 @@ import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.document.deckSpecimens
+import dev.sebastiano.ciacola.document.presentedStageIndex
 import dev.sebastiano.ciacola.document.rememberDocumentAnimatic
 import dev.sebastiano.ciacola.document.render.DocumentKeyboardCaptureController
 import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
@@ -62,6 +63,7 @@ import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import dev.sebastiano.ciacola.ui.LocalAuthoringTextInputTracker
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -503,6 +505,51 @@ class StageKeepsSlideOnReloadTest {
         assertEquals(setOf("c"), previewedNext.toSet(), "slides previewed as next")
         assertEquals(setOf("Title b"), presenterNotes.toSet(), "slides whose notes showed")
         assertEquals(setOf<String?>("b"), presenterTargets.toSet(), "slides whose notes Edit would change")
+    }
+
+    @Test
+    fun `the Presenter window shows the slide on stage after an edit and a reload while the playhead is parked`() = runComposeUiTest {
+        val store = showStudio(withPresenter = true)
+        val timeline = workspace.timelineController
+        val segment = animatic.stateDescriptors.first { it.sceneIndex == 1 && it.isBoundaryEnd }.stateIndex
+        val span = timeline.snapshot.snapshot.stateSpans.first { it.stateIndex == segment && !it.isHold }
+        runOnIdle { timeline.seekToMs(span.startMs, isTimelineScrub = true) }
+        settle()
+        assertEquals(Storyboard.Index(1, 2), animatic.presentedStageIndex(), "the stage shows b, before the transition to c")
+        assertEquals("b", presenter.currentNoteTarget()?.slideId)
+
+        val edited = slides.map { slide -> if (slide.id == "b") slide.copy(title = "New title") else slide }
+        reload(store, edited)
+        assertEquals(Storyboard.Index(1, 2), animatic.presentedStageIndex(), "the edit moves nothing")
+        assertEquals("b", presenter.currentNoteTarget()?.slideId, "after an edit")
+
+        reload(store, listOf(slide("new")) + edited)
+        assertEquals(animatic.presentedStageIndex(), presenter.currentIndex, "after a reload that adds a slide")
+        assertFalse(presenter.isTransitioning)
+    }
+
+    @Test
+    fun `a slide added while the playhead is parked before a transition keeps the slide on stage`() = runComposeUiTest {
+        val store = showStudio()
+        val leaveB = animatic.stateDescriptors.first { it.sceneIndex == 1 && it.isBoundaryEnd }.stateIndex
+        runOnIdle { scope.launch { animatic.seekToSegment(leaveB, 0f) } }
+        settle()
+        assertEquals(Storyboard.Index(1, 2), animatic.presentedStageIndex(), "the stage shows the end of b")
+
+        reload(store, listOf(slide("new")) + slides)
+        assertEquals(Storyboard.Index(2, 2), animatic.presentedStageIndex(), "the stage still shows the end of b")
+    }
+
+    @Test
+    fun `a slide added while the playhead is parked before the first step of a slide keeps that slide on stage`() = runComposeUiTest {
+        val store = showStudio()
+        val startB = animatic.stateDescriptors.first { it.sceneIndex == 1 && it.isBoundaryStart }.stateIndex
+        runOnIdle { scope.launch { animatic.seekToSegment(startB, 0f) } }
+        settle()
+        assertEquals(1, animatic.presentedStageIndex().sceneIndex, "the stage shows the start of b")
+
+        reload(store, listOf(slide("new")) + slides)
+        assertEquals(2, animatic.presentedStageIndex().sceneIndex, "the stage still shows b")
     }
 
     @Test
