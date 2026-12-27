@@ -127,6 +127,26 @@ data class DecomposedTransform(
                 scaleY = from.scaleY + (to.scaleY - from.scaleY) * p,
             )
         }
+
+        /**
+         * [lerp] for a box that turns about [fromPivot] at the start and [toPivot] at the end, both in its own
+         * coordinates. The pivot goes straight from one end to the other. A plain [lerp] moves the top-left
+         * corner straight, which swings a turning box away from its line. Without a turn, this is [lerp].
+         */
+        fun lerpAboutPivot(from: DecomposedTransform, to: DecomposedTransform, p: Double, fromPivot: Vec2, toPivot: Vec2): DecomposedTransform {
+            val straight = lerp(from, to, p)
+            if (abs(shortestTurn(from.rotationDeg, to.rotationDeg)) < 1e-6) return straight
+            val start = from.toAffine().mapPoint(fromPivot.x, fromPivot.y)
+            val end = to.toAffine().mapPoint(toPivot.x, toPivot.y)
+            val cornerToPivot = straight.copy(tx = 0.0, ty = 0.0).toAffine().mapPoint(
+                fromPivot.x + (toPivot.x - fromPivot.x) * p,
+                fromPivot.y + (toPivot.y - fromPivot.y) * p,
+            )
+            return straight.copy(
+                tx = start.x + (end.x - start.x) * p - cornerToPivot.x,
+                ty = start.y + (end.y - start.y) * p - cornerToPivot.y,
+            )
+        }
     }
 }
 
@@ -146,6 +166,8 @@ sealed interface DocumentTransformResult {
     @Immutable
     data class NotDetermined(
         val reason: String,
+        /** The transform with 0 for each size that only layout knows, when just a size is missing. */
+        val withoutUnknownSize: Affine2D? = null,
     ) : DocumentTransformResult
 }
 
@@ -296,6 +318,7 @@ object CrossSlideGeometry {
         if (hasRotationOrNonUnitScale && (nf.w == null || nf.h == null)) {
             return DocumentTransformResult.NotDetermined(
                 reason = "Node '${node.id}' has rotation (${node.rotation}) or non-unit scale ($sx, $sy) and requires explicit frame w and h.",
+                withoutUnknownSize = matrix * nodeLocalTransform(node, nf.x, nf.y, nf.w ?: 0.0, nf.h ?: 0.0),
             )
         }
 
@@ -411,7 +434,8 @@ object CrossSlideGeometry {
                                     dFrom = fromGeom.decomposed
                                     fromAvailW = fromGeom.availableWidth
                                 } else {
-                                    val linear = computeDocumentLinearTransform(fromSlide, fromId!!, fromBeat) ?: Affine2D.Identity
+                                    val linear = (fromGeom as? DocumentTransformResult.NotDetermined)?.withoutUnknownSize
+                                        ?: computeDocumentLinearTransform(fromSlide, fromId!!, fromBeat) ?: Affine2D.Identity
                                     fromAffine = linear
                                     dFrom = linear.decompose(shearTolerance)
                                     fromAvailW = fromNode.frame?.w ?: if (fromNode.isWidthlessTextBox) Double.POSITIVE_INFINITY else stage.width.toDouble()
@@ -425,7 +449,8 @@ object CrossSlideGeometry {
                                     dTo = toGeom.decomposed
                                     toAvailW = toGeom.availableWidth
                                 } else {
-                                    val linear = computeDocumentLinearTransform(toSlide, id, 0) ?: Affine2D.Identity
+                                    val linear = (toGeom as? DocumentTransformResult.NotDetermined)?.withoutUnknownSize
+                                        ?: computeDocumentLinearTransform(toSlide, id, 0) ?: Affine2D.Identity
                                     toAffine = linear
                                     dTo = linear.decompose(shearTolerance)
                                     toAvailW = toNode.frame?.w ?: if (toNode.isWidthlessTextBox) Double.POSITIVE_INFINITY else stage.width.toDouble()

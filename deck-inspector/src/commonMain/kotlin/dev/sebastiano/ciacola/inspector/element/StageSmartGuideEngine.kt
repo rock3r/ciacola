@@ -100,8 +100,11 @@ data class ResizeEdges(val left: Boolean, val top: Boolean, val right: Boolean, 
 /**
  * What a gesture snaps against along one axis: [places] are the rects to line up with and to keep an equal space
  * from, [sizes] the ones to match in size. They differ when the gesture itself moves or resizes other elements.
+ * With [sizesOnly], the edges do not end where the gesture puts them, so nothing lines up, not even with the slide.
  */
-class AxisTargets(val places: List<Rect>, val sizes: List<Rect> = places)
+class AxisTargets(places: List<Rect>, val sizes: List<Rect> = places, val sizesOnly: Boolean = false) {
+    val places: List<Rect> = if (sizesOnly) emptyList() else places
+}
 
 /**
  * The fixed geometry one gesture snaps against: the [targets] (other visible elements, in stage units) and the slide.
@@ -281,6 +284,7 @@ private fun priorityOf(kind: AlignmentGuideKind) = when (kind) {
 }
 
 private fun lines(space: SmartGuideSpace, axis: GuideAxis): List<Line> {
+    if (space.along(axis).sizesOnly) return emptyList()
     val extent = space.extent(axis)
     val all = Anchor.entries
     val targets = space.along(axis).places

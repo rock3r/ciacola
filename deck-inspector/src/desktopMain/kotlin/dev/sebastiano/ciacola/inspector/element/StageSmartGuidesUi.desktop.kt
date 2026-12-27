@@ -78,7 +78,8 @@ internal fun isSmartGuideSnapSuppressed(mods: PointerKeyboardModifiers): Boolean
  * The snap space for a gesture on [movingIds]: every node of [nodes] (present at the current build) that is visible,
  * is not moving and does not sit inside a moving node. A connector and a mark have no box of their own, and follow
  * what they are attached to, so they are left out. With [resizing], so are the places and sizes that the resize itself
- * changes in rows and columns (see [resizeReflow]), because the bounds here are the ones before the gesture.
+ * changes in rows and columns (see [resizeReflow]), because the bounds here are the ones before the gesture. A child
+ * that its row or column keeps centred only matches sizes: its dragged edge ends short of the pointer.
  *
  * Bounds come from [nodeRect], the selection outline's bounds (where each node draws). Text baselines are measured on
  * [layoutRect], the node's untransformed frame.
@@ -115,9 +116,11 @@ internal fun buildStageSmartGuideSpace(
         TextBaselineTarget(bounds, lines.first, lines.last)
     }
     val targets = StageSmartGuideEngine.targetsFrom(candidates, excluded)
-    fun targetsWithout(reflow: ResizeReflow) = AxisTargets(
+    val handles = movingIds.singleOrNull()?.takeIf { resizing }?.let { controller.handlesWithMovingEdges(it, turned = false) }.orEmpty()
+    fun targetsWithout(reflow: ResizeReflow, start: StageResizeHandle, end: StageResizeHandle) = AxisTargets(
         places = StageSmartGuideEngine.targetsFrom(candidates, excluded + reflow.grown + candidatesIn(reflow.moved)),
         sizes = StageSmartGuideEngine.targetsFrom(candidates, excluded + reflow.grown + reflow.shared),
+        sizesOnly = start in handles && end in handles,
     )
     val reflow = if (resizing) controller.resizeReflow(movingIds) else null
     return SmartGuideSpace(
@@ -125,8 +128,8 @@ internal fun buildStageSmartGuideSpace(
         stageWidth = stageWidth,
         stageHeight = stageHeight,
         baselines = baselines,
-        targetsX = reflow?.let { targetsWithout(it.getValue(WeightedSide.Width)) } ?: AxisTargets(targets),
-        targetsY = reflow?.let { targetsWithout(it.getValue(WeightedSide.Height)) } ?: AxisTargets(targets),
+        targetsX = reflow?.let { targetsWithout(it.getValue(WeightedSide.Width), StageResizeHandle.W, StageResizeHandle.E) } ?: AxisTargets(targets),
+        targetsY = reflow?.let { targetsWithout(it.getValue(WeightedSide.Height), StageResizeHandle.N, StageResizeHandle.S) } ?: AxisTargets(targets),
     )
 }
 

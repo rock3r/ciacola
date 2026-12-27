@@ -24,6 +24,7 @@ import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TrackHandle
 import dev.sebastiano.ciacola.document.TrackPlan
 import dev.sebastiano.ciacola.document.TransitionSpec
+import dev.sebastiano.ciacola.document.Vec2
 import dev.sebastiano.ciacola.document.layoutFrameHeight
 import dev.sebastiano.ciacola.effects.v2.LayerState
 import dev.sebastiano.ciacola.inspector.LocalEffectiveBackgroundColor
@@ -220,9 +221,13 @@ internal fun DocumentTravellingOverlayNode(
         .graphicsLayer {
             val eval = evalProvider()
             val p = eval.moveProgress.coerceIn(0f, 1f)
-            val fromT = lookaheadStore?.get(fromSlideId, pair.fromNodeId)?.decomposed ?: pair.fromTransform
-            val toT = lookaheadStore?.get(toSlideId, pair.nodeId)?.decomposed ?: pair.toTransform
-            val t = DecomposedTransform.lerp(fromT, toT, p.toDouble())
+            val fromGeo = lookaheadStore?.get(fromSlideId, pair.fromNodeId)
+            val toGeo = lookaheadStore?.get(toSlideId, pair.nodeId)
+            val fromT = fromGeo?.decomposed ?: pair.fromTransform
+            val toT = toGeo?.decomposed ?: pair.toTransform
+            val fromPivot = pivotOf(pair.fromNode, fromGeo?.widthPx, fromGeo?.heightPx)
+            val toPivot = pivotOf(pair.toNode, toGeo?.widthPx, toGeo?.heightPx)
+            val t = DecomposedTransform.lerpAboutPivot(fromT, toT, p.toDouble(), fromPivot, toPivot)
             transformOrigin = TransformOrigin(0f, 0f)
             translationX = t.tx.toFloat() + eval.pathOffset.x
             translationY = t.ty.toFloat() + eval.pathOffset.y
@@ -578,3 +583,9 @@ internal fun buildTravellingSpecimenTrackProgress(
 
 /** An unmatched mark in the overlay: placed at the stage origin, like on its slide. */
 private val MARK_OVERLAY_TRANSFORM = DecomposedTransform(tx = 0.0, ty = 0.0, rotationDeg = 0.0, scaleX = 1.0, scaleY = 1.0)
+
+/** The point that [node] turns about, in its own coordinates. A size that is not measured yet comes from its frame. */
+private fun pivotOf(node: NodeSpec, widthPx: Int?, heightPx: Int?): Vec2 = Vec2(
+    x = (node.origin?.x ?: 0.5) * (widthPx?.toDouble() ?: node.frame?.w ?: 0.0),
+    y = (node.origin?.y ?: 0.5) * (heightPx?.toDouble() ?: node.layoutFrameHeight ?: 0.0),
+)
