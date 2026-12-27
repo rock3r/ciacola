@@ -336,28 +336,26 @@ private fun SpeakerNotesEditor(
 ) {
     val target = controller.editingNoteTarget
     val session = controller.editingSessionId
-    // Keyed per editing session so reopening the same target always starts from the stored note.
-    val initial = remember(target, session) { controller.storedNote(target) }
-    val state = key(target, session) { rememberTextFieldState(initialText = initial) }
+    // Keyed per editing session so reopening the same target always starts from the stored note. Not by
+    // target: the number of the note's step can change while the author types.
+    val initial = remember(session) { controller.storedNote(target) }
+    val state = key(session) { rememberTextFieldState(initialText = initial) }
     val focusRequester = remember { FocusRequester() }
-    LaunchedEffect(target) {
+    LaunchedEffect(session) {
         runCatching { focusRequester.requestFocus() }
     }
     // Until the author types here, the editor follows the note, as Studio's notes field does.
-    LaunchedEffect(target, session) {
-        snapshotFlow { controller.notesOfSlide(target) }.collect {
+    LaunchedEffect(session) {
+        snapshotFlow { controller.notesOfSlide(controller.editingNoteTarget) }.collect {
             controller.followStoredNote(state.text.toString())?.let { state.setTextAndPlaceCursorAtEnd(it) }
         }
     }
-    DisposableEffect(target, session) {
+    DisposableEffect(session) {
         controller.activeDraftProvider = { state.text.toString() }
         onDispose {
             // Leaving composition while still editing (Presenter window closed) auto-commits.
             // Explicit Esc/Cancel clear isEditingNotes first, so they never reach this path.
-            if (controller.isEditingNotes &&
-                controller.editingNoteTarget == target &&
-                controller.editingSessionId == session
-            ) {
+            if (controller.isEditingNotes && controller.editingSessionId == session) {
                 controller.commitEditingNotesIfDirty()
             }
             controller.activeDraftProvider = null

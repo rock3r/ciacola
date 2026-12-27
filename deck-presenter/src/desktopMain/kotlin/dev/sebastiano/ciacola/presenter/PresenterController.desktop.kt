@@ -16,7 +16,9 @@ import dev.bnorm.storyboard.easel.Animatic
 import dev.bnorm.storyboard.easel.displaySlideTitle
 import dev.sebastiano.ciacola.core.logging.CiacolaLoggers
 import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.ZoomNavigation
+import dev.sebastiano.ciacola.document.stepAfterChange
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CoroutineScope
@@ -271,8 +273,8 @@ class PresenterController(
     /** Normalized stored note captured by [beginEditingNotes]; drafts equal to it are not written. */
     private var editingNoteInitial: String? = null
 
-    /** The notes of the edited slide, one for each step, when the author began to type. See [stepOfNote]. */
-    private var editingNoteSteps: List<String?> = emptyList()
+    /** The edited slide when the author began to type, to find the note's step again. See [editedStepNow]. */
+    private var editingNoteSlide: SlideSpec? = null
 
     /** Fallback draft for non-UI callers; the live editor registers [activeDraftProvider] instead. */
     private var editingNoteDraft: String = ""
@@ -479,10 +481,13 @@ class PresenterController(
     }
 
     /** The raw note of each step of the slide of [target]: empty when the shown deck does not have it. */
-    internal fun notesOfSlide(target: SpeakerNoteTarget?): List<String?> {
-        val document = documentProvider?.invoke() ?: return emptyList()
-        if (target == null || (target.deckId.isNotEmpty() && document.id != target.deckId)) return emptyList()
-        return document.slides.firstOrNull { it.id == target.slideId }?.beats?.map { it.notes }.orEmpty()
+    internal fun notesOfSlide(target: SpeakerNoteTarget?): List<String?> = slideOf(target)?.beats?.map { it.notes }.orEmpty()
+
+    /** The slide of [target], or `null` when the shown deck does not have it. */
+    private fun slideOf(target: SpeakerNoteTarget?): SlideSpec? {
+        val document = documentProvider?.invoke() ?: return null
+        if (target == null || (target.deckId.isNotEmpty() && document.id != target.deckId)) return null
+        return document.slides.firstOrNull { it.id == target.slideId }
     }
 
     /** Starts inline editing of the current slide/beat's notes. Returns `false` when unavailable. */
@@ -491,7 +496,7 @@ class PresenterController(
         val target = currentNoteTarget() ?: return false
         val stored = storedNote(target)
         editingNoteInitial = stored.normalizedNote()
-        editingNoteSteps = notesOfSlide(target)
+        editingNoteSlide = slideOf(target)
         editingNoteDraft = stored
         editingNoteTarget = target
         editingSessionId++
@@ -511,13 +516,13 @@ class PresenterController(
      */
     fun followStoredNote(text: String): String? {
         val target = editingNoteTarget ?: return null
-        val doc = documentProvider?.invoke() ?: return null
-        if (target.deckId.isNotEmpty() && doc.id != target.deckId) return null
-        val beat = doc.slides.firstOrNull { it.id == target.slideId }?.beats?.getOrNull(target.beatIndex) ?: return null
-        val stored = beat.notes.orEmpty()
-        val normalized = stored.normalizedNote()
         if (text.normalizedNote() != editingNoteInitial) return null
-        editingNoteSteps = notesOfSlide(target)
+        val slide = slideOf(target) ?: return null
+        val step = editedStepNow(target) ?: target.beatIndex
+        val stored = (slide.beats.getOrNull(step) ?: return null).notes.orEmpty()
+        val normalized = stored.normalizedNote()
+        editingNoteTarget = target.copy(beatIndex = step)
+        editingNoteSlide = slide
         if (normalized == editingNoteInitial) return null
         editingNoteInitial = normalized
         editingNoteDraft = stored
@@ -531,7 +536,7 @@ class PresenterController(
         editingNoteTarget = null
         activeDraftProvider = null
         editingNoteInitial = null
-        editingNoteSteps = emptyList()
+        editingNoteSlide = null
         editingNoteDraft = ""
     }
 
@@ -578,19 +583,35 @@ class PresenterController(
      */
     private fun editedNoteNow(): SpeakerNoteTarget? {
         val target = editingNoteTarget ?: return null
-        val step = stepOfNote(editingNoteSteps, target.beatIndex, notesOfSlide(target))
+        val step = editedStepNow(target)
         if (step == null) CiacolaLoggers.Present.warn("Not saving a typed note: its Build Step is not in the deck any more")
         return step?.let { target.copy(beatIndex = it) }
+    }
+
+    /** The number that the step of [target] has now. The stage finds its step by its content, so the note does so first too. */
+    private fun editedStepNow(target: SpeakerNoteTarget): Int? {
+        val before = editingNoteSlide ?: return null
+        val now = slideOf(target) ?: return null
+        val byContent = if (before.beats.size == now.beats.size) null else stepAfterChange(before, target.beatIndex, now)
+        return byContent ?: stepOfNote(before.beats.map { it.notes }, target.beatIndex, now.beats.map { it.notes })
     }
 
     /**
      * Closes the inline editor when the presented slide/build moved away from the note being edited
      * (Story-window navigation, deck switch), auto-committing a changed draft to the note it was
-     * opened on (see [commitEditingNotesIfDirty]). Returns `true` when the editor was closed.
+     * opened on (see [commitEditingNotesIfDirty]). When only the number of the note's step changed, the
+     * editor stays open and goes along. Returns `true` when the editor was closed.
      */
     fun commitOrCancelEditingNotesIfTargetMoved(): Boolean {
         if (!isEditingNotes) return false
-        if (currentNoteTarget() == editingNoteTarget) return false
+        val target = editingNoteTarget
+        val current = currentNoteTarget()
+        if (current == target) return false
+        if (target != null && current != null && editedStepNow(target)?.let { target.copy(beatIndex = it) } == current) {
+            editingNoteTarget = current
+            editingNoteSlide = slideOf(current)
+            return false
+        }
         return commitEditingNotesIfDirty()
     }
 
