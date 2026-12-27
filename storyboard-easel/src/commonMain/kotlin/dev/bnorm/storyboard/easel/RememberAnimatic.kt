@@ -78,7 +78,10 @@ private fun retainedPosition(
     if (prev == null) return RetainedPosition(clampStoryboardIndex(indices, initialIndex), isPausedInside = false)
     // If an advance() was in flight when the storyboard rebuilt (e.g. a theme switch mid-slide),
     // land on its destination beat rather than snapping back to the starting beat.
-    val target = restoreIndex(prev.targetIndex)
+    // A seek that rests before a transition starts still shows the beat it leaves, so that beat stays.
+    val restsBeforeLeaving = prev.restedAtBoundaryBySeek &&
+        prev.stateDescriptors.getOrNull(prev.presentedPosition.fromStateIndex)?.isBoundaryEnd == true
+    val target = restoreIndex(if (restsBeforeLeaving) prev.currentIndex else prev.targetIndex)
     if (prev.isRestingMidSegment) {
         // A scrub is paused between two beats. It can stay there only while one still follows the
         // other: with another scene between them, the same place would show that scene instead.

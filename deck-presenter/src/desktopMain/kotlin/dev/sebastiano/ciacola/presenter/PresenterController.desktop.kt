@@ -18,6 +18,7 @@ import dev.sebastiano.ciacola.core.logging.CiacolaLoggers
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.ZoomNavigation
+import dev.sebastiano.ciacola.document.presentedStageIndex
 import dev.sebastiano.ciacola.document.stepAfterChange
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -308,8 +309,12 @@ class PresenterController(
      */
     internal var stageScope: CoroutineScope? = null
 
+    /**
+     * The step that the stage heads for, so the notes change at the press of Next. A playhead that the author
+     * parked at the start of a transition heads nowhere yet: then it is the step on stage.
+     */
     val currentIndex: Storyboard.Index
-        get() = animatic.targetIndex
+        get() = if (animatic.restedAtBoundaryBySeek) animatic.presentedStageIndex() else animatic.targetIndex
 
     val slideCount: Int
         get() = animatic.storyboard.scenes.size
@@ -325,6 +330,7 @@ class PresenterController(
 
     val isTransitioning: Boolean
         get() {
+            if (animatic.restedAtBoundaryBySeek) return false
             val inFlightFraction = animatic.activeFraction in 0.001f..0.999f &&
                 animatic.activeFromStateIndex != animatic.activeToStateIndex
             return animatic.currentIndex != animatic.targetIndex || inFlightFraction

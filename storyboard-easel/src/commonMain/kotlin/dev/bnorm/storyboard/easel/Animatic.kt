@@ -290,7 +290,9 @@ class Animatic internal constructor(
     }
 
     private var sceneCleanlySettled = true
-    private var restedAtBoundaryBySeek = false
+    /** `true` while a seek, not a press or a jump, left the stage at rest before or after a scene's frames. */
+    var restedAtBoundaryBySeek by mutableStateOf(false)
+        private set
 
     /**
      * `true` after [jumpTo] snaps [transitionState] without waiting for composition frames, so the
