@@ -19,6 +19,16 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
+/**
+ * Gives the viewport the deck's length, [totalMs]. While an edit gesture is open the length only grows: a
+ * drag that shortens the end of the deck would otherwise scroll the view back under the pointer, and the
+ * next move would read a time further off. When the gesture ends, the surfaces call it again.
+ */
+internal fun DocumentTimelineController.updateViewportLength(totalMs: Int) {
+    val atLeast = if (hasActiveGesture) viewport.contentDurationMs else 1
+    viewport.contentDurationMs = totalMs.coerceAtLeast(atLeast)
+}
+
 internal val EDGE_AUTO_PAN_HOT_ZONE_DP = 24.dp
 private const val AXIS_LOCK_WINDOW_MS = 80L
 private const val AXIS_DOMINANCE_RATIO = 0.35f

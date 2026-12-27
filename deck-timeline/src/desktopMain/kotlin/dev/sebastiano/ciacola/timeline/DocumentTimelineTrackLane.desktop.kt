@@ -687,11 +687,12 @@ internal fun TextFragmentSubRows(
                                             gestureOpen = false
                                             latestOnDragCursorChange(null)
                                         }
+                                        // The release can carry the last bit of movement: apply it before committing.
+                                        if (gestureOpen) applyAt(change.position.x)
                                         if (!change.pressed) {
                                             completed = true
                                             break
                                         }
-                                        if (gestureOpen) applyAt(change.position.x)
                                     }
                                     latestOnDragCursorChange(null)
                                     if (gestureOpen) {

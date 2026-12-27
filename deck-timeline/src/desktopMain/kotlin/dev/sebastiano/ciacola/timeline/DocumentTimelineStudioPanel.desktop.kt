@@ -155,7 +155,7 @@ fun DocumentTimelineStudioPanel(
         // The deck's length changes on each move of a bar drag, so it is collected here, not read in
         // composition.
         snapshotFlow { modelState.value.totalDurationMs }.collect { totalDurationMs ->
-            controller.viewport.contentDurationMs = totalDurationMs.coerceAtLeast(1)
+            controller.updateViewportLength(totalDurationMs)
             controller.viewport.updateSurfaceMetrics(
                 surface = surface,
                 widthPx = canvasWidthPx.toFloat().coerceAtLeast(1f),
@@ -737,11 +737,12 @@ fun DocumentTimelineCollapsedBar(
     var bandWidthPx by remember { mutableIntStateOf(0) }
     // Only the length: a re-plan that keeps it does not recompose the bar (#229).
     val totalMs by remember(controller) { derivedStateOf { controller.snapshot.snapshot.totalDurationMs } }
-    LaunchedEffect(totalMs, bandWidthPx, density.density, surface) {
+    LaunchedEffect(totalMs, bandWidthPx, density.density, surface, controller.hasActiveGesture) {
         if (bandWidthPx <= 0) return@LaunchedEffect
-        controller.viewport.contentDurationMs = totalMs.coerceAtLeast(1)
+        controller.updateViewportLength(totalMs)
         controller.viewport.updateSurfaceMetrics(surface, bandWidthPx.toFloat(), density.density)
-        controller.viewport.applyStickyFitIfNeeded(surface)
+        // The detached Timeline has the same zoom, and a bar drag in it needs the zoom to stay.
+        if (!controller.hasActiveGesture) controller.viewport.applyStickyFitIfNeeded(surface)
     }
     val activeScene = controller.currentPresentedSceneIndex
     var lastAutoSyncedKey by remember(surface, controller) { mutableStateOf<Pair<Int, TimelineTrackFilterMode>?>(null) }
