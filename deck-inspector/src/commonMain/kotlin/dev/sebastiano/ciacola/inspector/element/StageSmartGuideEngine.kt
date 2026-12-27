@@ -98,6 +98,12 @@ data class ResizeEdges(val left: Boolean, val top: Boolean, val right: Boolean, 
 }
 
 /**
+ * What a gesture snaps against along one axis: [places] are the rects to line up with and to keep an equal space
+ * from, [sizes] the ones to match in size. They differ when the gesture itself moves or resizes other elements.
+ */
+class AxisTargets(val places: List<Rect>, val sizes: List<Rect> = places)
+
+/**
  * The fixed geometry one gesture snaps against: the [targets] (other visible elements, in stage units) and the slide.
  * Build it once when a gesture starts; the reference gaps between targets are computed lazily and reused.
  */
@@ -108,9 +114,14 @@ class SmartGuideSpace(
     val safeMargin: Float = STAGE_SAFE_MARGIN_PX,
     /** Baselines of the visible text targets. Text baselines snap first to first and last to last. */
     val baselines: List<TextBaselineTarget> = emptyList(),
+    /** The part of [targets] that counts along each axis. */
+    private val targetsX: AxisTargets = AxisTargets(targets),
+    private val targetsY: AxisTargets = AxisTargets(targets),
 ) {
-    internal val referenceGapsX: List<ReferenceGap> by lazy { referenceGaps(targets, GuideAxis.X) }
-    internal val referenceGapsY: List<ReferenceGap> by lazy { referenceGaps(targets, GuideAxis.Y) }
+    internal val referenceGapsX: List<ReferenceGap> by lazy { referenceGaps(targetsX.places, GuideAxis.X) }
+    internal val referenceGapsY: List<ReferenceGap> by lazy { referenceGaps(targetsY.places, GuideAxis.Y) }
+
+    internal fun along(axis: GuideAxis) = if (axis == GuideAxis.X) targetsX else targetsY
 
     internal fun referenceGaps(axis: GuideAxis) = if (axis == GuideAxis.X) referenceGapsX else referenceGapsY
 
@@ -272,7 +283,8 @@ private fun priorityOf(kind: AlignmentGuideKind) = when (kind) {
 private fun lines(space: SmartGuideSpace, axis: GuideAxis): List<Line> {
     val extent = space.extent(axis)
     val all = Anchor.entries
-    val out = ArrayList<Line>(6 + space.targets.size * 3)
+    val targets = space.along(axis).places
+    val out = ArrayList<Line>(6 + targets.size * 3)
     out += Line(extent / 2f, AlignmentGuideKind.SlideCenter, all, null)
     out += Line(0f, AlignmentGuideKind.SlideEdge, listOf(Anchor.Start), null)
     out += Line(extent, AlignmentGuideKind.SlideEdge, listOf(Anchor.End), null)
@@ -280,7 +292,7 @@ private fun lines(space: SmartGuideSpace, axis: GuideAxis): List<Line> {
         out += Line(space.safeMargin, AlignmentGuideKind.SafeMargin, listOf(Anchor.Start), null)
         out += Line(extent - space.safeMargin, AlignmentGuideKind.SafeMargin, listOf(Anchor.End), null)
     }
-    for (t in space.targets) {
+    for (t in targets) {
         out += Line(t.lo(axis), AlignmentGuideKind.Element, all, t)
         out += Line(t.mid(axis), AlignmentGuideKind.Element, all, t)
         out += Line(t.hi(axis), AlignmentGuideKind.Element, all, t)
@@ -332,7 +344,7 @@ private fun moveSnaps(space: SmartGuideSpace, rect: Rect, axis: GuideAxis, thres
         for (anchor in line.anchors) out += Snap(line.position - rect.anchor(axis, anchor), priorityOf(line.kind))
     }
     val gaps = distinctGaps(space.referenceGaps(axis))
-    val (before, after) = neighbours(space.targets, rect, axis, threshold)
+    val (before, after) = neighbours(space.along(axis).places, rect, axis, threshold)
     if (before != null) for (g in gaps) out += Snap(before.hi(axis) + g - rect.lo(axis), PRIORITY_SPACING)
     if (after != null) for (g in gaps) out += Snap(after.lo(axis) - g - rect.hi(axis), PRIORITY_SPACING)
     if (before != null && after != null) {
@@ -352,12 +364,12 @@ private fun resizeSnaps(space: SmartGuideSpace, rect: Rect, axis: GuideAxis, edg
     for (line in lines(space, axis)) {
         if (anchor in line.anchors) out += Snap(line.position - edge, priorityOf(line.kind))
     }
-    for (t in space.targets) {
+    for (t in space.along(axis).sizes) {
         val target = if (end) rect.lo(axis) + t.size(axis) else rect.hi(axis) - t.size(axis)
         out += Snap(target - edge, PRIORITY_SIZE)
     }
     val gaps = distinctGaps(space.referenceGaps(axis))
-    val (before, after) = neighbours(space.targets, rect, axis, threshold)
+    val (before, after) = neighbours(space.along(axis).places, rect, axis, threshold)
     if (end && after != null) for (g in gaps) out += Snap(after.lo(axis) - g - edge, PRIORITY_SPACING)
     if (start && before != null) for (g in gaps) out += Snap(before.hi(axis) + g - edge, PRIORITY_SPACING)
     return out
@@ -438,7 +450,7 @@ private fun alignmentGuides(space: SmartGuideSpace, rect: Rect, axis: GuideAxis,
 }
 
 private fun spacingGuides(space: SmartGuideSpace, rect: Rect, axis: GuideAxis, before: Boolean, after: Boolean): List<SpacingGuide> {
-    val (prev, next) = neighbours(space.targets, rect, axis, MATCH_EPSILON)
+    val (prev, next) = neighbours(space.along(axis).places, rect, axis, MATCH_EPSILON)
     val own = ArrayList<SpacingGap>(2)
     if (before && prev != null) own += gapSegment(axis, prev, rect)
     if (after && next != null) own += gapSegment(axis, rect, next)
@@ -460,7 +472,7 @@ private fun spacingGuides(space: SmartGuideSpace, rect: Rect, axis: GuideAxis, b
 
 private fun sizeMatchGuide(space: SmartGuideSpace, rect: Rect, axis: GuideAxis): SizeMatchGuide? {
     val size = rect.size(axis)
-    val matches = space.targets.filter { abs(it.size(axis) - size) <= MATCH_EPSILON }
+    val matches = space.along(axis).sizes.filter { abs(it.size(axis) - size) <= MATCH_EPSILON }
     if (matches.isEmpty()) return null
     return SizeMatchGuide(axis, size, (listOf(rect) + matches).take(MAX_GUIDE_ITEMS))
 }

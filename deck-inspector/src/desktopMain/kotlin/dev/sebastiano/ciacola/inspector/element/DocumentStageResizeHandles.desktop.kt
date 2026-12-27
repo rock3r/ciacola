@@ -542,7 +542,7 @@ internal fun StageSelectionHandlesOverlay(
                             var accumStageY = 0.0
                             var dragged = false
                             var lastSymmetric = false
-                            val guideSpace = smartGuides?.spaceProvider(group?.keys ?: setOf(nodeId))
+                            val guideSpace = smartGuides?.resizeSpace(group?.keys ?: setOf(nodeId))
                             while (true) {
                                 val event = awaitPointerEvent(pass = PointerEventPass.Main)
                                 val change = event.changes.firstOrNull { it.id == down.id } ?: break

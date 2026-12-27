@@ -7,6 +7,7 @@ import dev.sebastiano.ciacola.document.CrossSlideGeometry
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.explicitPosition
+import dev.sebastiano.ciacola.document.isWidthlessTextBox
 import dev.sebastiano.ciacola.document.parseBoxAlignment
 import dev.sebastiano.ciacola.document.render.combinePadding
 import kotlin.math.PI
@@ -75,7 +76,7 @@ private fun DocumentElementInspectorController.startShares(chain: List<NodeSpec>
     val parentChain = chain.dropLast(1)
     val inner = sizeAlong(parentChain, axis)?.let { it - flow.paddingAlong(axis) }
     val own = sizeAlong(chain, axis)
-    val hugs = parent.ownSizeAlong(axis) == null && weightedSideOf(chromeSlide(), parent.id, activeBeat) != axis
+    val hugs = hugsContent(parent, axis)
     val siblings = flow.children.map { resolved(it) }
     val index = siblings.indexOfFirst { it.id == node.id }.coerceAtLeast(0)
     fun sizeOf(sibling: NodeSpec): Double? = sizeAlong(parentChain + sibling, axis)
@@ -131,6 +132,91 @@ private fun DocumentElementInspectorController.containerShares(chain: List<NodeS
     return startShares(chain, axis).map { share -> if (abs(scale) < LEVEL_SLACK) share else origin - (origin - share) * turn / scale }
 }
 
+/** Whether [container] is as large as what it holds along [axis]: neither a size of its own nor a `weight` sets it. */
+private fun DocumentElementInspectorController.hugsContent(container: NodeSpec, axis: WeightedSide): Boolean =
+    container.ownSizeAlong(axis) == null && weightedSideOf(chromeSlide(), container.id, activeBeat) != axis
+
+/** What the layout can change along one side of the stage while elements are resized. */
+internal class ResizeReflow {
+    /** Elements that can move, with everything in them. */
+    val moved = HashSet<String>()
+
+    /** Containers that can grow with what is resized. Some of what they hold can stay where it is. */
+    val grown = HashSet<String>()
+
+    /** Elements that can change size: a `weight` gives them, or a container around them, what the resized ones leave. */
+    val shared = HashSet<String>()
+}
+
+/** What the rows and columns around [ids] change along each side of the stage while those elements are resized. */
+internal fun DocumentElementInspectorController.resizeReflow(ids: Set<String>): Map<WeightedSide, ResizeReflow> {
+    val bySide = WeightedSide.entries.associateWith { ResizeReflow() }
+    val nodes = chromeSlide()?.nodes ?: return bySide
+    for (id in ids) {
+        val chain = DocumentElementArrangeOps.findAncestorChain(nodes, id) ?: continue
+        // Under a turn, a side of the element is not the same side of the stage: what changes counts for both.
+        val isLevel = chain.all { abs(resolved(it).rotation % 180.0) < LEVEL_SLACK }
+        for (side in WeightedSide.entries) {
+            addReflow(chain, side, if (isLevel) listOf(bySide.getValue(side)) else bySide.values.toList())
+        }
+    }
+    return bySide
+}
+
+/** Adds to [into] what changes along [axis] when [chain]'s last node grows, up to the first container that keeps its size. */
+private fun DocumentElementInspectorController.addReflow(chain: List<NodeSpec>, axis: WeightedSide, into: List<ResizeReflow>) {
+    var child = chain
+    while (child.size > 1) {
+        val parentChain = child.dropLast(1)
+        val parent = resolved(parentChain.last())
+        // A stack gives each child its own place.
+        val flow = parent.row ?: parent.column ?: return
+        val siblings = flow.children.map { resolved(it) }
+        val index = siblings.indexOfFirst { it.id == child.last().id }
+        val hugs = hugsContent(parent, axis)
+        val isMainAxis = axis == if (parent.row != null) WeightedSide.Width else WeightedSide.Height
+        // The largest child sets the height of a row. When that is another one, the resize changes nothing around it.
+        if (hugs && !isMainAxis && hasLargerSibling(child, siblings, axis)) return
+        // Across the row, they only move when the container grows and does not take them along by their own alignment.
+        val stayAcross = !hugs || containerShares(parentChain, axis).all { isSameShare(it, flowShare(flow.alignItems)) }
+        fun stays(i: Int, sibling: NodeSpec): Boolean = when {
+            !isMainAxis -> stayAcross
+            // Its size changes too.
+            sibling.hasWeight -> false
+            // The share of the sibling tells how far the space that is lost before it moves it back. The new size
+            // pushes those after the element by one whole unit, so they stay when they move back by as much.
+            else -> startShares(parentChain + sibling, axis).all { isSameShare(it, if (i < index) 0.0 else 1.0) }
+        }
+        val moved = siblings.filterIndexed { i, sibling -> i != index && !stays(i, sibling) }
+        val shared = if (isMainAxis) siblings.filterIndexed { i, sibling -> i != index && sibling.hasWeight } else emptyList()
+        for (reflow in into) {
+            moved.mapTo(reflow.moved) { it.id }
+            for (sibling in shared) addFlexible(sibling, axis, reflow.shared)
+        }
+        // Children with a weight already take all the space there is.
+        if (!hugs || (isMainAxis && siblings.any { it.hasWeight })) return
+        for (reflow in into) reflow.grown += parent.id
+        child = parentChain
+    }
+}
+
+/** Adds [node] and what it holds to [into], without those that keep their size along [axis] in any space. */
+private fun DocumentElementInspectorController.addFlexible(node: NodeSpec, axis: WeightedSide, into: MutableSet<String>) {
+    if (node.ownSizeAlong(axis) != null || node.hugsTextAlong(axis)) return
+    into += node.id
+    for (child in node.children) addFlexible(resolved(child), axis, into)
+}
+
+/** Whether one of [siblings], the children of its container, is larger than [chain]'s last node along [axis], as far as sizes are known. */
+private fun DocumentElementInspectorController.hasLargerSibling(chain: List<NodeSpec>, siblings: List<NodeSpec>, axis: WeightedSide): Boolean {
+    val own = sizeAlong(chain, axis) ?: return false
+    return siblings.any { sibling ->
+        sibling.id != chain.last().id && (sizeAlong(chain.dropLast(1) + sibling, axis) ?: 0.0) > own + SIZE_SLACK
+    }
+}
+
+private fun isSameShare(a: Double, b: Double): Boolean = abs(a - b) < LEVEL_SLACK
+
 private fun DocumentElementInspectorController.resolved(node: NodeSpec): NodeSpec = JsonMergePatch.resolveNodeAtBeat(node, activeBeat)
 
 /** The size of [chain]'s last node along [axis] before any transform: its own, or what the stage measured. */
@@ -145,6 +231,13 @@ private fun DocumentElementInspectorController.sizeAlong(chain: List<NodeSpec>, 
 }
 
 private fun NodeSpec.ownSizeAlong(axis: WeightedSide): Double? = layoutFrame?.let { if (axis == WeightedSide.Width) it.w else it.h }
+
+/**
+ * Whether this is a text box as large as its text along [axis], whatever space there is. A box with a
+ * `weight` takes its share instead. A box is as tall as its text, and without a width it is one line.
+ */
+private fun NodeSpec.hugsTextAlong(axis: WeightedSide): Boolean =
+    !hasWeight && if (axis == WeightedSide.Width) isWidthlessTextBox else text?.isTextBox == true
 
 private val NodeSpec.hasWeight: Boolean get() = (weight ?: 0.0) > 0.0
 

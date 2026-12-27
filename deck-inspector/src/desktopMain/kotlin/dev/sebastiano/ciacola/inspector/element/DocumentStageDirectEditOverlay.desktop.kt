@@ -341,16 +341,18 @@ fun DocumentStageDirectEditOverlay(
         )
     }
 
-    smartGuides.spaceProvider = { moving ->
+    smartGuides.spaceProvider = { moving, resizing ->
         buildStageSmartGuideSpace(
             controller = controller,
             nodes = latestResolvedNodes,
             nodeRect = { nodeDrawnBounds(it) },
             layoutRect = { nodeStageBounds(it) },
-            alphaOf = { id -> inspectionRegistry?.nodes?.get(id)?.effectiveAlpha },
+            // Live: the alpha in the record is from the last time the node was placed, which can be the start of its fade.
+            alphaOf = { id -> inspectionRegistry?.takeIf { id in it.nodes }?.effectiveAlphaOf(id) },
             movingIds = moving,
             stageWidth = latestStageWidth,
             stageHeight = latestStageHeight,
+            resizing = resizing,
         )
     }
     smartGuides.baselinesProvider = { id ->
@@ -630,7 +632,7 @@ fun DocumentStageDirectEditOverlay(
                                             dragStartBounds = StageArrangeMath.unionBounds(
                                                 latestResolvedNodes.filter { it.id in movingSet && DocumentElementArrangeOps.hasOwnBox(it) }.mapNotNull { nodeDrawnBounds(it) },
                                             )
-                                            guideSpace = smartGuides.spaceProvider(movingSet)
+                                            guideSpace = smartGuides.moveSpace(movingSet)
                                             movingBaselines = movingSet.singleOrNull()?.let { smartGuides.baselinesProvider(it) }
                                         }
                                     }
@@ -639,7 +641,7 @@ fun DocumentStageDirectEditOverlay(
                                     change.consume()
                                     // Guides snap the selection's combined bounds; holding ⌘ / Ctrl turns snapping off.
                                     val snapResult = StageSmartGuideEngine.move(
-                                        space = guideSpace ?: smartGuides.spaceProvider(movingSet),
+                                        space = guideSpace ?: smartGuides.moveSpace(movingSet),
                                         startBounds = dragStartBounds ?: nodeDrawnBounds(hitNode) ?: Rect.Zero,
                                         rawDelta = Offset(rawStageDx, rawStageDy),
                                         viewportScale = curScale * chromeScale.windowPxPerOverlayPx,

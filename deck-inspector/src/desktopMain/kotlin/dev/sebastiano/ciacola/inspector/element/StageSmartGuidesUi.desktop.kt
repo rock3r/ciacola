@@ -53,8 +53,12 @@ import org.jetbrains.jewel.ui.typography
 internal class StageSmartGuidesState {
     var guides: SmartGuides by mutableStateOf(SmartGuides.None)
 
-    /** Builds the snap space for a gesture that moves or resizes [movingIds] (and their descendants). */
-    var spaceProvider: (movingIds: Set<String>) -> SmartGuideSpace = { SmartGuideSpace(emptyList(), 1920f, 1080f) }
+    /** Builds the snap space for a gesture that moves or, when `resizing`, resizes `movingIds` (and their descendants). */
+    var spaceProvider: (movingIds: Set<String>, resizing: Boolean) -> SmartGuideSpace = { _, _ -> SmartGuideSpace(emptyList(), 1920f, 1080f) }
+
+    fun moveSpace(movingIds: Set<String>): SmartGuideSpace = spaceProvider(movingIds, false)
+
+    fun resizeSpace(resizedIds: Set<String>): SmartGuideSpace = spaceProvider(resizedIds, true)
 
     /** Baselines of a single moving text node, or `null` for anything that is not text. */
     var baselinesProvider: (nodeId: String) -> BaselineOffsets? = { null }
@@ -72,8 +76,12 @@ internal fun isSmartGuideSnapSuppressed(mods: PointerKeyboardModifiers): Boolean
 
 /**
  * The snap space for a gesture on [movingIds]: every node of [nodes] (present at the current build) that is visible,
- * is not moving and does not sit inside a moving node. Bounds come from [nodeRect], the selection outline's bounds
- * (where each node draws). Text baselines are measured on [layoutRect], the node's untransformed frame.
+ * is not moving and does not sit inside a moving node. A connector and a mark have no box of their own, and follow
+ * what they are attached to, so they are left out. With [resizing], so are the places and sizes that the resize itself
+ * changes in rows and columns (see [resizeReflow]), because the bounds here are the ones before the gesture.
+ *
+ * Bounds come from [nodeRect], the selection outline's bounds (where each node draws). Text baselines are measured on
+ * [layoutRect], the node's untransformed frame.
  */
 internal fun buildStageSmartGuideSpace(
     controller: DocumentElementInspectorController,
@@ -84,9 +92,10 @@ internal fun buildStageSmartGuideSpace(
     movingIds: Set<String>,
     stageWidth: Float,
     stageHeight: Float,
+    resizing: Boolean = false,
 ): SmartGuideSpace {
     val slide = controller.activeSlide()
-    val candidates = nodes.mapNotNull { n ->
+    val candidates = nodes.filter(DocumentElementArrangeOps::hasOwnBox).mapNotNull { n ->
         val bounds = nodeRect(n) ?: return@mapNotNull null
         SmartGuideCandidate(
             id = n.id,
@@ -94,8 +103,10 @@ internal fun buildStageSmartGuideSpace(
             alpha = alphaOf(n.id) ?: n.opacity.toFloat(),
         )
     }
-    val excluded = candidates.mapTo(HashSet()) { it.id }
-        .filterTo(HashSet()) { DocumentElementArrangeOps.hasSelfOrAncestorIn(slide, it, movingIds) }
+    fun candidatesIn(ids: Set<String>): Set<String> = candidates.mapNotNullTo(HashSet()) { c ->
+        c.id.takeIf { DocumentElementArrangeOps.hasSelfOrAncestorIn(slide, it, ids) }
+    }
+    val excluded = candidatesIn(movingIds)
     val targetIds = candidates.filter { it.id !in excluded && it.alpha > 0.05f }.mapTo(HashSet()) { it.id }
     val baselines = nodes.filter { it.id in targetIds }.mapNotNull { n ->
         val bounds = nodeRect(n) ?: return@mapNotNull null
@@ -103,11 +114,19 @@ internal fun buildStageSmartGuideSpace(
         val lines = stageTextBaselines(controller, n, layout) ?: return@mapNotNull null
         TextBaselineTarget(bounds, lines.first, lines.last)
     }
+    val targets = StageSmartGuideEngine.targetsFrom(candidates, excluded)
+    fun targetsWithout(reflow: ResizeReflow) = AxisTargets(
+        places = StageSmartGuideEngine.targetsFrom(candidates, excluded + reflow.grown + candidatesIn(reflow.moved)),
+        sizes = StageSmartGuideEngine.targetsFrom(candidates, excluded + reflow.grown + reflow.shared),
+    )
+    val reflow = if (resizing) controller.resizeReflow(movingIds) else null
     return SmartGuideSpace(
-        targets = StageSmartGuideEngine.targetsFrom(candidates, excluded),
+        targets = targets,
         stageWidth = stageWidth,
         stageHeight = stageHeight,
         baselines = baselines,
+        targetsX = reflow?.let { targetsWithout(it.getValue(WeightedSide.Width)) } ?: AxisTargets(targets),
+        targetsY = reflow?.let { targetsWithout(it.getValue(WeightedSide.Height)) } ?: AxisTargets(targets),
     )
 }
 
