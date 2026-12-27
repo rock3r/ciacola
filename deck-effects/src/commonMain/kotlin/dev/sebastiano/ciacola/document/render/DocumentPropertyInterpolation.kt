@@ -49,7 +49,12 @@ internal fun interpolateDocumentNodeProperties(
 ): NodeSpec {
     if (t <= 0f || t >= 1f) {
         val end = if (t <= 0f) from else to
-        return if (t == 0f || t == 1f) end else pastEnd(end, from, to, t.toDouble(), interpolateFramePosition)
+        return when {
+            t < 0f || t > 1f -> pastEnd(end, from, to, t.toDouble(), interpolateFramePosition)
+            interpolateFramePosition -> end
+            // A motion path moves the node, and a curve can be at 1 a little before its end.
+            else -> end.copy(frame = end.frame?.let { it.copy(x = from.frame?.x ?: it.x, y = from.frame?.y ?: it.y) })
+        }
     }
     val td = t.toDouble()
     val clampedT = t.coerceIn(0f, 1f)

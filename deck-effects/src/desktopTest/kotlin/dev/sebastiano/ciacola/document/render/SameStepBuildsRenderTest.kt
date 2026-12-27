@@ -19,14 +19,20 @@ import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.text.v2.MagicTextV2TestSupport
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /** Several builds of one element on one step, and changes on curves that go past their end. */
 class SameStepBuildsRenderTest {
+
+    /** Motion paths are measured with Skia. Until its library is loaded, every path is empty. */
+    @BeforeTest
+    fun loadSkia() = MagicTextV2TestSupport.ensureComposeRegistered()
 
     private fun doc(node: NodeSpec) = DeckDocument(
         format = CURRENT_DECK_FORMAT_VERSION,
@@ -130,6 +136,21 @@ class SameStepBuildsRenderTest {
     private fun furthestX(node: NodeSpec): Double = (0 until plan(node).segmentMs step 5).maxOf { t ->
         val f = frame(node, t.toFloat())
         f.resolvedNode.frame!!.x!! + f.motionPathDelta.x
+    }
+
+    @Test
+    fun `a box on a motion path does not leave the path just before its end`() {
+        for (curve in listOf(null, Curve.EaseInOut, Curve.Linear)) {
+            val node = box(Build.Change(beat = 1, set = xPatch(500), path = "M 0 0 L 400 0", durationMs = 4_000, curve = curve))
+            val start = node.frame!!.x!!
+            // The curve gets to 1 in the last millisecond or two, so look at every 50th of a millisecond.
+            for (step in 1..250) {
+                val t = 4_000f - step / 50f
+                val f = frame(node, t)
+                val x = f.resolvedNode.frame!!.x!! + f.motionPathDelta.x
+                assertTrue(x in start..start + 400.01, "with $curve the box is at $x after $t ms")
+            }
+        }
     }
 
     @Test
