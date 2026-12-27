@@ -14,6 +14,7 @@ import androidx.compose.runtime.setValue
 import dev.sebastiano.ciacola.ui.STUDIO_SPLITTER_KEY_STEP_DP
 import dev.sebastiano.ciacola.ui.StudioChangeCue
 import dev.sebastiano.ciacola.ui.StudioChangeCueDriver
+import dev.sebastiano.ciacola.ui.StudioSplitterDrag
 import dev.sebastiano.ciacola.ui.StudioSplitterKeyCue
 import dev.sebastiano.ciacola.ui.isLit
 import dev.sebastiano.ciacola.ui.splitterDpText
@@ -304,13 +305,15 @@ internal fun StudioInspectorSplitter(workspace: StudioWorkspaceController, cue: 
                     detectTapGestures(onDoubleTap = { workspace.setInspectorWidth(DEFAULT_STUDIO_INSPECTOR_WIDTH_DP) })
                 }
                 .pointerInput(density) {
+                    val drag = StudioSplitterDrag()
                     detectHorizontalDragGestures(
+                        onDragStart = { drag.start(workspace.inspectorWidthDp) },
                         onDragEnd = { workspace.onInspectorWidthPersisted?.invoke(workspace.inspectorWidthDp) },
                         onDragCancel = { workspace.onInspectorWidthPersisted?.invoke(workspace.inspectorWidthDp) },
                     ) { change, dragAmount ->
                         change.consume()
                         val deltaDp = with(density) { dragAmount.toDp().value }
-                        workspace.inspectorWidthDp = (workspace.inspectorWidthDp - deltaDp)
+                        workspace.inspectorWidthDp = drag.moveBy(-deltaDp)
                             .coerceIn(MIN_STUDIO_INSPECTOR_WIDTH_DP, MAX_STUDIO_INSPECTOR_WIDTH_DP)
                     }
                 }

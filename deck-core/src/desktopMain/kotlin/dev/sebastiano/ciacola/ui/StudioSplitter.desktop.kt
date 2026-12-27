@@ -58,6 +58,26 @@ fun StudioSplitterKeyCue.isLit(): Boolean {
 }
 
 /**
+ * One drag of a splitter. It adds up the pointer's moves without the splitter's limits, and the caller
+ * limits only the size that it sets. So a splitter that the pointer pulled past a limit waits there
+ * until the pointer comes back to it.
+ */
+class StudioSplitterDrag {
+    private var size = 0f
+
+    /** The drag starts with the splitter at [size]. */
+    fun start(size: Float) {
+        this.size = size
+    }
+
+    /** The size under the pointer after a move of [delta], which can be past the splitter's limits. */
+    fun moveBy(delta: Float): Float {
+        size += delta
+        return size
+    }
+}
+
+/**
  * The accessible role, name and value of a Studio splitter (#200).
  *
  * Compose has no splitter role, so the splitter is a slider for assistive technology: it has the

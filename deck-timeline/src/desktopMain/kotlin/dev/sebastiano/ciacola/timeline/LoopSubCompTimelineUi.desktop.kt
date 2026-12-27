@@ -73,6 +73,7 @@ import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.Tooltip
 import dev.sebastiano.ciacola.ui.isLit
 import dev.sebastiano.ciacola.ui.splitterDpText
+import dev.sebastiano.ciacola.ui.StudioSplitterDrag
 import dev.sebastiano.ciacola.ui.studioSplitterSemantics
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltip
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
@@ -191,13 +192,18 @@ internal fun DocumentLayerColumnSplitter(
                     detectTapGestures(onDoubleTap = { viewport.resetLayerColumnWidth() })
                 }
                 .pointerInput(viewport) {
+                    val drag = StudioSplitterDrag()
                     detectHorizontalDragGestures(
-                        onDragStart = { dragging = true },
+                        onDragStart = {
+                            dragging = true
+                            drag.start(viewport.layerColumnWidthDp)
+                        },
                         onDragEnd = { dragging = false },
                         onDragCancel = { dragging = false },
                     ) { change, dragAmount ->
                         change.consume()
-                        viewport.resizeLayerColumnBy(dragAmount / latestDensity.coerceAtLeast(0.5f))
+                        val widthDp = drag.moveBy(dragAmount / latestDensity.coerceAtLeast(0.5f))
+                        viewport.resizeLayerColumnBy(widthDp - viewport.layerColumnWidthDp)
                     }
                 }
                 .studioSplitterSemantics(
