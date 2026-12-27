@@ -644,7 +644,9 @@ data class EffectEvalContext(
  *
  * [emPx] is the piece's font size in px (0 when unknown; evaluators then fall back to
  * `16 * density`). [textBounds] is the whole text's box in the same coordinate space as
- * `EffectEvalContext.nodeBounds`.
+ * `EffectEvalContext.nodeBounds`. [trackingRunPx] is how far the piece moves for each em of tracking in
+ * a line with several font sizes, see `MotionPresets.trackingRunsInLine`. [pivotShiftPx] is how far below
+ * the middle of its box the piece turns.
  */
 @Immutable
 data class PieceContext(
@@ -655,6 +657,8 @@ data class PieceContext(
     val lineLength: Int = 1,
     val emPx: Float = 0f,
     val textBounds: Rect? = null,
+    val trackingRunPx: Float? = null,
+    val pivotShiftPx: Float = 0f,
 ) {
     companion object {
         val Whole: PieceContext = PieceContext()

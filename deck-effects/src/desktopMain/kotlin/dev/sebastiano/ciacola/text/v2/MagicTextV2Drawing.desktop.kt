@@ -457,7 +457,7 @@ internal object MagicTextV2Drawing {
                 args = eff.args,
                 curve = eff.curve ?: timing.curve,
             )
-            batch.draw(piece.layout, piece.originX, piece.originY, layerState, piece.verifiedInkBounds, null)
+            batch.draw(piece.layout, piece.originX, piece.originY, layerState.aroundLettersOf(piece), piece.verifiedInkBounds, null)
         }
         batch.end()
     }
@@ -495,6 +495,7 @@ internal object MagicTextV2Drawing {
             lines = IntArray(count) { timings[it].piece.line },
             centerX = FloatArray(count) { timings[it].piece.boundingBox.center.x },
         )
+        val trackingRuns = trackingRunsOf(motion, timings, visualRanks)
         val whole = plan.partition.wholeLayout
         val textBounds = Rect(0f, 0f, whole.size.width.toFloat(), whole.size.height.toFloat())
 
@@ -516,6 +517,8 @@ internal object MagicTextV2Drawing {
                     lineLength = lineLengths[line],
                     emPx = piece.dominantFontSizeSp.sp.toPx(),
                     textBounds = textBounds,
+                    trackingRunPx = trackingRuns?.get(i),
+                    pivotShiftPx = piece.pivotShiftPx,
                 ),
             )
             val layerState = MotionPresets.evaluate(
@@ -523,7 +526,7 @@ internal object MagicTextV2Drawing {
                 progress = timing.rawProgressAt(elapsedMs),
                 context = ctx,
                 curve = eff.curve ?: timing.curve,
-            )
+            ).aroundLettersOf(piece)
             val axisPaint = if (layerState.axisOffsets.isEmpty() && layerState.scramble == null) {
                 null
             } else {
@@ -847,7 +850,7 @@ internal object MagicTextV2Drawing {
             layout = piece.layout,
             originX = piece.originX,
             originY = piece.originY,
-            state = state,
+            state = state.aroundLettersOf(piece),
             verifiedInkBounds = piece.verifiedInkBounds,
         )
     }

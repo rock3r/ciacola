@@ -25,7 +25,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.isSpecified
+import androidx.compose.ui.unit.TextUnit
 import dev.bnorm.storyboard.text.magic.MagicTextDiff
 import dev.sebastiano.ciacola.core.fonts.DeckFontResolver
 import dev.sebastiano.ciacola.core.fonts.EffectiveFontFeatureConfig
@@ -93,6 +93,8 @@ data class AdmittedPiece(
      * an unbounded `saveLayer(null, paint)`. Guarantees zero clipping on fades.
      */
     val verifiedInkBounds: SkiaRect? = null,
+    /** The height that the piece turns and scales around, as a fraction of its box from the top. */
+    val pivotFractionY: Float = 0.5f,
 ) {
     val boundingBox: Rect = Rect(
         left = originX,
@@ -315,7 +317,6 @@ internal object TwoConditionPartitioner {
                 wholeLayout = normWholeLayout,
                 measurer = measurer,
                 density = density,
-                fontResolver = config.fontResolver,
                 padPx = pad,
             )
             var originXOverrides: FloatArray? = null
@@ -370,7 +371,6 @@ internal object TwoConditionPartitioner {
                     wholeLayout = wholeLayout,
                     measurer = measurer,
                     density = density,
-                    fontResolver = config.fontResolver,
                     verifiedBounds = verifiedBounds,
                     padPx = pad,
                     originXOverrides = originXOverrides,
@@ -602,16 +602,10 @@ internal object TwoConditionPartitioner {
         wholeLayout: TextLayoutResult,
         measurer: TextMeasurer,
         density: Density,
-        fontResolver: DeckFontResolver?,
         verifiedBounds: List<SkiaRect?>? = null,
         padPx: Int = 0,
         originXOverrides: FloatArray? = null,
     ): List<AdmittedPiece> {
-        val trimsFirstTop = (style.lineHeightStyle ?: LineHeightStyle.Default).trim.let {
-            it == LineHeightStyle.Trim.Both || it == LineHeightStyle.Trim.FirstLineTop
-        }
-        val lineHeightPx = style.lineHeight.takeIf { it.isSp }?.let { it.value * density.density * density.fontScale }
-
         return candidates.mapIndexed { idx, cand ->
             val sub = text.subSequence(cand.start, cand.end)
             val firstDir = wholeLayout.getBidiRunDirection(cand.start)
@@ -666,31 +660,9 @@ internal object TwoConditionPartitioner {
             val originY = wholeBaseline - pieceLayout.firstBaseline
 
             val dom = dominantRunStyle(text, style, cand.start, cand.end)
-            val domSizePx = dom.fontSizeSp * density.density * density.fontScale
-            val typeface = SkiaTypefaceCache.resolve(
-                fontFamily = dom.fontFamily,
-                weight = dom.fontWeight,
-                style = dom.fontStyle,
-                fontResolver = fontResolver,
-                fontFamilyResolver = wholeLayout.layoutInput.fontFamilyResolver,
-            )
-            val paintedBaselineY = if (typeface != null && hasOwnSize(text, style, cand.start, cand.end)) {
-                // The size of the whole text also sets the height of the line, so the font of the piece
-                // does not tell where its baseline is. The layout does.
-                originY + floor(pieceLayout.firstBaseline + 0.5f)
-            } else if (typeface != null) {
-                wholeLinePaintedBaselinePx(
-                    wholeLineBaseline = wholeBaseline,
-                    pieceFirstBaseline = pieceLayout.firstBaseline,
-                    line = cand.line,
-                    typeface = typeface,
-                    fontSizePx = domSizePx,
-                    lineHeightPx = lineHeightPx,
-                    trimsFirstTop = trimsFirstTop,
-                )
-            } else {
-                wholeBaseline
-            }
+            // The style of the whole text also sets the height of the line, so the size and the font of the
+            // piece do not tell where its baseline is. The layout does, and Skia rounds it like this.
+            val paintedBaselineY = originY + floor(pieceLayout.firstBaseline + 0.5f)
 
             AdmittedPiece(
                 index = idx,
@@ -710,16 +682,21 @@ internal object TwoConditionPartitioner {
                 dominantFontStyle = dom.fontStyle,
                 dominantFontSizeSp = dom.fontSizeSp,
                 verifiedInkBounds = verifiedBounds?.getOrNull(idx),
+                pivotFractionY = pivotFractionY(pieceLayout, dom.fontSizeSp, style.fontSize),
             )
         }
     }
 
-    /** Whether a letter from [start] to [end] has another size than [baseStyle]. */
-    private fun hasOwnSize(text: AnnotatedString, baseStyle: TextStyle, start: Int, end: Int): Boolean =
-        text.spanStyles.any { span ->
-            val size = span.item.fontSize
-            span.start < end && span.end > start && size.isSpecified && size != baseStyle.fontSize && !(size.isEm && size.value == 1f)
-        }
+    /**
+     * The middle of the box, or for letters smaller than the rest of the text the same point of a box of
+     * their own size on the same baseline: the box has the height of the whole line.
+     */
+    private fun pivotFractionY(layout: TextLayoutResult, sizeSp: Float, textSize: TextUnit): Float {
+        val height = layout.size.height.toFloat()
+        if (!textSize.isSp || sizeSp >= textSize.value || height <= 0f) return 0.5f
+        val baseline = layout.firstBaseline
+        return (baseline - (baseline - height / 2f) * sizeSp / textSize.value) / height
+    }
 
     private data class DominantStyle(
         val fontFamily: FontFamily?,

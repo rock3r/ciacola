@@ -1,13 +1,18 @@
 package dev.sebastiano.ciacola.text.v2
 
 import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.sp
+import dev.sebastiano.ciacola.document.MotionChannelNames
 import dev.sebastiano.ciacola.effects.v2.EffectClip
 import dev.sebastiano.ciacola.effects.v2.GlyphPaint
 import dev.sebastiano.ciacola.effects.v2.LayerState
 import dev.sebastiano.ciacola.effects.v2.LiquidDistortion
 import dev.sebastiano.ciacola.effects.v2.LiquidDistortionFilter
+import dev.sebastiano.ciacola.effects.v2.MotionPresets
 import dev.sebastiano.ciacola.effects.v2.skiaMatrix
 import org.jetbrains.skia.BlendMode as SkiaBlendMode
 import org.jetbrains.skia.Canvas as SkiaCanvas
@@ -33,6 +38,25 @@ internal fun interface SinglePieceDrawer {
         inkBounds: SkiaRect?,
         override: PieceGlyphRuns?,
         allowTint: Boolean,
+    )
+}
+
+/** This state, turning and scaling around the letters of [piece] where it would use the middle of its box. */
+internal fun LayerState.aroundLettersOf(piece: AdmittedPiece): LayerState {
+    if (piece.pivotFractionY == 0.5f || transformOrigin != TransformOrigin.Center) return this
+    return copy(transformOrigin = TransformOrigin(0.5f, piece.pivotFractionY))
+}
+
+/** How far below the middle of its box this piece turns, for [PieceContext.pivotShiftPx]. */
+internal val AdmittedPiece.pivotShiftPx: Float get() = (pivotFractionY - 0.5f) * layout.size.height
+
+/** [MotionPresets.trackingRunsInLine] for the pieces of [timings], when [motion] changes their tracking. */
+internal fun DrawScope.trackingRunsOf(motion: MotionPresets.ResolvedMotion, timings: List<BuildPieceTiming>, ranks: IntArray): FloatArray? {
+    if (MotionChannelNames.TRACKING !in motion.channels) return null
+    return MotionPresets.trackingRunsInLine(
+        lines = IntArray(timings.size) { timings[it].piece.line },
+        ranks = ranks,
+        sizes = FloatArray(timings.size) { timings[it].piece.dominantFontSizeSp.sp.toPx() },
     )
 }
 
