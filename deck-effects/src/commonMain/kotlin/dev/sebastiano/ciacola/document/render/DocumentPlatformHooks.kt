@@ -88,6 +88,8 @@ sealed interface DocumentTextRenderState {
         val toFit: TextFitFrame? = null,
         val restIfSameFit: Rest? = null,
         val digits: MorphDigits? = null,
+        /** Steps per second of the build; [elapsedMs] is already the time of a step. */
+        val fps: Int? = null,
     ) : DocumentTextRenderState
 
     /** Piece-level build (enter/exit/emphasis) on unchanged text (`word`, `character`, `paragraph`). */
@@ -105,6 +107,8 @@ sealed interface DocumentTextRenderState {
         val characterDeliveryNode: Boolean = false,
         val clockSegment: DocSegment? = null,
         val trackStartMs: Int = 0,
+        /** Steps per second of the build; [elapsedMs] is already the time of a step. */
+        val fps: Int? = null,
     ) : DocumentTextRenderState
 }
 

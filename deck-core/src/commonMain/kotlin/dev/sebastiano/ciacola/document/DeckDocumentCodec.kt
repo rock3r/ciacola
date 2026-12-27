@@ -704,6 +704,7 @@ object DeckDocumentCodec {
                 address = buildAddr,
                 issues = issues,
             )
+            BuildStepsValidation.validate(node, build, buildAddr, issues)
 
             when (build) {
                 is Build.Enter -> {

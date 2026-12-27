@@ -39,7 +39,9 @@ internal fun pieceSurfaceAlpha(kind: EffectBuildKind, effectId: String, track: T
     if (kind == EffectBuildKind.Emphasis) return 1f
     val slots = track.pieces?.slots.orEmpty()
     val slot = if (kind == EffectBuildKind.Enter) slots.minByOrNull { it.startMs } else slots.maxByOrNull { it.endMs }
-    val progress = rawProgress(tMs, track.startMs + (slot?.startMs ?: 0), slot?.durationMs ?: track.durationMs)
+    val slotStartMs = slot?.startMs ?: 0
+    val slotDurationMs = slot?.durationMs ?: track.durationMs
+    val progress = rawProgress(track.drawnTimeFor(tMs, slotStartMs, slotDurationMs), track.startMs + slotStartMs, slotDurationMs)
     // Reduced motion draws `keyboard` as a fade of the whole text.
     val instant = effectId == BuildEffects.APPEAR || (effectId == BuildEffects.KEYBOARD && !reducedMotion)
     return when {
