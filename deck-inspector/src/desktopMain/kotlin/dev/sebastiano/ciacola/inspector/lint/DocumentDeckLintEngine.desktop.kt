@@ -103,9 +103,11 @@ class DocumentDeckLintEngine(
         drawnAssetFingerprints(deckDir, doc, slideIndex = 0, assetsDir)
     }
     private var lastFullDeckSummarySnapshot: DeckWideSummarySnapshot? = null
+    internal val motionCache = MotionLintCache(specimens, maxCacheEntries)
 
     fun clearCache() {
         slideCache.clear()
+        motionCache.clear()
         assetStatCache.clear()
         backdropRenderer.clearCache()
         lastFullDeckSummarySnapshot = null
@@ -173,6 +175,7 @@ class DocumentDeckLintEngine(
         DocumentLoupeLint.collect(slide, slideIndex, allIssues, loupeImageProbe(document.id, deckDir, assetsDir))
         DocumentConnectorLint.collect(slide, slideIndex, allIssues)
         DocumentCrossSlideLint(document).issuesAround(slideIndex).forEach { allIssues.putIfAbsent(it.id, it) }
+        DocumentMotionLint(document, resolvedThemes, motionCache).collectAround(slideIndex, allIssues)
         for (ext in externalEditWarnings) {
             if (ext.slideIndexIn(document) == slideIndex) {
                 val mapped = mapDocumentIssue(ext, document, defaultSlideIndex = slideIndex, source = DocumentLintSource.Provenance)
@@ -356,6 +359,7 @@ class DocumentDeckLintEngine(
         // 3. Per-slide layout + static contrast + real 480x270 pixel fallback, with per-slide caching
         // and smart resolved-style theme deduplication.
         val totalSlides = document.slides.size.coerceAtLeast(1)
+        val motion = DocumentMotionLint(document, resolvedThemes, motionCache)
         for (slideIndex in document.slides.indices) {
             currentCoroutineContext().ensureActive()
             val slide = document.slides[slideIndex]
@@ -368,6 +372,9 @@ class DocumentDeckLintEngine(
             DocumentClipLint.collect(slide, slideIndex, allIssues, clipAssetReader(document.id, deckDir, assetsDir))
             DocumentLoupeLint.collect(slide, slideIndex, allIssues, loupeImageProbe(document.id, deckDir, assetsDir))
             DocumentConnectorLint.collect(slide, slideIndex, allIssues)
+            maybeYieldSlice()
+            motion.collectFrom(slideIndex, allIssues)
+            maybeYieldSlice()
             val inputs = slideInputs(document, slideIndex, deckDir, assetsDir)
             val seenStyleHashes = HashSet<List<String>>()
             var recordedSlideSummary: CachedDeckWideSummary? = null

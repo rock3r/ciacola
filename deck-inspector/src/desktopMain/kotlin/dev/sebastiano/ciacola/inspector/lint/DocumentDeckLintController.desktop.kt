@@ -601,10 +601,7 @@ class DocumentDeckLintController(
                                     existing.slideIndex == slideIndex ||
                                         existing.isStaticOnAnySlide() ||
                                         existing.id in refreshedIds ||
-                                        (
-                                            existing.source == DocumentLintSource.CrossSlide &&
-                                                invalidatedBoundaryPrefixes.any { prefix -> existing.detail.startsWith(prefix) }
-                                            ) ||
+                                        existing.isAboutPairIn(invalidatedBoundaryPrefixes) ||
                                         (
                                             (existing.code == StructuralInsightRules.TEMPLATE_REPETITION ||
                                                 existing.code == StructuralInsightRules.MARGIN_JITTER) &&

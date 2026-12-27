@@ -9,6 +9,7 @@ enum class DocumentLintSource {
     PixelContrast480x270,
     Layout,
     CrossSlide,
+    Motion,
     Provenance,
     TodoVideo,
     StructuralInsight,
