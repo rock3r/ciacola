@@ -56,7 +56,7 @@ internal class ConnectorRouteBlend {
             // A straight line has no points between its ends.
             ConnectorStyle.Line, ConnectorStyle.Arrow -> Unit
             ConnectorStyle.CurvedArrow -> {
-                val pull = (hypot(dx, dy) * 0.42f).coerceIn(28f, 160f)
+                val pull = connectorCurvePullPx(hypot(dx, dy))
                 if (sNorm != Offset.Zero) put(into, 1, start.x + sNorm.x * pull, start.y + sNorm.y * pull)
                 else put(into, 1, start.x + dx * 0.35f - dy * 0.14f, start.y + dy * 0.35f + dx * 0.14f)
                 if (eNorm != Offset.Zero) put(into, 2, end.x + eNorm.x * pull, end.y + eNorm.y * pull)

@@ -163,7 +163,7 @@ fun buildConnectorPath(
     when (style) {
         ConnectorStyle.Line, ConnectorStyle.Arrow -> destination.lineTo(end.x, end.y)
         ConnectorStyle.CurvedArrow -> {
-            val pull = (dist * 0.42f).coerceIn(28f, 160f)
+            val pull = connectorCurvePullPx(dist)
             val cp1 = if (sNorm != Offset.Zero) start + sNorm * pull
             else Offset(start.x + dx * 0.35f - dy * 0.14f, start.y + dy * 0.35f + dx * 0.14f)
             val cp2 = if (eNorm != Offset.Zero) end + eNorm * pull
