@@ -603,6 +603,12 @@ class MagicTextV2Renderer(
                     config = effConfig,
                     minConstraintWidthPx = minW,
                 )
+                val odometer = plan.odometerFor(active.digits, schedV2, schedV2.defaultCurve, measurer, density, effConfig)
+                if (odometer != null) {
+                    val sizeProgress = if (active.interpolateLayoutSize) schedV2.sizeProgressAt(active.localMs) else Float.NaN
+                    OdometerDrawing.run { drawOdometerFrame(odometer, active.localMs, sizeProgress) }
+                    return
+                }
                 MagicTextV2Drawing.run {
                     drawMorphFrame(
                         plan = plan,
@@ -771,7 +777,13 @@ class MagicTextV2Renderer(
                     fromWidthOffsetPx = active.fromWidthOffsetPx,
                     toWidthOffsetPx = active.toWidthOffsetPx,
                 )
-                MagicTextV2Drawing.run { drawMorphFrame(plan, active, config) }
+                val odometer = plan.odometerFor(active.digits, active.schedule, active.moveCurve, measurer, density, config)
+                if (odometer != null) {
+                    val sizeProgress = if (active.interpolateLayoutSize) active.schedule.sizeProgressAt(active.elapsedMs) else Float.NaN
+                    OdometerDrawing.run { drawOdometerFrame(odometer, active.elapsedMs, sizeProgress) }
+                } else {
+                    MagicTextV2Drawing.run { drawMorphFrame(plan, active, config) }
+                }
             }
             is TextContentV2.Build -> {
                 val plan = hotCache.resolveBuild(

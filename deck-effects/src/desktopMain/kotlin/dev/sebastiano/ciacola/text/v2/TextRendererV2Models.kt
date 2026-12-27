@@ -15,6 +15,7 @@ import dev.sebastiano.ciacola.DeckTextRenderer
 import dev.sebastiano.ciacola.core.fonts.CHARACTER_DELIVERY_DISABLED_FEATURES
 import dev.sebastiano.ciacola.core.fonts.DeckFontResolver
 import dev.sebastiano.ciacola.core.fonts.GsubParserLimits
+import dev.sebastiano.ciacola.document.MorphDigits
 import dev.sebastiano.ciacola.effects.v2.BuildEffects
 import dev.sebastiano.ciacola.effects.v2.CurveV2
 import dev.sebastiano.ciacola.effects.v2.EffectArgs
@@ -212,6 +213,8 @@ sealed interface TextContentV2 {
          */
         val fromWidthOffsetPx: Int = 0,
         val toWidthOffsetPx: Int = 0,
+        /** How the numbers change, or `null` when they change like the rest of the text. */
+        val digits: MorphDigits? = null,
     ) : TextContentV2
 
     /** Piece-level build (enter or exit) with unchanged text (e.g. `dissolve`, `fadeMove`, `keyboard`). */

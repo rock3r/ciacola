@@ -55,6 +55,7 @@ internal fun buildChangeTextMorphState(
         toMaxWidthPx = if (resized) toNode.textMaxWidthPx(Int.MAX_VALUE) else Int.MAX_VALUE,
         fromFit = fromNode.textFitFrame(),
         toFit = toNode.textFitFrame(),
+        digits = morphSpec.digits,
     )
 }
 

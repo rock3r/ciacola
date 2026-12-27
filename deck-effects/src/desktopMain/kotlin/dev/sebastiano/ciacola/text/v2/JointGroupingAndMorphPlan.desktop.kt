@@ -129,7 +129,10 @@ data class MorphPlanV2(
     val matches: List<TokenMatch>,
     val groups: List<DrawableGroup>,
     val wholeParagraphCrossFade: Boolean,
-)
+) {
+    /** The rolling digits of this change, made when a text first asks for them ([OdometerPlanner]). */
+    internal val odometer: OdometerSlot = OdometerSlot()
+}
 
 /**
  * One admitted piece paired with its resolved planner timing window (`[startMs, endMs]` and

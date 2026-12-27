@@ -18,7 +18,7 @@ ImageFillSpec: src, fit, tint
 StrokeSpec: color, width, dash, cap, join
 SurfaceSpec: fill, stroke, cornerRadius, padding
 TextRun: text, font, size, weight, italic, color, tracking, underline, strike, baselineShift, background, axes
-TextMorphSpec: by, pruneStopwords, phases, stagger
+TextMorphSpec: by, pruneStopwords, phases, stagger, digits
 TextPayload: value, style, font, size, weight, italic, color, lineHeight, tracking, align, surface, morph, axes, layout, verticalAlign, autofit
 CodePayload: value, language, highlightLines, fit, surface
 LineHeads: start, end

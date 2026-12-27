@@ -922,6 +922,7 @@ object DeckDocumentCodec {
         val effectiveMorph = build.morph ?: afterNode.text?.morph
         val fromText = beforeNode.text?.value?.plainText
         val toText = afterNode.text?.value?.plainText
+        digitRollWarning(effectiveMorph ?: beforeNode.text?.morph, fromText, toText, buildAddr, beforeNode.id, build.beat)?.let { issues += it }
         if (effectiveMorph != null && fromText != null && toText != null && effectiveMorph.stagger?.manual?.isNotEmpty() == true) {
             val diff = TextTokenizer.diff(fromText, toText, effectiveMorph.by, effectiveMorph.pruneStopwords)
             val validAddresses = diff.fragments.mapTo(hashSetOf()) { it.address }

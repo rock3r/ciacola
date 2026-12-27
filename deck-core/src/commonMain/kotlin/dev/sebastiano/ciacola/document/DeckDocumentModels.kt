@@ -350,6 +350,13 @@ enum class MorphBy : FragmentUnit {
     @SerialName("paragraph") Paragraph,
 }
 
+/** How the numbers of a text change, when they do not change like the words around them ([DigitRoll]). */
+@Serializable
+enum class MorphDigits {
+    /** Each digit turns on its own wheel, as in the distance counter of a car. */
+    @SerialName("odometer") Odometer,
+}
+
 @Immutable
 @Serializable
 data class TextMorphSpec(
@@ -357,6 +364,7 @@ data class TextMorphSpec(
     val pruneStopwords: Boolean = true,
     val phases: Phases? = null,
     val stagger: Stagger? = null,
+    val digits: MorphDigits? = null,
 )
 
 @Immutable

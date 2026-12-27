@@ -9,6 +9,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import dev.sebastiano.ciacola.document.DeliveryBy
 import dev.sebastiano.ciacola.document.MorphBy
+import dev.sebastiano.ciacola.document.MorphDigits
 import dev.sebastiano.ciacola.document.PieceSchedule
 import dev.sebastiano.ciacola.effects.v2.EffectArgs
 import dev.sebastiano.ciacola.effects.v2.EffectBuildKind
@@ -72,6 +73,8 @@ sealed interface TextContent {
         val interpolateLayoutSize: Boolean = true,
         val characterDeliveryNode: Boolean = false,
         val reducedMotion: Boolean = false,
+        /** How the numbers change, or `null` when they change like the rest of the text. */
+        val digits: MorphDigits? = null,
     ) : TextContent
 
     @Immutable
