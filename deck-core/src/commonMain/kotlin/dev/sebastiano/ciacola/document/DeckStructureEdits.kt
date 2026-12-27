@@ -645,7 +645,7 @@ object DeckStructureEdits {
      * Applies a whole-text replacement (no edit range) to a text node at [beat] (or across every
      * beat when [allBeats] is `true`, preserving base `RichTextValue.Runs` styling and stripping
      * per-beat `text.value` overrides) and remaps all affected `stagger.manual` entries (including
-     * cross-slide `transition.text`) via [FragmentProvenance.remapForWholeReplacement].
+     * cross-slide `transition.text`) via [FragmentProvenance.remapForReplacement].
      */
     fun applyWholeTextReplacement(
         document: DeckDocument,
@@ -658,7 +658,7 @@ object DeckStructureEdits {
         document, slideId, nodeId, beat, allBeats = allBeats,
         transformValue = { RichTextValueEdits.replaceWholeText(it, newText) },
         remap = { oldText, targetText, manual, by, isExit ->
-            FragmentProvenance.remapForWholeReplacement(oldText, targetText, manual, by, isExit)
+            FragmentProvenance.remapForReplacement(oldText, targetText, manual, by, isExit)
         },
     )
 
