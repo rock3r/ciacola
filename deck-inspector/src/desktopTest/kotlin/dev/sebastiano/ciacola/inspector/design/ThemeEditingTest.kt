@@ -345,6 +345,17 @@ class ThemeEditingTest {
         assertEquals(listOf(null, "theirs"), loadedFonts(store, mine))
     }
 
+    @Test
+    fun `a font file named like a built-in one is copied with the theme`() {
+        root.resolve("theirs/other.assets/fonts/acme").createDirectories().resolve("Inter-Bold.ttf").writeText("theirs")
+        val mine = root.resolve("mine").createDirectories()
+        val store = store(deck())
+        val controller = DocumentThemeInspectorController(store).apply { deckDir = { mine } }
+        val theirs = DeckFontDeclaration(family = "Acme", src = "fonts/acme/Inter-Bold.ttf")
+        assertTrue(controller.copyThemesFromDocument(source("Acme", fonts = listOf(theirs)), sourceDir = root.resolve("theirs")))
+        assertEquals(listOf("theirs"), loadedFonts(store, mine))
+    }
+
     /** What each font of the deck in [dir] loads, in the order the deck declares them. */
     private fun loadedFonts(store: DeckDocumentStore, dir: Path): List<String?> =
         store.document.fonts.map { documentFontFile(store.document, dir.toString(), it.src!!)?.readText() }

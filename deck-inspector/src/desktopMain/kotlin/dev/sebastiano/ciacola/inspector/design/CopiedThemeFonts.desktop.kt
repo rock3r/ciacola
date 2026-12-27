@@ -109,8 +109,8 @@ internal class CopiedThemeFonts(
     /** [face] with a `src` that loads the same file in the target deck, or `null` when there is none. */
     private fun withFile(face: DeckFontDeclaration): DeckFontDeclaration? {
         val src = face.src?.trim()?.removePrefix("/")?.takeIf { it.isNotEmpty() } ?: return null
-        if (BundledFontCatalog.AllBundled.any { it.src == src } || ClasspathFontResourceLoader().exists(src)) return face
-        val file = documentFontFile(source, sourceDir?.toString(), src)?.toPath() ?: return null
+        val file = documentFontFile(source, sourceDir?.toString(), src)?.toPath()
+            ?: return face.takeIf { BundledFontCatalog.AllBundled.any { it.src == src } || ClasspathFontResourceLoader().exists(src) }
         return try {
             targetPaths(src).firstOrNull { candidate ->
                 val present = documentFontFile(target, (targetAssetsDir ?: targetDir)?.toString(), candidate)?.toPath()
