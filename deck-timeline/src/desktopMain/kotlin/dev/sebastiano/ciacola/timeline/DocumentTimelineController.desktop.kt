@@ -324,6 +324,7 @@ class DocumentTimelineController(
     /** Node whose tracks are highlighted (from stage/Design selection or a track click). */
     /** Builds held by "Copy builds" for pasting onto other nodes (see [DocumentTimelineBuildClipboard]). */
     var copiedBuilds: CopiedBuilds? by mutableStateOf(null)
+    internal var buildClipboardReport: BuildClipboardReport? by mutableStateOf(null)
     var highlightedNodeId: String? by mutableStateOf(null)
         internal set
 

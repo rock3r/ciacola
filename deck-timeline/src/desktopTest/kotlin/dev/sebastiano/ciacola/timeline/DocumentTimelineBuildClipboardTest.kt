@@ -394,6 +394,20 @@ class DocumentTimelineBuildClipboardTest {
     }
 
     @Test
+    fun `animations deleted after the copy can be pasted back onto their element`() {
+        val before = startsDoc(source = listOf(enterOn(1), pulseOn(2)), starts = mapOf(1 to mapOf("source" to 800)))
+        val store = DeckDocumentStore(before, initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentTimelineController(store = store)
+        controller.updatePresentedLocation("a", 0, 0)
+        controller.selectTracksForNode("a", "source")
+        assertTrue(controller.copyBuildsOfInspectedNode())
+        repeat(2) { assertTrue(controller.deleteBuild("a", "source", 0)) }
+        controller.selectTracksForNode("a", "source")
+        assertEquals(BuildPasteResult(2, emptyList()), controller.pasteBuildsOntoInspectedNode())
+        assertEquals(before, store.document)
+    }
+
+    @Test
     fun `a paste drops the starts of the animations it replaces and keeps those of the target's changes`() {
         val document = startsDoc(
             source = listOf(pulseOn(1)),

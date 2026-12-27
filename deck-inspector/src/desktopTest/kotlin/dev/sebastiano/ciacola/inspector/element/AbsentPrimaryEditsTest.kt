@@ -34,6 +34,8 @@ import dev.sebastiano.ciacola.document.ParticlesPayload
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.document.ShapePayload
+import dev.sebastiano.ciacola.document.RepeatColorRamp
+import dev.sebastiano.ciacola.document.RepeatSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SpecimenPayload
 import dev.sebastiano.ciacola.document.TextPayload
@@ -200,6 +202,17 @@ class AbsentPrimaryEditsTest {
         toggle("ciacola-repeat-colors")
         assertEquals(DefaultRepeat.copy(original = false, colors = null), store.node("shown").repeat)
         assertEquals(late, store.node("late"), "The absent element is left alone")
+    }
+
+    @Test
+    fun `a color ramp that is turned off and on again has its own colours`() = runComposeUiTest {
+        val ramp = RepeatSpec(count = 5, colors = RepeatColorRamp(from = "#112233", to = "danger"))
+        val (store, c) = setup(NodeSpec(id = "", shape = rect, repeat = ramp), NodeSpec(id = "", shape = rect))
+        show(c)
+        toggle("ciacola-repeat-colors")
+        assertEquals(null, store.node("shown").repeat?.colors)
+        toggle("ciacola-repeat-colors")
+        assertEquals(ramp, store.node("shown").repeat)
     }
 
     @Test

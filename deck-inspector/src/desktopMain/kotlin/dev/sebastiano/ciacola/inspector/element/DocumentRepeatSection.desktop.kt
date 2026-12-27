@@ -6,6 +6,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
@@ -71,7 +76,7 @@ private fun DocumentElementInspectorController.measuredNodeSize(node: NodeSpec):
 /**
  * The `repeat` inspector: turn copies on or off, pick a line or a grid, and set how far, how many,
  * and how the copies scale, turn and fade from the nearest to the farthest. Colour ramp ends are
- * edited in the deck file; here the ramp is on (accent to a dark tone) or off.
+ * edited in the deck file; here the ramp is on (accent to a dark tone, or the colours it had) or off.
  */
 @Composable
 internal fun DocumentRepeatSection(controller: DocumentElementInspectorController, node: NodeSpec) {
@@ -79,6 +84,9 @@ internal fun DocumentRepeatSection(controller: DocumentElementInspectorControlle
     // The number fields write here, not to whatever is selected when a typed edit is saved.
     // Only this node: the section shows one node's repeat. The build does not matter (base node).
     val target = controller.nodeEditTarget(listOf(node.id))
+    // The document keeps no colours for a ramp that is off: the last ones shown here come back with it.
+    var lastColors by remember(target?.slideId, node.id) { mutableStateOf(DefaultRepeat.colors) }
+    SideEffect { repeat?.colors?.let { lastColors = it } }
 
     /**
      * One number row. A [format] of [InspectorNumberFormat.Percent] shows a 0..1 factor (scale,
@@ -171,7 +179,7 @@ internal fun DocumentRepeatSection(controller: DocumentElementInspectorControlle
             r.copy(opacity = RepeatRamp(from = r.opacity?.from, to = v))
         }
         RepeatCheckRow("Color ramp", "colors", repeat.colors != null) { on ->
-            controller.editRepeat("Toggle repeat colours", target = target) { it?.copy(colors = if (on) DefaultRepeat.colors else null) }
+            controller.editRepeat("Toggle repeat colours", target = target) { it?.copy(colors = if (on) lastColors else null) }
         }
         repeat.colors?.let { colors ->
             Text(
