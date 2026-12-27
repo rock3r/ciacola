@@ -53,6 +53,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -97,7 +98,10 @@ import org.jetbrains.jewel.ui.component.styling.SearchMatchStyle
 import org.jetbrains.jewel.ui.component.TextField
 import org.jetbrains.jewel.ui.component.Tooltip
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
+import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
+import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
 import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
+import org.jetbrains.jewel.foundation.shortcut.claimShortcut
 import org.jetbrains.jewel.foundation.shortcut.shortcut
 import dev.sebastiano.ciacola.ui.shortcut.LocalStudioKeyPresses
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
@@ -296,6 +300,10 @@ internal fun ReviewSidecarPanel(windowController: SlideReviewWindow) {
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    fun saveConversationId() {
+                        store.saveConfig(store.config.copy(conversationId = typedConvId))
+                        if (typedConvId.isNotEmpty()) windowController.highlightAgentConfigBanner = false
+                    }
                     // Code focuses this field after a click: keep ⌘A from showing touch handles (CMP-8946).
                     // It adds no layout node, so the field stays the Row's weighted child.
                     NoTouchSelectionHandles {
@@ -307,18 +315,20 @@ internal fun ReviewSidecarPanel(windowController: SlideReviewWindow) {
                                 .weight(1f)
                                 .focusRequester(convIdFocusRequester)
                                 .trackAuthoringTextInputFocus()
+                                // As when sending, a detected ID that the author did not type is not saved.
+                                .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.Enter))) {
+                                    if (typedConvId != resolvedConv.id) saveConversationId()
+                                }
+                                .shortcut(
+                                    StudioActions.Cancel,
+                                    enabled = convIdState.text.toString() != resolvedConv.id,
+                                    repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
+                                ) { convIdState.setTextAndPlaceCursorAtEnd(resolvedConv.id) }
                                 .testTag("ciacola-review-panel-conv-id-input"),
                         )
                     }
                     OutlinedButton(
-                        onClick = {
-                            store.saveConfig(
-                                store.config.copy(conversationId = typedConvId)
-                            )
-                            if (typedConvId.isNotEmpty()) {
-                                windowController.highlightAgentConfigBanner = false
-                            }
-                        },
+                        onClick = ::saveConversationId,
                         modifier = Modifier.testTag("ciacola-review-panel-save-conv-button"),
                     ) {
                         Text("Save", style = inspectorBodyStyle())

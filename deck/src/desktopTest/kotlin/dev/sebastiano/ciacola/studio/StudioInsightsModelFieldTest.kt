@@ -33,6 +33,7 @@ class StudioInsightsModelFieldTest {
                 Box(Modifier.size(360.dp, 320.dp)) {
                     InsightsModelField(
                         state = state,
+                        saved = state.text.toString(),
                         placeholder = "clef-flash",
                         suggestions = suggestions,
                         onCommit = {},
@@ -59,6 +60,7 @@ class StudioInsightsModelFieldTest {
                 Box(Modifier.size(360.dp, 320.dp)) {
                     InsightsModelField(
                         state = state,
+                        saved = state.text.toString(),
                         placeholder = "clef-flash",
                         suggestions = listOf("jev-1.12.0", "jev-1.14.0"),
                         onCommit = { commits += it },
@@ -84,5 +86,31 @@ class StudioInsightsModelFieldTest {
         assertEquals("jev-1.12.0", state.text.toString())
         assertEquals("jev-1.12.0", commits.last())
         onNodeWithTag("ciacola-insights-model-suggestions", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun escPutsTheSavedNameBackInTheCombo() = runComposeUiTest {
+        val state = TextFieldState("jev-1.12.0")
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = false) {
+                Box(Modifier.size(360.dp, 320.dp)) {
+                    InsightsModelField(
+                        state = state,
+                        saved = "jev-1.12.0",
+                        placeholder = "clef-flash",
+                        suggestions = listOf("jev-1.12.0", "jev-1.14.0"),
+                        onCommit = {},
+                    )
+                }
+            }
+        }
+        waitForIdle()
+
+        val textField = onNodeWithTag("Jewel.ComboBox.TextField", useUnmergedTree = true)
+        textField.requestFocus()
+        textField.performTextReplacement("dropped")
+        textField.performKeyInput { pressKey(Key.Escape) }
+        waitForIdle()
+        assertEquals("jev-1.12.0", state.text.toString())
     }
 }

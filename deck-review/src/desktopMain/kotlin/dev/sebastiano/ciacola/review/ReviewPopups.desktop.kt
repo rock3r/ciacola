@@ -42,6 +42,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -94,6 +95,9 @@ import org.jetbrains.jewel.ui.component.TextField
 import org.jetbrains.jewel.ui.component.Tooltip
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.typography
+import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
+import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
+import org.jetbrains.jewel.foundation.shortcut.claimShortcut
 import org.jetbrains.jewel.foundation.shortcut.shortcut
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
@@ -239,6 +243,14 @@ internal fun AnchoredCommentComposerPopup(
         stageHeight = pending.stageFormatSize.height,
     )
 
+    // Only an ID the author typed: a saved one wins over the detected one of every later session.
+    fun saveTypedConversationId() {
+        val typed = convIdState.text.toString().trim()
+        if (typed.isNotEmpty() && typed != store.effectiveConversationId()) {
+            store.saveConfig(store.config.copy(conversationId = typed))
+        }
+    }
+
     fun submit(dispatchImmediate: Boolean) {
         val trimmed = noteState.text.toString().trim()
         if (trimmed.isEmpty()) {
@@ -258,10 +270,7 @@ internal fun AnchoredCommentComposerPopup(
 
         // Whatever happens (encode failure, I/O), never leave Queue / Send disabled for good.
         try {
-            // Only an ID the author typed: a saved one wins over the detected one of every later session.
-            if (enteredConv.isNotEmpty() && enteredConv != store.effectiveConversationId()) {
-                store.saveConfig(store.config.copy(conversationId = enteredConv))
-            }
+            saveTypedConversationId()
 
             val comment = buildCommentDraft(trimmed)
             val pngBytes = encodeAnnotatedStagePng(
@@ -420,6 +429,11 @@ internal fun AnchoredCommentComposerPopup(
                                         .fillMaxWidth()
                                         .focusRequester(convIdFocusRequester)
                                         .trackAuthoringTextInputFocus()
+                                        // A saved ID hides this field, so the keyboard goes back to the note.
+                                        .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.Enter))) {
+                                            saveTypedConversationId()
+                                            if (store.effectiveConversationId().isNotBlank()) noteFocusRequester.requestFocus()
+                                        }
                                         .testTag("ciacola-review-conv-id-input"),
                                 )
                             }

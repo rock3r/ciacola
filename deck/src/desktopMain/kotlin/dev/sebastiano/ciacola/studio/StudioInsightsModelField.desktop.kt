@@ -30,7 +30,7 @@ private const val MODEL_SUGGESTION_MAX_ROWS = 10
  * The Insights **Model** field. It is a plain Jewel [TextField] until the provider lists its
  * models; then it becomes a Jewel [EditableComboBox] that suggests [suggestions] and still
  * accepts any typed name. [onCommit] receives the text when focus leaves the field, on `Enter`,
- * and when a suggestion is picked.
+ * and when a suggestion is picked. `Esc` puts the [saved] name back.
  *
  * Jewel's `EditableListComboBox` keeps its text state private and resets it to the selected item
  * when the popup closes, so a free-text model name would be lost. This field therefore uses
@@ -39,6 +39,7 @@ private const val MODEL_SUGGESTION_MAX_ROWS = 10
 @Composable
 internal fun InsightsModelField(
     state: TextFieldState,
+    saved: String,
     placeholder: String,
     suggestions: List<String>,
     onCommit: (String) -> Unit,
@@ -64,7 +65,7 @@ internal fun InsightsModelField(
                     overflow = TextOverflow.Ellipsis,
                 )
             },
-            modifier = fieldModifier,
+            modifier = fieldModifier.settingsFieldKeys(state, saved) { onCommit(state.text.toString()) },
         )
         return
     }
@@ -73,7 +74,8 @@ internal fun InsightsModelField(
     val rowHeight = JewelTheme.globalMetrics.rowHeight
     EditableComboBox(
         textFieldState = state,
-        modifier = fieldModifier,
+        // While the suggestions are open, Esc closes them.
+        modifier = fieldModifier.settingsFieldRevertKey(state, saved, enabled = !popupManager.isPopupVisible.value),
         maxPopupHeight = rowHeight * minOf(suggestions.size, MODEL_SUGGESTION_MAX_ROWS) + 8.dp,
         onEnterPress = { onCommit(state.text.toString()) },
         popupManager = popupManager,
