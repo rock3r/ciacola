@@ -92,6 +92,28 @@ class ThemeColorPickerTest {
     }
 
     @Test
+    fun `the colour square stays in place while a drag crosses the contrast limit`() = runComposeUiTest {
+        showTheme()
+        onNodeWithTag("ciacola-doc-theme-color-swatch-accent", useUnmergedTree = true).performClick()
+        waitForIdle()
+        val canvas = onNodeWithTag("design-color-accent-sv-canvas", useUnmergedTree = true)
+        val fixAa = onNodeWithTag("design-color-accent-fix-aa", useUnmergedTree = true)
+        canvas.performMouseInput {
+            moveTo(Offset(width * 0.3f, 2f))
+            press()
+            moveBy(Offset(0f, 2f))
+        }
+        waitForIdle()
+        fixAa.assertDoesNotExist()
+        val before = canvas.fetchSemanticsNode().boundsInRoot
+        canvas.performMouseInput { moveTo(Offset(width * 0.3f, height * 0.9f)) }
+        waitForIdle()
+        fixAa.assertExists()
+        assertEquals(before, canvas.fetchSemanticsNode().boundsInRoot)
+        canvas.performMouseInput { release() }
+    }
+
+    @Test
     fun `clicking a swatch opens the picker`() = runComposeUiTest {
         showTheme()
         onNodeWithTag("ciacola-doc-theme-color-swatch-accent", useUnmergedTree = true).performClick()
