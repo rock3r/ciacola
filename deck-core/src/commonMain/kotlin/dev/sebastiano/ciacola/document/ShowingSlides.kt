@@ -35,6 +35,12 @@ internal class ShowingSlides(document: DeckDocument, slideId: String) {
 
     /** The slide that the transition of [slideId] enters, `null` for the last one. */
     fun next(slideId: String): SlideSpec? = nextOf[slideId]
+
+    /** Whether the transition of [slide] is a zoom whose `via` names an element on the slide that this is about. */
+    fun zoomsThroughHere(slide: SlideSpec): Boolean {
+        val transition = slide.transition?.takeIf { it.type == TransitionType.Zoom } ?: return false
+        return slide.id in if (ZoomNavigation.isZoomOut(transition)) leadingInto else showing
+    }
 }
 
 /**
@@ -44,6 +50,7 @@ internal class ShowingSlides(document: DeckDocument, slideId: String) {
  * - on the slide and its reprises: `beats[].stagger.manual` delays, reprise `overrides`, and the loop
  *   settings in `loopPeriodsMs` and `loopConfigs`;
  * - on the transition that enters them: `text` and `elements`;
+ * - on a zoom through one of them: `via`. The zoom then flies through the middle of the slide;
  * - on the transitions on both sides: `stagger.manual` delays. A delay stays while the slide on the
  *   other side still has an element with that id.
  */
@@ -68,6 +75,7 @@ internal fun DeckDocument.withoutSettingsOf(slideId: String, goneIds: Set<String
             if (t.stagger?.manual?.keys.orEmpty().any { it in goneIds }) {
                 t = t.copy(stagger = t.stagger?.without(goneIds - shownIds(slide) - shownIds(around.next(slide.id))))
             }
+            if (t.via in goneIds && around.zoomsThroughHere(slide)) t = t.copy(via = null)
             if (s.id in around.leadingInto) t = t.copy(text = t.text - goneIds, elements = t.elements - goneIds)
             s = s.copy(transition = t)
         }

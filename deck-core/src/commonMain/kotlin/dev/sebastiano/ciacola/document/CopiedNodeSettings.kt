@@ -18,11 +18,12 @@ class CopiedNodeSettings private constructor(
     /** By the id of the slide that keeps them. */
     private val around: Map<String, SettingsAround> = emptyMap(),
 ) {
-    /** What one slide keeps for the elements: on its transition ([text], [elements], [delays]) and as [overrides]. */
+    /** What one slide keeps for the elements: on its transition ([text], [elements], [delays], [via]) and as [overrides]. */
     private class SettingsAround(
         val text: Map<String, TextMorphSpec>,
         val elements: Map<String, MagicMoveElementSpec>,
         val delays: Map<String, Int>,
+        val via: String?,
         val overrides: Map<String, JsonObject>,
     )
 
@@ -104,6 +105,7 @@ class CopiedNodeSettings private constructor(
                     val manual = t.stagger?.manual.orEmpty()
                     val delays = if (shows || leadsInto) manual.withBack(saved.delays) else manual
                     t.copy(
+                        via = t.via ?: saved.via?.takeIf { it in backIds && places.zoomsThroughHere(slide) },
                         text = if (leadsInto) t.text.withBack(saved.text) else t.text,
                         elements = if (leadsInto) t.elements.withBack(saved.elements) else t.elements,
                         stagger = if (delays == manual) t.stagger else (t.stagger ?: Stagger()).copy(manual = delays),
@@ -142,6 +144,7 @@ class CopiedNodeSettings private constructor(
                     text = transition?.text.orEmpty().filterKeys { it in ids },
                     elements = transition?.elements.orEmpty().filterKeys { it in ids },
                     delays = transition?.stagger?.manual.orEmpty().filterKeys { it in ids },
+                    via = transition?.via?.takeIf { it in ids && places.zoomsThroughHere(slide) },
                     overrides = slide.overrides.filterKeys { it in ids },
                 )
             }

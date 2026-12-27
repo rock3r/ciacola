@@ -744,6 +744,20 @@ class DeckStructureEditsAuthoringTest {
     }
 
     @Test
+    fun aDuplicateInAContainerKeepsTheDelayThatTheContainerGivesItsOriginal() {
+        fun byChild(vararg delays: Pair<String, Int>) =
+            Build.Enter(beat = 1, effect = "dissolve", by = DeliveryBy.Child, stagger = Stagger(ms = 100, manual = mapOf(*delays)))
+        val group = NodeSpec(
+            id = "group",
+            frame = FrameSpec(0.0, 0.0, 400.0, 400.0),
+            stack = ContainerPayload(children = listOf(textNode("child"), textNode("other"))),
+            builds = listOf(byChild("child" to 700, "other" to 50)),
+        )
+        val (dup, _) = DeckStructureEdits.duplicateNodes(twoSlides(listOf(group), beats = 2), "s0", listOf("child"))
+        assertEquals(listOf<Build>(byChild("child" to 700, "other" to 50, "child-copy" to 700)), dup.slides[0].nodes.single().builds)
+    }
+
+    @Test
     fun copiesKeepTheSettingsOfTheirOwnLoops() {
         val late = LoopConfigSpec(start = LoopStartSpec(after = LoopStartAnchor.Beat, beat = 2, delayMs = 40))
         // The slide `s0` has the name of a specimen, whose loop all slides share. `a/b` is not inside `a`.

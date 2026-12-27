@@ -7,9 +7,11 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performMouseInput
@@ -26,6 +28,7 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.document.TextRun
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -61,8 +64,11 @@ class TextFontPickerTest {
         ),
     )
 
-    private fun ComposeUiTest.openFontMenu(): DeckDocumentStore {
-        val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
+    private fun ComposeUiTest.openFontMenu(vararg runs: TextRun): DeckDocumentStore {
+        val slide = doc.slides.single()
+        val text = slide.nodes.single().text!!.let { if (runs.isEmpty()) it else it.copy(value = RichTextValue.Runs(runs.toList())) }
+        val shown = doc.copy(slides = listOf(slide.copy(nodes = listOf(slide.nodes.single().copy(text = text)))))
+        val store = DeckDocumentStore(shown, initialLoad = DeckLoadState.Loaded)
         val controller = DocumentElementInspectorController(store)
         controller.selectLocation("s1", 0)
         controller.selectNode("t")
@@ -114,6 +120,19 @@ class TextFontPickerTest {
         waitForIdle()
         assertEquals("Fredoka", store.document.slides.single().nodes.single().text?.font)
         assertTrue(BundledFontCatalog.Fredoka in store.document.fonts)
+    }
+
+    @Test
+    fun `the row shows the fonts that the words have`() {
+        val fredoka = TextRun("Hello ", font = "Fredoka")
+        for ((runs, shown) in listOf(
+            listOf(fredoka, TextRun("world")) to "Mixed",
+            listOf(fredoka, TextRun("world", font = "Fredoka")) to "Fredoka",
+            listOf(TextRun("Hello ", italic = true), TextRun("world")) to "Theme default",
+        )) runComposeUiTest {
+            openFontMenu(*runs.toTypedArray())
+            onNode(hasText(shown) and hasAnyAncestor(hasTestTag("ciacola-doc-text-font-dropdown")), useUnmergedTree = true).assertExists()
+        }
     }
 
     @Test

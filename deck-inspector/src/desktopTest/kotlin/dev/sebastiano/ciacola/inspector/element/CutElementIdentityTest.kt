@@ -15,6 +15,7 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.Stagger
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
+import dev.sebastiano.ciacola.document.ZoomPayload
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -136,6 +137,29 @@ class CutElementIdentityTest {
         c.selectLocation("after", 0)
         c.paste()
         assertEquals(doc.slides.map { it.transition }, c.store.document.slides.map { it.transition }, "a copy takes none along")
+    }
+
+    @Test
+    fun zoomsFlyThroughACutCardAgainWhenItComesBack() {
+        val card = NodeSpec(id = "card", frame = FrameSpec(x = 100.0, y = 100.0, w = 480.0, h = 270.0), zoom = ZoomPayload(target = "detail"))
+        val zoomIn = TransitionSpec(type = TransitionType.Zoom, via = "card")
+        val zoomOut = zoomIn.copy(direction = "out")
+        val doc = DeckDocument(
+            id = "cut-card",
+            slides = listOf(
+                SlideSpec(id = "hub", nodes = listOf(card), transition = zoomIn),
+                SlideSpec(id = "detail", transition = zoomOut),
+                SlideSpec(id = "back", reprise = "hub"),
+                SlideSpec(id = "otherHub", nodes = listOf(card), transition = zoomIn),
+                SlideSpec(id = "end"),
+            ),
+        )
+        val c = DocumentElementInspectorController(DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)).apply { selectLocation("hub", 0) }
+        c.cut("card")
+        val withoutCard = listOf(zoomIn.copy(via = null), zoomOut.copy(via = null), null, zoomIn, null)
+        assertEquals(withoutCard, c.store.document.slides.map { it.transition }, "the card on the other slide stays")
+        c.paste()
+        assertEquals(doc, c.store.document)
     }
 
     @Test

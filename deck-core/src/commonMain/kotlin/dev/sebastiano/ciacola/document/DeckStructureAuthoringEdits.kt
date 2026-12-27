@@ -234,7 +234,9 @@ internal object DeckStructureAuthoringEdits {
                             }
                         }
                     } else {
-                        out += n.withChildren(sanitizeCopies(n.children))
+                        val children = sanitizeCopies(n.children)
+                        val copiesHere = combinedIdMap.filterValues { copy -> children.any { it.id == copy } }
+                        out += n.copy(builds = n.builds.map { it.withCopiedChildDelays(copiesHere) }).withChildren(children)
                     }
                 }
                 return out

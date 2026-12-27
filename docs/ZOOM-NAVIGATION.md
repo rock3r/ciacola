@@ -89,6 +89,8 @@ The rest of this note describes option B.
 - On the last slide of a section, `"direction": "out"` with `via` naming the zoom node on the
   next slide (a hub reprise) plays the same move in reverse, so the section shrinks back into
   its thumbnail.
+- Deleting the zoom node in Studio also removes the `via` that names it, so the zoom flies through the
+  middle of the stage. Pasting the cut node back on its slide brings the `via` back.
 - Going back does not play the zoom. Like every backward step, it rests on the previous beat at
   once, the way Keynote steps back. Only the video export with `-Pciacola.direction=backward`
   plays the zoom in reverse.
