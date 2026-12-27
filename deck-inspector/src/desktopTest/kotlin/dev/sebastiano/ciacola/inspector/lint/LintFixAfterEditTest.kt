@@ -24,6 +24,7 @@ import dev.sebastiano.ciacola.document.GradientStop
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.SyncState
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
@@ -56,14 +57,19 @@ class LintFixAfterEditTest {
     private val offSlide = text("off", FrameSpec(1800.0, 300.0, 400.0, 60.0))
 
     /** A controller that checked a slide with [nodes] on [steps] steps, and is paused since then. */
-    private fun checkedAndPaused(vararg nodes: NodeSpec, steps: Int = 1, background: Fill = solid): DocumentDeckLintController {
+    private fun checkedAndPaused(
+        vararg nodes: NodeSpec,
+        steps: Int = 1,
+        background: Fill = solid,
+        sync: SyncState = SyncState.Saved,
+    ): DocumentDeckLintController {
         val document = DeckDocument(
             id = "fix-after-edit",
             defaultTheme = "dark",
             themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark", colors = mapOf("background" to "#111111", "foreground" to "#F5F5F5"))),
             slides = listOf(SlideSpec(id = "s", background = background, beats = List(steps) { BeatSpec() }, nodes = nodes.toList())),
         )
-        val controller = DocumentDeckLintController(DeckDocumentStore(document, initialLoad = DeckLoadState.Loaded))
+        val controller = DocumentDeckLintController(DeckDocumentStore(document, initialLoad = DeckLoadState.Loaded, initialSync = sync))
         runBlocking { controller.lintSlideNow(slideIndex = 0, themeNames = listOf("dark")) }
         controller.pauseForPresenting()
         return controller
@@ -200,6 +206,16 @@ class LintFixAfterEditTest {
                 controller.assertSolved(controller.issue(DocumentTextOverflowLint.CODE, "tall"), fixId)
             }
         }
+    }
+
+    @Test
+    fun `a read-only deck offers no fix`() = runComposeUiTest {
+        val controller = checkedAndPaused(offSlide, sync = SyncState.ReadOnly("Read-only fixture"))
+        val issue = controller.issue("STAGE_OUT_OF_BOUNDS")
+        showPanel(controller, issue)
+        onNodeWithTag("ciacola-doc-lint-show-${issue.id}", useUnmergedTree = true).assertExists()
+        fixButton(issue).assertDoesNotExist()
+        controller.close()
     }
 
     @Test
