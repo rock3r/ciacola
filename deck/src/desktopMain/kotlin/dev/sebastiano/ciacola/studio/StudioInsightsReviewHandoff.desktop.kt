@@ -20,10 +20,12 @@ import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.document.ZoomNavigation
+import dev.sebastiano.ciacola.document.presentedStageIndex
 import dev.sebastiano.ciacola.document.render.DefaultMagicTextV2Renderer
 import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
 import dev.sebastiano.ciacola.document.render.buildDocumentStoryboard
 import dev.sebastiano.ciacola.document.render.resolveDeckTheme
+import dev.sebastiano.ciacola.document.staysOn
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.element.InspectorDisplayNames
 import dev.sebastiano.ciacola.inspector.lint.DocumentLintIssue
@@ -312,6 +314,13 @@ private fun renderIssueStageBitmapOnSceneThread(
 }.getOrNull()
 
 /**
+ * `true` when a picture of the stage is a picture of the step [index]. A playhead parked inside an
+ * animation, or before the first step of a slide, shows only a part of its step.
+ */
+internal fun Animatic.showsFinishedStep(index: Storyboard.Index): Boolean =
+    presentedStageIndex() == index && !isParkedBetweenFrames
+
+/**
  * Hands off an Issues panel row (`Send to Review`) into [ReviewCommentStore] and [ReviewStageCoordinator]:
  * - Default click: captures the annotated slide PNG in-process and queues a standard [SlideReviewComment] immediately.
  * - Alt/Option-click (`editBeforeSending = true`): navigates to the slide/beat and opens [AnchoredCommentComposerPopup] pre-filled.
@@ -348,15 +357,12 @@ internal fun handleIssueSendToReview(
     ) ?: return
 
     val targetIndex = Storyboard.Index(payload.sceneIndex, payload.frameIndex)
-    val currentPresented = animatic.presentedIndex
-    val sameLiveBeat = currentPresented.sceneIndex == payload.sceneIndex &&
-        currentPresented.frameIndex == payload.frameIndex
-    val canReuseLiveBitmap = sameLiveBeat && captureThemeName == activeThemeName
+    val canReuseLiveBitmap = animatic.showsFinishedStep(targetIndex) && captureThemeName == activeThemeName
 
     if (editBeforeSending) {
         val coordinator = reviewStageCoordinator ?: return
         scope.launch {
-            if (animatic.targetIndex != targetIndex && targetIndex in animatic.storyboard.indices) {
+            if (!animatic.staysOn(targetIndex) && targetIndex in animatic.storyboard.indices) {
                 animatic.jumpTo(targetIndex)
             }
             issue.selectableNodeId(document)?.let { workspace.elementController.selectNode(it) }

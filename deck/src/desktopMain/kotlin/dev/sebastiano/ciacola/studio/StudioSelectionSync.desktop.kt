@@ -13,6 +13,7 @@ import dev.bnorm.storyboard.easel.Animatic
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.SyncState
+import dev.sebastiano.ciacola.document.presentedStageIndex
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.timeline.DocumentTimelineTrackRef
@@ -208,7 +209,7 @@ internal fun StudioSelectionSyncEffect(
         element.onNavigateToBeat = { targetBeat ->
             val targetAnimatic = latestAnimatic
             if (targetAnimatic != null) {
-                val currentScene = targetAnimatic.targetIndex.sceneIndex.coerceAtLeast(0)
+                val currentScene = targetAnimatic.presentedStageIndex().sceneIndex
                 val maxFrame = (targetAnimatic.storyboard.scenes.getOrNull(currentScene)?.frames?.lastIndex ?: 0)
                     .coerceAtLeast(0)
                 val target = Storyboard.Index(

@@ -13,6 +13,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.referentialEqualityPolicy
@@ -39,6 +40,7 @@ import dev.bnorm.storyboard.easel.EaselWindow
 import dev.bnorm.storyboard.easel.LocalOverviewOpen
 import dev.bnorm.storyboard.easel.LocalPresentingFullscreen
 import androidx.compose.runtime.mutableIntStateOf
+import dev.sebastiano.ciacola.document.presentedStageIndex
 import dev.sebastiano.ciacola.theme.DeckThemePreset
 import dev.sebastiano.ciacola.theme.DeckHostTheme
 import dev.sebastiano.ciacola.theme.DeckThemes
@@ -344,17 +346,19 @@ private fun ReviewOuterWindowOverlay(
         }
     }
 
-    val targetIndex = animatic.targetIndex
+    // The step on stage, not targetIndex: a playhead at the start of a transition still shows the slide it
+    // leaves. Derived, because the position under it changes on every frame of an animation.
+    val presentedIndex by remember(animatic) { derivedStateOf { animatic.presentedStageIndex() } }
     val currentSlideComments = store.comments.filter {
-        windowController.stageIndexOf(it) == targetIndex
+        windowController.stageIndexOf(it) == presentedIndex
     }
     coordinator.currentSlideCommentsProvider = {
-        val idx = animatic.targetIndex
+        val idx = animatic.presentedStageIndex()
         store.comments.filter { windowController.stageIndexOf(it) == idx }
     }
     coordinator.commentDisplayNumberProvider = { id -> reviewDisplayNumber(store.comments, id) }
     coordinator.currentSlideContextProvider = {
-        val idx = animatic.targetIndex
+        val idx = animatic.presentedStageIndex()
         val sb = animatic.storyboard
         SlideCaptureContext(
             sceneIndex = idx.sceneIndex,
