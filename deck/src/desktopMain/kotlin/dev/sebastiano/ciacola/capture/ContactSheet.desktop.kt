@@ -26,7 +26,8 @@ private const val DEFAULT_TILE_WIDTH = 320
 /** Narrower tiles cut the slide and beat off the label. */
 private const val MIN_TILE_WIDTH = 240
 private const val MAX_TILE_WIDTH = 1_280
-private const val DEFAULT_SPAN_MS = 1_000
+/** Also the default of a [StripTarget]. */
+internal const val DEFAULT_SPAN_MS = 1_000
 /** About 160 MB of pixels while the sheet is drawn. */
 private const val MAX_SHEET_PIXELS = 40_000_000L
 

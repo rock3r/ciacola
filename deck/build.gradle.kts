@@ -599,6 +599,8 @@ val requestedSpanMsProp = ciacolaArgProp("ciacola.spanMs")
 val requestedSheetProp = ciacolaArgProp("ciacola.sheet")
 val requestedTilesProp = ciacolaArgProp("ciacola.tiles")
 val requestedTileWidthProp = ciacolaArgProp("ciacola.tileWidth")
+val requestedStripProp = ciacolaArgProp("ciacola.strip")
+val requestedStepMsProp = ciacolaArgProp("ciacola.stepMs")
 val requestedFromProp = ciacolaArgProp("ciacola.from")
 val requestedToProp = ciacolaArgProp("ciacola.to")
 val requestedFromMsProp = ciacolaArgProp("ciacola.fromMs")
@@ -636,6 +638,7 @@ tasks.register<JavaExec>("captureFrames") {
             "[-Pciacola.pick=<x,y>]). " +
             "For one contact sheet use -Pciacola.around=<ms> [-Pciacola.spanMs=<ms>], or -Pciacola.slide=<id|n> " +
             "[-Pciacola.beat=<n>] -Pciacola.sheet=beat|transition; [-Pciacola.tiles=<n>] [-Pciacola.tileWidth=<px>]. " +
+            "For one motion strip add -Pciacola.strip=<x1,y1,x2,y2> [-Pciacola.stepMs=<ms>] to these, without the tiles. " +
             "To find loops that jump use -Pciacola.loopSeams=true [-Pciacola.slide=<id|n>]."
     group = "verification"
     captureArgs("--capture-frames")
@@ -650,6 +653,8 @@ tasks.register<JavaExec>("captureFrames") {
         requestedSheetProp.orNull?.let { args("--sheet=$it") }
         requestedTilesProp.orNull?.let { args("--tiles=$it") }
         requestedTileWidthProp.orNull?.let { args("--tile-width=$it") }
+        requestedStripProp.orNull?.let { args("--strip=$it") }
+        requestedStepMsProp.orNull?.let { args("--step-ms=$it") }
     }
 }
 
