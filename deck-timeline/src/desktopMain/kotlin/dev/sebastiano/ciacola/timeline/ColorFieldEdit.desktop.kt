@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalJewelApi::class)
+
 package dev.sebastiano.ciacola.timeline
 
 import androidx.compose.foundation.text.input.TextFieldState
@@ -11,7 +13,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import org.jetbrains.jewel.foundation.ExperimentalJewelApi
+import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
+import org.jetbrains.jewel.foundation.shortcut.shortcut
 
 /**
  * The text of a colour field in the Animate inspector. Text the author typed is saved once: on
@@ -26,12 +33,12 @@ internal class ColorFieldEdit(
     private val onSave: State<(String) -> String?>,
 ) {
     /** The last text that this class put in the field or saved. Any other text was typed. */
-    private var settled = shown.value
+    private var settled by mutableStateOf(shown.value)
 
     var isFocused: Boolean by mutableStateOf(false)
         private set
 
-    private val isTyped: Boolean get() = textState.text.toString() != settled
+    val isTyped: Boolean get() = textState.text.toString() != settled
 
     private fun show(text: String) {
         settled = text
@@ -80,6 +87,13 @@ internal fun rememberColorFieldEdit(shown: String, isCurrent: () -> Boolean, onS
     LaunchedEffect(shown, edit.isFocused) { edit.followDocument() }
     return edit
 }
+
+/**
+ * Esc puts the document's colour back over typed text. With nothing typed, the outer bindings keep Esc,
+ * but a held Esc does not go on to them.
+ */
+internal fun Modifier.revertsTypedColorOnEsc(edit: ColorFieldEdit): Modifier =
+    shortcut(StudioActions.Cancel, enabled = edit.isTyped, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) { edit.revert() }
 
 /** Whether the document still holds [build] at [ref], whatever its delay is now. */
 internal fun DocumentTimelineController.holdsBuild(ref: DocumentTimelineTrackRef.SlideBuildTrack, build: Build): Boolean {

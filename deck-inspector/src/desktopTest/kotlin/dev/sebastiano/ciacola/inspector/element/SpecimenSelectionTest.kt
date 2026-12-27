@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
@@ -144,6 +145,25 @@ class SpecimenSelectionTest {
             assertEquals(nodes.toList(), store.nodes())
             assertFalse(store.canUndo, "No undo step")
         }
+    }
+
+    @Test
+    fun escPutsTheTextBackAndKeepsTheSelection() = runComposeUiTest {
+        val store = show(shader("a"))
+        caption().performClick()
+        caption().performTextReplacement("Typed")
+        waitForIdle()
+        // Held: the repeats must not clear the selection.
+        caption().performKeyInput {
+            keyDown(Key.Escape)
+            advanceEventTime(1_000)
+            keyUp(Key.Escape)
+        }
+        waitForIdle()
+        caption().assertTextEquals("Hello") // The row is still there, so the element is still selected.
+        caption().performKeyInput { pressKey(Key.Tab) }
+        waitForIdle()
+        assertFalse(store.canUndo, "Nothing was saved")
     }
 
     @Test

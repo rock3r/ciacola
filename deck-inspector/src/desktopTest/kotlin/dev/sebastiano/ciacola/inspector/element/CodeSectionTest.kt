@@ -189,6 +189,23 @@ class CodeSectionTest {
     }
 
     @Test
+    fun escPutsTheHighlightedLinesBackAndKeepsTheSelection() = runComposeUiTest {
+        val (store, c) = setup()
+        show(c)
+        val field = onNodeWithTag("ciacola-doc-code-highlight", useUnmergedTree = true)
+        field.performClick()
+        field.performTextReplacement("2")
+        waitForIdle()
+        field.performKeyInput { pressKey(Key.Escape) }
+        waitForIdle()
+        assertEquals("snippet", c.selectedNodeId)
+        runOnIdle { c.selectNode(null) }
+        waitForIdle()
+        assertEquals(emptyList(), store.code().highlightLines)
+        assertTrue(!store.canUndo, "nothing was saved")
+    }
+
+    @Test
     fun highlightedLinesCommitOnEnterAndABadEntryIsNotWritten() = runComposeUiTest {
         val (store, c) = setup()
         show(c)

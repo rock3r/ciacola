@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalJewelApi::class)
+
 package dev.sebastiano.ciacola.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -50,9 +52,13 @@ import androidx.compose.ui.unit.sp
 import dev.sebastiano.ciacola.document.DeckDisplayNames
 import dev.sebastiano.ciacola.document.ParamResolver
 import dev.sebastiano.ciacola.document.ParamSpec
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonElement
+import org.jetbrains.jewel.foundation.ExperimentalJewelApi
+import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
+import org.jetbrains.jewel.foundation.shortcut.shortcut
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.Slider
 import org.jetbrains.jewel.ui.component.Text
@@ -487,7 +493,8 @@ fun ParamSpecRows(
 
 /**
  * A text parameter's row. Leaving the field, or removing it (the selection moved), saves what was
- * typed. Until something is typed the field follows the value, also while it has the focus. With
+ * typed, and Esc puts the value back. Until something is typed the field follows the value, also while
+ * it has the focus. With
  * [mixed] there is no one value: the field is empty over a `Mixed` placeholder.
  */
 @Composable
@@ -542,6 +549,8 @@ private fun StringParamRow(spec: ParamSpec.StringParam, raw: JsonElement?, edito
                     editor.onTextFocusChanged(st.isFocused)
                     if (!st.isFocused) save()
                 }
+                // With nothing typed, the pane keeps Esc. A held Esc does not go on to the pane.
+                .shortcut(StudioActions.Cancel, enabled = typed(), repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) { show() }
                 .trackAuthoringTextInputFocus()
                 .semantics { contentDescription = spec.label }
                 .testTag("ciacola-$tagPrefix"),
