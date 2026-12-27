@@ -191,8 +191,9 @@ private val EscapeChain: List<ObservedShortcut<StageKeys>> = listOf(
 private fun arrange(
     action: JewelAction,
     enabled: (StageKeys) -> Boolean,
+    repeatPolicy: ShortcutRepeatPolicy = ShortcutRepeatPolicy.RepeatWhileHeld,
     block: (DocumentElementInspectorController, StudioWorkspaceController) -> Unit,
-) = ObservedShortcut<StageKeys>(action, enabled = { it.arrangeKeys && enabled(it) }) { keys ->
+) = ObservedShortcut<StageKeys>(action, repeatPolicy = repeatPolicy, enabled = { it.arrangeKeys && enabled(it) }) { keys ->
     val workspace = keys.workspace
     workspace.runCommand(action, StudioCommandGate.Origin.Keyboard) {
         block(keys.element, workspace)
@@ -216,18 +217,27 @@ private val AuthoringBindings: List<ObservedShortcut<StageKeys>> = listOf(
         // A read-only deck shows why it does not edit.
         if (!it.element.startInlineEditForSelection()) StageTextToolbarKeys.explainReadOnly(it.element)
     },
-    arrange(StudioActions.DeleteElements, { it.hasSelection && !it.pathPointSelected }) { e, _ ->
-        DocumentElementArrangeOps.deleteSelectedNodes(e)
-    },
-    arrange(StudioActions.DeletePathPoint, { it.writable && it.pathPointSelected }) { e, workspace ->
+    // Both once per press: they share their keys, so a held Delete must not go on from the point to the element.
+    arrange(
+        StudioActions.DeleteElements,
+        { it.hasSelection && !it.pathPointSelected },
+        repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
+    ) { e, _ -> DocumentElementArrangeOps.deleteSelectedNodes(e) },
+    arrange(
+        StudioActions.DeletePathPoint,
+        { it.writable && it.pathPointSelected },
+        repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
+    ) { e, workspace ->
         workspace.timelineController.deleteSelectedMotionPathPoint(e.selectedNodeIds)
     },
     arrange(StudioActions.CutElements, { it.hasSelection }) { e, _ -> DocumentElementArrangeOps.cutSelectedNodes(e) },
     arrange(StudioActions.CopyElements, { it.hasSelection }) { e, _ -> DocumentElementArrangeOps.copySelectedNodes(e) },
     arrange(StudioActions.PasteElements, { it.writable }) { e, _ -> DocumentElementArrangeOps.pasteNodes(e) },
-    arrange(StudioActions.DuplicateElements, { it.hasSelection }) { e, _ ->
-        DocumentElementArrangeOps.duplicateSelectedNodes(e)
-    },
+    arrange(
+        StudioActions.DuplicateElements,
+        { it.hasSelection },
+        repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
+    ) { e, _ -> DocumentElementArrangeOps.duplicateSelectedNodes(e) },
     arrange(StudioActions.BringElementsForward, { it.hasSelection }) { e, _ ->
         DocumentElementArrangeOps.bringSelectedNodesForward(e)
     },
