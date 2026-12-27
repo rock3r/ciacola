@@ -293,7 +293,7 @@ class FontSheetsSpectreTest {
                 assertEquals(chosen.getValue(FontRole.Display), typography["title"]?.font)
                 assertEquals(chosen.getValue(FontRole.Body), typography["body"]?.font)
                 assertEquals(chosen.getValue(FontRole.Code), typography["code"]?.font)
-                assertEquals(USE_PAIRING_LABEL, onUi { store.undoLabel })
+                assertEquals("“${onUi { themeController.activeThemeName }}”: use font pairing", onUi { store.undoLabel })
                 assertTrue(onUi { themeDialog.isShowing }, "the Deck Theme dialog stays open")
 
                 // Esc closes Deck Theme; the stage gets the keyboard and ⌘Z takes the pairing back.
@@ -406,7 +406,7 @@ class FontSheetsSpectreTest {
                 tabTo(pairSheet, FontSheetTags.PAIR_USE)
                 inputFor(pairSheet).tap(KeyEvent.VK_ENTER)
                 automator.waitUntil(description = "the pairing is used", timeout = 20.seconds) { !pairSheet.isShowing }
-                assertEquals(USE_PAIRING_LABEL, onUi { store.undoLabel })
+                assertEquals("“${onUi { themeController.activeThemeName }}”: use font pairing", onUi { store.undoLabel })
                 assertTrue(onUi { store.document.fonts != fontsBefore && store.document.fonts.any { it.family == "Lora" } }, "Lora is declared")
             }
         } finally {

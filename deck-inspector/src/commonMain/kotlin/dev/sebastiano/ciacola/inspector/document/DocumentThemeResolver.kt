@@ -122,6 +122,13 @@ object DocumentThemeResolver {
         )
     }
 
+    /**
+     * The undo label [label] of an edit to the theme [themeName]. With more than one theme it starts with the
+     * name, because Undo does not show a theme that is not on the stage. The end of a long label is cut.
+     */
+    fun themeEditLabel(document: DeckDocument, themeName: String, label: String): String =
+        if ((document.themes.keys + themeName).size > 1) "“$themeName”: ${label.replaceFirstChar { it.lowercase() }}" else label
+
     fun baseColorsForPreset(preset: String): DeckColors =
         if (isLightThemePreset(preset)) DeckThemes.KeynoteLightColors else DeckThemes.StageDarkColors
 

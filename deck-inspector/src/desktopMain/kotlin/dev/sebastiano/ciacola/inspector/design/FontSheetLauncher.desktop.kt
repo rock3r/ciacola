@@ -43,7 +43,9 @@ fun DocumentThemeInspectorController.fontSheetTarget(role: String): FontSheetTar
     val themeName = activeThemeName
     return FontSheetTarget(
         pairRole = pairRoleOfTypography(role),
-        applyLabel = { family -> "Add font “$family” to ${humanizeTokenKey(role)}" },
+        applyLabel = { family ->
+            DocumentThemeResolver.themeEditLabel(store.document, themeName, "Add font “$family” to ${humanizeTokenKey(role)}")
+        },
         apply = { doc, family ->
             val concrete = DocumentThemeResolver.withConcreteTheme(doc, themeName)
             val theme = concrete.themes.getValue(themeName)
