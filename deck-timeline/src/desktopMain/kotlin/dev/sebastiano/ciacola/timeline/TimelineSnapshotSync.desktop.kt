@@ -100,7 +100,10 @@ internal class TimelineSnapshotSync(private val controller: DocumentTimelineCont
         applied = inputs
         appliedGeneration++
         val shown = controller.applyPlannedSnapshot(inputs.document, built, planNanos)
-        if (planned != null) controller.keepSelectionOnSameBuilds(before, planned, inputs.document)
+        if (planned != null && planned !== inputs.document) {
+            controller.keepSelectionOnSameBuilds(before, planned, inputs.document)
+            controller.editedTimings.follow(controller, before, planned, inputs.document)
+        }
         // Undo and Redo prune the rows themselves. After a reload nobody else does.
         if (takesReload) controller.pruneMissingSelection()
         return shown

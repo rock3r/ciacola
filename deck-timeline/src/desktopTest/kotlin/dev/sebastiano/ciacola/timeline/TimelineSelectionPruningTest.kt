@@ -354,6 +354,16 @@ class TimelineSelectionPruningTest {
     }
 
     @Test
+    fun `a reload that adds a Build Step in front keeps the selection on the same animation`() {
+        val controller = controllerWith(pulse, exit)
+        controller.selectRow(controller.proseRow(1))
+
+        controller.reload { DeckStructureEdits.insertBeat(it, "s001", 1, DeckSpecimenRegistry.Empty) }
+
+        assertEquals(listOf("dissolve"), controller.selectedEffects())
+    }
+
+    @Test
     fun `a reload moves every row of a multi-row selection`() {
         val controller = controllerWith(pulse, exit)
         assertTrue(controller.selectAllTracks(listOf(controller.proseRow(0), controller.proseRow(1))))

@@ -82,13 +82,14 @@ internal fun BuildRepeatInspectorSection(
     // The document keeps no count for a loop: the last one shown here is the one that comes back after it.
     var lastCount by remember(ref.trackId) { mutableStateOf(1) }
     SideEffect { if (!loops) lastCount = DocumentTimelineRepeatEdits.count(build) }
+    val edited = controller.editedTimings.of(ref)
     InspectorSection(title = "Repeat", testTag = "ciacola-animate-section-track-repeat") {
         InspectorNumberField(
             label = "Times",
             value = if (loops) lastCount else DocumentTimelineRepeatEdits.count(build),
-            onValueChange = { v, g -> controller.setBuildRepeat(ref, BuildRepeat.Count(v), useActiveGesture = g) },
+            onValueChange = { v, g -> controller.editTiming(edited) { controller.setBuildRepeat(it, BuildRepeat.Count(v), useActiveGesture = g) } },
             tag = "track-repeat-count",
-            editTarget = ref.trackId,
+            editTarget = edited,
             step = 1,
             range = 1..DocumentTimelineRepeatEdits.MAX_COUNT,
             enabled = !readOnly && !loops,

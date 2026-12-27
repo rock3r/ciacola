@@ -49,9 +49,11 @@ internal fun BuildChangePropertiesSection(
     val others = ChangePropertyEdits.otherNames(build)
     val enabled = !controller.store.isReadOnly && LocalInspectorEnabled.current
 
-    fun mutate(label: String, inGesture: Boolean, transform: (NodeSpec) -> NodeSpec) {
+    val edited = controller.editedTimings.of(ref)
+
+    fun mutate(label: String, inGesture: Boolean, transform: (node: NodeSpec, buildIndex: Int) -> NodeSpec) = controller.editTiming(edited) { now ->
         controller.applyDocumentMutation(label, useActiveGesture = inGesture) { doc ->
-            DocumentTimelineMutationSupport.updateNodeOnSlide(doc, ref.slideId, ref.nodeId, transform)
+            DocumentTimelineMutationSupport.updateNodeOnSlide(doc, now.slideId, now.nodeId) { transform(it, now.buildIndex) }
         }
     }
 
@@ -67,13 +69,13 @@ internal fun BuildChangePropertiesSection(
                 property = property,
                 enabled = enabled,
                 onValue = { index, value, inGesture ->
-                    mutate("Change ${property.valueName(index)}", inGesture) {
-                        ChangePropertyEdits.withValue(it, ref.buildIndex, property, index, value)
+                    mutate("Change ${property.valueName(index)}", inGesture) { target, at ->
+                        ChangePropertyEdits.withValue(target, at, property, index, value)
                     }
                 },
                 onRemove = {
-                    mutate("Remove ${property.label} from animation", inGesture = false) {
-                        ChangePropertyEdits.withRemoved(it, ref.buildIndex, property)
+                    mutate("Remove ${property.label} from animation", inGesture = false) { target, at ->
+                        ChangePropertyEdits.withRemoved(target, at, property)
                     }
                 },
             )
@@ -87,8 +89,8 @@ internal fun BuildChangePropertiesSection(
             addable = ChangePropertyEdits.addable(node, ref.buildIndex),
             enabled = enabled,
             onAdd = { property ->
-                mutate("Add ${property.label} to animation", inGesture = false) {
-                    ChangePropertyEdits.withAdded(it, ref.buildIndex, property)
+                mutate("Add ${property.label} to animation", inGesture = false) { target, at ->
+                    ChangePropertyEdits.withAdded(target, at, property)
                 }
             },
         )
@@ -130,7 +132,7 @@ private fun ChangePropertyRow(
                 format = property.format,
                 enabled = enabled,
                 tag = "change-${property.id}-$index",
-                editTarget = ref.trackId,
+                editTarget = controller.editedTimings.of(ref),
                 onValueChange = { v, inGesture -> onValue(index, v, inGesture) },
                 onBeginGesture = { controller.beginGesture("Change $name") },
                 onCommitGesture = { controller.commitActiveGesture() },
