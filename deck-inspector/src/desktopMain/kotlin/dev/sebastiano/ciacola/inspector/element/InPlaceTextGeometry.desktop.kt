@@ -7,6 +7,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.style.ResolvedTextDirection
+import androidx.compose.ui.text.style.TextAlign
 
 /**
  * Geometry for the in-place text editor. Every function reads the text layout that the slide's
@@ -140,8 +141,28 @@ internal object InPlaceTextGeometry {
     }
 
     /** The horizontal position of the caret at [offset] in the rendered layout. */
-    fun columnX(layout: TextLayoutResult, offset: Int): Float =
-        layout.getHorizontalPosition(offset.coerceIn(0, layout.layoutInput.text.length), usePrimaryDirection = true)
+    fun columnX(layout: TextLayoutResult, offset: Int): Float = caretRect(layout, offset).left
+
+    /**
+     * The caret at [offset] in the rendered layout. On the empty line after a last line break, the layout has it
+     * at the edge of the box for every alignment; here it is where the next letter appears.
+     */
+    fun caretRect(layout: TextLayoutResult, offset: Int): Rect {
+        val text = layout.layoutInput.text.text
+        val at = offset.coerceIn(0, text.length)
+        val caret = layout.getCursorRect(at)
+        if (at < text.length || !text.endsWith('\n')) return caret
+        val width = layout.size.width.toFloat()
+        val rtl = layout.getParagraphDirection(at) == ResolvedTextDirection.Rtl
+        val x = when (layout.layoutInput.style.textAlign) {
+            TextAlign.Left -> 0f
+            TextAlign.Right -> width
+            TextAlign.Center -> width / 2f
+            TextAlign.End -> if (rtl) 0f else width
+            else -> if (rtl) width else 0f
+        }
+        return Rect(x, caret.top, x, caret.bottom)
+    }
 
     /**
      * The word under [point], or `null` when [offsetAt] finds no text there. On the second half of a letter

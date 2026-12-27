@@ -767,7 +767,7 @@ private fun DrawScope.drawEditingChrome(
         }
     }
     if (start == end) {
-        val caret = layout.getCursorRect(end)
+        val caret = InPlaceTextGeometry.caretRect(layout, end)
         val top = m.map(Offset(caret.left, caret.top))
         val bottom = m.map(Offset(caret.left, caret.bottom))
         drawLine(halo, top, bottom, strokeWidth = strokePx * 4f)
@@ -779,7 +779,7 @@ private fun DrawScope.drawEditingChrome(
 private fun selectionBounds(layout: TextLayoutResult, selection: TextRange, m: Matrix): Rect {
     val length = layout.layoutInput.text.length
     val local = if (selection.collapsed) {
-        layout.getCursorRect(selection.end.coerceIn(0, length))
+        InPlaceTextGeometry.caretRect(layout, selection.end)
     } else {
         layout.getPathForRange(selection.min.coerceIn(0, length), selection.max.coerceIn(0, length)).getBounds()
     }
