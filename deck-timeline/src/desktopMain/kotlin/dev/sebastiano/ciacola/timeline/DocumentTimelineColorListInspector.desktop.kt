@@ -36,6 +36,7 @@ import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.RegisterPendingTextEdit
 import dev.sebastiano.ciacola.ui.clipDisabledFilter
 import dev.sebastiano.ciacola.ui.rememberRowKeys
+import dev.sebastiano.ciacola.ui.rowsAfterChange
 import kotlinx.serialization.json.JsonPrimitive
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
@@ -89,7 +90,7 @@ internal fun BuildColorListInspectorSection(
     ref: DocumentTimelineTrackRef.SlideBuildTrack,
 ) {
     // The Animate inspector keeps this section when the selection moves to a build of the same kind.
-    key(ref.slideId, ref.nodeId, ref.buildIndex) { ColorListSection(controller, ref) }
+    key(controller.editedTimings.of(ref)) { ColorListSection(controller, ref) }
 }
 
 @Composable
@@ -114,12 +115,22 @@ private fun ColorListSection(
         }
     }
 
+    val edited = controller.editedTimings.of(ref)
+    fun change(index: Int, entry: ColorListArg.Entry) = controller.editBuild(edited) { now, current ->
+        // A reload can move the animation, or this color in its list, while the color is typed.
+        if (ColorListEdits.specFor(current) != spec) return@editBuild
+        val list = ColorListEdits.entriesOf(current, spec)
+        val at = rowsAfterChange(entries, list)[index] ?: return@editBuild
+        controller.applyDocumentMutation("Change color ${at + 1}", useActiveGesture = false) { d ->
+            DocumentTimelineAxisEdits.updateBuild(d, now.slideId, now.nodeId, now.buildIndex) {
+                ColorListEdits.withEntries(it, spec, ColorListArg.replace(list, at, entry))
+            }
+        }
+    }
+
     InspectorSection(title = "Colors", testTag = "ciacola-animate-section-track-colors") {
         val rowKeys = rememberRowKeys(entries)
         entries.forEachIndexed { index, entry ->
-            fun change(next: ColorListArg.Entry) {
-                commit("Change color ${index + 1}", ColorListArg.replace(entries, index, next))
-            }
             ColorListEntryRow(
                 index = index,
                 count = entries.size,
@@ -127,7 +138,7 @@ private fun ColorListSection(
                 minCount = spec.min,
                 enabled = enabled,
                 swatchOf = swatchOf,
-                onChange = ::change,
+                onChange = { change(index, it) },
                 onMove = { delta -> commit("Move color ${index + 1}", ColorListArg.move(entries, index, delta)) },
                 onRemove = { commit("Remove color ${index + 1}", ColorListArg.remove(entries, index, spec.min)) },
             )
@@ -140,8 +151,7 @@ private fun ColorListSection(
                             label = "Color ${index + 1}",
                             enabled = enabled,
                             tag = "ciacola-track-colors-$index-hex",
-                            isCurrent = { controller.holdsBuild(ref, build) },
-                            onCommit = ::change,
+                            onCommit = { change(index, it) },
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -279,12 +289,11 @@ private fun ColorListHexField(
     label: String,
     enabled: Boolean,
     tag: String,
-    isCurrent: () -> Boolean,
     onCommit: (ColorListArg.Entry) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val shown = entry.text
-    val edit = rememberColorFieldEdit(shown, isCurrent) { text ->
+    val edit = rememberColorFieldEdit(shown) { text ->
         val next = customColor(text)
         if (next != null && next.text != shown) onCommit(next)
         next?.text

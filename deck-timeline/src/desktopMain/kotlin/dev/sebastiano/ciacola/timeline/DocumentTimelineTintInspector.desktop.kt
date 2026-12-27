@@ -77,7 +77,7 @@ internal fun BuildTintInspectorSection(
     ref: DocumentTimelineTrackRef.SlideBuildTrack,
 ) {
     // The Animate inspector keeps this section when the selection moves to a build of the same kind.
-    key(ref.slideId, ref.nodeId, ref.buildIndex) { TintSection(controller, ref) }
+    key(controller.editedTimings.of(ref)) { TintSection(controller, ref) }
 }
 
 @Composable
@@ -92,6 +92,13 @@ private fun TintSection(
     if (specs.isEmpty()) return
     val args = (build as? Build.Emphasis)?.args ?: (build as? Build.Enter)?.args ?: (build as? Build.Exit)?.args
     val readOnly = controller.store.isReadOnly
+    val edited = controller.editedTimings.of(ref)
+    fun set(spec: ParamSpec.ColorParam, color: String?) = controller.editBuild(edited) { now, current ->
+        // A reload can give the animation an effect without this color.
+        if (DocumentTimelineTintEdits.colorArgs(current).any { it.name == spec.name }) {
+            controller.setAxisPresetArg(now, spec.name, color?.let(::JsonPrimitive), label = spec.label)
+        }
+    }
     InspectorSection(title = "Tint", testTag = "ciacola-animate-section-track-tint") {
         for (spec in specs) {
             val current = (args?.get(spec.name) as? JsonPrimitive)?.takeIf { it.isString }?.content
@@ -101,9 +108,8 @@ private fun TintSection(
                 placeholder = DocumentTimelineTintEdits.unsetColor(spec),
                 enabled = !readOnly,
                 tag = "track-tint-${spec.name}",
-                isCurrent = { controller.holdsBuild(ref, build) },
-                onCommit = { v -> controller.setAxisPresetArg(ref, spec.name, JsonPrimitive(v), label = spec.label) },
-                onReset = { controller.setAxisPresetArg(ref, spec.name, null, label = spec.label) },
+                onCommit = { set(spec, it) },
+                onReset = { set(spec, null) },
             )
         }
         Text(
@@ -121,12 +127,11 @@ private fun TintColorRow(
     placeholder: String,
     enabled: Boolean,
     tag: String,
-    isCurrent: () -> Boolean,
     onCommit: (String) -> Unit,
     onReset: () -> Unit,
 ) {
     val shown = value ?: ""
-    val edit = rememberColorFieldEdit(shown, isCurrent) { typed ->
+    val edit = rememberColorFieldEdit(shown) { typed ->
         val normalized = DocumentTimelineTintEdits.normalize(typed)
         when {
             typed.isBlank() -> { if (value != null) onReset(); "" }
