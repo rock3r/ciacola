@@ -22,6 +22,7 @@ import dev.sebastiano.ciacola.document.DeliveryBy
 import dev.sebastiano.ciacola.document.MotionPresetDeclarations
 import dev.sebastiano.ciacola.document.TextGlyphPresetDeclarations
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -29,15 +30,21 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
+import org.jetbrains.jewel.foundation.ExperimentalJewelApi
+import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
+import org.jetbrains.jewel.foundation.shortcut.shortcut
 
 /**
  * The colour fields of the Tint and Colors sections keep what the author typed with the build it was
  * typed for: a new selection saves it there once, and never on another build.
  */
-@OptIn(ExperimentalTestApi::class)
+@OptIn(ExperimentalTestApi::class, ExperimentalJewelApi::class)
 class ColorFieldEditTest {
 
     private lateinit var focusManager: FocusManager
+
+    /** How often Esc went on to the pane around the inspector. */
+    private var paneCancels = 0
 
     private fun pulse(durationMs: Int = 800) =
         Build.Emphasis(beat = 1, effect = MotionPresetDeclarations.COLOR_PULSE, durationMs = durationMs)
@@ -84,7 +91,8 @@ class ColorFieldEditTest {
         setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 focusManager = LocalFocusManager.current
-                Box(Modifier.size(420.dp, 900.dp)) { DocumentTimelineMotionInspector(controller = controller) }
+                val pane = Modifier.shortcut(StudioActions.Cancel, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) { paneCancels++ }
+                Box(pane.size(420.dp, 900.dp)) { DocumentTimelineMotionInspector(controller = controller) }
             }
         }
         waitForIdle()
@@ -142,6 +150,29 @@ class ColorFieldEditTest {
         assertNull(controller.arg("s1:prose", "color"))
         assertEquals("Remove first", controller.store.undoLabel)
     }
+
+    private fun ComposeUiTest.assertEscReverts(tag: String, name: String, build: Build) {
+        val controller = show(listOf(build), listOf(build))
+        val before = controller.arg("s1:prose", name)
+        type(tag, "#ff0000")
+        onNodeWithTag(tag, useUnmergedTree = true).performKeyInput {
+            keyDown(Key.Escape)
+            advanceEventTime(1_000)
+            keyUp(Key.Escape)
+        }
+        waitForIdle()
+        assertEquals(0, paneCancels, "a held Esc stays in the field")
+        runOnIdle { focusManager.clearFocus() }
+        waitForIdle()
+        assertEquals(before, controller.arg("s1:prose", name))
+        assertFalse(controller.store.canUndo, "nothing was saved")
+    }
+
+    @Test
+    fun `Esc drops a typed tint`() = runComposeUiTest { assertEscReverts(TINT, "color", pulse()) }
+
+    @Test
+    fun `Esc drops a typed custom colour of an aurora`() = runComposeUiTest { assertEscReverts(AURORA, "colors", aurora()) }
 
     @Test
     fun `an undone tint is not written back when the field loses focus`() = runComposeUiTest {

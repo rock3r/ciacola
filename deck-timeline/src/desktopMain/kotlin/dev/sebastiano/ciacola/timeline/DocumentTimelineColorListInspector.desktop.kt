@@ -294,6 +294,7 @@ private fun ColorListHexField(
             .onFocusChanged { edit.onFocusChanged(it.isFocused) }
             // Enter commits the colour; the field owns it ahead of the stage and timeline keys.
             .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.Enter)), onInvoke = edit::save)
+            .revertsTypedColorOnEsc(edit)
             .testTag(tag),
     )
 }
