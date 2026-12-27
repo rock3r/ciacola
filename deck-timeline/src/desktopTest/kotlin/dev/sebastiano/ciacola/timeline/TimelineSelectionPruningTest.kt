@@ -143,6 +143,85 @@ class TimelineSelectionPruningTest {
         assertEquals(DocumentTimelineSelection.None, controller.selection)
     }
 
+    /** Slide s001 with a step in front of its last one, which has a note, and the index of that last step. */
+    private fun controllerWithNotedStep(): Pair<DocumentTimelineController, Int> {
+        val (controller, last) = controllerWithLastStep()
+        assertTrue(controller.store.edit("Note") { it.withNote(last, "last") })
+        controller.refreshSnapshot()
+        controller.selectBeatHeader("s001", last)
+        return controller to last
+    }
+
+    private fun DeckDocument.withNote(step: Int, note: String): DeckDocument = copy(
+        slides = slides.map { slide ->
+            if (slide.id != "s001") slide else slide.copy(beats = slide.beats.mapIndexed { i, b -> if (i == step) b.copy(notes = note) else b })
+        },
+    )
+
+    private fun DocumentTimelineController.selectedNote(): String? {
+        val header = assertIs<DocumentTimelineSelection.BeatHeader>(selection)
+        return store.document.slides.first { it.id == header.slideId }.beats[header.beatIndex].notes
+    }
+
+    private fun DocumentTimelineController.reload(change: (DeckDocument) -> DeckDocument) {
+        store.applyExternalChange(change(store.document))
+        refreshSnapshot()
+    }
+
+    @Test
+    fun `a reload that adds a Build Step in front keeps the selection on the same step`() {
+        val (controller, last) = controllerWithNotedStep()
+
+        controller.reload { DeckStructureEdits.insertBeat(it, "s001", 1, DeckSpecimenRegistry.Empty) }
+
+        assertEquals(DocumentTimelineSelection.BeatHeader("s001", last + 1), controller.selection)
+        assertEquals("last", controller.selectedNote())
+    }
+
+    @Test
+    fun `a reload that removes an earlier Build Step keeps the selection on the same step`() {
+        val controller = controllerWithNotedStep().let { (controller, last) ->
+            assertTrue(controller.insertBeat("s001", last + 1))
+            controller.selectBeatHeader("s001", last)
+            controller
+        }
+
+        controller.reload { DeckStructureEdits.deleteBeat(it, "s001", 1, DeckSpecimenRegistry.Empty) }
+
+        assertEquals("last", controller.selectedNote())
+    }
+
+    @Test
+    fun `undoing the deletion of an earlier Build Step keeps the selection on the same step`() {
+        val (controller, last) = controllerWithNotedStep()
+        assertTrue(controller.deleteBeat("s001", 1))
+        assertEquals(DocumentTimelineSelection.BeatHeader("s001", last - 1), controller.selection)
+
+        controller.performUndo()
+
+        assertEquals(DocumentTimelineSelection.BeatHeader("s001", last), controller.selection)
+    }
+
+    @Test
+    fun `a reload that removes the selected Build Step does not select the next one`() {
+        val (controller, last) = controllerWithNotedStep()
+        assertTrue(controller.insertBeat("s001", last + 1))
+        controller.selectBeatHeader("s001", last)
+
+        controller.reload { doc ->
+            DeckStructureEdits.deleteBeat(doc.withNote(last + 1, "next").withNote(last, ""), "s001", last, DeckSpecimenRegistry.Empty)
+        }
+
+        assertEquals(DocumentTimelineSelection.None, controller.selection)
+    }
+
+    @Test
+    fun `a reload that changes the steps in place keeps the selected number`() {
+        val (controller, last) = controllerWithNotedStep()
+        controller.reload { it.withNote(last, "").withNote(last - 1, "last") }
+        assertEquals(DocumentTimelineSelection.BeatHeader("s001", last), controller.selection)
+    }
+
     @Test
     fun `pruning keeps a selection that still exists`() {
         val controller = controller()

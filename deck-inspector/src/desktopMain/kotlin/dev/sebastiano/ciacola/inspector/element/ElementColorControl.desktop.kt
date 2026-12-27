@@ -327,17 +327,25 @@ internal fun ColorPopoverContent(
     val hexText = resolved?.toHexString(includeAlpha = resolved.alpha < 0.999f) ?: ""
     val hexState = rememberTextFieldState(if (currentValue?.trim()?.startsWith("#") == true) currentValue.trim() else hexText)
     var hexFocused by remember { mutableStateOf(false) }
-    // The text when the field took focus: Undo from the App Bar or a menu puts it back.
-    var hexAtFocus by remember { mutableStateOf<String?>(null) }
-    // Outside the field, the text is always the real colour: also after a text that is not a colour.
-    LaunchedEffect(hexText, hexFocused) { if (!hexFocused) hexState.setTextAndPlaceCursorAtEnd(hexText) }
+    // The last text that was not typed, or that was saved. Undo from the App Bar or a menu puts it back.
+    var hexShown by remember { mutableStateOf(hexState.text.toString()) }
+    // Outside the field, the text is always the real colour: also after a text that is not a colour. In the
+    // field too while nothing is typed: another program can change the colour, and leaving must not undo that.
+    LaunchedEffect(hexText, hexFocused) {
+        if (hexFocused && hexState.text.toString() != hexShown) return@LaunchedEffect
+        if (hexState.text.toString() != hexText) hexState.setTextAndPlaceCursorAtEnd(hexText)
+        hexShown = hexText
+    }
     val hexInvalid = hexFocused && hexState.text.isNotBlank() && normalizeHexColorOrNull(hexState.text.toString()) == null
 
     fun commitHex() {
         // The field loses the focus as the popover goes away: after Esc that changes nothing.
         if (dropsHex()) return
+        val text = hexState.text.toString()
+        if (text == hexShown) return
         // The stage reads only `#` spellings: a pasted `0xFFRRGGBB` is written as `#FFRRGGBB`.
-        val normalized = normalizeHexColorOrNull(hexState.text.toString()) ?: return
+        val normalized = normalizeHexColorOrNull(text) ?: return
+        hexShown = text
         // The field shows a token's own colour as hex: leaving it unchanged keeps the token.
         if (normalized.equals(hexText, ignoreCase = true)) return
         if (!normalized.equals(currentValue, ignoreCase = true)) onPick(normalized, false)
@@ -347,9 +355,9 @@ internal fun ColorPopoverContent(
     val leaving = RegisterPendingTextEdit(
         flush = { if (hexFocused) commitHex() },
         revert = {
-            val atFocus = hexAtFocus
-            val typed = hexFocused && atFocus != null && hexState.text.toString() != atFocus
-            if (typed) hexState.setTextAndPlaceCursorAtEnd(atFocus!!)
+            val typed = hexFocused && hexState.text.toString() != hexShown
+            if (typed) hexState.setTextAndPlaceCursorAtEnd(hexText)
+            if (typed) hexShown = hexText
             typed
         },
     )
@@ -431,7 +439,6 @@ internal fun ColorPopoverContent(
                     .weight(1f)
                     .onFocusChanged { st ->
                         if (hexFocused && !st.isFocused) commitHex()
-                        if (!hexFocused && st.isFocused) hexAtFocus = hexState.text.toString()
                         hexFocused = st.isFocused
                         onFocusChanged(st.isFocused)
                     }

@@ -214,6 +214,53 @@ class ColorPopoverEscTest {
         assertEquals("#FF0000", color())
     }
 
+    private fun ComposeUiTest.clickOutside() {
+        onNodeWithTag("ciacola-doc-text-color-row", useUnmergedTree = true).performMouseInput { click(Offset(8f, height / 2f)) }
+        waitForIdle()
+        popover.assertDoesNotExist()
+    }
+
+    /** Another program saves the deck with [color] for the text. */
+    private fun ComposeUiTest.reloadWith(color: String) {
+        runOnIdle {
+            val doc = store.document
+            val slide = doc.slides.single()
+            val node = slide.nodes.single().let { it.copy(text = it.text!!.copy(color = color)) }
+            store.applyExternalChange(doc.copy(slides = listOf(slide.copy(nodes = listOf(node)))))
+        }
+        waitForIdle()
+    }
+
+    @Test
+    fun `leaving the hex field untouched keeps a colour that another program saved`() = runComposeUiTest {
+        openColorPopover()
+        hexField.requestFocus()
+        waitForIdle()
+        reloadWith("#00FF00")
+        clickOutside()
+        assertEquals("#00FF00", color())
+    }
+
+    @Test
+    fun `a hex that Enter saved does not come back over a later colour`() = runComposeUiTest {
+        openColorPopover()
+        typeHex("#FF0000")
+        pressInField(Key.Enter)
+        reloadWith("#00FF00")
+        clickOutside()
+        assertEquals("#00FF00", color())
+    }
+
+    /** A guard: this also holds without following the colour. */
+    @Test
+    fun `a typed hex stays while another program saves another colour`() = runComposeUiTest {
+        openColorPopover()
+        typeHex("#FF0000")
+        reloadWith("#00FF00")
+        clickOutside()
+        assertEquals("#FF0000", color())
+    }
+
     /**
      * Draws a popup in the test's own scene, and asks it to close on the key-down of an `Esc` that nothing
      * took, as the app's popup windows do. The popups of a test scene do not close on `Esc` by themselves.
