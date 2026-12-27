@@ -24,8 +24,9 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * Studio edits that write the store directly (slide operations, speaker notes) first save an open
- * stage text edit. Neither edit is refused or lost, and each one is its own undo step.
+ * Studio edits that write the store directly (slide operations, speaker notes) first save the text
+ * being typed on the stage or in the inspector. Neither edit is refused or lost, and each one is its
+ * own undo step.
  */
 class StudioEditsSaveStageTextTest {
     private val document = DeckDocument(
@@ -161,5 +162,45 @@ class StudioEditsSaveStageTextTest {
         assertEquals("Hello world", store.titleText())
         store.undo()
         assertEquals("Hello", store.titleText(), "the second undo reverts the text")
+    }
+
+    /** A click in another window does not take the focus from the inspector's Text field, so its edit stays open. */
+    private fun workspaceTypingInTheInspector(): StudioWorkspaceController {
+        val workspace = workspaceTypingOnStage()
+        val element = workspace.elementController
+        element.cancelInlineTextEdit()
+        element.selectNode("title")
+        assertTrue(element.applyWholeTextReplacement("Hello world", live = true, nodeIds = listOf("title")))
+        assertTrue(workspace.store.hasOpenTransaction, "the inspector text edit is open")
+        return workspace
+    }
+
+    @Test
+    fun savingSpeakerNotesSavesTheInspectorTextFirst() {
+        val workspace = workspaceTypingInTheInspector()
+        val store = workspace.store
+
+        assertTrue(saveSpeakerNote(store, "s1", 0, "Say hello"), "the notes save is not refused by the open text edit")
+
+        assertEquals("Say hello", store.document.slides.first { it.id == "s1" }.beats[0].notes, "the notes are kept")
+        workspace.assertTextSavedAsItsOwnStep("Edit speaker notes")
+        store.undo()
+        assertEquals("Hello world", store.titleText(), "the first undo reverts only the notes")
+        store.undo()
+        assertEquals("Hello", store.titleText(), "the second undo reverts the text")
+    }
+
+    @Test
+    fun aTimelineEditSavesTheInspectorTextFirst() {
+        val workspace = workspaceTypingInTheInspector()
+        val timeline = workspace.timelineController
+
+        timeline.updateBeatStagger("s1", 0, ms = 120)
+
+        assertEquals(120, workspace.store.document.slides.first().beats[0].stagger?.ms, "the edit is not refused")
+        assertFalse(workspace.store.hasOpenTransaction)
+        assertEquals("Hello world", workspace.store.titleText())
+        assertEquals("Edit text", workspace.store.undoHistoryLabels().first(), "the text is its own undo step")
+        assertEquals(2, workspace.store.undoHistoryLabels().size)
     }
 }
