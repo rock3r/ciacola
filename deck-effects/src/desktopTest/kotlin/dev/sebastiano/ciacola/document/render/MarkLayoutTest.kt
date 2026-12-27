@@ -1,9 +1,12 @@
 package dev.sebastiano.ciacola.document.render
 
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.createFontFamilyResolver
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
@@ -61,6 +64,26 @@ class MarkLayoutTest {
         assertEquals(1, wordLines.size)
         assertEquals(layout.getBoundingBox(at).left, wordLines.single().left, 0.5f)
         assertEquals(layout.getBoundingBox(at + word.length - 1).right, wordLines.single().right, 0.5f)
+    }
+
+    @Test
+    fun `a marked word knows its size on its line`() {
+        fun share(textSize: Int, wordSize: Int, marked: String): Float {
+            MagicTextV2TestSupport.ensureComposeRegistered()
+            val measurer = TextMeasurer(createFontFamilyResolver(), Density(1f, 1f), LayoutDirection.Ltr, cacheSize = 0)
+            val text = buildAnnotatedString {
+                append("text ")
+                withStyle(SpanStyle(fontSize = wordSize.sp)) { append("word") }
+            }
+            val metrics = LayoutMarkMetrics(measurer.measure(text, TextStyle(fontSize = textSize.sp)))
+            val at = text.text.indexOf(marked)
+            return MarkGeometry.lines(metrics, at until at + marked.length).single().sizeShare
+        }
+        assertEquals(0.25f, share(textSize = 200, wordSize = 50, marked = "word"), "a small word")
+        assertEquals(1f, share(textSize = 200, wordSize = 50, marked = "text"), "the text beside it")
+        assertEquals(1f, share(textSize = 50, wordSize = 200, marked = "word"), "a large word")
+        assertEquals(0.25f, share(textSize = 50, wordSize = 200, marked = "text"), "the text beside it")
+        assertEquals(1f, share(textSize = 200, wordSize = 50, marked = "text word"), "both")
     }
 
     @Test

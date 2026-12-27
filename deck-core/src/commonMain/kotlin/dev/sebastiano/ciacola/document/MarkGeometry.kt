@@ -26,6 +26,12 @@ interface MarkTextMetrics {
     fun charLeft(offset: Int): Float
     fun charRight(offset: Int): Float
     fun charAt(offset: Int): Char
+
+    /**
+     * The largest font size from [start] to [end] (exclusive) on [line], as a fraction of the size that
+     * gives the line its height. `1` when the whole line has one size.
+     */
+    fun sizeShare(line: Int, start: Int, end: Int): Float = 1f
 }
 
 /** The part of one line that a mark covers, in the text's coordinates. */
@@ -36,6 +42,8 @@ data class MarkLine(
     val top: Float,
     val bottom: Float,
     val baseline: Float,
+    /** How large the marked letters are for this line, see [MarkTextMetrics.sizeShare]. */
+    val sizeShare: Float = 1f,
 ) {
     val width: Float get() = right - left
     val height: Float get() = bottom - top
@@ -76,7 +84,7 @@ object MarkGeometry {
                 right = max(right, max(metrics.charLeft(i), metrics.charRight(i)))
             }
             if (!(right > left)) continue
-            out += MarkLine(left, right, metrics.lineTop(line), metrics.lineBottom(line), metrics.lineBaseline(line))
+            out += MarkLine(left, right, metrics.lineTop(line), metrics.lineBottom(line), metrics.lineBaseline(line), metrics.sizeShare(line, s, e))
         }
         return out
     }
