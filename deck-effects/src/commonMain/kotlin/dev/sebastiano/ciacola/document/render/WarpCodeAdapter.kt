@@ -91,6 +91,7 @@ import dev.sebastiano.ciacola.document.CodePayload
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeContentExtent
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.PaddingSpec
 import dev.sebastiano.ciacola.document.SegmentPlan
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SurfaceSpec
@@ -332,7 +333,7 @@ fun WarpCodeAdapter(
                         colorResolver = colorResolver,
                         density = density,
                     )
-                    .deferredPadding(density) { resolvedNodeProvider().code?.surface?.padding ?: defaultSurface.padding }
+                    .deferredPadding(density) { resolvedNodeProvider().code?.drawnPadding(defaultSurface.padding) ?: defaultSurface.padding }
             } else {
                 Modifier
                     .testTag("$tagPrefix-surface-${rawNode.id}")
@@ -748,6 +749,12 @@ internal fun resolveDocumentCodeTextStyle(
     val fontFamilyName = override?.font ?: roles["code"]?.font
     val axes = FontAxes.merge(roles["code"]?.axes.orEmpty(), override?.axes.orEmpty(), override?.weight)
     return resolveDocumentFontStyle(fontResolverHandle, fontFamilyName, base, axes)
+}
+
+/** The padding this code draws with: [default] where it has none of its own, blended while it changes. */
+private fun CodePayload.drawnPadding(default: PaddingSpec?): PaddingSpec? {
+    val blend = paddingBlend ?: return surface?.padding ?: default
+    return interpolateDocumentPadding(blend.from ?: default, blend.to ?: default, blend.share)
 }
 
 private fun computeFittedCodeStyle(

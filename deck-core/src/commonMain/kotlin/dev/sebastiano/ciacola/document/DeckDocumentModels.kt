@@ -295,6 +295,14 @@ data class SurfaceSpec(
     val stroke: StrokeSpec? = null,
     val cornerRadius: Double? = null,
     val padding: PaddingSpec? = null,
+    /**
+     * The two radii that [cornerRadius] is between while an animation changes it, or two equal values.
+     * A radius draws at most half of the short side, and only the renderer knows the size of a surface
+     * that follows its content. The renderer sets both; they are not part of the document. They are
+     * plain numbers, not an object, because an animation makes them again on each frame.
+     */
+    @Transient val cornerRadiusFrom: Double = 0.0,
+    @Transient val cornerRadiusTo: Double = 0.0,
 )
 
 @Immutable
@@ -432,6 +440,10 @@ data class CodePayload(
     val highlightLines: List<Int> = emptyList(),
     val fit: String? = null,
     val surface: SurfaceSpec? = null,
+    /**
+     * Set only while an animation changes the padding. The renderer sets it; it is not part of the document.
+     */
+    @Transient val paddingBlend: CodePaddingBlend? = null,
 )
 
 @Serializable

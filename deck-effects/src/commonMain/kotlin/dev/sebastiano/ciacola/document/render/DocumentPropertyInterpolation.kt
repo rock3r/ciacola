@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.document.render
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp as lerpColor
+import dev.sebastiano.ciacola.document.CodePaddingBlend
 import dev.sebastiano.ciacola.document.ConnectorEndsBlend
 import dev.sebastiano.ciacola.document.LoupeCallout
 import dev.sebastiano.ciacola.document.LoupeGlass
@@ -30,6 +31,7 @@ import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.Vec2
 import dev.sebastiano.ciacola.document.effectiveStroke
 import dev.sebastiano.ciacola.document.hasSameEndsAs
+import dev.sebastiano.ciacola.document.layoutFrameHeight
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -107,7 +109,7 @@ internal fun interpolateDocumentNodeProperties(
         base.copy(
             size = lerpNullableDouble(fromText.size, toText.size, td),
             color = interpolateColorString(fromText.color, toText.color, clampedT, colorResolver),
-            surface = interpolateSurface(fromText.surface, toText.surface, clampedT, colorResolver),
+            surface = interpolateSurface(fromText.surface, toText.surface, from, to, clampedT, colorResolver),
             axes = interpolateAxes(
                 a = fromText.axes,
                 b = toText.axes,
@@ -126,7 +128,7 @@ internal fun interpolateDocumentNodeProperties(
         val base = if (clampedT >= 0.5f) toStack else fromStack
         base.copy(
             padding = interpolateNullablePadding(fromStack.padding, toStack.padding, td),
-            surface = interpolateSurface(fromStack.surface, toStack.surface, clampedT, colorResolver),
+            surface = interpolateSurface(fromStack.surface, toStack.surface, from, to, clampedT, colorResolver),
         )
     } else {
         if (clampedT >= 0.5f) toStack else fromStack
@@ -139,7 +141,7 @@ internal fun interpolateDocumentNodeProperties(
         base.copy(
             gap = lerpWithDefault(fromRow.gap, toRow.gap, 0.0, td),
             padding = interpolateNullablePadding(fromRow.padding, toRow.padding, td),
-            surface = interpolateSurface(fromRow.surface, toRow.surface, clampedT, colorResolver),
+            surface = interpolateSurface(fromRow.surface, toRow.surface, from, to, clampedT, colorResolver),
         )
     } else {
         if (clampedT >= 0.5f) toRow else fromRow
@@ -152,7 +154,7 @@ internal fun interpolateDocumentNodeProperties(
         base.copy(
             gap = lerpWithDefault(fromColumn.gap, toColumn.gap, 0.0, td),
             padding = interpolateNullablePadding(fromColumn.padding, toColumn.padding, td),
-            surface = interpolateSurface(fromColumn.surface, toColumn.surface, clampedT, colorResolver),
+            surface = interpolateSurface(fromColumn.surface, toColumn.surface, from, to, clampedT, colorResolver),
         )
     } else {
         if (clampedT >= 0.5f) toColumn else fromColumn
@@ -162,11 +164,18 @@ internal fun interpolateDocumentNodeProperties(
     val toCode = to.code
     val code = if (fromCode != null && toCode != null) {
         val base = if (clampedT >= 0.5f) toCode else fromCode
+        val fromPadding = fromCode.surface?.padding
+        val toPadding = toCode.surface?.padding
+        // Code without a surface, or without a padding, draws that of the default card, which only the
+        // renderer knows. So the renderer blends the padding, also when only one side has a surface.
+        val paddingBlend = if (fromPadding == toPadding) null else CodePaddingBlend(fromPadding, toPadding, td)
         if (fromCode.surface == null || toCode.surface == null) {
-            // Code without a surface draws the default card, which only the renderer knows.
-            base
+            if (paddingBlend == null) base else base.copy(paddingBlend = paddingBlend)
         } else {
-            base.copy(surface = interpolateSurface(fromCode.surface, toCode.surface, clampedT, colorResolver))
+            base.copy(
+                surface = interpolateSurface(fromCode.surface, toCode.surface, from, to, clampedT, colorResolver),
+                paddingBlend = paddingBlend,
+            )
         }
     } else {
         if (clampedT >= 0.5f) toCode else fromCode
@@ -469,9 +478,11 @@ private fun isNearSquareCircleWithExplicitFrame(node: NodeSpec): Boolean {
  * The corner radius of a shape between [from] and [to]. A radius draws at most half of the shape's
  * short side, so a larger one (a pill) blends from or to that half. Two pills stay a pill.
  */
-private fun interpolateCornerRadius(from: NodeSpec, to: NodeSpec, t: Double): Double {
-    val a = from.shape?.cornerRadius ?: 0.0
-    val b = to.shape?.cornerRadius ?: 0.0
+private fun interpolateCornerRadius(from: NodeSpec, to: NodeSpec, t: Double): Double =
+    interpolateCornerRadius(from.shape?.cornerRadius ?: 0.0, to.shape?.cornerRadius ?: 0.0, from, to, t)
+
+/** The radius between [a] on [from] and [b] on [to], each limited by the stored size of its element. */
+private fun interpolateCornerRadius(a: Double, b: Double, from: NodeSpec, to: NodeSpec, t: Double): Double {
     val maxA = if (hasExplicitFrameExtent(from)) min(from.frame!!.w!!, from.frame!!.h!!) * 0.5 else Double.POSITIVE_INFINITY
     val maxB = if (hasExplicitFrameExtent(to)) min(to.frame!!.w!!, to.frame!!.h!!) * 0.5 else Double.POSITIVE_INFINITY
     if (a >= maxA && b >= maxB) {
@@ -547,23 +558,43 @@ private fun interpolateScale(a: ScaleValue?, b: ScaleValue?, t: Double): ScaleVa
     return if (sx == sy) ScaleValue.Uniform(sx) else ScaleValue.NonUniform(sx, sy)
 }
 
+/**
+ * Whether the frame of this element is the size of its surface. A text box follows its text whatever
+ * height it stores, and a code card can be narrower than its frame.
+ */
+private val NodeSpec.storesSurfaceSize: Boolean
+    get() = code == null && frame?.w != null && layoutFrameHeight != null
+
+/**
+ * The surface between [a] on the element [from] and [b] on the element [to]. A padding that only one
+ * side has goes from or to 0. Code does not use the padding of the result: see [CodePaddingBlend].
+ */
 private fun interpolateSurface(
     a: SurfaceSpec?,
     b: SurfaceSpec?,
+    from: NodeSpec,
+    to: NodeSpec,
     t: Float,
     colorResolver: DocumentColorResolver,
 ): SurfaceSpec? {
     if (a == null && b == null) return null
     val base = if (t >= 0.5f) b ?: a!! else a ?: b!!
-    val corner = if (a?.cornerRadius != null || b?.cornerRadius != null) {
-        lerpDouble(a?.cornerRadius ?: 0.0, b?.cornerRadius ?: 0.0, t.toDouble())
-    } else {
-        null
+    val radiusA = a?.cornerRadius ?: 0.0
+    val radiusB = b?.cornerRadius ?: 0.0
+    val sized = from.storesSurfaceSize && to.storesSurfaceSize
+    val corner = when {
+        a?.cornerRadius == null && b?.cornerRadius == null -> null
+        sized -> interpolateCornerRadius(radiusA, radiusB, from, to, t.toDouble())
+        else -> lerpDouble(radiusA, radiusB, t.toDouble())
     }
     return base.copy(
         fill = interpolateFill(a?.fill, b?.fill, t, colorResolver),
         stroke = interpolateStroke(a?.stroke, b?.stroke, t, colorResolver),
         cornerRadius = corner,
+        padding = if (a?.padding == b?.padding) base.padding else interpolateNullablePadding(a?.padding, b?.padding, t.toDouble()),
+        // Without a stored size, only the renderer can limit the two radii: see [drawnCornerRadius].
+        cornerRadiusFrom = if (sized) 0.0 else radiusA,
+        cornerRadiusTo = if (sized) 0.0 else radiusB,
     )
 }
 

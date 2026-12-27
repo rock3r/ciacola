@@ -205,6 +205,13 @@ sealed interface TextContentV2 {
          * or line morph on that node shares the single forced-off feature configuration.
          */
         val characterDeliveryNode: Boolean = false,
+        /**
+         * What to add to the width of the constraints for [from] and for [to], when they have no width of
+         * their own. While the padding around the text moves, the constraints move with it. This takes that
+         * back, so each end keeps its line breaks.
+         */
+        val fromWidthOffsetPx: Int = 0,
+        val toWidthOffsetPx: Int = 0,
     ) : TextContentV2
 
     /** Piece-level build (enter or exit) with unchanged text (e.g. `dissolve`, `fadeMove`, `keyboard`). */
