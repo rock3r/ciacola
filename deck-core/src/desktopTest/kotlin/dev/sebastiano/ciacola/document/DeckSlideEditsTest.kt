@@ -166,32 +166,23 @@ class DeckSlideEditsTest {
     }
 
     @Test
-    fun duplicateGivesEveryNodeAFreshUniqueIdAndKeepsMatchKeys() {
-        val (after, newId) = DeckSlideEdits.duplicateSlide(deck(), "b")
-        val copy = after.slides.single { it.id == newId }
-        val allIds = after.slides.flatMap { s -> s.nodes.map { it.id } }
-        val copyIds = copy.nodes.map { it.id }
-        assertEquals(listOf("title-copy", "caption-copy", "arrow-copy"), copyIds)
-        // No copied id is used on any other slide, so nothing pairs with it by id alone.
-        assertTrue(copyIds.all { id -> allIds.count { it == id } == 1 })
-        assertEquals("hero", copy.nodes.first().match)
-        // References inside the slide follow the new ids.
-        assertEquals("title-copy", copy.nodes[1].builds.single().after)
-        assertEquals(ConnectorPayload(from = "title-copy", to = "caption-copy"), copy.nodes[2].connector)
-        assertEquals("two", copy.beats[1].notes)
-        assertEquals(4000L, after.loopPeriodsMs["$newId/title-copy/time"])
-        assertEquals(2, after.loopConfigs["$newId/title-copy/time"]?.iterations)
-        // A second copy gets its own ids again.
+    fun duplicateKeepsTheIdsAndMatchKeysOfItsElements() {
+        val source = deck()
+        val (after, newId) = DeckSlideEdits.duplicateSlide(source, "b")
+        // The same ids and links, so Magic Move pairs each element with its original.
+        assertEquals(source.slides.single { it.id == "b" }.copy(id = newId), after.slides.single { it.id == newId })
+        assertEquals(4000L, after.loopPeriodsMs["$newId/title/time"])
+        assertEquals(2, after.loopConfigs["$newId/title/time"]?.iterations)
         val (twice, secondId) = DeckSlideEdits.duplicateSlide(after, "b")
         assertEquals("b-copy-2", secondId)
-        assertEquals(listOf("title-copy-2", "caption-copy-2", "arrow-copy-2"), twice.slides.single { it.id == secondId }.nodes.map { it.id })
+        assertEquals(source.slides.single { it.id == "b" }.nodes, twice.slides.single { it.id == secondId }.nodes)
     }
 
     @Test
     fun duplicatingASlideNamedLikeASpecimenCopiesOnlyTheSlidesOwnLoops() {
         val source = deckWithASlideNamedLikeASpecimen()
         val (after, newId) = DeckSlideEdits.duplicateSlide(source, "shaders.x")
-        assertEquals(source.loopPeriodsMs + ("$newId/title-copy/time" to 5000L), after.loopPeriodsMs)
+        assertEquals(source.loopPeriodsMs + ("$newId/title/time" to 5000L), after.loopPeriodsMs)
         assertEquals(source.loopConfigs, after.loopConfigs)
     }
 
@@ -239,43 +230,6 @@ class DeckSlideEditsTest {
         assertEquals(1500, auto.slides.single { it.id == "b" }.beats[1].autoAdvanceMs)
         assertNull(DeckSlideEdits.setBeatAutoAdvance(auto, "b", 1, null).slides.single { it.id == "b" }.beats[1].autoAdvanceMs)
         assertNotNull(DeckSlideEdits.setBackground(deck(), "a", null))
-    }
-
-    @Test
-    fun duplicateRenamesNodeReferencesInsideChangePatches() {
-        val patch = buildJsonObject {
-            putJsonObject("connector") { put("from", "caption"); put("to", "title") }
-            putJsonObject("loupe") { put("target", "title"); put("zoom", 2.0) }
-            putJsonObject("particles") {
-                putJsonArray("fields") { addJsonObject { put("target", "caption") } }
-                putJsonObject("physics") { putJsonArray("bodies") { addJsonObject { put("text", "title"); put("node", "elsewhere") } } }
-            }
-        }
-        val source = deck().let { doc ->
-            doc.copy(
-                slides = doc.slides.map { slide ->
-                    if (slide.id != "b") slide else slide.copy(
-                        nodes = slide.nodes.map { if (it.id == "arrow") it.copy(builds = listOf(Build.Change(beat = 1, set = patch))) else it },
-                    )
-                },
-            )
-        }
-        val (after, newId) = DeckSlideEdits.duplicateSlide(source, "b")
-        fun changeSet(slideId: String): JsonObject =
-            (after.slides.single { it.id == slideId }.nodes.single { it.id.startsWith("arrow") }.builds.single() as Build.Change).set
-        val copied = changeSet(newId)
-        val connector = copied.getValue("connector").jsonObject
-        assertEquals("caption-copy", connector.getValue("from").jsonPrimitive.content)
-        assertEquals("title-copy", connector.getValue("to").jsonPrimitive.content)
-        val loupe = copied.getValue("loupe").jsonObject
-        assertEquals("title-copy", loupe.getValue("target").jsonPrimitive.content)
-        assertEquals(JsonPrimitive(2.0), loupe.getValue("zoom"))
-        val particles = copied.getValue("particles").jsonObject
-        assertEquals("caption-copy", particles.getValue("fields").jsonArray.single().jsonObject.getValue("target").jsonPrimitive.content)
-        val body = particles.getValue("physics").jsonObject.getValue("bodies").jsonArray.single().jsonObject
-        assertEquals("title-copy", body.getValue("text").jsonPrimitive.content)
-        assertEquals("elsewhere", body.getValue("node").jsonPrimitive.content, "ids outside the slide stay as they are")
-        assertEquals(patch, changeSet("b"), "the original slide keeps its patch")
     }
 
     private fun zoomPatch(target: String): JsonObject = buildJsonObject { putJsonObject("zoom") { put("target", target) } }
@@ -362,7 +316,7 @@ class DeckSlideEditsTest {
     }
 
     @Test
-    fun duplicateRenamesNodeReferencesInPatchChildrenAndAfterButKeepsSlideIds() {
+    fun copiesRenameNodeReferencesInPatchChildrenAndAfterButKeepSlideIds() {
         val patch = buildJsonObject {
             putJsonObject("zoom") { put("target", "c") }
             putJsonObject("stack") {
@@ -415,7 +369,7 @@ class DeckSlideEditsTest {
     }
 
     @Test
-    fun duplicateKeepsTheTransitionsTextMorphsAndCopiesManualDelays() {
+    fun duplicateKeepsTheTransitionsTextMorphsAndManualDelays() {
         val morphs = mapOf("title" to TextMorphSpec(by = MorphBy.Character))
         val source = deck().let { doc ->
             doc.copy(
@@ -441,14 +395,11 @@ class DeckSlideEditsTest {
         }
         val (after, newId) = DeckSlideEdits.duplicateSlide(source, "b")
         val copy = after.slides.single { it.id == newId }
-        // The keys name elements on the next slide, `c`, whose `title` pairs by its match key.
         val transition = assertNotNull(copy.transition)
         assertEquals(morphs, transition.text)
-        val delays = transition.stagger!!.manual
-        assertEquals(250, delays["title"], "the next slide's title keeps its delay")
-        assertEquals(300, delays["caption-copy"], "the copy's caption leaves with the same delay")
-        assertEquals(mapOf("caption-copy" to 400), copy.beats[1].stagger!!.manual)
-        assertEquals(mapOf("child-copy" to 700), (copy.nodes.last().builds.single() as Build.Enter).stagger!!.manual)
+        assertEquals(mapOf("title" to 250, "caption" to 300), transition.stagger!!.manual)
+        assertEquals(mapOf("caption" to 400), copy.beats[1].stagger!!.manual)
+        assertEquals(mapOf("child" to 700), (copy.nodes.last().builds.single() as Build.Enter).stagger!!.manual)
         assertEquals(source.slides.single { it.id == "b" }, after.slides.single { it.id == "b" }, "the original does not change")
     }
 }

@@ -214,8 +214,7 @@ class StageElementKeysTest {
         pressOn("stage") { ctrl(Key.C) }
         runOnIdle { scene.element.selectLocation("s2", 0) }
         pressOn("stage") { ctrl(Key.V) }
-        assertEquals(1, scene.nodeIds(slide = 1).size, "the copy lands on the other slide")
-        assertNotEquals("headline", scene.nodeIds(slide = 1).single(), "with an id of its own")
+        assertEquals(listOf("headline"), scene.nodeIds(slide = 1), "the copy lands on the other slide and pairs with the original")
         assertEquals(listOf("headline", "card", "late"), scene.nodeIds(), "copying leaves the source alone")
 
         runOnIdle { scene.element.selectLocation("s1", 0) }

@@ -81,7 +81,7 @@ class ParticlesOnRemovedElementTest {
     private fun dustPastedWithout(left: Set<String>, vararg nodes: NodeSpec): NodeSpec {
         val store = storeOf(*nodes)
         val clipboard = nodes.filter { it.id !in left }
-        store.mustEdit("Paste") { DeckStructureEdits.insertCopiedNodes(it, "other", clipboard, offsetX = 0.0, offsetY = 0.0).first }
+        store.mustEdit("Paste") { DeckStructureEdits.insertCopiedNodes(it, "other", clipboard, sourceSlideId = "s").first }
         return store.particlesOn("other")
     }
 
@@ -187,7 +187,7 @@ class ParticlesOnRemovedElementTest {
         assertTrue(strength("goal") in deleted.builds)
 
         val pasted = dustPastedWithout(setOf("b"), *nodes)
-        assertEquals(listOf(goal("a-copy").copy(strength = 2.0), wind), pasted.particlesAt(1).fields)
+        assertEquals(listOf(goal("a").copy(strength = 2.0), wind), pasted.particlesAt(1).fields)
     }
 
     @Test
@@ -275,7 +275,7 @@ class ParticlesOnRemovedElementTest {
             assertEquals(source.builds.filterIsInstance<Build.Sim>(), copy.builds.filterIsInstance<Build.Sim>())
             assertEquals(listOf(goal(text).copy(strength = 2.0)), copy.particlesAt(2).fields)
         }
-        assertLinkedTo("word-copy", dustPastedWithout(emptySet(), text("word"), source))
+        assertLinkedTo("word", dustPastedWithout(emptySet(), text("word"), source))
 
         val store = storeOf(text("word"), source)
         store.mustEdit("Duplicate") { DeckStructureEdits.duplicateNodes(it, "s", listOf("dust")).first }

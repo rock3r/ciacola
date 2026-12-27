@@ -212,7 +212,6 @@ class MagicMoveUnmatchedTimingTest {
         assertEquals(own, keyed.slides[1].nodes.single { it.id == "hook" }.magicMove)
 
         val (duplicated, copyId) = DeckSlideEdits.duplicateSlide(deck(hook = own), "s65")
-        // The copy gets fresh node ids; its motion comes along.
         assertEquals(own, duplicated.slides.single { it.id == copyId }.nodes[1].magicMove)
     }
 
