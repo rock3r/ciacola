@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.testTag
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.MorphBy
+import dev.sebastiano.ciacola.document.MorphDigits
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.TextMorphSpec
 import dev.sebastiano.ciacola.ui.InspectorChoiceControl
@@ -19,6 +20,7 @@ import dev.sebastiano.ciacola.ui.InspectorRow
 import dev.sebastiano.ciacola.ui.InspectorRowDefaults
 import dev.sebastiano.ciacola.ui.InspectorSection
 import org.jetbrains.jewel.foundation.theme.JewelTheme
+import org.jetbrains.jewel.ui.component.CheckboxRow
 import org.jetbrains.jewel.ui.component.Text
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -63,6 +65,51 @@ internal fun DocumentTimelineController.setTextMorphBy(slideId: String, nodeId: 
         }
         if (updated == doc) doc else withTransitionMorphUnits(before = doc, after = updated)
     }
+}
+
+/**
+ * Sets whether the numbers in the text node [nodeId] on [slideId] roll when its text changes
+ * (`text.morph.digits`), as one undo step. As with [setTextMorphBy], it is one value for the whole
+ * node, so Build Steps and Magic Moves with a morph of their own take it too.
+ */
+internal fun DocumentTimelineController.setTextMorphDigits(slideId: String, nodeId: String, roll: Boolean): Boolean {
+    val digits = MorphDigits.Odometer.takeIf { roll }
+    return applyDocumentMutation(if (roll) "Roll numbers" else "Stop rolling numbers", useActiveGesture = false) { doc ->
+        val updated = DocumentTimelineMutationSupport.updateNodeOnSlide(doc, slideId, nodeId) { node ->
+            val text = node.text ?: return@updateNodeOnSlide node
+            val nextMorph = if (roll) (text.morph ?: TextMorphSpec()).copy(digits = digits) else text.morph?.copy(digits = null)
+            val nextBuilds = node.builds.map { build ->
+                if (build !is Build.Change) return@map build
+                build.copy(set = withoutMorphKey(build.set, "digits"), morph = build.morph?.copy(digits = digits))
+            }
+            val next = node.copy(text = text.copy(morph = nextMorph), builds = nextBuilds)
+            if (next == node) node else next
+        }
+        if (updated == doc) doc else withTransitionMorphUnits(before = doc, after = updated)
+    }
+}
+
+/** [set] without `text.morph.`[key]. An object that this leaves empty goes too. */
+private fun withoutMorphKey(set: JsonObject, key: String): JsonObject {
+    val text = set["text"] as? JsonObject ?: return set
+    val morph = text["morph"] as? JsonObject ?: return set
+    if (key !in morph) return set
+    val nextMorph = morph - key
+    val nextText = if (nextMorph.isEmpty()) text - "morph" else text + ("morph" to JsonObject(nextMorph))
+    return JsonObject(if (nextText.isEmpty()) set - "text" else set + ("text" to JsonObject(nextText)))
+}
+
+/** Whether the numbers of [node] roll in the text change at [buildIndex], or in any change when it is `null`. */
+private fun rollsDigits(node: NodeSpec, buildIndex: Int?): Boolean {
+    val build = buildIndex?.let { node.builds.getOrNull(it) } as? Build.Change
+    val morph = if (buildIndex == null || build == null) {
+        node.text?.morph
+    } else {
+        build.morph
+            ?: JsonMergePatch.resolveNodeAfterBuild(node, buildIndex).text?.morph
+            ?: JsonMergePatch.resolveNodeBeforeBuild(node, buildIndex).text?.morph
+    }
+    return morph?.digits == MorphDigits.Odometer
 }
 
 /**
@@ -119,7 +166,7 @@ internal fun TextMorphInspectorSection(
     val facts by remember(controller, slideId, nodeId, activeTrackRef) {
         derivedStateOf(TextMorphFactsPolicy) { textMorphFacts(controller, slideId, nodeId, activeTrackRef) }
     }
-    val (current, morphRef, captionBeat, hasMorph) = facts ?: return
+    val (current, morphRef, captionBeat, hasMorph, rollsDigits, hasDigits) = facts ?: return
     // Line has no button of its own: it shows only on a node that already morphs by line.
     val options = TextMorphByOption.entries.filter { it != TextMorphByOption.Line || it == current }
 
@@ -137,6 +184,15 @@ internal fun TextMorphInspectorSection(
                 segmentedButtonStyle = rememberCompactSegmentedStyle(),
             )
         }
+        if (hasDigits || rollsDigits) {
+            CheckboxRow(
+                text = "Roll numbers like an odometer",
+                checked = rollsDigits,
+                onCheckedChange = { controller.setTextMorphDigits(slideId, nodeId, it) },
+                textStyle = studioLabelStyle(),
+                modifier = Modifier.testTag("ciacola-animate-text-morph-digits"),
+            )
+        }
         if (morphRef != null) {
             if (captionBeat != null) MorphCaption("Phases of the text change in ${TimelineDisplayNames.beatLabel(captionBeat)}")
             TextMorphPhasesEditor(controller, morphRef)
@@ -152,6 +208,8 @@ private data class TextMorphFacts(
     val morphRef: DocumentTimelineTrackRef.SlideBuildTrack?,
     val captionBeat: Int?,
     val hasMorph: Boolean,
+    val rollsDigits: Boolean,
+    val hasDigits: Boolean,
 )
 
 private fun textMorphFacts(
@@ -165,7 +223,14 @@ private fun textMorphFacts(
     val morphRef = textMorphTrackRef(controller, slideId, nodeId, activeTrackRef)
         ?.takeIf { controller.currentTextMorphSpec(it) != null }
     val captionBeat = morphRef?.takeIf { it != activeTrackRef }?.let { (node.builds.getOrNull(it.buildIndex) as? Build.Change)?.beat }
-    return TextMorphFacts(effectiveTextMorphOption(node, morphRef?.buildIndex), morphRef, captionBeat, text.morph != null)
+    return TextMorphFacts(
+        current = effectiveTextMorphOption(node, morphRef?.buildIndex),
+        morphRef = morphRef,
+        captionBeat = captionBeat,
+        hasMorph = text.morph != null,
+        rollsDigits = rollsDigits(node, morphRef?.buildIndex),
+        hasDigits = text.value.plainText.any { it in '0'..'9' },
+    )
 }
 
 /** Keeps the Morph section's facts while only the text change's times differ. */

@@ -26,6 +26,7 @@ import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.MorphBy
+import dev.sebastiano.ciacola.document.MorphDigits
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SegmentPlanner
@@ -175,6 +176,38 @@ class AnimateMorphSectionTest {
 
         controller.store.undo()
         assertEquals(MorphBy.Character, controller.text("plain")?.morph?.by)
+    }
+
+    @Test
+    fun `a text with a number can roll its digits`() = runComposeUiTest {
+        val withNumber = deck().let { deck ->
+            val slide = deck.slides.single()
+            val nodes = slide.nodes.map { node ->
+                if (node.id == "plain") node.copy(text = node.text?.copy(value = RichTextValue.Plain("99 lines"))) else node
+            }
+            deck.copy(slides = listOf(slide.copy(nodes = nodes)))
+        }
+        val controller = DocumentTimelineController(store = DeckDocumentStore(withNumber, initialLoad = DeckLoadState.Loaded))
+        showAnimatePane(controller, "plain")
+
+        onNodeWithTag("ciacola-animate-text-morph-digits").performClick()
+        waitForIdle()
+        assertEquals(MorphDigits.Odometer, controller.text("plain")?.morph?.digits)
+        assertEquals("Roll numbers", controller.store.undoLabel)
+
+        onNodeWithTag("ciacola-animate-text-morph-by-character", useUnmergedTree = true).performClick()
+        waitForIdle()
+        assertEquals(TextMorphSpec(by = MorphBy.Character, digits = MorphDigits.Odometer), controller.text("plain")?.morph)
+
+        onNodeWithTag("ciacola-animate-text-morph-digits").performClick()
+        waitForIdle()
+        assertEquals(TextMorphSpec(by = MorphBy.Character), controller.text("plain")?.morph)
+    }
+
+    @Test
+    fun `a text without a number has no digits option`() = runComposeUiTest {
+        showAnimatePane(controller(), "plain")
+        onNodeWithTag("ciacola-animate-text-morph-digits").assertDoesNotExist()
     }
 
     @Test

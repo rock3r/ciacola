@@ -18,6 +18,7 @@ import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeliveryBy
 import dev.sebastiano.ciacola.document.DocSegment
 import dev.sebastiano.ciacola.document.MorphBy
+import dev.sebastiano.ciacola.document.MorphDigits
 import dev.sebastiano.ciacola.document.ImagePayload
 import dev.sebastiano.ciacola.document.PieceSchedule
 import dev.sebastiano.ciacola.document.RenderSession
@@ -86,6 +87,7 @@ sealed interface DocumentTextRenderState {
         val fromFit: TextFitFrame? = null,
         val toFit: TextFitFrame? = null,
         val restIfSameFit: Rest? = null,
+        val digits: MorphDigits? = null,
     ) : DocumentTextRenderState
 
     /** Piece-level build (enter/exit/emphasis) on unchanged text (`word`, `character`, `paragraph`). */

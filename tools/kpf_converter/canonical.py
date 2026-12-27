@@ -61,7 +61,7 @@ TYPED_ORDERS: Dict[str, List[str]] = {
         "text", "font", "size", "weight", "italic", "color",
         "tracking", "underline", "strike", "baselineShift", "background", "axes",
     ],
-    "TextMorph": ["by", "pruneStopwords", "phases", "stagger"],
+    "TextMorph": ["by", "pruneStopwords", "phases", "stagger", "digits"],
     "CodePayload": ["value", "language", "highlightLines", "fit", "surface"],
     "ShapePayload": ["geometry", "fill", "stroke", "cornerRadius", "heads"],
     "PathGeometry": ["path"],

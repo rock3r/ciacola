@@ -574,6 +574,7 @@ private class DeferredTextPayloadHolder {
                     fromWidthOffsetPx = if (drawnPad == null) 0 else drawnPad - state.from.surface.drawnHorizontalPadPx(),
                     toWidthOffsetPx = if (drawnPad == null) 0 else drawnPad - state.to.surface.drawnHorizontalPadPx(),
                     characterDeliveryNode = isCharNode,
+                    digits = state.digits,
                 )
             }
 
@@ -676,6 +677,7 @@ private class DeferredTextPayloadHolder {
                     interpolateLayoutSize = v2.interpolateLayoutSize,
                     characterDeliveryNode = v2.characterDeliveryNode,
                     reducedMotion = reducedMotion,
+                    digits = v2.digits,
                 )
             }
             is TextContentV2.Build -> {

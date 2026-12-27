@@ -817,6 +817,7 @@ object DocumentMotionEvaluator {
             fromFit = fromNode.textFitFrame(outerWidthPx(fromMaxW, if (fromMaxIsInner) fromSurfPad else 0)),
             toFit = toNode.textFitFrame(outerWidthPx(toMaxW, if (toMaxIsInner) toSurfPad else 0)),
             restIfSameFit = restIfSameFit,
+            digits = morphSpec.digits,
         )
     }
 
