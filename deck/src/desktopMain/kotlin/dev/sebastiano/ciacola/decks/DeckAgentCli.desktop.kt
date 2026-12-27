@@ -928,7 +928,7 @@ object DeckAgentCli {
         val flashCheck = VideoFlashCheck(writesVideo = !options.checkOnly)
         val exporter = videoExporterFactory(
             exportFps,
-            { idx -> exportHoldDuration(prepared.document, idx) },
+            { idx -> exportHoldDurationInternal(prepared.document, idx, backward = options.backward) },
             options.size,
             { span ->
                 val slideInfo = prepared.slides.getOrNull(span.index.sceneIndex)

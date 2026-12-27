@@ -38,8 +38,10 @@ import org.apache.pdfbox.pdmodel.font.Standard14Fonts
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject
 import org.apache.pdfbox.pdmodel.graphics.state.RenderingMode
 import org.apache.pdfbox.util.Matrix
+import org.jetbrains.skia.Color
 import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Image
+import org.jetbrains.skia.Surface
 
 private const val MIN_VISIBLE_ALPHA = 0.01f
 
@@ -175,7 +177,7 @@ class StoryboardPdfExporter(
         index: Int,
         doc: PDDocument,
     ) {
-        val bytes = image.encodeToData(EncodedImageFormat.PNG)?.bytes
+        val bytes = encodeOnBlack(image)
             ?: throw IOException("unable to encode page ${index + 1} as PNG")
         val name = "frame-${index.toString().padStart(3, '0')}"
 
@@ -189,6 +191,17 @@ class StoryboardPdfExporter(
             writeInvisibleTextLayer(contentStream, textRuns, fonts, pageWidth, pageHeight)
         }
     }
+
+    /**
+     * [image] as PNG, drawn over black. Present and the video show black behind a slide with a
+     * see-through background, but a PDF page is white.
+     */
+    private fun encodeOnBlack(image: Image): ByteArray? =
+        Surface.makeRasterN32Premul(image.width, image.height).use { surface ->
+            surface.canvas.clear(Color.BLACK)
+            surface.canvas.drawImage(image, 0f, 0f)
+            surface.makeImageSnapshot().use { it.encodeToData(EncodedImageFormat.PNG)?.bytes }
+        }
 
     private fun writeInvisibleTextLayer(
         contentStream: PDPageContentStream,

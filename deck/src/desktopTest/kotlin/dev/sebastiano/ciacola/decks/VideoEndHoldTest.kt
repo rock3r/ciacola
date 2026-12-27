@@ -39,6 +39,13 @@ class VideoEndHoldTest {
     }
 
     @Test
+    fun aBackwardVideoRestsOnTheFirstStep() {
+        val prepared = DeckAgentCli.prepareExportDocument(deck(one, two, three), slideRanges1Based = listOf(1..2))
+        val holds = stepsOfOneAndTwo.map { exportHoldDurationInternal(prepared.document, it, backward = true) }
+        assertEquals(listOf(2.seconds, 1.seconds, 2.seconds), holds)
+    }
+
+    @Test
     fun aStudioExportRestsOnTheLastStepOfTheDeck() {
         val hold = holdDurationForState(RenderSession.forVideo(deck(one, two)), defaultHoldMs = 400L)
         assertEquals(listOf(Duration.ZERO, 400.milliseconds, 400.milliseconds), stepsOfOneAndTwo.map(hold))

@@ -1,5 +1,6 @@
 package dev.bnorm.storyboard.easel.export
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,6 +46,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
 import org.apache.pdfbox.Loader
+import org.apache.pdfbox.rendering.PDFRenderer
 import org.apache.pdfbox.text.PDFTextStripper
 import org.apache.pdfbox.text.TextPosition
 
@@ -279,6 +281,29 @@ class StoryboardPdfExporterTest {
             // The text takes the space between its neighbours, as it does on the slide.
             assertEquals(stripper.edgesOf("[").endInclusive + 100f, stripper.edgesOf("H").start, 1.5f, "start of the text")
             assertEquals(stripper.edgesOf("]").start - 100f, stripper.edgesOf("d").endInclusive, 1.5f, "end of the text")
+        }
+    }
+
+    @Test
+    fun aSeeThroughBackgroundIsOverBlackLikeInTheVideo() = runTest {
+        val seeThroughDeck = Storyboard.build(
+            title = "SeeThroughDeck",
+            format = SceneFormat(IntSize(320, 180), Density(1f)),
+        ) {
+            scene(frames = listOf(0)) { Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.2f))) }
+        }
+        val dir = Files.createTempDirectory("pdf-export-see-through")
+        try {
+            val pdfPath = dir.resolve("see-through.pdf")
+            val exporter = StoryboardPdfExporter()
+            exporter.exportAsPdf(seeThroughDeck, pdfPath)
+            assertNull(exporter.status)
+            // The page as a reader draws it, not only the image in it.
+            val page = Loader.loadPDF(pdfPath.toFile()).use { PDFRenderer(it).renderImage(0) }
+            val red = page.getRGB(160, 90) shr 16 and 0xFF
+            assertEquals(51f, red.toFloat(), 2f, "White at 20% over black")
+        } finally {
+            dir.deleteRecursively()
         }
     }
 

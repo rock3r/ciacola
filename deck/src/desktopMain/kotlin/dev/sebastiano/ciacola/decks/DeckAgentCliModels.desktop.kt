@@ -98,13 +98,16 @@ internal fun exportHoldDurationInternal(
     index: Storyboard.Index,
     intraSlideHoldMs: Long = 1_000L,
     slideChangeHoldMs: Long = 2_000L,
+    backward: Boolean = false,
 ): Duration {
     val slides = document.playedSlides()
     val slide = slides.getOrNull(index.sceneIndex) ?: return slideChangeHoldMs.milliseconds
     val beat = slide.beats.getOrNull(index.frameIndex)
     val lastBeatIdx = slide.beats.lastIndex.coerceAtLeast(0)
     // Nothing follows the last step of the video, so a step that moves on at once rests there instead.
-    val endsVideo = index.sceneIndex == slides.lastIndex && index.frameIndex >= lastBeatIdx
+    // A backward video starts on the last step of the deck, where it rests too, and ends on the first.
+    val endsVideo = (index.sceneIndex == slides.lastIndex && index.frameIndex >= lastBeatIdx) ||
+        (backward && index.sceneIndex == 0 && index.frameIndex == 0)
     beat?.autoAdvanceMs?.takeUnless { endsVideo && it == 0 }?.let { return it.toLong().coerceAtLeast(0L).milliseconds }
     return if (index.frameIndex >= lastBeatIdx) {
         slideChangeHoldMs.milliseconds
