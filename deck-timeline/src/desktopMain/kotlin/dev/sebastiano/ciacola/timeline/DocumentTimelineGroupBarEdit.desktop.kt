@@ -334,12 +334,18 @@ internal class TimelineGroupBarEdit private constructor(
 
         /**
          * The span a bar keeps at duration 0: the stagger spread of its pieces, which no resize removes,
-         * or a code warp's floor. Whole-text typing has none, because its keystrokes shrink with the duration.
+         * or a code warp's floor. The keystrokes of whole-text typing shrink with the duration, so only its
+         * letters with a hand-set start limit it.
          */
         private fun minimumSpanMs(doc: DeckDocument, snapshot: DocumentTimelineSnapshot, ref: DocumentTimelineTrackRef): Int {
             val build = ref as? DocumentTimelineTrackRef.SlideBuildTrack ?: return 0
-            if (build.isTextMorph || typesWholeText(doc, snapshot, build)) return 0
+            if (build.isTextMorph) return 0
             val planned = plannedTrack(snapshot, build) ?: build.trackPlan
+            if (typesWholeText(doc, snapshot, build)) {
+                // A build keeps its own delays, so no theme is needed.
+                val manual = DocumentTimelineMutationSupport.currentFragmentManualDelays(doc, themeName = null, ref = build)
+                return planned.pieces?.slots.orEmpty().filter { it.address in manual }.maxOfOrNull { it.endMs } ?: 0
+            }
             // A code warp's phases keep minimum lengths, so even a zero token duration spans this long.
             if (planned.warpSchedule != null) return warpSchedule(0, reducedMotion = false).totalSpanMs
             return planned.pieces?.slots?.maxOfOrNull { it.startMs }?.coerceAtLeast(0) ?: 0

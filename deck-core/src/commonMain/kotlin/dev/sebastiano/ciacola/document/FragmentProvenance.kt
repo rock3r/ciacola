@@ -321,27 +321,23 @@ object FragmentProvenance {
                     when (build) {
                         is Build.Enter -> {
                             val manual = build.stagger?.manual.orEmpty()
-                            val by = deliveryTextUnit(build.by) ?: continue
+                            val by = deliveryTextUnit(build.effect, build.by, newNode) ?: continue
                             if (manual.isEmpty()) continue
-                            val oldText = JsonMergePatch.resolveNodeAtBeat(oldNode, build.beat).text?.value?.plainText.orEmpty()
-                            val newText = JsonMergePatch.resolveNodeAtBeat(newNode, build.beat).text?.value?.plainText.orEmpty()
+                            val (oldText, newText) = deliveredTexts(oldNode, newNode, bIdx, build.by)
                             issues += lintExternalEdit(oldText, newText, manual, by, buildAddr, editingExitSource = false)
                         }
                         is Build.Exit -> {
                             val manual = build.stagger?.manual.orEmpty()
-                            val by = deliveryTextUnit(build.by) ?: continue
+                            val by = deliveryTextUnit(build.effect, build.by, newNode) ?: continue
                             if (manual.isEmpty()) continue
-                            val prevBeat = (build.beat - 1).coerceAtLeast(0)
-                            val oldText = JsonMergePatch.resolveNodeAtBeat(oldNode, prevBeat).text?.value?.plainText.orEmpty()
-                            val newText = JsonMergePatch.resolveNodeAtBeat(newNode, prevBeat).text?.value?.plainText.orEmpty()
+                            val (oldText, newText) = deliveredTexts(oldNode, newNode, bIdx, build.by)
                             issues += lintExternalEdit(oldText, newText, manual, by, buildAddr, editingExitSource = false)
                         }
                         is Build.Emphasis -> {
                             val manual = build.stagger?.manual.orEmpty()
-                            val by = deliveryTextUnit(build.by) ?: continue
+                            val by = deliveryTextUnit(build.effect, build.by, newNode) ?: continue
                             if (manual.isEmpty()) continue
-                            val oldText = JsonMergePatch.resolveNodeAtBeat(oldNode, build.beat).text?.value?.plainText.orEmpty()
-                            val newText = JsonMergePatch.resolveNodeAtBeat(newNode, build.beat).text?.value?.plainText.orEmpty()
+                            val (oldText, newText) = deliveredTexts(oldNode, newNode, bIdx, build.by)
                             issues += lintExternalEdit(oldText, newText, manual, by, buildAddr, editingExitSource = false)
                         }
                         is Build.Change -> {
@@ -409,6 +405,27 @@ object FragmentProvenance {
         return issues
     }
 
+    /**
+     * The text whose pieces the enter, exit or emphasis at [newIndex] of [newNode] plays, in [oldNode] and in
+     * [newNode]. An edit of a later change on the same beat leaves it as it is. When [oldNode] does not have
+     * that build, both are the text on its beat, or on the beat before an exit.
+     */
+    private fun deliveredTexts(oldNode: NodeSpec, newNode: NodeSpec, newIndex: Int, by: DeliveryBy): Pair<String, String> {
+        val build = newNode.builds[newIndex]
+        // Equal builds on one node are told apart by their order.
+        val nth = newNode.builds.take(newIndex).count { it == build }
+        val oldIndex = oldNode.builds.indices.filter { oldNode.builds[it] == build }.getOrNull(nth)
+        fun text(node: NodeSpec, index: Int?): String {
+            val shown = if (index != null) {
+                PieceDelivery.nodeWhenBuildStarts(node, build, index, by)
+            } else {
+                JsonMergePatch.resolveNodeAtBeat(node, if (build is Build.Exit && build.beat > 0) build.beat - 1 else build.beat)
+            }
+            return shown.text?.value?.plainText.orEmpty()
+        }
+        return text(oldNode, oldIndex) to text(newNode, newIndex.takeIf { oldIndex != null })
+    }
+
     private fun collectNodesById(nodes: List<NodeSpec>): Map<String, NodeSpec> {
         val map = LinkedHashMap<String, NodeSpec>()
         fun visit(list: List<NodeSpec>) {
@@ -431,10 +448,14 @@ object FragmentProvenance {
         return toNodes.values.firstOrNull { CrossSlideGeometry.pairsWith(it, node) }
     }
 
-    /** The delivery unit of a text build, or `null` when [by] does not split text. */
-    private fun deliveryTextUnit(by: DeliveryBy): FragmentUnit? = when (by) {
+    /**
+     * The unit of the pieces that a build with [effect] and [by] makes of the text of [node], or `null`
+     * when it does not split the text. `keyboard` types whole text by character.
+     */
+    private fun deliveryTextUnit(effect: String, by: DeliveryBy, node: NodeSpec): FragmentUnit? = when (by) {
         DeliveryBy.Paragraph, DeliveryBy.Word, DeliveryBy.Character -> by
-        DeliveryBy.Whole, DeliveryBy.Child, DeliveryBy.Series, DeliveryBy.Set, DeliveryBy.ElementInSeries, DeliveryBy.ElementInSet,
+        DeliveryBy.Whole -> DeliveryBy.Character.takeIf { KeyboardTyping.typesWholeText(effect, by, node) }
+        DeliveryBy.Child, DeliveryBy.Series, DeliveryBy.Set, DeliveryBy.ElementInSeries, DeliveryBy.ElementInSet,
         DeliveryBy.Row, DeliveryBy.Column, DeliveryBy.Cell -> null
     }
 
@@ -526,6 +547,12 @@ object FragmentProvenance {
             return res.updatedManual
         }
 
+        /** The delays of the enter, exit or emphasis at [newIdx] in [nodeAfter], on the pieces that it plays now. */
+        fun remapDelivery(manual: Map<String, Int>, unit: FragmentUnit, by: DeliveryBy, newIdx: Int): Map<String, Int> {
+            val (before, after) = deliveredTexts(nodeBefore, nodeAfter, newIdx, by)
+            return remapSide(manual, unit, before, after, isExit = false)
+        }
+
         val oldIndexForNewBuild: List<Int?> = mapOldBuildIndices(nodeBefore, nodeAfter, editedBeat)
         var inheritedMorphTargetChange: Pair<String, String>? = null
         var inheritedMorphExitChange: Pair<String, String>? = null
@@ -574,11 +601,9 @@ object FragmentProvenance {
                 }
                 is Build.Enter -> {
                     val stagger = build.stagger
-                    val by = deliveryTextUnit(build.by)
+                    val by = deliveryTextUnit(build.effect, build.by, nodeAfter)
                     if (stagger != null && by != null && stagger.manual.isNotEmpty()) {
-                        val before = textAtBeat(nodeBefore, build.beat)
-                        val after = textAtBeat(nodeAfter, build.beat)
-                        val manual = remapSide(stagger.manual, by, before, after, isExit = false)
+                        val manual = remapDelivery(stagger.manual, by, build.by, newIdx)
                         if (manual == stagger.manual) build else build.copy(stagger = stagger.copy(manual = manual))
                     } else {
                         build
@@ -586,12 +611,9 @@ object FragmentProvenance {
                 }
                 is Build.Exit -> {
                     val stagger = build.stagger
-                    val by = deliveryTextUnit(build.by)
+                    val by = deliveryTextUnit(build.effect, build.by, nodeAfter)
                     if (stagger != null && by != null && stagger.manual.isNotEmpty()) {
-                        val exitBeat = if (build.beat > 0) build.beat - 1 else build.beat
-                        val before = textAtBeat(nodeBefore, exitBeat)
-                        val after = textAtBeat(nodeAfter, exitBeat)
-                        val manual = remapSide(stagger.manual, by, before, after, isExit = false)
+                        val manual = remapDelivery(stagger.manual, by, build.by, newIdx)
                         if (manual == stagger.manual) build else build.copy(stagger = stagger.copy(manual = manual))
                     } else {
                         build
@@ -599,11 +621,9 @@ object FragmentProvenance {
                 }
                 is Build.Emphasis -> {
                     val stagger = build.stagger
-                    val by = deliveryTextUnit(build.by)
+                    val by = deliveryTextUnit(build.effect, build.by, nodeAfter)
                     if (stagger != null && by != null && stagger.manual.isNotEmpty()) {
-                        val before = textAtBeat(nodeBefore, build.beat)
-                        val after = textAtBeat(nodeAfter, build.beat)
-                        val manual = remapSide(stagger.manual, by, before, after, isExit = false)
+                        val manual = remapDelivery(stagger.manual, by, build.by, newIdx)
                         if (manual == stagger.manual) build else build.copy(stagger = stagger.copy(manual = manual))
                     } else {
                         build

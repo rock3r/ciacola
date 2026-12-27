@@ -31,9 +31,13 @@ object KeyboardTyping {
      * keystroke then lands at the end of the build, and the gaps keep their (jittered) rhythm.
      * Keystrokes that all start together (a single character) land at the end of the build.
      * Without a duration the typing speed sets the length.
+     *
+     * [schedule] has the automatic start of every keystroke. The hand-set starts go on top of the
+     * result ([PieceSchedule.withManualStarts]). They are never scaled, and they do not move the others.
      */
     fun fitToDuration(schedule: PieceSchedule, durationMs: Int?): PieceSchedule {
-        if (durationMs == null || schedule.slots.isEmpty()) return schedule
+        if (schedule.slots.isEmpty()) return schedule
+        if (durationMs == null) return schedule.copy(typing = TypingLength(schedule.spanMs, fitsDuration = false))
         val lastStart = schedule.slots.maxOf { it.startMs }
         val keystroke = schedule.slots.first().durationMs.coerceAtMost(durationMs)
         val target = (durationMs - keystroke).coerceAtLeast(0)
@@ -43,6 +47,32 @@ object KeyboardTyping {
             val scale = target.toDouble() / lastStart
             schedule.slots.map { it.copy(startMs = (it.startMs * scale).roundToInt(), durationMs = keystroke) }
         }
-        return schedule.copy(slots = slots)
+        return schedule.copy(slots = slots, typing = TypingLength(durationMs, fitsDuration = true))
+    }
+
+    /**
+     * How long a track with the pieces of [schedule] plays. Typing with a duration takes at least that
+     * long, also when its last letter has an earlier hand-set start. A hand-set start after the end of
+     * the typing makes the track longer.
+     */
+    fun trackSpanMs(schedule: PieceSchedule): Int {
+        val typing = schedule.typing?.takeIf { it.fitsDuration } ?: return schedule.spanMs
+        return maxOf(schedule.spanMs, typing.ms)
+    }
+
+    /**
+     * The duration that brings a typing bar with the pieces of [schedule] closest to [spanMs]. The bar
+     * cannot end before a hand-set letter. While it is that letter that ends the bar, a shorter span
+     * keeps the length of the typing. Otherwise the other letters would spread out as the bar gets shorter.
+     */
+    fun durationForSpan(schedule: PieceSchedule?, spanMs: Int): Int {
+        val typedMs = schedule?.typing?.ms ?: return spanMs
+        return if (spanMs > typedMs && spanMs < schedule.spanMs) typedMs else spanMs
     }
 }
+
+/**
+ * The length [ms] of whole-text typing, from the automatic starts of its letters. With [fitsDuration]
+ * the build or its phase sets that length. Without it, the typing speed does.
+ */
+data class TypingLength(val ms: Int, val fitsDuration: Boolean)

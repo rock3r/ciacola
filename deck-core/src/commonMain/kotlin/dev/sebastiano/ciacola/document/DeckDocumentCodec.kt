@@ -824,7 +824,8 @@ object DeckDocumentCodec {
             )
         }
         TextGlyphPresetDeclarations.lint(effectId, args, by, node, buildAddr, issues)
-        if (isTextDelivery) BuildPieceValidation.validateManualDelays(stagger, by, node, build, buildIdx, buildAddr, issues)
+        val pieceUnit = if (KeyboardTyping.typesWholeText(effectId, by, node)) DeliveryBy.Character else by.takeIf { isTextDelivery }
+        if (pieceUnit != null) BuildPieceValidation.validateManualDelays(stagger, pieceUnit, node, build, buildIdx, buildAddr, issues)
     }
 
     private val COLOR_TOKEN: Regex = Regex("^@?[A-Za-z][A-Za-z0-9._-]*$")

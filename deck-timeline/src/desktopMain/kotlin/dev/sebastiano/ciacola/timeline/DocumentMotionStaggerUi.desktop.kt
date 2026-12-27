@@ -594,13 +594,15 @@ fun IntraTextFragmentStaggerEditor(
     val deliveryBuild = if (morphSpec == null) controller.pieceDeliveryBuild(trackRef) else null
     // Containers, charts and tables have pieces too, but no bars of their own in the timeline.
     val hasBars = controller.isExpandableTextTrack(trackRef)
-    val stagger = if (deliveryBuild != null) pieceStaggerOf(deliveryBuild) else morphSpec?.stagger
+    // Keyboard on whole text has pieces too, but no stagger controls.
+    val playedBuild = if (morphSpec == null) controller.buildWithPieces(trackRef) else null
+    val stagger = if (playedBuild != null) pieceStaggerOf(playedBuild) else morphSpec?.stagger
     val fromTopTogether = remember(controller.store.document, controller.activeThemeName, trackRef.trackId) {
         controller.fromTopStartsTogether(trackRef)
     }
     val startTogether = fromTopTogether && stagger?.order == StaggerOrder.TopToBottom
-    val summary = if (deliveryBuild != null) {
-        deliverySummaryLabel(slots, BuildEffectEdits.byOf(deliveryBuild), stagger, startTogether)
+    val summary = if (playedBuild != null) {
+        deliverySummaryLabel(playedBuild, trackRef.barPlan?.pieces, slots, startTogether)
     } else {
         fragmentSummaryLabel(slots.size, morphSpec?.by, stagger, startTogether)
     }

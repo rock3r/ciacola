@@ -129,6 +129,41 @@ class TimelineLoneBarEditTest {
         assertEquals(1, c.store.undoHistoryLabels().size)
     }
 
+    private fun DocumentTimelineController.letterStarts(): Map<String, Int> =
+        build("a").trackPlan.pieces!!.slots.associate { it.address to it.startMs }
+
+    private fun typing(durationMs: Int?, stagger: Stagger? = null) =
+        controller(text("a", 0.0, Build.Enter(beat = 1, effect = "keyboard", durationMs = durationMs, stagger = stagger), value = "abcdefghijkl"))
+
+    @Test
+    fun `a dragged letter of typing with a duration stays where it is dropped`() {
+        val c = typing(2_000)
+        val before = c.letterStarts()
+        assertEquals(928, before["f#0"])
+        assertTrue(c.beginGesture("Drag text fragment"))
+        for (ms in listOf(940, 978)) {
+            assertTrue(c.setFragmentManualDelay(c.build("a"), "f#0", ms, useActiveGesture = true))
+            assertEquals(before + ("f#0" to ms), c.letterStarts())
+        }
+        c.commitActiveGesture()
+        assertEquals(before + ("f#0" to 978), c.letterStarts())
+    }
+
+    @Test
+    fun `shortening a typing bar that ends with a hand-set letter does not spread the others`() {
+        for ((durationMs, typedMs) in listOf(1_000 to 1_000, null to 569)) {
+            val c = typing(durationMs, Stagger(manual = mapOf("l#0" to 1_500)))
+            val before = c.letterStarts()
+            assertEquals(1_550, c.build("a").trackPlan.durationMs)
+            assertEquals(listOf(1_550), c.resizeSteps("a", listOf(1_400)))
+            assertEquals(before, c.letterStarts(), "duration $durationMs")
+            assertEquals(typedMs, c.store.document.slides[0].nodes.single().builds.single().durationMs)
+            // Longer than the hand-set letter, the bar follows the pointer again.
+            assertEquals(listOf(1_700), c.resizeSteps("a", listOf(1_700)))
+            assertEquals(1_500, c.letterStarts()["l#0"])
+        }
+    }
+
     @Test
     fun `resizing a chart delivered piece after piece follows the pointer`() {
         val chart = NodeSpec(

@@ -107,6 +107,50 @@ class PieceSummaryTest {
     fun `table rows that appear with a stagger keep it`() =
         assertSummary("2 rows · 40ms cascade", table(appear(DeliveryBy.Row, Stagger(ms = 40))))
 
+    private fun typed(
+        by: DeliveryBy,
+        stagger: Stagger? = null,
+        durationMs: Int? = null,
+        effect: String = "keyboard",
+        value: String = "one two",
+    ) = NodeSpec(
+        id = "node",
+        frame = frame,
+        text = TextPayload(value = RichTextValue.Plain(value)),
+        builds = listOf(Build.Enter(beat = 1, effect = effect, by = by, durationMs = durationMs, stagger = stagger)),
+    )
+
+    @Test
+    fun `whole text that is typed counts its characters`() =
+        assertSummary("3 characters · one after another", typed(DeliveryBy.Whole, value = "abc"))
+
+    @Test
+    fun `one typed character has nothing to wait for`() = assertSummary("1 character · together", typed(DeliveryBy.Whole, value = "a"))
+
+    @Test
+    fun `characters that are typed come one after another`() =
+        assertSummary("3 characters · one after another", typed(DeliveryBy.Character, durationMs = 300, value = "abc"))
+
+    @Test
+    fun `words that are typed come one after another`() =
+        assertSummary("2 words · one after another", typed(DeliveryBy.Word, durationMs = 300))
+
+    @Test
+    fun `typing with a total time still sets its own gaps`() =
+        assertSummary("2 words · one after another", typed(DeliveryBy.Word, Stagger(totalMs = 600), durationMs = 300))
+
+    @Test
+    fun `typing with a stagger uses it`() =
+        assertSummary("3 characters · 40ms cascade", typed(DeliveryBy.Whole, Stagger(ms = 40), value = "abc"))
+
+    @Test
+    fun `typing that fits a duration does not use the stagger`() =
+        assertSummary("3 characters · one after another", typed(DeliveryBy.Whole, Stagger(ms = 40), durationMs = 900, value = "abc"))
+
+    @Test
+    fun `characters of another effect still come together`() =
+        assertSummary("3 characters · together", typed(DeliveryBy.Character, durationMs = 300, effect = "dissolve", value = "abc"))
+
     @Test
     fun `an element with the id axes still counts`() = assertSummary(
         "2 elements · together",

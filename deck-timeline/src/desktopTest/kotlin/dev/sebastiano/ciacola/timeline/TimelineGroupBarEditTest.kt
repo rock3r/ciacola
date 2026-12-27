@@ -340,6 +340,33 @@ class TimelineGroupBarEditTest {
     }
 
     @Test
+    fun `a hand-set letter limits how far typing shrinks with the group`() {
+        // Typing that ends with its hand-set letter, then one with a letter in the middle.
+        for ((letterMs, limitMs) in listOf(800 to 0, 300 to -150)) {
+            val typing = NodeSpec(
+                id = "kb",
+                frame = FrameSpec(x = 0.0, y = 0.0, w = 800.0, h = 80.0),
+                text = TextPayload(RichTextValue.Plain("typing every letter")),
+                builds = listOf(Build.Enter(beat = 1, effect = "keyboard", durationMs = 500, stagger = Stagger(manual = mapOf("t#0" to letterMs)))),
+            )
+            val doc = deck().let { base ->
+                base.copy(slides = listOf(base.slides.single().copy(nodes = listOf(typing) + base.slides.single().nodes)))
+            }
+            val c = DocumentTimelineController(store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded))
+            c.select("kb", "d")
+            assertEquals(limitMs, c.group(TimelineBarEdge.End, grabbed = "d").clamp(-250), "letter at $letterMs")
+
+            for (delta in listOf(-250, 100)) {
+                val spans = listOf("kb", "d").associateWith { c.bar(it).durationMs }
+                val resize = c.group(TimelineBarEdge.End, grabbed = "d")
+                val applied = resize.clamp(delta)
+                assertTrue(resize.apply(c, delta))
+                assertEquals(spans.mapValues { it.value + applied }, listOf("kb", "d").associateWith { c.bar(it).durationMs })
+            }
+        }
+    }
+
+    @Test
     fun `repeated whole-text keyboard typing grows by the group delta, not by it times the passes`() {
         val typing = NodeSpec(
             id = "kb",
