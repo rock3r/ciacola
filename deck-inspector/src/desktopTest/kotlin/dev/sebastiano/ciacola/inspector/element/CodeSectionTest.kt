@@ -105,6 +105,21 @@ class CodeSectionTest {
     }
 
     @Test
+    fun aClickOnASliderSavesTheTypedCode() = runComposeUiTest {
+        val (store, c) = setup()
+        show(c)
+        val source = onNodeWithTag("ciacola-doc-code-source", useUnmergedTree = true)
+        source.performClick()
+        waitForIdle()
+        source.performTextReplacement("val typed = 1")
+        waitForIdle()
+        onNodeWithTag("ciacola-doc-opacity-slider", useUnmergedTree = true).performMouseInput { click(center) }
+        waitForIdle()
+        assertEquals("val typed = 1", store.code().value)
+        assertTrue(store.document.slides.single().nodes.single().opacity < 0.8, "the click changes the opacity")
+    }
+
+    @Test
     fun theLanguagePickerSetsTheLanguage() = runComposeUiTest {
         val (store, c) = setup()
         show(c)
