@@ -633,14 +633,12 @@ fun DrawScope.drawDocumentFill(
         }
         is Fill.Gradient -> {
             val brush = fill.gradient.toComposeBrush(size, colorResolver)
-            if (cornerRadiusPx > 0f) {
-                drawRoundRect(
-                    brush = brush,
-                    cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx),
-                    alpha = alpha,
-                )
-            } else {
-                drawRect(brush = brush, alpha = alpha)
+            drawDithered(brush, alpha) { canvas, paint ->
+                if (cornerRadiusPx > 0f) {
+                    canvas.drawRoundRect(0f, 0f, size.width, size.height, cornerRadiusPx, cornerRadiusPx, paint)
+                } else {
+                    canvas.drawRect(0f, 0f, size.width, size.height, paint)
+                }
             }
         }
         is Fill.Image -> Unit

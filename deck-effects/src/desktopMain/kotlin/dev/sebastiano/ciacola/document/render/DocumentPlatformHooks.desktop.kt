@@ -399,7 +399,7 @@ actual fun DocumentShapePayloadView(
                     }
                     is Fill.Gradient -> {
                         val brush = fill.gradient.toComposeBrush(size, colorResolver)
-                        drawPath(path = shapePath, brush = brush, alpha = fillAlpha)
+                        drawDithered(brush, fillAlpha) { canvas, paint -> canvas.drawPath(shapePath, paint) }
                     }
                     is Fill.Image -> {
                         val painter = imageCache.resolve(fill.image.src)
