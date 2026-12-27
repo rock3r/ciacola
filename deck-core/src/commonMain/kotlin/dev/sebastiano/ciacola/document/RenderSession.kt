@@ -293,12 +293,26 @@ class RenderSession private constructor(
      */
     var playsHeldLoops: Boolean = true
 
-    private var heldRestKey: String? = null
+    private var heldRest: DocSegment.Rest? = null
     private var heldRestOriginMs: Long = 0L
+
+    /** Whether [beat] of [slideId] is the last beat that was held live and is still counted. */
+    fun holdsRest(slideId: String, beat: Int): Boolean = heldRest?.let { it.slideId == slideId && it.beat == beat } == true
+
+    /** Ends the count of the held rest, unless [segment] rests on its slide or is the transition that leaves it. */
+    fun releaseHeldRest(segment: DocSegment) {
+        val slideId = when (segment) {
+            is DocSegment.Rest -> segment.slideId
+            is DocSegment.Cross -> segment.fromSlideId
+            else -> null
+        }
+        if (heldRest?.slideId != slideId) heldRest = null
+    }
 
     /**
      * Milliseconds the rest [segment] has been held live, measured from the first frame that saw
-     * it, so looping emphasis builds keep playing; `null` while animating a segment, on stills,
+     * it, so looping emphasis builds keep playing. The transition that leaves the held slide goes on
+     * with the same count, so its loops do not jump. `null` in any other segment, on stills,
      * during Timeline scrubbing, with [ambientLoopsPaused], or when [playsHeldLoops] is off.
      * Video export counts from emitted frames, so every export plays the same frames.
      */
@@ -308,12 +322,11 @@ class RenderSession private constructor(
         exportFps: Int? = null,
         ambientLoopsPaused: Boolean = false,
     ): Long? {
-        val rest = segment as? DocSegment.Rest
-        if (rest == null) {
-            heldRestKey = null
-            return null
-        }
-        if (!playsHeldLoops) return null
+        releaseHeldRest(segment)
+        val rest = segment as? DocSegment.Rest ?: heldRest ?: return null
+        val leaves = segment !is DocSegment.Rest
+        // Captures of single Timeline moments show a transition as Timeline scrubbing does.
+        if (!playsHeldLoops || (leaves && capturesTimelineMoments)) return null
         val raw = when (purpose) {
             RenderPurpose.Still -> return null
             RenderPurpose.Video -> {
@@ -321,13 +334,14 @@ class RenderSession private constructor(
                 (emittedFrameIndex * 1000L) / exportFps.toLong()
             }
             RenderPurpose.Present -> {
+                if (leaves && isPlayheadControlled) heldRest = null
                 if (ambientLoopsPaused || isPlayheadControlled) return null
                 freeClockMillis()
             }
         }
-        val key = "${rest.slideId}#${rest.beat}"
-        if (heldRestKey != key || raw < heldRestOriginMs) {
-            heldRestKey = key
+        if (leaves) return (raw - heldRestOriginMs).takeIf { it >= 0L }
+        if (heldRest != rest || raw < heldRestOriginMs) {
+            heldRest = rest
             heldRestOriginMs = raw
         }
         return raw - heldRestOriginMs

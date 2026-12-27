@@ -40,7 +40,7 @@ internal data class StructuralNodeDescriptor(
     val surfaceFollowsPieces: Boolean = false,
 )
 
-private fun isContentTierBuild(build: Build): Boolean {
+internal fun isContentTierBuild(build: Build): Boolean {
     val effectId = when (build) {
         is Build.Enter -> build.effect
         is Build.Exit -> build.effect
@@ -60,7 +60,7 @@ private fun isPathTierBuild(build: Build): Boolean {
     return BuildEffects.declarations[effectId]?.tier == EffectTier.Path
 }
 
-private fun isChildDeliveryBuild(build: Build): Boolean = when (build) {
+internal fun isChildDeliveryBuild(build: Build): Boolean = when (build) {
     is Build.Enter -> build.by == DeliveryBy.Child
     is Build.Exit -> build.by == DeliveryBy.Child
     is Build.Emphasis -> build.by == DeliveryBy.Child

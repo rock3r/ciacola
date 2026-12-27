@@ -376,9 +376,10 @@ object DocumentMotionEvaluator {
                 }
             }
         } else if ((!isRestingOnSlide && activeBuildBeat != null) || heldBuilds.isNotEmpty()) {
-            // A held beat replays its looping builds on the clock of the segment that entered it.
+            // A held beat replays its looping builds on the clock of the segment that entered it. That clock
+            // keeps no active segment: a text build would time its pieces by the transition that plays now.
             val buildPlan = if (heldBuilds.isEmpty()) segmentPlan else heldLoop!!.plan
-            val buildClock = if (heldBuilds.isEmpty()) clock else clock.copy(t = heldLoop!!.timeMs)
+            val buildClock = if (heldBuilds.isEmpty()) clock else clock.copy(segment = DocSegment.Rest(slide.id, toBeat), t = heldLoop!!.timeMs)
             // Single-value slots: a chained build that has not started must not replace the playing one.
             val textPick = BuildSlotPick<DocumentTextRenderState.Build>(buildClock.t)
             val pathPick = BuildSlotPick<PathTrimState>(buildClock.t)

@@ -30,8 +30,6 @@ import dev.bnorm.storyboard.ContentDecorator
 import dev.bnorm.storyboard.Frame
 import dev.bnorm.storyboard.SceneFormat
 import dev.bnorm.storyboard.Storyboard
-import dev.bnorm.storyboard.easel.LocalExportEmittedFrameIndex
-import dev.bnorm.storyboard.easel.LocalExportFps
 import dev.bnorm.storyboard.easel.LocalStoryboardTransition
 import dev.sebastiano.ciacola.document.CrossSlideGeometry
 import dev.sebastiano.ciacola.document.CrossSlideOwner
@@ -48,7 +46,6 @@ import dev.sebastiano.ciacola.document.LocalRenderSession
 import dev.sebastiano.ciacola.document.MatchedPair
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
-import dev.sebastiano.ciacola.document.RenderPurpose
 import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.document.SegmentPlan
 import dev.sebastiano.ciacola.document.SegmentPlanner
@@ -73,7 +70,6 @@ import dev.sebastiano.ciacola.inspector.LocalStageRootCoordinates
 import dev.sebastiano.ciacola.inspector.StageRootCoordinatesHolder
 import dev.sebastiano.ciacola.presenter.StoryboardSpeakerNotesRegistry
 import dev.sebastiano.ciacola.review.LocalReviewStageBridge
-import dev.sebastiano.ciacola.theme.LocalAmbientLoopsPaused
 import dev.sebastiano.ciacola.theme.LocalDeckTheme
 import dev.sebastiano.ciacola.theme.LocalReducedMotion
 import dev.sebastiano.ciacola.theme.LocalSlidePalette
@@ -768,46 +764,11 @@ private fun DocumentSlideSceneBody(
         }
     }
 
-    val exportFrame = LocalExportEmittedFrameIndex.current
-    val exportFps = LocalExportFps.current
-    val ambientPaused = LocalAmbientLoopsPaused.current
-    val restSeg = structuralClock.segment as? DocSegment.Rest
-    val hasPotentialHeldLoop = restSeg != null &&
-        restSeg.slideId == slide.id &&
-        !reducedMotion &&
-        session.purpose != RenderPurpose.Still &&
-        session.playsHeldLoops &&
-        slideLoopsAtBeat(slide, restSeg.beat)
-    if (restSeg == null) {
-        remember(structuralClock.segment, session) {
-            session.heldRestMillis(structuralClock.segment)
-        }
+    // Every segment ends the count of a held beat, except the transition that leaves its slide.
+    if (isAnimatedMount || structuralClock.segment !is DocSegment.Rest) {
+        remember(structuralClock.segment, session) { session.releaseHeldRest(structuralClock.segment) }
     }
-    val heldLoopProvider: () -> HeldLoop? = remember(
-        slide,
-        structuralClock.segment,
-        reducedMotion,
-        hasPotentialHeldLoop,
-        session,
-        exportFrame,
-        exportFps,
-        ambientPaused,
-        renderCache,
-    ) {
-        if (!hasPotentialHeldLoop) {
-            { null }
-        } else {
-            {
-                heldLoopFor(
-                    slide = slide,
-                    segment = structuralClock.segment,
-                    reducedMotion = reducedMotion,
-                    heldMillis = { seg -> session.heldRestMillis(seg, exportFrame, exportFps, ambientPaused) },
-                    planForBeat = { renderCache.segmentPlan(slide.id, beat = it) },
-                )
-            }
-        }
-    }
+    val heldLoopProvider = rememberHeldLoopProvider(slide, structuralClock.segment, session, renderCache, reducedMotion)
 
     val currentBeatIndex = when (val seg = structuralClock.segment) {
         is DocSegment.Rest -> if (seg.slideId == slide.id) seg.beat else 0
@@ -904,8 +865,8 @@ private fun DocumentSlideSceneBody(
         structuralClock = structuralClock,
         clockProvider = clockProvider,
         segmentPlan = segmentPlan,
-        hasPotentialHeldLoop = hasPotentialHeldLoop,
-        heldLoopProvider = heldLoopProvider,
+        hasPotentialHeldLoop = heldLoopProvider != null,
+        heldLoopProvider = heldLoopProvider ?: NO_HELD_LOOP,
         frameTransition = frameTransition,
         session = session,
         config = config,

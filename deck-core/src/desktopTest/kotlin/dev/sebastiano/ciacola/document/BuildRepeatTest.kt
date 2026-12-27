@@ -199,4 +199,31 @@ class BuildRepeatTest {
         val preview = RenderSession.forVideo(d).also { it.playsHeldLoops = false }
         assertNull(preview.heldRestMillis(rest, emittedFrameIndex = 30, exportFps = 60))
     }
+
+    @Test
+    fun `the transition that leaves a held slide goes on with its count`() {
+        val d = doc(pulse(repeat = BuildRepeat.Loop))
+        val rest = DocSegment.Rest("s0", 1)
+        val leave = DocSegment.Cross("s0", "s1")
+        fun RenderSession.at(segment: DocSegment, frame: Long) = heldRestMillis(segment, emittedFrameIndex = frame, exportFps = 50)
+
+        val video = RenderSession.forVideo(d)
+        assertNull(video.at(leave, 5), "nothing was held before")
+        assertEquals(0L, video.at(rest, 10))
+        assertEquals(true, video.holdsRest("s0", 1))
+        // The count depends only on the frame, in any order.
+        assertEquals(listOf(500L, 300L, 400L), listOf(35L, 25L, 30L).map { video.at(leave, it) })
+        assertEquals(600L, video.at(rest, 40), "turning back goes on too")
+
+        assertNull(video.at(DocSegment.Cross("s1", "s2"), 41), "another slide leaves")
+        assertNull(video.at(leave, 42))
+
+        video.at(rest, 50)
+        video.releaseHeldRest(DocSegment.Rest("s1", 0))
+        assertNull(video.at(leave, 60), "the next slide was held since")
+
+        val capture = RenderSession.forVideo(d, playheadSlideTiming = { null })
+        capture.at(rest, 10)
+        assertNull(capture.at(leave, 20), "a capture shows a transition as scrubbing does")
+    }
 }

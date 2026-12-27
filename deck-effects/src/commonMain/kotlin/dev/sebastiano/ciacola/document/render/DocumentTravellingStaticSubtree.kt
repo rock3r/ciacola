@@ -162,7 +162,8 @@ internal fun RenderStaticOverlaySubtree(
     } else {
         null
     }
-    val effectiveMod = if (attachSelfHooks && hooksEnabled) {
+    val leavingLoop = rememberLeavingLoop(rawNode, slide, restingBeat, isFromSide, ctx)
+    val hookedMod = if (attachSelfHooks && hooksEnabled) {
         modifier.then(
             rememberStageNodeHooksModifier(
                 nodeId = node.id,
@@ -179,6 +180,8 @@ internal fun RenderStaticOverlaySubtree(
     } else {
         modifier
     }
+    val effectiveMod = if (leavingLoop == null) hookedMod else hookedMod.leavingLoopEffects(node, rawNode, restingBeat, leavingLoop, ctx)
+    val childDeliveries = leavingChildDeliveries(rawNode, restingBeat, leavingLoop)
     when (node.kind) {
         NodeKind.Text -> {
             val payload = node.text ?: return
@@ -193,7 +196,7 @@ internal fun RenderStaticOverlaySubtree(
             )
             ProvideTextGlyphSink(node.id, ctx.slide) {
             DocumentTextPayloadView(
-                renderState = { restState },
+                renderState = { leavingLoop?.invoke()?.textState as? DocumentTextRenderState.Build ?: restState },
                 surface = payload.surface,
                 document = ctx.document,
                 theme = ctx.theme,
@@ -292,7 +295,7 @@ internal fun RenderStaticOverlaySubtree(
             val rawChildrenById = remember(rawNode) { rawNode.children.associateBy { it.id } }
             Box(modifier = containerMod, propagateMinConstraints = true) {
                 DocumentContainerSurfaceImageFill(container.surface, ctx)
-                CompositionLocalProvider(LocalStageParentElementId provides node.id) {
+                CompositionLocalProvider(LocalStageParentElementId provides node.id, LocalLeavingChildDeliveries provides childDeliveries) {
                     StaticOverlayStackChildren(
                         children = visibleChildren,
                         rawChildrenById = rawChildrenById,
@@ -333,7 +336,7 @@ internal fun RenderStaticOverlaySubtree(
             val rawChildrenById = remember(rawNode) { rawNode.children.associateBy { it.id } }
             Box(modifier = containerMod, propagateMinConstraints = true) {
                 DocumentContainerSurfaceImageFill(container.surface, ctx)
-                CompositionLocalProvider(LocalStageParentElementId provides node.id) {
+                CompositionLocalProvider(LocalStageParentElementId provides node.id, LocalLeavingChildDeliveries provides childDeliveries) {
                     val innerMod = Modifier
                         .padding(pad.toPaddingValues(density))
                         .layout { measurable, constraints ->
@@ -357,6 +360,7 @@ internal fun RenderStaticOverlaySubtree(
                                     val w = child.weight
                                     val hasWeight = w != null && w > 0.0
                                     val wMod = if (hasWeight) Modifier.weight(w!!.toFloat()) else Modifier
+                                    val playsLoop = leavesWithLoop(rawChildrenById[child.id] ?: child, restingBeat, isFromSide)
                                     if (child.id in absentIds) {
                                         AbsentFlowChildSlot(child, slide, ctx, wMod, weightedWidth = hasWeight)
                                     } else RenderStaticOverlaySubtree(
@@ -369,7 +373,7 @@ internal fun RenderStaticOverlaySubtree(
                                         toSlideTransition = toSlideTransition,
                                         ctx = ctx,
                                         maxWidthPx = Int.MAX_VALUE,
-                                        modifier = staticOverlayNodeModifier(child, wMod, density, ctx).flowChildTextBoxConstraints { child },
+                                        modifier = staticOverlayNodeModifier(child, wMod, density, ctx, playsLoop).flowChildTextBoxConstraints { child },
                                         suppressWidthAxis = hasWeight,
                                         parentContentCoordsHolder = contentCoordsHolder,
                                         parentNodeId = node.id,
@@ -394,6 +398,7 @@ internal fun RenderStaticOverlaySubtree(
                                     val w = child.weight
                                     val hasWeight = w != null && w > 0.0
                                     val wMod = if (hasWeight) Modifier.weight(w!!.toFloat()) else Modifier
+                                    val playsLoop = leavesWithLoop(rawChildrenById[child.id] ?: child, restingBeat, isFromSide)
                                     if (child.id in absentIds) {
                                         AbsentFlowChildSlot(child, slide, ctx, wMod, weightedHeight = hasWeight)
                                     } else RenderStaticOverlaySubtree(
@@ -406,7 +411,7 @@ internal fun RenderStaticOverlaySubtree(
                                         toSlideTransition = toSlideTransition,
                                         ctx = ctx,
                                         maxWidthPx = Int.MAX_VALUE,
-                                        modifier = staticOverlayNodeModifier(child, wMod, density, ctx).flowChildTextBoxConstraints { child },
+                                        modifier = staticOverlayNodeModifier(child, wMod, density, ctx, playsLoop).flowChildTextBoxConstraints { child },
                                         suppressHeightAxis = hasWeight,
                                         parentContentCoordsHolder = contentCoordsHolder,
                                         parentNodeId = node.id,
@@ -437,12 +442,20 @@ internal fun RenderStaticOverlaySubtree(
             val rawChildrenById = remember(rawNode) { rawNode.children.associateBy { it.id } }
             DocumentLoupeStage(
                 loupe = loupe,
-                progress = { if (isLensVisible) 1f else 0f },
+                progress = {
+                    val eval = leavingLoop?.invoke()
+                    when {
+                        !isLensVisible -> 0f
+                        eval == null -> 1f
+                        else -> eval.layerState.alpha.coerceIn(0f, 1f) * loupeGlassPresentation(eval.contentEffect, ctx.reducedMotion).second
+                    }
+                },
                 ctx = ctx,
                 modifier = effectiveMod.fillMaxSize(),
+                emergence = { loupeGlassPresentation(leavingLoop?.invoke()?.contentEffect, ctx.reducedMotion).first },
             ) {
                 val childCtx = ctx.copy(loupeTargets = ctx.loupeTargets + LoupeTarget(this, loupe.target))
-                CompositionLocalProvider(LocalStageParentElementId provides node.id) {
+                CompositionLocalProvider(LocalStageParentElementId provides node.id, LocalLeavingChildDeliveries provides childDeliveries) {
                     StaticOverlayStackChildren(
                         children = visibleChildren,
                         rawChildrenById = rawChildrenById,
@@ -502,7 +515,8 @@ private fun StaticOverlayStackChildren(
         content = {
             for (child in children) {
                 key(child.id) {
-                    val childMod = staticOverlayNodeModifier(child, Modifier, density, ctx)
+                    val playsLoop = leavesWithLoop(rawChildrenById[child.id] ?: child, restingBeat, isFromSide)
+                    val childMod = staticOverlayNodeModifier(child, Modifier, density, ctx, playsLoop)
                     RenderStaticOverlaySubtree(
                         node = child,
                         rawNode = rawChildrenById[child.id] ?: child,
@@ -622,6 +636,7 @@ private fun staticOverlayNodeModifier(
     base: Modifier,
     density: Density,
     ctx: DocumentNodeRenderContext,
+    playsLoop: Boolean,
 ): Modifier {
     var mod = base
     val fw = node.frame?.w
@@ -653,8 +668,8 @@ private fun staticOverlayNodeModifier(
     // Inside the node's own transform, as on its slide, so a loupe stays on the node where it is drawn.
     mod = mod.decorateLoupeTarget(ctx.loupeTargets, node.id)
     // The node keeps the copies of the beat it rests on. A travelling node's own overlay draws its
-    // copies, and only an empty box is left here.
-    if (node.kind != NodeKind.Loupe && node.repeat != null && node.id !in ctx.suppressedNodeIds) {
+    // copies, and only an empty box is left here. A node that leaves with a loop draws them in its effects.
+    if (node.kind != NodeKind.Loupe && node.repeat != null && !playsLoop && node.id !in ctx.suppressedNodeIds) {
         mod = mod.documentRepeat(node.repeat, ctx.colorResolver) { null }
     }
     return mod

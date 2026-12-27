@@ -208,7 +208,7 @@ private val SEGMENT_STABLE_LEAF_KINDS = setOf(NodeKind.Shape, NodeKind.Text, Nod
 /** The segment a [segmentStableLeafContext] carries in place of the real one. Nothing reads it. */
 private val SEGMENT_STABLE_CLOCK = DeckClock(segment = DocSegment.Rest(slideId = "", beat = 0), t = 0f, effMs = 0f)
 
-private val NO_HELD_LOOP: () -> HeldLoop? = { null }
+internal val NO_HELD_LOOP: () -> HeldLoop? = { null }
 
 /**
  * Whether [desc] is a leaf whose composition does not change with the playback segment: a shape,
