@@ -196,6 +196,7 @@ class FontSheetsAddFilesTest {
         assertEquals(before.fonts.filter { it.family == "Inter" }, sheets.store.document.fonts.filter { it.family == "Inter" })
         assertEquals(listOf(face("Lobster")), sheets.store.document.fonts.filter { it.family == "Lobster" })
         assertEquals("Lobster", sheets.store.document.themes.getValue(sheets.themeName).typography["title"]?.font)
+        assertEquals("“${sheets.themeName}”: use font pairing", sheets.store.undoLabel, "the deck has two themes")
         sheets.store.undo()
         assertEquals(before, sheets.store.document)
     }

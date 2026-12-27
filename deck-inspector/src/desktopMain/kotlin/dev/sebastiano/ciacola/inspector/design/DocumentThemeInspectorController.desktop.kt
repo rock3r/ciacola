@@ -229,7 +229,13 @@ class DocumentThemeInspectorController(
             doc.copy(defaultTheme = themeName)
         }
 
-    fun beginGesture(label: String): Boolean {
+    /** Opens a gesture that edits the active theme. */
+    fun beginGesture(label: String): Boolean = openGesture(activeThemeLabel(label))
+
+    private fun activeThemeLabel(label: String): String =
+        DocumentThemeResolver.themeEditLabel(store.document, activeThemeName, label)
+
+    private fun openGesture(label: String): Boolean {
         if (activeTx?.isActive == true) return true
         onBeforeBeginGesture?.invoke()
         val tx = store.begin(label) ?: return false
@@ -503,7 +509,7 @@ class DocumentThemeInspectorController(
         val current = currentThemeSpec().typography[role]?.font
         if (current == family) return false
         val key = activeThemeName
-        return applyMutation("Change typography $role font", useActiveGesture = false) { document ->
+        return applyMutation(activeThemeLabel("Change typography $role font"), useActiveGesture = false) { document ->
             val doc = DocumentThemeResolver.withConcreteTheme(document, key)
             val theme = doc.themes.getValue(key)
             val fonts = doc.fonts + declare.filter { it !in doc.fonts }
@@ -741,7 +747,7 @@ class DocumentThemeInspectorController(
         transform: (DeckThemeSpec) -> DeckThemeSpec,
     ): Boolean {
         val key = activeThemeName
-        return applyMutation(label, useActiveGesture) { document ->
+        return applyMutation(activeThemeLabel(label), useActiveGesture) { document ->
             val current = document.themes[key] ?: DocumentThemeResolver.resolveThemeSpec(document, key)
             val edited = transform(current)
             // Nothing to write, not even a theme the deck only implies.
@@ -759,7 +765,7 @@ class DocumentThemeInspectorController(
     ): Boolean {
         if (useActiveGesture) {
             if (activeTx?.isActive != true) {
-                if (!beginGesture(label)) return false
+                if (!openGesture(label)) return false
             }
             val tx = activeTx ?: return false
             tx.update(transform)

@@ -18,6 +18,7 @@ import dev.sebastiano.ciacola.document.DeckDocumentCodec
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.DeckThemeSpec
+import dev.sebastiano.ciacola.document.HistoryActionNames
 import dev.sebastiano.ciacola.document.SlidePaletteSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextStyleOverride
@@ -466,5 +467,38 @@ class ThemeEditingTest {
         assertTrue(controller.resetThemeColor("background"))
         assertEquals(DocumentThemeResolver.resolveThemeColorMap(dark)["background"], canvas())
         assertEquals(mapOf("ink" to "#EBEDEC"), controller.currentThemeSpec().colors)
+    }
+
+    // --- Undo and Redo ------------------------------------------------------------------------------
+
+    @Test
+    fun `Undo and Redo name the theme when the deck has more than one`() {
+        val store = store(deck(themes = mapOf("dark" to dark, "light" to light)))
+        val controller = DocumentThemeInspectorController(store)
+        controller.selectTheme("dark")
+        assertTrue(controller.setThemeColor("accent", "#112233"))
+        assertTrue(controller.setTypographyFamily("title", "Inter"))
+        assertTrue(controller.beginGesture("Adjust typography codeCompact line height"))
+        controller.updateTypographyRole("codeCompact", useActiveGesture = true) { it.copy(lineHeight = 2.0) }
+        controller.commitGesture()
+        controller.selectTheme("light")
+
+        val gesture = HistoryActionNames.undoTitle(store.undoLabel)
+        assertTrue(gesture.startsWith("Undo “dark”: adjust typography"), "a long name keeps the theme ($gesture)")
+        store.undo()
+        assertEquals("Undo “dark”: change typography title font", HistoryActionNames.undoTitle(store.undoLabel))
+        store.undo()
+        assertEquals("Undo “dark”: edit theme color accent", HistoryActionNames.undoTitle(store.undoLabel))
+        store.undo()
+        assertEquals("Redo “dark”: edit theme color accent", HistoryActionNames.redoTitle(store.redoLabel))
+        assertEquals("light", controller.activeThemeName, "Undo does not switch the theme")
+    }
+
+    @Test
+    fun `adding a font to a theme role names the theme when the deck has more than one`() {
+        fun label(themes: Map<String, DeckThemeSpec>) =
+            DocumentThemeInspectorController(store(deck(themes = themes))).fontSheetTarget("title").applyLabel?.invoke("Bitter")
+        assertEquals("“dark”: add font “Bitter” to Title", label(mapOf("dark" to dark, "light" to light)))
+        assertEquals("Add font “Bitter” to Title", label(mapOf("dark" to dark)))
     }
 }

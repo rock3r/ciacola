@@ -134,7 +134,7 @@ class StudioUxPolishTest {
         // 2. Undo routed via controller reverts step-by-step; the history names each step, with no toast.
         assertEquals("Element drag", store.undoLabel)
         elementController.performUndo()
-        assertEquals("Theme drag", store.undoLabel)
+        assertEquals("“dark”: theme drag", store.undoLabel)
         assertEquals("Element drag", store.redoLabel)
         assertNull(workspace.notice, "Undo shows no message: Edit ▸ Redo names what came back")
         assertTrue(store.isDirty, "Theme edit remains committed so store is still dirty")

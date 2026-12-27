@@ -127,7 +127,7 @@ internal fun StudioFontSheets.facesWithLoadingOnes(
 
 /**
  * Sets the fonts in [roles] (Display, Body and Code, or some of them) in the theme the sheets edit, in one edit
- * named `Use font pairing`. Google Fonts families download first, reporting [onProgress]; bundled
+ * named `Use font pairing`, with the theme when the deck has more than one. Google Fonts families download first, reporting [onProgress]; bundled
  * families are declared from the bundled files. A declared family that needs files gets them the same way,
  * as in [addFamily]. Throws when a family cannot be fetched or the deck
  * refuses the edit; nothing is left in the deck folder then.
@@ -148,7 +148,8 @@ internal suspend fun StudioFontSheets.usePairing(
             runInterruptible(Dispatchers.IO) { prepared = source.prepareFamilies(plan.download, onProgress) }
         }
         val declarations = facesWithLoadingOnes(plan.builtIn + prepared?.declarations.orEmpty(), files)
-        val committed = editOrThrow(USE_PAIRING_LABEL) { doc -> usePairingEdit(doc, declarations, plan.roles, theme, fontAxisCatalog) }
+        val label = DocumentThemeResolver.themeEditLabel(store.document, theme, USE_PAIRING_LABEL)
+        val committed = editOrThrow(label) { doc -> usePairingEdit(doc, declarations, plan.roles, theme, fontAxisCatalog) }
         val repairs = declarations.keys.any(files::needsFiles)
         // The deck can already name exactly these files and use these fonts: it stays the same and needs the files.
         done = committed || repairs
