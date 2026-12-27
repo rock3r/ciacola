@@ -54,7 +54,7 @@ internal class DocumentCrossSlideLint(private val document: DeckDocument) {
      * those lists an issue. A skipped slide is in no pair: the pair of the slides on its two sides takes
      * its place, and may be new.
      */
-    private fun pairsAround(slideIndex: Int): List<SlidePair> =
+    fun pairsAround(slideIndex: Int): List<SlidePair> =
         pairs.filter { slideIndex in it.from..it.to || hasReturnSlide(it) }
 
     private fun hasReturnSlide(pair: SlidePair): Boolean = hubs[pair.from] != null || hubs[pair.to] != null

@@ -215,6 +215,7 @@ fun plainLintSentence(issue: DocumentLintIssue, document: DeckDocument? = null):
             "$name magnifies ${quoted(lintNodeName(document, issue.slideId, targetId))}, " +
                 "which isn\u2019t on the slide on ${DeckDisplayNames.beatDisplayName(issue.beatIndex)}."
         }
+        DocumentMotionLint.CODE -> DocumentMotionLint.sentence(issue, name)
         "TODO_VIDEO" -> "$name is still a video placeholder; replace it with a live specimen."
         else -> {
             val isDirectInsight = issue.source == DocumentLintSource.StructuralInsight ||

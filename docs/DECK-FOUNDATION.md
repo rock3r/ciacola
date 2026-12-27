@@ -167,7 +167,9 @@ Run the desktop deck or verification gates on JetBrains Runtime 25 with:
     defaults, slide palettes, and cross-deck theme copying.
   - **Lint (`DocumentDeckLintController`):** Time-sliced cancellable single-slide and full-deck
     audits checking schema/asset/font issues, text clipping/overflow, out-of-bounds/safe-area bleed,
-    WCAG contrast, tiny stage text, and overlapping text across dark and light themes.
+    WCAG contrast, tiny stage text, and overlapping text across dark and light themes. They also play
+    each step and each transition without drawing them (`auditDocumentMotion`), and list the elements that
+    jump, show or go away all at once, or shake (`MOTION_BREAK`).
 
 ## Source orientation and attribution
 

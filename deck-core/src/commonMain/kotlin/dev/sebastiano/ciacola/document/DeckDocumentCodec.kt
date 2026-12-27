@@ -949,7 +949,7 @@ object DeckDocumentCodec {
                         "MOTION_PATH_ENDPOINT_MISMATCH",
                         buildAddr,
                         "Motion path ends at (${endPoint.first}, ${endPoint.second}) but frame delta is (${move.x}, ${move.y}).",
-                    )
+                    ).copy(nodeId = beforeNode.id, beat = build.beat)
                 }
             }
         }

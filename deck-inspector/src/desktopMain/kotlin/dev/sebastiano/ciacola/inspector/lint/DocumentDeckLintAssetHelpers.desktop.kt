@@ -386,7 +386,7 @@ internal fun List<DocumentLintIssue>.withoutOutdated(document: DeckDocument): Li
     val pairs = document.slides.filter { !it.skipped }.zipWithNext { from, to -> "${from.id}->${to.id}/" }
     return filter { issue ->
         issue.slideId in slideIds && when (issue.source) {
-            DocumentLintSource.CrossSlide -> pairs.any { issue.detail.startsWith(it) }
+            DocumentLintSource.CrossSlide, DocumentLintSource.Motion -> !issue.isAboutPair() || issue.isAboutPairIn(pairs)
             // The detail starts with the address: see [DocumentDeckLintAssets.mapDocumentIssue].
             DocumentLintSource.StaticValidation -> !issue.detail.startsWith("<root>")
             else -> true

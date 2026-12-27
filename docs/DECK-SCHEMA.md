@@ -613,6 +613,20 @@ way, at `…/set/repeat`, and such a `change` counts as a `repeat` for
   - Orders inside a build: text pieces (`paragraph`, `word`, `character`) follow logical text order for `document` and `readingOrder`, and line order for `topToBottom` (pieces on one line share a rank); `leftToRight` is a lint error inside text. A line ends only at a line break in the text (`\n`), not where the text wraps: without a line break, `topToBottom` starts all pieces together. `by: "child"` ranks children by their stage geometry for `topToBottom`, `leftToRight` and `readingOrder` (8-unit tie groups, as between nodes), and by list order for `document`.
 - `Timing`: `{ "delayMs": 0, "durationMs": 350, "curve": ... }`
 
+### Motion check (`MOTION_BREAK`)
+
+Lint plays each step and each slide transition without drawing them. It warns `MOTION_BREAK` when an
+element jumps to another place, size or angle, shows or goes away all at once, turns back twice in three
+frames, or gets a value that cannot be drawn. The text says how far and when, for example "Jumps 100 px on
+the last frame of Build Step 2". An issue in a transition is on the slide that has the element.
+
+- Cuts that the deck asks for do not count: `appear`, builds shorter than one frame, the transition `none`,
+  and a Magic Move without `fadeUnmatched`.
+- Lint does not check what a text, chart or table shows while it comes in by pieces, shader and repeater
+  effects, particles, video, the drawing of a specimen, or the place that a container or `align` gives a node.
+- A motion `path` that does not end at the `frame` change jumps too. It gets only
+  `MOTION_PATH_ENDPOINT_MISMATCH`, which names the two end points.
+
 ### `Curve`
 
 - Preset string: `"linear"`, `"ease"`, `"easeIn"`, `"easeOut"`, `"easeInOut"`, `"fastOutSlowIn"`, `"easeInCubic"`, `"easeOutCubic"`, `"easeInOutCubic"`, or `"keynote.<name>"` (`"keynote.none"`, `"keynote.easeIn"`, `"keynote.easeOut"`, `"keynote.easeInOut"`, `"keynote.fadeMoveAlpha"`, `"keynote.fadeMovePos"`, `"keynote.fadeMoveExit"`, `"keynote.moveIn"`, `"keynote.moveOut"`, `"keynote.moveOutDecel"`, `"keynote.moveOutAccel"`, `"keynote.push"`, `"keynote.reveal"`, `"keynote.slide"`, `"keynote.zoomBigExit"`, `"keynote.magicMove"`, `"keynote.pop"`, etc.)
