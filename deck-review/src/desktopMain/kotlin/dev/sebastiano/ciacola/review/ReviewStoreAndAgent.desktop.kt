@@ -364,12 +364,16 @@ class ReviewCommentStore(
         }
     }
 
-    /** Closes the store and waits. A send that is still running after [timeoutMs] is marked as failed. */
+    /**
+     * Closes the store and waits, also for the sends of stores that were closed before. A send that is
+     * still running after [timeoutMs] is marked as failed. Call it only when the app is about to exit.
+     */
     suspend fun closeAndAwait(timeoutMs: Long = CLOSE_DRAIN_TIMEOUT_MS) {
         close()
         withTimeoutOrNull(timeoutMs) {
             drainJob?.join()
             awaitWatcherStopped()
+            awaitSendsOfClosedStores()
         }
         markUnfinishedSends()
     }

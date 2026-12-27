@@ -193,7 +193,12 @@ class StudioSafeExitTest {
     }
 
     @Test
-    fun aSendThatIsStillRunningAtTheExitDoesNotLookSent() {
+    fun aSendThatIsStillRunningAtTheExitDoesNotLookSent() = sendIsMarkedAtTheExit(switchDeck = false)
+
+    @Test
+    fun aSendOfTheDeckThatWasOpenBeforeDoesNotLookSentAfterTheExit() = sendIsMarkedAtTheExit(switchDeck = true)
+
+    private fun sendIsMarkedAtTheExit(switchDeck: Boolean) {
         val session = openSession()
         val started = dir.resolve("started")
         val agent = dir.resolve("fake-agent.sh")
@@ -209,11 +214,18 @@ class StudioSafeExitTest {
         opened += reviews
         val safeExit = StudioSafeExit(StudioDeckSessionHolder(session, closeSync = {}), reviewFlushTimeoutMs = 50)
         safeExit.reviewStore = reviews
+        val nextDeck = ReviewCommentStore(storyboardDir = dir.resolve(".storyboard-next"), workspaceRoot = dir)
+        opened += nextDeck
 
         var onDiskAtExit: String? = null
         runBlocking {
+            nextDeck.awaitReady()
             val send = launch(Dispatchers.Default) { reviews.submitComment(comment("c1"), dispatchImmediate = true) }
             withTimeout(10_000) { while (!Files.exists(started)) delay(10) }
+            if (switchDeck) {
+                safeExit.reviewStore = nextDeck
+                reviews.close()
+            }
             safeExit.saveThenExit(this, restart = true) { onDiskAtExit = Files.readString(reviews.commentsFile) }
             send.join()
         }
