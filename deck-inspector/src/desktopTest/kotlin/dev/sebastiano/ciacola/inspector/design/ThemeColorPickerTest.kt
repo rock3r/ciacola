@@ -295,6 +295,33 @@ class ThemeColorPickerTest {
     }
 
     @Test
+    fun `picking another shade or hue keeps the transparency of the colour`() = runComposeUiTest {
+        val store = showTheme()
+        val field = onNodeWithTag("ciacola-doc-theme-color-accent", useUnmergedTree = true)
+        field.performTextReplacement("#88AABBCC")
+        field.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        onNodeWithTag("ciacola-doc-theme-color-swatch-accent", useUnmergedTree = true).performClick()
+        waitForIdle()
+        dragAcrossPicker()
+        releasePicker()
+        val shade = store.accent()
+        assertNotEquals("#88AABBCC", shade)
+        assertEquals("#88", shade?.take(3), "$shade")
+
+        onNodeWithTag("design-color-accent-hue-bar", useUnmergedTree = true).performMouseInput {
+            moveTo(Offset(width * 0.2f, height * 0.5f))
+            press()
+            moveBy(Offset(width * 0.1f, 0f))
+            release()
+        }
+        waitForIdle()
+        val hue = store.accent()
+        assertNotEquals(shade, hue)
+        assertEquals("#88", hue?.take(3), "$hue")
+    }
+
+    @Test
     fun `foreground, muted and accent show contrast against the background`() = runComposeUiTest {
         showTheme()
         for (token in listOf("foreground", "muted", "accent")) {
