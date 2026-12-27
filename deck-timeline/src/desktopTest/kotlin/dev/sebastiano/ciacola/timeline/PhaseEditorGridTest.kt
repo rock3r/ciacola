@@ -2,13 +2,19 @@ package dev.sebastiano.ciacola.timeline
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
@@ -27,6 +33,7 @@ import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.Timing
 import dev.sebastiano.ciacola.document.SlotPhase
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -78,6 +85,67 @@ class PhaseEditorGridTest {
             }
             assertEquals(1, lefts.distinct().size, "$column fields are aligned: $lefts")
         }
+    }
+
+    /** The value a drag of the Enter phase leaves, [distancePx] in moves of 5 px; the press is at [grabFromRightPx]. */
+    private fun ComposeUiTest.dragEnterPhase(grabFromRightPx: Float, distancePx: Int): Pair<Timing, Float> {
+        val start = Timing(delayMs = 200, durationMs = 300, curve = Curve.EaseInOut)
+        var shown by mutableStateOf(phases.copy(move = Timing(delayMs = 0, durationMs = 200, curve = Curve.EaseInOut), enter = start))
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(340.dp, 500.dp)) {
+                    InteractivePhaseBarsEditor(
+                        resolvedPhases = shown,
+                        tagPrefix = "test",
+                        onBeginGesture = {},
+                        onCommitGesture = {},
+                        onCancelGesture = {},
+                        onPhaseUpdated = { _, delay, duration, _, _ ->
+                            val enter = shown.enter
+                            shown = shown.copy(
+                                enter = enter.copy(delayMs = delay ?: enter.delayMs, durationMs = duration ?: enter.durationMs),
+                            )
+                        },
+                    )
+                }
+            }
+        }
+        waitForIdle()
+        // The lane stays where it is; the bar moves and changes its size during the drag.
+        val lane = onNodeWithTag("ciacola-test-phase-enter-lane", useUnmergedTree = true)
+        val laneWidthPx = lane.fetchSemanticsNode().size.width
+        lane.performMouseInput {
+            moveTo(Offset(width - grabFromRightPx, height / 2f))
+            press()
+        }
+        repeat(abs(distancePx) / 5) {
+            lane.performMouseInput { moveBy(Offset(if (distancePx > 0) 5f else -5f, 0f)) }
+            waitForIdle()
+        }
+        lane.performMouseInput { release() }
+        waitForIdle()
+        return shown.enter to distancePx * 500f / laneWidthPx
+    }
+
+    @Test
+    fun `the last phase's bar follows the pointer to the right`() = runComposeUiTest {
+        val (enter, movedMs) = dragEnterPhase(grabFromRightPx = 40f, distancePx = 60)
+        assertEquals(200f + movedMs, enter.delayMs!!.toFloat(), 8f)
+        assertEquals(300, enter.durationMs)
+    }
+
+    @Test
+    fun `the last phase's bar follows the pointer to the left`() = runComposeUiTest {
+        val (enter, movedMs) = dragEnterPhase(grabFromRightPx = 40f, distancePx = -60)
+        assertEquals(200f + movedMs, enter.delayMs!!.toFloat(), 8f)
+        assertEquals(300, enter.durationMs)
+    }
+
+    @Test
+    fun `the end of the last phase's bar follows the pointer`() = runComposeUiTest {
+        val (enter, movedMs) = dragEnterPhase(grabFromRightPx = 4f, distancePx = 60)
+        assertEquals(300f + movedMs, enter.durationMs!!.toFloat(), 8f)
+        assertEquals(200, enter.delayMs)
     }
 
     @Test

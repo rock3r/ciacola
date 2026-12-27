@@ -435,6 +435,8 @@ internal fun InteractivePhaseBarsEditor(
                                     // Keyed ONLY on stable phase identity so growing maxMs never cancels drag.
                                     .pointerInput(tagPrefix, phase) {
                                         var dragBaseDelay = 0
+                                        // The scale at the press: the edit itself changes the lane's scale.
+                                        var dragMsPerPx = 0f
                                         var dragAccumPx = 0f
                                         var gestureOpen = false
                                         var drag: EditDrag? = null
@@ -450,6 +452,7 @@ internal fun InteractivePhaseBarsEditor(
                                             detectHorizontalDragGestures(
                                                 onDragStart = {
                                                     dragBaseDelay = latestDelayMs
+                                                    dragMsPerPx = laneMetrics.msPerPx
                                                     dragAccumPx = 0f
                                                     activeDragAnchorPx = laneMetrics.barLeftPx
                                                     activeDragLabel = "+${dragBaseDelay}ms"
@@ -472,7 +475,7 @@ internal fun InteractivePhaseBarsEditor(
                                                         return@detectHorizontalDragGestures
                                                     }
                                                     dragAccumPx += dragAmount
-                                                    val nextDelay = (((dragBaseDelay + (dragAccumPx * laneMetrics.msPerPx).roundToInt()) / 5) * 5)
+                                                    val nextDelay = (((dragBaseDelay + (dragAccumPx * dragMsPerPx).roundToInt()) / 5) * 5)
                                                         .coerceAtLeast(0)
                                                     activeDragAnchorPx = laneMetrics.barLeftPx
                                                     activeDragLabel = "+${nextDelay}ms"
@@ -494,6 +497,7 @@ internal fun InteractivePhaseBarsEditor(
                                             .background(Color.White.copy(alpha = 0.35f))
                                             .pointerInput(tagPrefix, phase) {
                                                 var resizeBaseDur = 0
+                                                var resizeMsPerPx = 0f
                                                 var resizeAccumPx = 0f
                                                 var gestureOpen = false
                                                 var drag: EditDrag? = null
@@ -508,6 +512,7 @@ internal fun InteractivePhaseBarsEditor(
                                                     detectHorizontalDragGestures(
                                                         onDragStart = {
                                                             resizeBaseDur = latestDurationMs
+                                                            resizeMsPerPx = laneMetrics.msPerPx
                                                             resizeAccumPx = 0f
                                                             activeDragAnchorPx = laneMetrics.barLeftPx + laneMetrics.barWidthPx
                                                             activeDragLabel = "${resizeBaseDur}ms"
@@ -527,7 +532,7 @@ internal fun InteractivePhaseBarsEditor(
                                                                 return@detectHorizontalDragGestures
                                                             }
                                                             resizeAccumPx += dragAmount
-                                                            val nextDur = (((resizeBaseDur + (resizeAccumPx * laneMetrics.msPerPx).roundToInt()) / 5) * 5)
+                                                            val nextDur = (((resizeBaseDur + (resizeAccumPx * resizeMsPerPx).roundToInt()) / 5) * 5)
                                                                 .coerceAtLeast(0)
                                                             activeDragAnchorPx = laneMetrics.barLeftPx + laneMetrics.barWidthPx
                                                             activeDragLabel = "${nextDur}ms"
