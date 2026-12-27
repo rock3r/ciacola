@@ -12,6 +12,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.platform.FontLoadResult
 import androidx.compose.ui.text.platform.LoadedFont
+import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.TextUnitType
@@ -20,6 +21,7 @@ import dev.sebastiano.ciacola.core.fonts.CharacterSafetyEngine
 import dev.sebastiano.ciacola.core.fonts.DeckFontResolver
 import dev.sebastiano.ciacola.core.fonts.EffectiveFontFeatureConfig
 import dev.sebastiano.ciacola.core.fonts.ParagraphFaceAssignment
+import java.text.Bidi
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import kotlin.math.floor
@@ -238,8 +240,8 @@ internal fun withoutLigatures(settings: String?): String =
 internal object VectorGlyphOutlineBuilder {
     /**
      * The glyph outlines of [text], one run per style slice, or `null` when outlines cannot draw it
-     * as the paragraph does: a shadow, a bitmap glyph, or a character the slice's face lacks. The
-     * caller then paints [largeLayout] instead.
+     * as the paragraph does: a shadow, a bitmap glyph, a character the slice's face lacks, or slices
+     * that do not follow each other from left to right. The caller then paints [largeLayout] instead.
      */
     fun buildRuns(
         text: AnnotatedString,
@@ -259,6 +261,12 @@ internal object VectorGlyphOutlineBuilder {
         }
         val boundaries = cuts.toIntArray()
         if (boundaries.size < 2) return emptyList()
+        val inDrawingOrder = if (isRtl) {
+            boundaries.size == 2
+        } else {
+            largeLayout.getParagraphDirection(0) == ResolvedTextDirection.Ltr && !Bidi.requiresBidi(raw.toCharArray(), 0, raw.length)
+        }
+        if (!inDrawingOrder) return null
 
         val baseSpan = baseStyle.toSpanStyle()
         val pxPerSp = density.density * density.fontScale
@@ -308,12 +316,12 @@ internal object VectorGlyphOutlineBuilder {
                 }
                 if (letterSpacingPx > 0f) merged = merged.copy(fontFeatureSettings = withoutLigatures(merged.fontFeatureSettings ?: baseStyle.fontFeatureSettings))
                 val baselineShiftPx = merged.baselineShift?.let { -it.multiplier * sliceFontSizePx } ?: 0f
-                val sliceOriginX = if (s == 0 && !isRtl) {
+                // The glyphs come in drawing order, from the left edge of the slice, in both directions.
+                val sliceOriginX = if (s == 0) {
                     0f
                 } else {
-                    val x = largeLayout.getHorizontalPosition(s, usePrimaryDirection = !isRtl)
                     // The first slice starts at 0, but the line can start later. See `buildPieces`.
-                    if (isRtl) x else x - largeLayout.getLineLeft(0)
+                    largeLayout.getHorizontalPosition(s, usePrimaryDirection = true) - largeLayout.getLineLeft(0)
                 }
 
                 // Decided once per slice: the slice's face, weight and style do not change.
