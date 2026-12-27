@@ -178,6 +178,24 @@ class AxisFlightRenderTest {
     }
 
     @Test
+    fun `text that starts or ends with an empty line draws the same pixels as the live layout`() {
+        listOf("\nAxis", "Axis\n", "\n\nAxis").forEachIndexed { i, value ->
+            for (align in listOf("start", "center")) {
+                val doc = changeDoc(text(value, mapOf("wght" to 900.0), align = align, builds = listOf(axisChange(mapOf("wght" to 150.0)))))
+                fun render(enabled: Boolean): List<RenderedFrame> {
+                    AxisFlightText.enabled = enabled
+                    return DocumentStageHarness(doc, initialConfig = config).use { h -> fractions.map { h.seekSegment(h.valueStateIndex(0, 0), it) } }
+                }
+                // The clones may leave some of these to the live layout.
+                val clones = render(enabled = true)
+                val live = render(enabled = false)
+                AxisFlightText.enabled = true
+                assertIdentical("empty-line-$i-$align", live.zip(clones) { b, a -> diffFrames(b, a, tolerance = 0) })
+            }
+        }
+    }
+
+    @Test
     fun `one line with a custom line height draws the same pixels as the live layout`() {
         listOf(0.9, 1.3, 1.75).forEach { lh ->
             val doc = changeDoc(

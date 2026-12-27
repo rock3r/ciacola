@@ -274,8 +274,8 @@ internal class AxisFlightPainter {
                 for (i in 0 until layout.lineCount) {
                     val start = layout.getLineStart(i)
                     var end = layout.getLineEnd(i)
-                    // Hard lines only: a soft wrap could move at other axes.
-                    if (end < raw.length && raw[end - 1] != '\n' && raw[end] != '\n') return null
+                    // Hard lines only: a soft wrap could move at other axes. An empty first line ends at 0.
+                    if (end in 1 until raw.length && raw[end - 1] != '\n' && raw[end] != '\n') return null
                     while (end > start && (raw[end - 1] == '\n' || raw[end - 1] == '\r')) end--
                     val lineText = raw.substring(start, end)
                     // Compose's line width leaves trailing spaces out; shaping would count them.
