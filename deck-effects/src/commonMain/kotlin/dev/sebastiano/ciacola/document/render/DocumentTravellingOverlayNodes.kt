@@ -44,6 +44,8 @@ internal fun DocumentStaticRootOverlayNode(
     rawNode: NodeSpec = node,
     /** Deferred build effect layer for an unmatched object (Magic Move `unmatchedExit` / `unmatchedEnter`). */
     effectLayerProvider: () -> LayerState? = { null },
+    /** Set on a further copy of [node], drawn above this travelling pair. The first copy records the place of the node. */
+    abovePairId: String? = null,
 ) {
     val lookaheadStore = ctx.lookaheadStore
     LocalNodeRecompositionObserver.current?.invoke("overlay-static:${node.id}")
@@ -63,7 +65,7 @@ internal fun DocumentStaticRootOverlayNode(
         sceneIndex = ctx.sceneIndex,
         beatIndex = ctx.beatIndex,
         effectiveAlphaProvider = effectiveAlphaProvider,
-        enabled = hooksEnabled,
+        enabled = hooksEnabled && abovePairId == null,
         // The static subtree below registers each descendant with this node's alpha already in it.
         contentAlphaProvider = NO_EXTRA_CONTENT_ALPHA,
     )
@@ -74,7 +76,7 @@ internal fun DocumentStaticRootOverlayNode(
     val overflow = remember(node, rawNode) { NodeVisualOverflow.of(node, rawNode) }
     val isMark = node.kind == NodeKind.Mark
     val rootMod = Modifier
-        .testTag(if (isFromSide) "doc-overlay-exit-${node.id}" else "doc-overlay-enter-${node.id}")
+        .testTag(if (isFromSide) "doc-overlay-exit-${node.id}" else "doc-overlay-enter-${node.id}" + abovePairId?.let { "-above-$it" }.orEmpty())
         .trackLookaheadGeometry(lookaheadStore)
         .graphicsLayer {
             // A mark sits on its text's glyphs by itself (see markBox), so it takes the stage as is.
