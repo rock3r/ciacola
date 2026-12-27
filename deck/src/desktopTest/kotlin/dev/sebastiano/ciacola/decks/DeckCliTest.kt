@@ -150,6 +150,10 @@ class DeckCliTest {
         )
         val pick = resolve("captureFrames", "-Pciacola.deck=d", "-Pciacola.pick=960,540", "-Pciacola.loopMs=5")
         assertEquals(listOf("--capture-frames", "--dir=$decksDir", "--deck=d", "--loop-ms=5", "--pick=960,540"), pick.args)
+        assertEquals(
+            listOf("--capture-frames", "--dir=$decksDir", "--deck=d", "--loop-seams"),
+            resolve("captureFrames", "-Pciacola.deck=d", "-Pciacola.loopSeams=true").args,
+        )
         val sheet = resolve("captureFrames", "-Pciacola.deck=d", "-Pciacola.around=900", "-Pciacola.spanMs=200", "-Pciacola.tiles=6")
         assertEquals(
             listOf("--capture-frames", "--dir=$decksDir", "--deck=d", "--around=900", "--span-ms=200", "--tiles=6"),

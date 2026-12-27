@@ -4,6 +4,7 @@ import dev.sebastiano.ciacola.capture.CaptureJson
 import dev.sebastiano.ciacola.capture.CaptureRequest
 import dev.sebastiano.ciacola.capture.CaptureService
 import dev.sebastiano.ciacola.capture.FrameTarget
+import dev.sebastiano.ciacola.capture.LoopSeamTarget
 import dev.sebastiano.ciacola.capture.SheetPart
 import dev.sebastiano.ciacola.capture.SheetTarget
 import dev.sebastiano.ciacola.capture.SlideBeat
@@ -58,12 +59,14 @@ internal object DeckAgentCliCapture {
         val flags = LinkedHashMap<String, String>()
         var frames = false
         var video = false
+        var loopSeams = false
         var requestFile: String? = null
         for (arg in args) {
             when {
                 arg == FRAMES_FLAG -> frames = true
                 arg == VIDEO_FLAG -> video = true
                 arg.startsWith(REQUEST_PREFIX) -> requestFile = arg.removePrefix(REQUEST_PREFIX).trim()
+                arg == LOOP_SEAMS_FLAG -> loopSeams = true
                 arg == "--json" -> Unit // The capture modes always print JSON.
                 arg.startsWith("--") && '=' in arg -> {
                     val name = arg.substring(2, arg.indexOf('='))
@@ -97,6 +100,8 @@ internal object DeckAgentCliCapture {
             theme = flags["theme"]?.takeIf { it.isNotEmpty() },
             outDir = flags["out"]?.takeIf { it.isNotEmpty() },
         )
+        require(!loopSeams || !video) { "$LOOP_SEAMS_FLAG only works with $FRAMES_FLAG" }
+        if (loopSeams) return base.copy(loopSeams = loopSeamTarget(flags))
         if (video) return base.copy(videos = listOf(videoTarget(flags)))
         val sheet = sheetTarget(flags) ?: return base.copy(frames = frameTargets(flags))
         sheet.problem(base.width, base.height)?.let { throw IllegalArgumentException(it) }
@@ -121,6 +126,14 @@ internal object DeckAgentCliCapture {
         for (t in timeMs.orEmpty()) positions += FrameTarget(timeMs = t)
         val loops: List<Long?> = loopMs?.map { it.toLong() } ?: listOf(null)
         return positions.flatMap { p -> loops.map { p.copy(loopMs = it, pick = pick) } }
+    }
+
+    private fun loopSeamTarget(flags: Map<String, String>): LoopSeamTarget {
+        for (name in VIDEO_ONLY_FLAGS) require(name !in flags) { "--$name only works with $VIDEO_FLAG" }
+        for (name in FRAME_ONLY_FLAGS + SHEET_FLAGS + "beat") {
+            require(name !in flags) { "--$name does not work with $LOOP_SEAMS_FLAG" }
+        }
+        return LoopSeamTarget(slide = flags["slide"]?.takeIf { it.isNotEmpty() })
     }
 
     /** The contact sheet that `--around` or `--sheet` asks for, or `null` for separate frames. */
@@ -207,6 +220,7 @@ internal object DeckAgentCliCapture {
         return v
     }
 
+    private const val LOOP_SEAMS_FLAG = "--loop-seams"
     private val FRAME_ONLY_FLAGS = setOf("at-ms", "time-ms", "loop-ms", "pick")
     private val SHEET_FLAGS = setOf("around", "span-ms", "sheet", "tiles", "tile-width")
     private val VIDEO_ONLY_FLAGS = setOf("from", "to", "from-ms", "to-ms", "loop-duration-ms", "fps")
@@ -237,6 +251,10 @@ internal object DeckAgentCliCapture {
                                      The last frame before the transition into a beat, up to the beat at rest
               --tiles=<n>            Number of frames, 2 to 64 (default: 12)
               --tile-width=<px>      Width of one frame, 240 to 1280 (default: 320)
+            Loop check, with --capture-frames:
+              --loop-seams [--slide=<id|number>]
+                                     Report the endless loops that jump when they start again, on all
+                                     slides or on one
             Video (one MP4):
               --from=<slide[:beat]> --to=<slide[:beat]>   From one beat at rest to another
               --from-ms=<ms> --to-ms=<ms>                 A deck time range

@@ -17,6 +17,8 @@ import java.io.IOException
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
+import java.security.MessageDigest
+import java.util.HexFormat
 import java.util.Locale
 import kotlinx.coroutines.runBlocking
 
@@ -65,8 +67,10 @@ class CaptureService(
             specimens = resolved.entry.specimens,
         )
         val timeline = CaptureTimeline(documentTimeline.snapshot)
+        val planner = CapturePlanner(doc, slides, timeline)
         val plan = try {
-            CapturePlanner(doc, slides, timeline).plan(request)
+            request.loopSeams?.slide?.let(planner::sceneIndexOf)
+            planner.plan(request)
         } catch (e: IllegalArgumentException) {
             throw e as? CaptureException ?: CaptureException(e.message ?: "The request does not fit this deck")
         }
@@ -87,17 +91,14 @@ class CaptureService(
         // An earlier capture's summary would describe a mix of old and new files if this one stops halfway.
         Files.deleteIfExists(manifest)
 
-        // The frame being rendered. Loop origins key on its stage position, so they stay fixed
-        // while the frame's loop clock runs past the slide on stage.
-        val stage = StageFrame()
-        val storyboard = DeckAgentCli.buildHeadlessStoryboard(
+        fun storyboard(document: DeckDocument, stage: StageFrame, loopOriginMs: (String, PlannedFrame) -> Long?) = DeckAgentCli.buildHeadlessStoryboard(
             entry = resolved.entry,
             source = resolved.source,
-            document = doc,
+            document = document,
             themeName = themeName,
             forVideo = true,
             decksDir = resolved.decksDir,
-            loopOriginMillis = { loopId, _ -> stage.frame?.let { timeline.loopOriginMs(loopId, it) } },
+            loopOriginMillis = { loopId, _ -> stage.frame?.let { loopOriginMs(loopId, it) } },
             // A simulation shows the frame Studio shows at this moment, whatever was captured before.
             // It runs on while a loop video holds the stage, but never before the stage position.
             playheadSlideTiming = { slideId ->
@@ -108,7 +109,10 @@ class CaptureService(
         )
         val files = ArrayList<CaptureFile>()
         val picker = if (plan.stills.any { it.pick != null }) StagePicker() else null
-        CaptureRenderer(storyboard, request.width, request.height, picker).use { renderer ->
+        // The frame being rendered. Loop origins key on its stage position, so they stay fixed
+        // while the frame's loop clock runs past the slide on stage.
+        val stage = StageFrame()
+        CaptureRenderer(storyboard(doc, stage) { loopId, frame -> timeline.loopOriginMs(loopId, frame) }, request.width, request.height, picker).use { renderer ->
             for (still in plan.stills) {
                 val path = outDir.resolve(still.fileName)
                 stage.frame = still.frame
@@ -119,7 +123,7 @@ class CaptureService(
                     throw CaptureException(e.message ?: "Could not pick at ${still.frame.moment.timeMs} ms")
                 }
                 Files.write(path, renderer.encodePng(rgba))
-                files += CaptureFile(kind = "png", path = path.toString(), start = still.frame.moment, pick = pick)
+                files += CaptureFile(kind = "png", path = path.toString(), start = still.frame.moment, pick = pick, pixelHash = sha256Hex(rgba))
             }
             for (sheet in plan.sheets) {
                 val path = outDir.resolve(sheet.fileName)
@@ -152,6 +156,10 @@ class CaptureService(
             }
         }
 
+        val loopSeams = request.loopSeams?.let {
+            LoopSeamCheck(doc, slides, documentTimeline, timeline, planner, request.width, request.height, ::storyboard).run(it, outDir)
+        }
+
         val result = CaptureResult(
             deckId = doc.id,
             theme = themeName,
@@ -161,6 +169,7 @@ class CaptureService(
             manifest = manifest.toString(),
             timelineDurationMs = timeline.totalDurationMs,
             files = files,
+            loopSeams = loopSeams,
         )
         Files.writeString(manifest, CaptureJson.encodeResult(result) + "\n", StandardCharsets.UTF_8)
         CiacolaLoggers.Export.info(
@@ -203,8 +212,8 @@ class CaptureService(
         }
         check(request.deck.isNotBlank()) { "The request names no deck" }
         check(request.width > 0 && request.height > 0) { "Size must be positive, got ${request.width}x${request.height}" }
-        check(request.frames.isNotEmpty() || request.videos.isNotEmpty() || request.sheets.isNotEmpty()) {
-            "The request asks for no frames, no contact sheets and no videos"
+        check(request.frames.isNotEmpty() || request.videos.isNotEmpty() || request.sheets.isNotEmpty() || request.loopSeams != null) {
+            "The request asks for no frames, no contact sheets, no videos and no loop check"
         }
         for (s in request.sheets) s.problem(request.width, request.height)?.let { throw CaptureException(it) }
         for (f in request.frames) {
@@ -235,7 +244,7 @@ class CaptureService(
  * when the frame is taken ([clockMs]). Loops count from their Timeline origin on that clock.
  */
 /** The frame being rendered; read on the render thread. */
-private class StageFrame {
+internal class StageFrame {
     @Volatile var frame: PlannedFrame? = null
 }
 
@@ -337,7 +346,7 @@ internal class CapturePlanner(
      * The frame at deck time [timeMs]. The deck clock that drives loops is [timeMs] plus
      * [clockOffsetMs], or, with [loopOverride], that long after the shown slide started.
      */
-    private fun frameAt(timeMs: Int, loopOverride: Long? = null, clockOffsetMs: Long = 0L): PlannedFrame {
+    fun frameAt(timeMs: Int, loopOverride: Long? = null, clockOffsetMs: Long = 0L): PlannedFrame {
         val loc = timeline.locate(timeMs)
         val slide = slides[loc.sceneIndex]
         val clockMs = if (loopOverride != null) {
@@ -374,8 +383,10 @@ internal class CapturePlanner(
         throw CaptureException("Unknown slide '$trimmed'. Use a slide ID or a number from 1 to ${slides.size}")
     }
 
-    private fun safe(id: String): String = id.replace(Regex("""[^A-Za-z0-9._-]"""), "_")
+    fun safe(id: String): String = id.replace(Regex("""[^A-Za-z0-9._-]"""), "_")
 }
+
+private fun sha256Hex(bytes: ByteArray): String = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
 
 /** Why an MP4 could not be started, for example because its files could not be created. */
 internal fun clipStartError(error: IOException): String =

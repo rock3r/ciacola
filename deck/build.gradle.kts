@@ -593,6 +593,7 @@ val requestedAtMsProp = ciacolaArgProp("ciacola.atMs")
 val requestedTimeMsProp = ciacolaArgProp("ciacola.timeMs")
 val requestedLoopMsProp = ciacolaArgProp("ciacola.loopMs")
 val requestedPickProp = ciacolaArgProp("ciacola.pick")
+val requestedLoopSeamsProp = ciacolaArgProp("ciacola.loopSeams")
 val requestedAroundProp = ciacolaArgProp("ciacola.around")
 val requestedSpanMsProp = ciacolaArgProp("ciacola.spanMs")
 val requestedSheetProp = ciacolaArgProp("ciacola.sheet")
@@ -634,7 +635,8 @@ tasks.register<JavaExec>("captureFrames") {
             "[-Pciacola.atMs=<ms,...>] and/or -Pciacola.timeMs=<ms,...>; [-Pciacola.loopMs=<ms,...>] " +
             "[-Pciacola.pick=<x,y>]). " +
             "For one contact sheet use -Pciacola.around=<ms> [-Pciacola.spanMs=<ms>], or -Pciacola.slide=<id|n> " +
-            "[-Pciacola.beat=<n>] -Pciacola.sheet=beat|transition; [-Pciacola.tiles=<n>] [-Pciacola.tileWidth=<px>]."
+            "[-Pciacola.beat=<n>] -Pciacola.sheet=beat|transition; [-Pciacola.tiles=<n>] [-Pciacola.tileWidth=<px>]. " +
+            "To find loops that jump use -Pciacola.loopSeams=true [-Pciacola.slide=<id|n>]."
     group = "verification"
     captureArgs("--capture-frames")
     if (requestedCaptureRequestProp.orNull == null) {
@@ -642,6 +644,7 @@ tasks.register<JavaExec>("captureFrames") {
         requestedTimeMsProp.orNull?.let { args("--time-ms=$it") }
         requestedLoopMsProp.orNull?.let { args("--loop-ms=$it") }
         requestedPickProp.orNull?.let { args("--pick=$it") }
+        switchArg(requestedLoopSeamsProp, "--loop-seams")
         requestedAroundProp.orNull?.let { args("--around=$it") }
         requestedSpanMsProp.orNull?.let { args("--span-ms=$it") }
         requestedSheetProp.orNull?.let { args("--sheet=$it") }
