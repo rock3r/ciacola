@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.ChartType
 import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.ManualStarts
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.InspectorTokens
@@ -34,10 +35,16 @@ private val chartTypeLabels = listOf(
 /**
  * Writes `chart.type` of the selected charts at the active beat. With `This build`, a chart that
  * already shows [type] is left out: picking its own type again must not add a change to the build.
+ * A chart that builds in over several steps can play on fewer steps as another type, so its hand-set
+ * starts follow ([ManualStarts.followValues]).
  */
 internal fun DocumentElementInspectorController.setChartType(type: ChartType): Boolean {
     val patch = JsonMergePatch.nestedPatch(listOf("chart", "type"), JsonPrimitive(chartTypeLabels.first { it.first == type }.third))
-    return applyPatchAtCurrentBeat("Edit chart type", patch, at = choiceTarget(type) { it.chart?.type })
+    val at = choiceTarget(type) { it.chart?.type } ?: return false
+    val setType = patchNodesTransform(at.nodeIds.associateWith { patch }, at) ?: return false
+    return applyMutation("Edit chart type", useActiveGesture = false, at = at) { doc ->
+        ManualStarts.followValues(doc, setType(doc), at.slideId, at.nodeIds)
+    }
 }
 
 /**

@@ -17,10 +17,13 @@ import dev.sebastiano.ciacola.document.ChartType
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
+import dev.sebastiano.ciacola.document.DeliveryBy
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
+import dev.sebastiano.ciacola.document.SegmentPlanner
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.Stagger
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
@@ -85,6 +88,47 @@ class ChartInspectorTest {
         assertEquals(emptyList(), first.builds)
         assertEquals(ChartType.Line, JsonMergePatch.resolveNodeAtBeat(second, 1).chart?.type)
         assertEquals(ChartType.Bar, second.chart?.type)
+    }
+
+    /** A chart that brings in a bar on steps 1, 2 and 3 and pulses on step 3, with a hand-set start on steps 1 and 3. */
+    private fun chartOverSteps(): DeckDocument {
+        val chart = NodeSpec(
+            id = "c",
+            chart = ChartPayload(categories = listOf("A", "B", "C"), series = listOf(ChartSeries("s", listOf(1.0, 2.0, 3.0)))),
+            builds = listOf(
+                Build.Enter(beat = 1, effect = "dissolve", by = DeliveryBy.Set, perBeat = true, durationMs = 300),
+                Build.Emphasis(beat = 3, effect = "pulse", durationMs = 300),
+            ),
+        )
+        fun start(delayMs: Int) = BeatSpec(stagger = Stagger(manual = mapOf("c" to delayMs)))
+        return DeckDocument(
+            id = "charts",
+            slides = listOf(SlideSpec(id = "s1", beats = listOf(BeatSpec(), start(200), BeatSpec(), start(350)), nodes = listOf(chart))),
+        )
+    }
+
+    @Test
+    fun `another type does not give the start of a bar to the next animation`() {
+        val before = chartOverSteps()
+        val store = DeckDocumentStore(before, initialLoad = DeckLoadState.Loaded)
+        val c = DocumentElementInspectorController(store)
+        fun startsOn(step: Int) = SegmentPlanner.planSegment(store.document, "s1", step).tracks.map { it.buildIndex to it.startMs }
+        assertEquals(0 to 350, startsOn(3).first(), "the start moves the last bar")
+        c.selectLocation("s1", 0)
+        c.selectNode("c")
+
+        // Stacked bars come in on the same steps, so every start stays.
+        assertTrue(c.setChartType(ChartType.StackedBar))
+        assertEquals(before.slides.single().beats, store.document.slides.single().beats)
+
+        // A line of one series comes in whole on step 1, so only the pulse is left on step 3.
+        assertTrue(c.setChartType(ChartType.Line))
+        assertEquals(listOf<Pair<Int?, Int>>(0 to 200), startsOn(1))
+        assertEquals(listOf<Pair<Int?, Int>>(1 to 0), startsOn(3))
+
+        store.undo()
+        store.undo()
+        assertEquals(before, store.document, "each pick is one undo step")
     }
 
     /** A bar chart and a line chart with [secondCategories] categories, both selected with a text, the bar chart first. */
