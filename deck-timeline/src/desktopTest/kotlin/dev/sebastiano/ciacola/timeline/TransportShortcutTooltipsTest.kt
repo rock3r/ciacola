@@ -80,6 +80,27 @@ class TransportShortcutTooltipsTest {
     }
 
     @Test
+    fun `next build step says why it is disabled at the last step of a slide that playback stays on`() = runComposeUiTest {
+        val controller = TimelineFixtures.controller()
+        val scene = controller.currentPresentedSceneIndex
+        val rests = controller.snapshot.snapshot.eventBeats.filter { it.sceneIndex == scene }.map { it.timeMs }
+        assertTrue(rests.size > 1, "the slide has steps")
+        controller.playCurrentSlideOnly = true
+        controller.seekToMs(rests.last() - 10)
+        showPanel(controller)
+        onNodeWithTag("ciacola-timeline-next-beat").assertIsEnabled()
+
+        controller.seekToMs(rests.last())
+        waitForIdle()
+        onNodeWithTag("ciacola-timeline-next-beat").assertIsNotEnabled()
+        assertEquals("Already at this slide's last build step", tooltipText("ciacola-timeline-next-beat")["detail"])
+
+        controller.playCurrentSlideOnly = false
+        waitForIdle()
+        onNodeWithTag("ciacola-timeline-next-beat").assertIsEnabled()
+    }
+
+    @Test
     fun `the track filter and zoom controls carry their shortcuts`() = runComposeUiTest {
         val controller = TimelineFixtures.controller()
         showPanel(controller)
