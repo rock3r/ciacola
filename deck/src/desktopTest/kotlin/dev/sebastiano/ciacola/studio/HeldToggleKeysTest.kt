@@ -253,6 +253,14 @@ class HeldToggleKeysTest {
     }
 
     @Test
+    fun aHeldAddBuildStepAddsOneStep() = withStudio {
+        workspace.showSlide(workspace.store.document.slides[0].id)
+        checkActsOncePerPress("Add Build Step", Stroke(Key.B, ctrl = true, shift = true)) {
+            workspace.store.document.slides[0].beats.size
+        }
+    }
+
+    @Test
     fun aHeldDuplicateSlideStillRepeats() = withStudio {
         val before = workspace.store.document.slides.size
         val duplicate = Stroke(Key.D, ctrl = true, shift = true)

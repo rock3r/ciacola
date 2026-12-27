@@ -125,7 +125,7 @@ private val CommandBindings: List<ObservedShortcut<StudioWorkspaceController>> =
     toggle(StudioActions.Inspector) { it.togglePanelByKeyboard(StudioPanel.Inspector, it::toggleInspector) },
     toggle(StudioActions.Overview) { it.toggleOverview() },
     command(StudioActions.KeyboardShortcuts) { it.shortcutsDialogOpen = true },
-    slideCommand(StudioActions.AddBuildStep) { it.addBuildStep() },
+    slideCommand(StudioActions.AddBuildStep, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) { it.addBuildStep() },
     slideCommand(StudioActions.AddTransition) { it.openAddTransition() },
     slideCommand(StudioActions.InsertSlide) { it.insertSlideAfter() },
     slideCommand(StudioActions.DuplicateSlide) { it.duplicateSlide() },
