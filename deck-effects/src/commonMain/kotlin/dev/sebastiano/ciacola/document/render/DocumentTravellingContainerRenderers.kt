@@ -265,6 +265,9 @@ private fun TravellingStackChildrenLayout(
                         ctx = ctx,
                         maxWidthPx = childMaxW,
                         modifier = childMod,
+                        placeFraction = {
+                            travellingPlaceFraction(entry, fromSlideId, toSlideId, moveProgressProvider(), fromPad, toPad, density, lookaheadStore)
+                        },
                     )
                 }
             }
@@ -484,6 +487,9 @@ internal fun TravellingFlowContainer(
                             ctx = ctx,
                             maxWidthPx = Int.MAX_VALUE,
                             modifier = childMod,
+                            placeFraction = {
+                                travellingPlaceFraction(entry, fromSlideId, toSlideId, moveProgressProvider(), fromPad, toPad, density, lookaheadStore)
+                            },
                         )
                     }
                 }

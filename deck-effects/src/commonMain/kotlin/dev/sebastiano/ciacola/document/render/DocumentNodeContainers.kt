@@ -253,7 +253,7 @@ internal fun DocumentFlowContainer(
         val id = childDesc.rawNode.id
         activeIds.add(id)
         val existing = evalHoldersById[id]
-        val holder = existing ?: NodeEvalCache(childDesc, childCtx, density.density, deliveriesProviderOrNull).also {
+        val holder = existing ?: NodeEvalCache(childDesc, childCtx, density.density, deliveriesProviderOrNull, placedByFrame = false).also {
             evalHoldersById[id] = it
         }
         evalHolders += holder

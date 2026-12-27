@@ -785,8 +785,8 @@ internal fun DocumentNodeItem(
             val eval = evalProvider()
             val liveNode = eval.resolvedNode
             val previewDelta: DpOffset = dragPreview?.offsetFor(rawNode.id) ?: DpOffset.Zero
-            translationX = (liveNode.offset?.x ?: 0.0).toFloat() + eval.motionPathDelta.x + previewDelta.x.toPx()
-            translationY = (liveNode.offset?.y ?: 0.0).toFloat() + eval.motionPathDelta.y + previewDelta.y.toPx()
+            translationX = (liveNode.offset?.x ?: 0.0).toFloat() + eval.motionPathDelta.x + eval.placeFraction.x + previewDelta.x.toPx()
+            translationY = (liveNode.offset?.y ?: 0.0).toFloat() + eval.motionPathDelta.y + eval.placeFraction.y + previewDelta.y.toPx()
             rotationZ = liveNode.rotation.toFloat()
             scaleX = (liveNode.scale?.scaleX ?: 1.0).toFloat()
             scaleY = (liveNode.scale?.scaleY ?: 1.0).toFloat()

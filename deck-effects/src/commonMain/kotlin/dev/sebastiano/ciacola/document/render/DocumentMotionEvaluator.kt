@@ -80,6 +80,8 @@ data class EvaluatedNodeFrame(
     val shapeReferenceSize: Size? = null,
     val isOnStage: Boolean = true, // On stage by the timeline (see isNodeOnStage); opacity plays no part.
     val placementBlend: PlacementBlend? = null,
+    /** What the node's layer adds to its whole-pixel place while a `change` moves it (see [changePlaceFraction]). */
+    val placeFraction: Offset = Offset.Zero,
     val surfaceAlpha: Float = 1f, // Fade of the node's own surface while a build plays by pieces (see pieceSurfaceAlpha).
 )
 
@@ -171,6 +173,8 @@ object DocumentMotionEvaluator {
         resolveNodeAtBeat: (NodeSpec, Int) -> NodeSpec = JsonMergePatch::resolveNodeAtBeat,
         resolveNodeAfterBuild: (NodeSpec, Int) -> NodeSpec = JsonMergePatch::resolveNodeAfterBuild,
         heldLoop: HeldLoop? = null,
+        // False for a child of a row or column, which ignores the position in the frame.
+        placedByFrame: Boolean = true,
     ): EvaluatedNodeFrame {
         val lastBeat = slide.beats.lastIndex.coerceAtLeast(0)
         val (fromBeat, toBeat, activeBuildBeat, isRestingOnSlide) = resolveSlideBeatsForClock(
@@ -226,6 +230,7 @@ object DocumentMotionEvaluator {
         var toSpecParams: Map<String, JsonElement>? = if (toBeat != fromBeat) toNode.specimen?.params else null
         var shapeRefSize: Size? = null
         var placementBlend: PlacementBlend? = null
+        var placeFraction = Offset.Zero
         var lastCompletedBuildIdx: Int? = null
 
         if (!isRestingOnSlide && activeBuildBeat != null) {
@@ -249,6 +254,7 @@ object DocumentMotionEvaluator {
                             interpolateFramePosition = true,
                         )
                         placementBlend = PlacementBlend.between(fromNode, finalTarget, easedP)
+                        if (placedByFrame && placementBlend == null) placeFraction = changePlaceFraction(fromNode, finalTarget, resolvedNode, easedP)
                         shapeRefSize = resolveChangeShapeReferenceSize(
                             rawNode = rawNode,
                             fromNode = fromNode,
@@ -300,7 +306,7 @@ object DocumentMotionEvaluator {
                             t = easedP,
                             colorResolver = colorResolver,
                             // When a motion path drives translation, hold pre-change (x, y) and apply
-                            // sampleSvgPathOffset(path, easedP) once so the node does not move by 2Δ!
+                            // changePathOffset once so the node does not move by 2Δ!
                             interpolateFramePosition = !hasMotionPath,
                         )
                         placementBlend = PlacementBlend.between(currentState, targetAfterThis, if (hasMotionPath) 0f else easedP)
@@ -316,7 +322,9 @@ object DocumentMotionEvaluator {
                             resolveNodeAfterBuild = resolveNodeAfterBuild,
                         )
                         if (hasMotionPath) {
-                            motionPathDelta = sampleSvgPathOffset(changePath!!, easedP)
+                            motionPathDelta = changePathOffset(changePath!!, easedP, currentState, targetAfterThis, placedByFrame)
+                        } else if (placedByFrame && placementBlend == null) {
+                            placeFraction = changePlaceFraction(currentState, targetAfterThis, interpolated, easedP)
                         }
                         if (rawNode.kind == NodeKind.Specimen && change.set.containsKey("specimen")) {
                             fromSpecParams = currentState.specimen?.params.orEmpty()
@@ -541,6 +549,7 @@ object DocumentMotionEvaluator {
             shapeReferenceSize = shapeRefSize,
             isOnStage = onStage,
             placementBlend = placementBlend,
+            placeFraction = placeFraction,
             surfaceAlpha = surfaceAlpha,
         )
     }
