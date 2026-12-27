@@ -69,6 +69,33 @@ object ManualStarts {
     }
 
     /**
+     * [after], which is [before] with other values for the elements [nodeIds]. Such an edit can change the
+     * steps that a build plays on: a chart of another type can have fewer pieces to bring in over several
+     * steps. A manual start stays only where it still moves the same build.
+     */
+    fun followValues(before: DeckDocument, after: DeckDocument, slideId: String, nodeIds: Collection<String>): DeckDocument {
+        val slide = before.slides.firstOrNull { it.id == slideId } ?: return after
+        if (slide.beats.all { it.stagger?.manual.isNullOrEmpty() }) return after
+        fun nodesOf(document: DeckDocument): Map<String, NodeSpec> =
+            SegmentStaggerOrdering.flattenSlideNodes(document.slides.first { it.id == slideId }.nodes).associate { it.node.id to it.node }
+        val nodesBefore = nodesOf(before)
+        val nodesAfter = nodesOf(after)
+        val followed = nodeIds.fold(after) { document, id ->
+            val old = nodesBefore[id] ?: return@fold document
+            val new = nodesAfter[id]?.takeIf { it != old } ?: return@fold document
+            val starts = of(before, slideId, old)
+            replace(document, slideId, id) { step, index ->
+                starts[step]?.takeIf { placeAmongAnimations(old, it.buildIndex) == placeAmongAnimations(new, index) }?.delayMs
+            }
+        }
+        return withoutRevived(before, followed, slideId)
+    }
+
+    /** The place of a build among the ones that an edit of values never adds or removes, or `null` for a change. */
+    private fun placeAmongAnimations(node: NodeSpec, buildIndex: Int): Int? =
+        if (node.builds[buildIndex] is Build.Change) null else node.builds.take(buildIndex).count { it !is Build.Change }
+
+    /**
      * [after], an edit of [before] with the same build steps, without each manual start that did not count
      * in [before] and would count now, because its build no longer waits for another one.
      */
