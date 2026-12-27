@@ -85,38 +85,38 @@ class TimelinePerfAndPolishTest {
     }
 
     @Test
-    fun formatTimelineLocationBadgeReflectsRestingMidBeatAndCrossSlideTransitions() {
+    fun timelineLocationReadoutReflectsRestingMidBeatAndCrossSlideTransitions() {
         val snapshot = indexFoundationTimelineSnapshot()
         val firstHold = snapshot.stateSpans.first { it.isHold }
         val firstAnim = snapshot.stateSpans.first { !it.isHold && !it.isBoundary && it.durationMs > 0 }
         val boundaryAnim = snapshot.stateSpans.first { it.isBoundary && it.durationMs > 0 }
 
-        val restBadge = formatTimelineLocationBadge(
+        val restBadge = timelinePlayheadLocation(
             snapshot = snapshot,
             timeMs = firstHold.startMs + 50,
             activeSubLoopId = null,
             fallbackIndex = Storyboard.Index(0, 0),
             sceneBeatsCountProvider = { s -> snapshot.slides[s].beatCount },
-        )
-        assertTrue(restBadge.endsWith("S1:B1/${snapshot.slides[0].beatCount}"), "Got $restBadge")
+        ).readoutLabel()
+        assertTrue(restBadge == "Slide 1 · 1/${snapshot.slides[0].beatCount}", "Got $restBadge")
 
-        val midBadge = formatTimelineLocationBadge(
+        val midBadge = timelinePlayheadLocation(
             snapshot = snapshot,
             timeMs = firstAnim.startMs + firstAnim.durationMs / 2,
             activeSubLoopId = null,
             fallbackIndex = Storyboard.Index(0, 0),
             sceneBeatsCountProvider = { s -> snapshot.slides[s].beatCount },
-        )
-        assertTrue(midBadge.endsWith("S1:B1 → B2"), "Got $midBadge")
+        ).readoutLabel()
+        assertTrue(midBadge == "Slide 1 · 1 → 2", "Got $midBadge")
 
-        val crossBadge = formatTimelineLocationBadge(
+        val crossBadge = timelinePlayheadLocation(
             snapshot = snapshot,
             timeMs = boundaryAnim.startMs + boundaryAnim.durationMs / 2,
             activeSubLoopId = null,
             fallbackIndex = Storyboard.Index(0, 0),
             sceneBeatsCountProvider = { s -> snapshot.slides[s].beatCount },
-        )
-        assertTrue(crossBadge.contains("→ S2:B1"), "Expected cross-slide arrow badge, got $crossBadge")
+        ).readoutLabel()
+        assertTrue(crossBadge == "Slide 1 → 2", "Expected cross-slide arrow badge, got $crossBadge")
     }
 
     @Test

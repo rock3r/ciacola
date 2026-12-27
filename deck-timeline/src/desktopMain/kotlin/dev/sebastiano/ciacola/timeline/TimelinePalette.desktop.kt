@@ -93,15 +93,6 @@ data class TimelineCanvasPalette(
     val loopBar: Color,
     val slideColors: List<Color>,
 ) {
-    fun colorForCategory(category: TrackCategory): Color = when (category) {
-        TrackCategory.SharedElement -> sharedBar
-        TrackCategory.MagicText -> magicTextBar
-        TrackCategory.WarpCode -> warpBar
-        TrackCategory.StaggerGroup, TrackCategory.StaggerItem -> staggerBar
-        TrackCategory.Build -> buildBar
-        TrackCategory.LineDraw -> lineDrawBar
-        TrackCategory.LoopSubComp -> loopBar
-    }
 }
 
 fun buildStudioCanvasPaletteForTheme(

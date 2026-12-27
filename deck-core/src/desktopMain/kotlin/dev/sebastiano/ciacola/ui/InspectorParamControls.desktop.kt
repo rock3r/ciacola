@@ -51,7 +51,6 @@ import dev.sebastiano.ciacola.document.DeckDisplayNames
 import dev.sebastiano.ciacola.document.ParamResolver
 import dev.sebastiano.ciacola.document.ParamSpec
 import kotlin.math.abs
-import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonElement
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.Slider
@@ -281,70 +280,6 @@ private class DragTrackingInteractionSource(
     }
 }
 
-fun snapSliderValue(
-    raw: Float,
-    valueRange: ClosedFloatingPointRange<Float>,
-    step: Float?,
-): Float {
-    val clamped = raw.coerceIn(valueRange.start, valueRange.endInclusive)
-    if (step == null || step <= 0f) return clamped
-    val steps = ((clamped - valueRange.start) / step).roundToInt()
-    return (valueRange.start + steps * step).coerceIn(valueRange.start, valueRange.endInclusive)
-}
-
-fun formatSteppedFloatLabel(value: Float, step: Float?): String {
-    if (step != null && step >= 1f && step % 1f == 0f) {
-        return "%.0f".format(java.util.Locale.US, value)
-    }
-    return "%.2f".format(java.util.Locale.US, value)
-}
-
-/**
- * Compact 24dp slider row (label · slider · readout) backed by one coalesced gesture: a drag opens
- * it with [onBeginGesture], emits each snapped value once with `inGesture = true`, and closes it
- * with [onCommitGesture]. `Reset` is the modified dot.
- */
-@Composable
-fun SteppedSliderRow(
-    label: String,
-    value: Float,
-    valueRange: ClosedFloatingPointRange<Float>,
-    valueLabel: String,
-    tagPrefix: String,
-    onChanged: (value: Float, inGesture: Boolean) -> Unit,
-    onReset: (() -> Unit)?,
-    onBeginGesture: () -> Unit,
-    onCommitGesture: () -> Unit,
-    step: Float? = null,
-    formatValue: ((Float) -> String)? = null,
-    modified: Boolean = false,
-) {
-    val clampedExternal = snapSliderValue(value, valueRange, step)
-    var lastEmitted by remember(tagPrefix) { mutableStateOf(clampedExternal) }
-    CompactSliderRow(
-        label = label,
-        value = clampedExternal,
-        valueRange = valueRange,
-        valueText = valueLabel,
-        dragValueText = formatValue?.let { format -> { raw: Float -> format(snapSliderValue(raw, valueRange, step)) } },
-        tagPrefix = tagPrefix,
-        modified = modified,
-        onReset = onReset,
-        onGestureStart = {
-            lastEmitted = clampedExternal
-            onBeginGesture()
-        },
-        onChange = { raw ->
-            val snapped = snapSliderValue(raw, valueRange, step)
-            if (snapped != lastEmitted) {
-                lastEmitted = snapped
-                onChanged(snapped, true)
-            }
-        },
-        onGestureEnd = onCommitGesture,
-    )
-}
-
 /** What a row shows when the edited elements have different values. */
 private const val MIXED = "Mixed"
 
@@ -365,17 +300,17 @@ interface ParamRowEditor {
 }
 
 /**
- * One row per [specs] entry, reading the current values from [values]: sliders for numbers (uniform
- * scale first), a checkbox, a choice dropdown and a text field. Colour parameters use [colorRow]
- * and are skipped without one. [resetKey] identifies what the values belong to, so a text field
- * picks up a new value when the selection changes. Test tags are `ciacola-<tagPrefix>-<name>`.
+ * One row per [specs] entry, reading the current values from [values]: typed fields for numbers
+ * (uniform scale first), a checkbox, a choice dropdown and a text field. Colour parameters use
+ * [colorRow] and are skipped without one. [resetKey] identifies what the values belong to, so a text
+ * field picks up a new value when the selection changes. Test tags are `ciacola-<tagPrefix>-<name>`.
  *
- * With [numericFields], numbers are typed fields instead of sliders ([NumericParamRow]): drag the
- * label to scrub, with the unit after the value (field tags are `ciacola-scrub-*-<tagPrefix>-<name>`).
- * [textInputModifier] goes on those fields' text input, for hosts that track text focus.
+ * The label of a number ([NumericParamRow]) can be dragged to scrub, and the unit follows the value
+ * (field tags are `ciacola-scrub-*-<tagPrefix>-<name>`). [textInputModifier] goes on those fields'
+ * text input, for hosts that track text focus.
  *
- * [mixed] names the parameters whose value differs between the edited elements: those rows (sliders
- * aside) show `Mixed` in place of the value, and an edit replaces it for all of them.
+ * [mixed] names the parameters whose value differs between the edited elements: those rows show
+ * `Mixed` in place of the value, and an edit replaces it for all of them.
  */
 @Composable
 fun ParamSpecRows(
@@ -385,52 +320,15 @@ fun ParamSpecRows(
     tagPrefix: String,
     resetKey: Any?,
     colorRow: (@Composable (spec: ParamSpec.ColorParam, raw: JsonElement?, modified: Boolean) -> Unit)? = null,
-    numericFields: Boolean = false,
     textInputModifier: Modifier = Modifier,
     mixed: Set<String> = emptySet(),
 ) {
     val ordered = specs.sortedBy { if (it is ParamSpec.FloatParam && it.isUniform) 0 else 1 }
     for (spec in ordered) {
         val isMixed = spec.name in mixed
-        if (numericFields && (spec is ParamSpec.FloatParam || spec is ParamSpec.IntParam)) {
-            NumericParamRow(spec, values[spec.name], editor, "$tagPrefix-${spec.name}", resetKey, textInputModifier, isMixed)
-            continue
-        }
         when (spec) {
-            is ParamSpec.FloatParam -> {
-                val resolved = ParamResolver.resolve(spec, values[spec.name]).value
-                SteppedSliderRow(
-                    label = spec.label,
-                    value = resolved,
-                    valueRange = spec.range,
-                    valueLabel = formatSteppedFloatLabel(resolved, spec.step),
-                    tagPrefix = "$tagPrefix-${spec.name}",
-                    step = spec.step,
-                    formatValue = { formatSteppedFloatLabel(it, spec.step) },
-                    onChanged = { v, inTx -> editor.setFloat(spec, v, inTx) },
-                    onReset = { editor.reset(spec.name) },
-                    onBeginGesture = { editor.beginGesture("Adjust ${spec.label}") },
-                    onCommitGesture = editor::commitGesture,
-                    modified = editor.isModified(spec.name),
-                )
-            }
-            is ParamSpec.IntParam -> {
-                val resolved = ParamResolver.resolve(spec, values[spec.name]).value
-                SteppedSliderRow(
-                    label = spec.label,
-                    value = resolved.toFloat(),
-                    valueRange = spec.range.first.toFloat()..spec.range.last.toFloat(),
-                    valueLabel = "$resolved",
-                    tagPrefix = "$tagPrefix-${spec.name}",
-                    step = spec.step.coerceAtLeast(1).toFloat(),
-                    formatValue = { "${it.roundToInt()}" },
-                    onChanged = { v, inTx -> editor.setInt(spec, v.roundToInt(), inTx) },
-                    onReset = { editor.reset(spec.name) },
-                    onBeginGesture = { editor.beginGesture("Adjust ${spec.label}") },
-                    onCommitGesture = editor::commitGesture,
-                    modified = editor.isModified(spec.name),
-                )
-            }
+            is ParamSpec.FloatParam, is ParamSpec.IntParam ->
+                NumericParamRow(spec, values[spec.name], editor, "$tagPrefix-${spec.name}", resetKey, textInputModifier, isMixed)
             is ParamSpec.BooleanParam -> {
                 val resolved = ParamResolver.resolve(spec, values[spec.name]).value
                 // The checkbox starts in the label column, like every other row's label.

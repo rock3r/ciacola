@@ -136,13 +136,6 @@ class MultiSelectionArrangeTest {
         )
         assertEquals(listOf("a", "b"), StageSelectionModel.resolveMarquee(Rect(450f, 320f, 50f, 50f), nodes))
         assertTrue(StageSelectionModel.resolveMarquee(Rect(600f, 400f, 700f, 500f), nodes).isEmpty())
-
-        val ctx = StageSelectionModel.toggleAdditive(StageSelectionContext(selectedElementId = "a"), "b")
-        assertEquals(setOf("a", "b"), ctx.selectedElementIds)
-        assertEquals("b", ctx.selectedElementId)
-        val back = StageSelectionModel.toggleAdditive(ctx, "b")
-        assertEquals("a", back.selectedElementId)
-        assertEquals(setOf("a"), StageSelectionContext(selectedElementId = "a").selectedElementIds)
     }
 
     @Test
@@ -411,8 +404,6 @@ class MultiSelectionArrangeTest {
         assertEquals("Row · 2 items", InspectorDisplayNames.nodeDisplayName(populatedRow))
         assertEquals(null, sharedValueOrMixed(listOf(1.0, 2.0)))
         assertEquals(3.0, sharedValueOrMixed(listOf(3.0, 3.0)))
-        assertEquals("12.5", formatCompactNumber(12.5))
-        assertEquals("12", formatCompactNumber(12.0))
     }
 
     @Test

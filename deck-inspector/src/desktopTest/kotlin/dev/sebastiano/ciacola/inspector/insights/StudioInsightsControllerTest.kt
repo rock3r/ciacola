@@ -156,7 +156,6 @@ class StudioInsightsControllerTest {
 
             assertEquals(InsightsLevel.Off, controller.level)
             assertFalse(lint.includeStructuralInsights)
-            assertFalse(controller.showAppBarInsightsCount)
             assertFalse(controller.isModelConfigured)
 
             // Switch to Structure -> lint immediately includes structural insights when audited.
@@ -169,12 +168,10 @@ class StudioInsightsControllerTest {
             // Check deck populates structural insights and enables App Bar count visibility.
             lint.startFullDeckAudit(this).join()
             assertEquals(LintAuditScope.Deck, lint.auditScope)
-            assertTrue(controller.showAppBarInsightsCount)
 
             // Switch back to Off -> hides Insights count and clears Insight issues while keeping errors/warnings.
             controller.selectLevel(InsightsLevel.Off)
             assertFalse(lint.includeStructuralInsights)
-            assertFalse(controller.showAppBarInsightsCount)
             assertEquals(0, lint.insightCount)
             controller.close()
             lint.close()

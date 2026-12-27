@@ -803,7 +803,6 @@ internal fun DocumentSpecimenParamsSection(
             editor = editor,
             tagPrefix = "specimen-param",
             resetKey = target,
-            numericFields = true,
             textInputModifier = Modifier.trackAuthoringTextInputFocus(),
             mixed = mixed,
             colorRow = { spec, raw, modified ->

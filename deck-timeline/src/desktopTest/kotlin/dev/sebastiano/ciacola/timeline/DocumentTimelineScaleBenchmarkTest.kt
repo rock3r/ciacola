@@ -209,12 +209,9 @@ class DocumentTimelineScaleBenchmarkTest {
                 val factor = if (frame % 2 == 0) 1.06f else 0.95f
                 viewport.zoomBy(factor = factor, anchorX = 360f + (frame % 10) * 40f)
                 val scrollY = (frame * 37f) % (totalTracks * 34f).coerceAtLeast(1f)
-                val visibleRows = computeVisibleTrackRowRange(
-                    totalRows = totalTracks,
-                    scrollYPx = scrollY,
-                    viewportHeightPx = 420f,
-                    rowHeightPx = 34f,
-                )
+                // The rows a 420 px high list of 34 px rows shows, with a few more above and below.
+                val firstRow = (scrollY / 34f).toInt()
+                val visibleRows = (firstRow - 4).coerceAtLeast(0)..(firstRow + 17).coerceAtMost(totalTracks - 1)
                 var visibleBlocks = 0
                 for (rowIdx in visibleRows) {
                     val track = deckTracks[rowIdx]

@@ -133,7 +133,6 @@ internal fun BuildEffectInspectorSection(controller: DocumentTimelineController,
                         editor = remember(controller, ref) { BuildArgEditor(controller, ref) },
                         tagPrefix = "effect-arg",
                         resetKey = ref.trackId,
-                        numericFields = true,
                         textInputModifier = Modifier.studioTextInputFocus(),
                     )
                 }

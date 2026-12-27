@@ -70,7 +70,6 @@ import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltip
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
-import java.util.Locale
 import kotlin.math.exp
 import kotlin.math.ln
 import org.jetbrains.jewel.foundation.theme.JewelTheme
@@ -89,15 +88,6 @@ import org.jetbrains.jewel.ui.component.rememberSearchTextFieldState
 import org.jetbrains.jewel.ui.icon.IconKey
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.foundation.shortcut.shortcut
-
-/** Formats [timeMs] as `mm:ss.SSS` for the transport bar timecode display. */
-fun formatTransportTimecode(timeMs: Int): String {
-    val safeMs = timeMs.coerceAtLeast(0)
-    val mins = safeMs / 60_000
-    val secs = (safeMs % 60_000) / 1_000
-    val ms = safeMs % 1_000
-    return String.format(Locale.US, "%02d:%02d.%03d", mins, secs, ms)
-}
 
 /** How the zoom controls render at the current transport bar width. */
 enum class TransportZoomMode { Slider, Buttons, Menu }

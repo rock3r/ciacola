@@ -225,33 +225,6 @@ internal object TimelineDisplayNames {
         specimens: DeckSpecimenRegistry,
     ): String = "${beatLabel(beatIndex)} · ${nodeName(node, nodeId, specimens)} · ${humanizeId(trackName)}"
 
-    /**
-     * Cross-slide transition track: `→ Shared move · Title` for nodes, or `→ Slide 2 · Dissolve`
-     * for the synthetic whole-slide transition track (never the raw `@transition:…` id).
-     */
-    fun transitionTrackLabel(
-        kind: TrackKind,
-        toSlide: SlideSpec?,
-        toSceneIndex: Int,
-        node: NodeSpec?,
-        nodeId: String,
-        transitionType: TransitionType?,
-        specimens: DeckSpecimenRegistry,
-    ): String {
-        val target = slideTitle(toSlide, toSceneIndex, specimens)
-        if (nodeId.startsWith("@transition") || kind == TrackKind.TransitionSlide) {
-            val typeName = transitionType?.let { transitionTypeName(it) } ?: "Transition"
-            return "→ $target · $typeName"
-        }
-        val phase = when (kind) {
-            TrackKind.TransitionMove -> "Move"
-            TrackKind.TransitionExit -> "Exit"
-            TrackKind.TransitionEnter -> "Enter"
-            else -> humanizeId(kind.name)
-        }
-        return "→ $target · $phase · ${nodeName(node, nodeId, specimens)}"
-    }
-
     fun transitionTypeName(type: TransitionType): String = when (type) {
         TransitionType.MagicMove -> "Magic Move"
         else -> humanizeId(type.name)

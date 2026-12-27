@@ -6,12 +6,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.DeckDocument
@@ -33,17 +31,10 @@ import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorUi
 import dev.sebastiano.ciacola.inspector.element.StageResizeHandle
 import dev.sebastiano.ciacola.inspector.element.computeResizedFrame
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintEngine
-import dev.sebastiano.ciacola.inspector.lint.DocumentLintSource
 import dev.sebastiano.ciacola.inspector.lint.LintSeverityFilter
 import dev.sebastiano.ciacola.inspector.lint.compactLintFilterLabel
-import dev.sebastiano.ciacola.inspector.lint.humanInsightRuleTitle
-import dev.sebastiano.ciacola.inspector.lint.humanLintFilterLabel
-import dev.sebastiano.ciacola.inspector.lint.humanLintSourceLabel
-import dev.sebastiano.ciacola.ui.SteppedSliderRow
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
-import dev.sebastiano.ciacola.ui.snapSliderValue
 import java.util.Locale
-import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -139,50 +130,6 @@ class InspectorUxPolishTest {
     }
 
     @Test
-    fun sliderSnapAndControlCoalesceGestureIntoSingleUndoStep() = runComposeUiTest {
-        assertEquals(0.55f, snapSliderValue(0.54f, 0f..1f, 0.05f), 0.0001f)
-
-        val store = DeckDocumentStore(sampleDocument(), initialLoad = DeckLoadState.Loaded)
-        val controller = DocumentElementInspectorController(store, specimens = testSpecimens())
-        controller.selectLocation("s1", 0)
-        controller.selectNode("shader-card")
-
-        setContent {
-            CiacolaJewelTheme(isDark = true) {
-                Box(Modifier.size(360.dp, 120.dp)) {
-                    val cur = controller.selectedResolvedNode()?.opacity?.toFloat() ?: 1f
-                    SteppedSliderRow(
-                        label = "Opacity",
-                        value = cur,
-                        valueRange = 0f..1f,
-                        valueLabel = "%.2f".format(Locale.US, cur),
-                        tagPrefix = "test-coalesced",
-                        onChanged = { next, inGesture -> controller.setOpacity(next.toDouble(), useActiveGesture = inGesture) },
-                        onReset = null,
-                        onBeginGesture = { controller.beginGesture("Adjust Opacity") },
-                        onCommitGesture = { controller.commitGesture() },
-                        step = 0.05f,
-                    )
-                }
-            }
-        }
-        waitForIdle()
-
-        // Drive slider via SemanticsActions.SetProgress (simulates user scrub & release) and verify 1 undo step.
-        onNodeWithTag("ciacola-test-coalesced-slider", useUnmergedTree = true)
-            .performSemanticsAction(SemanticsActions.SetProgress) { it(0.35f) }
-        waitForIdle()
-        runOnIdle { if (controller.hasActiveTransaction) controller.commitGesture() }
-
-        val updated = controller.selectedResolvedNode()?.opacity ?: 1.0
-        assertTrue(abs(updated - 0.35) < 0.06, "Expected opacity ~0.35 after slider update, got $updated")
-        assertTrue(store.canUndo)
-        store.undo()
-        assertEquals(1.0, controller.selectedResolvedNode()?.opacity)
-        assertFalse(store.canUndo, "Continuous slider edit must revert cleanly in ONE undo step")
-    }
-
-    @Test
     fun elementInspectorPinsUndoHeaderAndSurfacesSpecimenUniformsAboveFrameAndTransform() = runComposeUiTest {
         val store = DeckDocumentStore(sampleDocument(), initialLoad = DeckLoadState.Loaded)
         val controller = DocumentElementInspectorController(store, specimens = testSpecimens())
@@ -260,15 +207,8 @@ class InspectorUxPolishTest {
             Locale.setDefault(previousLocale)
         }
 
-        // Humanized filter & source labels.
-        assertEquals("All (5)", humanLintFilterLabel(LintSeverityFilter.All, 5, 2, 3))
-        assertEquals("Errors Only (2)", humanLintFilterLabel(LintSeverityFilter.ErrorsOnly, 5, 2, 3))
-        assertEquals("Warnings Only (3)", humanLintFilterLabel(LintSeverityFilter.WarningsOnly, 5, 2, 3))
-        assertEquals("Insights Only (4)", humanLintFilterLabel(LintSeverityFilter.InsightsOnly, 9, 2, 3, 4))
+        // Humanized filter labels.
         assertEquals("Insights 4", compactLintFilterLabel(LintSeverityFilter.InsightsOnly, 9, 2, 3, 4))
-        assertEquals("Contrast", humanLintSourceLabel(DocumentLintSource.StaticContrast))
-        assertEquals("Pixel Contrast", humanLintSourceLabel(DocumentLintSource.PixelContrast480x270))
-        assertEquals("Card styling overused", humanInsightRuleTitle("CARDITIS"))
     }
 
     @Test

@@ -327,8 +327,6 @@ class TimelineModelTest {
         assertEquals("1:00", formatTimelineRulerLabel(60_000, 15_000))
         assertEquals("1:30", formatTimelineRulerLabel(90_000, 30_000))
         assertEquals("1:00.5", formatTimelineRulerLabel(60_500, 500))
-        // Master ruler and loop sub-comp both go through the single formatter.
-        assertEquals(formatTimelineRulerLabel(90_000, 30_000), formatMasterTimelineTick(90_000, 30_000))
         // Consecutive ticks are always distinct at every master step.
         for (step in listOf(50, 100, 250, 500, 1_000, 2_000, 5_000, 30_000, 60_000)) {
             val labels = (0..30).map { formatTimelineRulerLabel(it * step, step) }

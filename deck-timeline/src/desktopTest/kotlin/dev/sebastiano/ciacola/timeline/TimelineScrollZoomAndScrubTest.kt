@@ -1339,24 +1339,24 @@ class TimelineScrollZoomAndScrubTest {
         controller.updatePresentedLocation("s1-entrance-and-dissolve", sceneIndex = 1, beatIndex = 0)
         val own = assertNotNull(controller.activeSlideOwnTimeRange())
 
-        val unlockedBadge = formatTimelineLocationBadge(
+        val unlockedBadge = timelinePlayheadLocation(
             snapshot = controller.snapshot.snapshot,
             timeMs = own.first,
             activeSubLoopId = null,
             fallbackIndex = Storyboard.Index(1, 0),
             sceneBeatsCountProvider = { idx -> controller.snapshot.snapshot.slides[idx].beatCount },
             playCurrentSlideOnly = false,
-        )
-        assertTrue(unlockedBadge.endsWith("S1:B1 → S2:B1"), "Unlocked entrance badge must name both slides, got $unlockedBadge")
+        ).readoutLabel()
+        assertTrue(unlockedBadge == "Slide 1 → 2", "Unlocked entrance badge must name both slides, got $unlockedBadge")
 
-        val lockedBadge = formatTimelineLocationBadge(
+        val lockedBadge = timelinePlayheadLocation(
             snapshot = controller.snapshot.snapshot,
             timeMs = own.first,
             activeSubLoopId = null,
             fallbackIndex = Storyboard.Index(1, 0),
             sceneBeatsCountProvider = { idx -> controller.snapshot.snapshot.slides[idx].beatCount },
             playCurrentSlideOnly = true,
-        )
-        assertTrue(lockedBadge.endsWith("S2 · entrance"), "Locked entrance badge must stay on slide 2, got $lockedBadge")
+        ).readoutLabel()
+        assertTrue(lockedBadge == "Slide 2 · entrance", "Locked entrance badge must stay on slide 2, got $lockedBadge")
     }
 }

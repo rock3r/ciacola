@@ -66,15 +66,6 @@ const val BROWSE_GOOGLE_FONTS_LABEL: String = "Browse Google Fonts…"
 /** Weights offered by the Type role editor when the role's face has no variable `wght` axis. */
 private val TYPE_WEIGHT_CHOICES = listOf(300, 400, 500, 600, 700, 800, 900)
 
-/**
- * The explicit choices of the Font picker: the deck's declared font families, plus the role's own
- * family when the deck does not declare it, so the current value stays listed. The role's implicit
- * default family is never an explicit choice: the `(default)` entry covers it, and writing it out
- * would name a font the deck may not declare.
- */
-internal fun typeFamilyChoices(declaredFamilies: List<String>, roleFamily: String?): List<String> =
-    DeckFontFamilyChoices.choices(declaredFamilies, listOfNotNull(roleFamily))
-
 /** A role's family, size and weight in one short line, such as `Inter · 60 · 600`. */
 internal fun typeRoleSummary(style: ResolvedTypographyStyle): String =
     "${style.font} · ${formatTypeSize(style.size)} · ${style.weight}"

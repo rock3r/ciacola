@@ -134,10 +134,6 @@ internal fun lintGroupModels(
         )
     }
 
-/** `52 errors · 270 warnings` (never `52E · 270W`). */
-fun humanLintSummary(errorCount: Int, warningCount: Int): String =
-    "$errorCount ${if (errorCount == 1) "error" else "errors"} · $warningCount ${if (warningCount == 1) "warning" else "warnings"}"
-
 private fun quoted(name: String) = "\u201C$name\u201D"
 
 /** Plain display name for a lint issue's node (text excerpt / readable type), else the humanized ID. */

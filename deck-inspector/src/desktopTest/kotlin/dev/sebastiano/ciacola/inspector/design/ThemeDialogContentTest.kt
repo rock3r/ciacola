@@ -17,6 +17,7 @@ import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.CanonicalJson
 import dev.sebastiano.ciacola.document.DeckDecodeResult
+import dev.sebastiano.ciacola.core.fonts.DeckFontFamilyChoices
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentCodec
 import dev.sebastiano.ciacola.document.DeckDocumentStore
@@ -272,11 +273,11 @@ class ThemeDialogContentTest {
     fun familyPickerOffersOnlyDeclaredFontsAsExplicitChoices() {
         // Only Fraunces declared, and the body role keeps its implicit Inter: Inter is not an explicit
         // choice, because writing it out would name a font the deck does not declare.
-        assertEquals(listOf("Fraunces"), typeFamilyChoices(listOf("Fraunces"), roleFamily = null))
-        assertEquals(listOf("Fraunces"), typeFamilyChoices(listOf("Fraunces", "Fraunces"), roleFamily = "Fraunces"))
+        assertEquals(listOf("Fraunces"), DeckFontFamilyChoices.choices(listOf("Fraunces"), emptyList()))
+        assertEquals(listOf("Fraunces"), DeckFontFamilyChoices.choices(listOf("Fraunces", "Fraunces"), listOf("Fraunces")))
         // A role that already names an undeclared family keeps it listed, so the picker shows the value.
-        assertEquals(listOf("Fraunces", "Inter"), typeFamilyChoices(listOf("Fraunces"), roleFamily = "Inter"))
-        assertEquals(emptyList(), typeFamilyChoices(emptyList(), roleFamily = null))
+        assertEquals(listOf("Fraunces", "Inter"), DeckFontFamilyChoices.choices(listOf("Fraunces"), listOf("Inter")))
+        assertEquals(emptyList(), DeckFontFamilyChoices.choices(emptyList(), emptyList()))
     }
 
     @Test

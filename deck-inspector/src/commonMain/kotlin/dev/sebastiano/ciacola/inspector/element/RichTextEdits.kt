@@ -2,18 +2,10 @@ package dev.sebastiano.ciacola.inspector.element
 
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.JsonMergePatch
-import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.RichTextValueEdits
 import dev.sebastiano.ciacola.document.TextRangeEdit
 import dev.sebastiano.ciacola.document.TextRun
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
-
-/**
- * Returns [current] carrying [newText]: a plain value becomes plain [newText]; a `Runs` value keeps
- * its runs and styling, with the change applied as one minimal range edit (common prefix/suffix).
- */
-internal fun richValueWithText(current: RichTextValue?, newText: String): RichTextValue =
-    RichTextValueEdits.replaceWholeText(current, newText)
 
 /**
  * Applies [edit] to styled [runs]: removed characters come out of whichever runs they span, and the

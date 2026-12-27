@@ -4,10 +4,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusEventModifierNode
 import androidx.compose.ui.focus.FocusState
@@ -27,9 +24,6 @@ import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
  */
 @Stable
 internal class StudioA11yFocusState {
-    var timelinePanelHasFocus by mutableStateOf(false)
-    var layerListHasFocus by mutableStateOf(false)
-
     private val focusedActivatables = mutableStateMapOf<Any, Boolean>()
     private val focusedTextInputs = mutableStateMapOf<Any, Boolean>()
 
@@ -152,17 +146,6 @@ private fun StudioA11yFocusState.mark(key: Any, kind: StudioFocusRegistrationKin
         StudioFocusRegistrationKind.Activatable -> setActivatableFocused(key, focused)
         StudioFocusRegistrationKind.TextInput -> setTextInputFocused(key, focused)
     }
-}
-
-internal fun TrackCategory.accessibleLabel(): String = when (this) {
-    TrackCategory.SharedElement -> "Shared Element"
-    TrackCategory.MagicText -> "Magic Text"
-    TrackCategory.WarpCode -> "Warp Code"
-    TrackCategory.StaggerGroup -> "Stagger Group"
-    TrackCategory.StaggerItem -> "Stagger Item"
-    TrackCategory.Build -> "Build"
-    TrackCategory.LineDraw -> "Line Draw"
-    TrackCategory.LoopSubComp -> "Loop Sub-Composition"
 }
 
 internal fun formatMillisForAccessibility(ms: Int): String {

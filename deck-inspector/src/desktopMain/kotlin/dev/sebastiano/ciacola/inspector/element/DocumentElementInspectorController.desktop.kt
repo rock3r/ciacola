@@ -28,7 +28,6 @@ import dev.sebastiano.ciacola.document.ParamSpec
 import dev.sebastiano.ciacola.document.ScaleValue
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SpecimenDeclaration
-import dev.sebastiano.ciacola.document.StrokeSpec
 import dev.sebastiano.ciacola.document.TextRangeEdit
 import dev.sebastiano.ciacola.document.render.DocumentTextBaselineMeasurer
 import dev.sebastiano.ciacola.document.render.DocumentTextHeightMeasurer
@@ -531,16 +530,6 @@ class DocumentElementInspectorController(
         return applyScoped("Edit opacity", "Apply opacity to all beats", patch, allBeats, useActiveGesture)
     }
 
-    fun setRotation(
-        degrees: Double,
-        useActiveGesture: Boolean = false,
-        allBeats: Boolean = false,
-    ): Boolean {
-        val snapped = snapHalfUnit(degrees)
-        val patch = buildJsonObject { put("rotation", snapped) }
-        return applyScoped("Edit rotation", "Apply rotation to all beats", patch, allBeats, useActiveGesture)
-    }
-
     fun setScale(
         scale: ScaleValue,
         useActiveGesture: Boolean = false,
@@ -557,24 +546,6 @@ class DocumentElementInspectorController(
         return applyScoped("Edit scale", "Apply scale to all beats", patch, allBeats, useActiveGesture)
     }
 
-    fun setOrigin(
-        x: Double,
-        y: Double,
-        useActiveGesture: Boolean = false,
-        allBeats: Boolean = false,
-    ): Boolean {
-        val patch = buildJsonObject {
-            put(
-                "origin",
-                buildJsonObject {
-                    put("x", x.coerceIn(0.0, 1.0))
-                    put("y", y.coerceIn(0.0, 1.0))
-                },
-            )
-        }
-        return applyScoped("Edit origin", "Apply origin to all beats", patch, allBeats, useActiveGesture)
-    }
-
     // ── Fill, Stroke, Surface ────────────────────────────────────────────────────────────────────
 
     /** Sets the fill of every selected shape that draws one. A line does not, so it is left out. */
@@ -582,28 +553,6 @@ class DocumentElementInspectorController(
         val value: JsonElement = if (colorTokenOrHex == null) JsonNull else JsonPrimitive(colorTokenOrHex)
         val patch = JsonMergePatch.nestedPatch(listOf("shape", "fill"), value)
         return applyPatchAtCurrentBeat("Edit fill", patch, useActiveGesture = useActiveGesture, at = nodeEditTarget(shapeTargetIds { it.drawsFill }))
-    }
-
-    fun setSurfaceStroke(
-        nodeKind: NodeKind,
-        stroke: StrokeSpec?,
-        useActiveGesture: Boolean = false,
-        allBeats: Boolean = false,
-    ): Boolean {
-        val el = strokeJson(stroke)
-        val patch = JsonMergePatch.nestedPatch(listOf(nodeKind.payloadKey, "surface", "stroke"), el)
-        return applyScoped("Edit surface stroke", "Apply surface stroke to all beats", patch, allBeats, useActiveGesture)
-    }
-
-    fun setSurfaceCornerRadius(
-        nodeKind: NodeKind,
-        radius: Double?,
-        useActiveGesture: Boolean = false,
-        allBeats: Boolean = false,
-    ): Boolean {
-        val el: JsonElement = if (radius == null) JsonNull else JsonPrimitive(radius.coerceAtLeast(0.0))
-        val patch = JsonMergePatch.nestedPatch(listOf(nodeKind.payloadKey, "surface", "cornerRadius"), el)
-        return applyScoped("Edit corner radius", "Apply corner radius to all beats", patch, allBeats, useActiveGesture)
     }
 
     fun setSurfacePadding(
@@ -625,13 +574,6 @@ class DocumentElementInspectorController(
         val patch = JsonMergePatch.nestedPatch(listOf(nodeKind.payloadKey, "surface", "padding"), el)
         return applyScoped("Edit padding", "Apply padding to all beats", patch, allBeats, useActiveGesture)
     }
-
-    private fun strokeJson(stroke: StrokeSpec?): JsonElement = stroke?.let {
-        buildJsonObject {
-            put("color", it.color)
-            put("width", it.width.coerceAtLeast(0.0))
-        }
-    } ?: JsonNull
 
     // ── Text Properties & Provenance-Safe Text Edits ─────────────────────────────────────────────
 
