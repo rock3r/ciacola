@@ -115,6 +115,7 @@ internal fun interpolateDocumentNodeProperties(
                 implicitA = { tag -> colorResolver.implicitAxisCoordinate(fromText, tag) },
                 implicitB = { tag -> colorResolver.implicitAxisCoordinate(toText, tag) },
             ),
+            verticalBias = interpolateVerticalBias(fromText, toText, clampedT),
         )
     } else {
         if (clampedT >= 0.5f) toText else fromText
@@ -456,6 +457,17 @@ internal fun resolveTravellingShapeReferenceSize(
         toAuthoredSize = toAuthored,
         t = moveProgress,
     )
+}
+
+/**
+ * Where a text area draws its text between two vertical alignments, or `null` when both are the same.
+ * A text box is as tall as its text, so a change from or to one has no way in between.
+ */
+private fun interpolateVerticalBias(from: TextPayload, to: TextPayload, t: Float): Float? {
+    if (from.isTextBox || to.isTextBox) return null
+    val fromBias = from.textAreaVerticalBias()
+    val toBias = to.textAreaVerticalBias()
+    return if (fromBias == toBias) null else fromBias + (toBias - fromBias) * t
 }
 
 private fun isNearSquareCircleWithExplicitFrame(node: NodeSpec): Boolean {
