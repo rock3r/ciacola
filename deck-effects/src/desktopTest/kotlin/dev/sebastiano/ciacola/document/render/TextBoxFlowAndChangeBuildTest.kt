@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.document.render
 
+import dev.bnorm.storyboard.Storyboard
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.ContainerPayload
@@ -15,6 +16,7 @@ import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TextVerticalAligns
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.JsonObject
@@ -122,9 +124,39 @@ class TextBoxFlowAndChangeBuildTest {
         val toBox = buildJsonObject { putJsonObject("text") { put("layout", TextLayouts.BOX) } }
         for ((what, set) in listOf("a change to the top" to toTop, "a change to a text box" to toBox)) {
             val before = duringChange(set, 0f)
-            val late = duringChange(set, 0.9f)
+            val late = duringChange(set, 0.99f)
             assertTrue(before.last >= FRAME_H.toInt() - 40, "$what: the text starts at the bottom, was $before")
             assertTrue(late.first < 20, "$what: the text is at the top before the step settles, was $late")
+        }
+    }
+
+    /** The top row of the text at the start, along the way at [fractions], and at rest after the change. */
+    private fun inkTops(from: String, to: String, fractions: FloatArray): List<Int> {
+        val set = buildJsonObject { putJsonObject("text") { put("verticalAlign", to) } }
+        val area = changedArea(set).let { it.copy(text = it.text!!.copy(verticalAlign = from)) }
+        return DocumentStageHarness(doc(slide("a", listOf(area), beats = 2))).use { h ->
+            val before = h.settle(4)
+            val moving = fractions.map { h.seekSegment(h.valueStateIndex(0, 0), it) }
+            (listOf(before) + moving + h.jumpAndSettle(Storyboard.Index(0, 1), 6)).map { it.inkRows()!!.first }
+        }
+    }
+
+    @Test
+    fun `a change of the vertical alignment moves the text evenly`() {
+        val fractions = floatArrayOf(0.01f, 0.25f, 0.45f, 0.55f, 0.75f, 0.99f)
+        val changes = listOf(
+            TextVerticalAligns.TOP to TextVerticalAligns.BOTTOM,
+            TextVerticalAligns.BOTTOM to TextVerticalAligns.TOP,
+            TextVerticalAligns.TOP to TextVerticalAligns.MIDDLE,
+        )
+        for ((from, to) in changes) {
+            val tops = inkTops(from, to, fractions)
+            val way = tops.last() - tops.first()
+            assertTrue(abs(way) > 50, "$from to $to moves the text, but only by $way px")
+            fractions.forEachIndexed { i, t ->
+                val expected = tops.first() + way * t
+                assertTrue(abs(tops[i + 1] - expected) <= 4f, "$from to $to at $t: expected about $expected but was ${tops[i + 1]}")
+            }
         }
     }
 

@@ -389,6 +389,11 @@ data class TextPayload(
      * size. Absent means off. Boxes ignore it.
      */
     val autofit: Boolean? = null,
+    /**
+     * Where the text sits between two values of [verticalAlign], from -1 (top) to 1 (bottom). Set only
+     * while an animation moves it from one to the other. The renderer sets it; it is not part of the document.
+     */
+    @Transient val verticalBias: Float? = null,
 ) {
     /** True for a text box, whose height always follows its text. */
     val isTextBox: Boolean get() = layout == TextLayouts.BOX

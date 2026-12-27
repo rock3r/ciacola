@@ -257,20 +257,25 @@ internal fun TextPayload?.textAreaVerticalBias(): Float = when {
 }
 
 /**
+ * The vertical alignment of [text], read at layout time. A change build that changes `verticalAlign`
+ * moves the text evenly from one place to the other ([TextPayload.verticalBias]). One that turns a text
+ * area into a text box moves the text on the frame it applies, not when the step settles. A text box,
+ * or no text, aligns to the top, which places the text as no alignment does.
+ */
+internal fun liveTextVerticalAlignment(text: () -> TextPayload?): Alignment.Vertical =
+    Alignment.Vertical { size, space ->
+        val payload = text()
+        val align = payload?.verticalBias?.let { BiasAlignment.Vertical(it) } ?: payload?.textAreaVerticalAlignment() ?: Alignment.Top
+        align.align(size, space)
+    }
+
+/**
  * The vertical alignment of a text that Magic Move carries from [from] to [to]. When both ends sit
  * the same way, this is the plain alignment of [to] (`null` for the top). Otherwise the placement
  * moves from the source alignment at progress 0 to the destination alignment at progress 1, so the
  * text does not jump on the first frame. [progress] is read at layout time, so the move only
  * re-places the text.
  */
-/**
- * The vertical alignment of [text], read at layout time. A change build that changes `verticalAlign`,
- * or turns a text area into a text box, moves the text on the frame it applies, not when the step
- * settles. A text box, or no text, aligns to the top, which places the text as no alignment does.
- */
-internal fun liveTextVerticalAlignment(text: () -> TextPayload?): Alignment.Vertical =
-    Alignment.Vertical { size, space -> (text()?.textAreaVerticalAlignment() ?: Alignment.Top).align(size, space) }
-
 internal fun travellingTextVerticalAlignment(
     from: TextPayload?,
     to: TextPayload?,
