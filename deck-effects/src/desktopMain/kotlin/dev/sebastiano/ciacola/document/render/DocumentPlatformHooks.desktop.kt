@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.IntState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,7 +58,6 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
-import androidx.compose.ui.unit.dp
 import dev.bnorm.storyboard.text.magic.MorphBy as MagicMorphBy
 import dev.sebastiano.ciacola.LocalDeckTextRenderer
 import dev.sebastiano.ciacola.core.fonts.ClasspathFontResourceLoader
@@ -500,6 +500,15 @@ actual fun DocumentImagePayloadView(
         val painterCache = remember(deckId, assetsRootDir) {
             DocumentImageHolder(deckId, assetsRootDir, DocumentAssetLoader::loadPainter)
         }
+        // The image that a change shows now, when its file cannot be loaded.
+        val missingSrc by remember(painterCache, payloadProvider) {
+            derivedStateOf { payloadProvider().src.takeIf { painterCache.resolve(it) == null } }
+        }
+        val missing = missingSrc
+        if (missing != null) {
+            MissingImagePlaceholder(src = missing, modifier = modifier)
+            return
+        }
         val initialTint = tint
         val lensBitmap = if (LocalLoupeBitmapRegistry.current != null) {
             remember(deckId, src, assetsRootDir, version) { DocumentAssetLoader.loadImageBitmap(deckId, src, assetsRootDir) }
@@ -544,19 +553,7 @@ actual fun DocumentImagePayloadView(
         }
         Canvas(modifier = sizedMod) {
             val active = payloadProvider()
-            val painter = painterCache.resolve(active.src)
-            if (painter == null) {
-                drawRoundRect(
-                    color = Color(0x3322222A),
-                    cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
-                )
-                drawRoundRect(
-                    color = Color(0x88FF9F1C),
-                    cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
-                    style = Stroke(width = 1.dp.toPx()),
-                )
-                return@Canvas
-            }
+            val painter = painterCache.resolve(active.src) ?: return@Canvas
             // No fallback to `fit`: in a Magic Move that is the incoming slide's, and no fit means contain.
             val contentScale = DocumentAssetLoader.parseContentScale(active.fit)
             val resolvedTint = active.tint?.let { token ->
