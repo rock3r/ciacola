@@ -112,18 +112,18 @@ internal fun exportHoldDurationInternal(
     }
 }
 
-internal fun writeExportSpansTsvInternal(path: Path, spans: List<ExportedBeatSpan>) {
+internal fun writeExportSpansTsvInternal(path: Path, spans: List<ExportedBeatSpan>, flashLabel: (ExportedBeatSpan) -> String) {
     val sb = StringBuilder()
     sb.appendLine(
         "beatOrdinal\toriginalSlideNumber\tslideId\tslideTitle\tbeatIndex\t" +
-            "transitionStartSec\tholdStartSec\tendSec\ttransitionStartFrame\tholdStartFrame\tendFrameExclusive",
+            "transitionStartSec\tholdStartSec\tendSec\ttransitionStartFrame\tholdStartFrame\tendFrameExclusive\tflashWarning",
     )
     for (rec in spans) {
         val cleanTitle = rec.slideTitle.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ')
         sb.appendLine(
             String.format(
                 Locale.US,
-                "%d\t%d\t%s\t%s\t%d\t%.3f\t%.3f\t%.3f\t%d\t%d\t%d",
+                "%d\t%d\t%s\t%s\t%d\t%.3f\t%.3f\t%.3f\t%d\t%d\t%d\t%s",
                 rec.beatOrdinal,
                 rec.originalSlideNumber1Based,
                 rec.slideId,
@@ -135,6 +135,7 @@ internal fun writeExportSpansTsvInternal(path: Path, spans: List<ExportedBeatSpa
                 rec.span.transitionStartFrame,
                 rec.span.holdStartFrame,
                 rec.span.endFrameExclusive,
+                flashLabel(rec),
             ),
         )
     }
@@ -259,6 +260,7 @@ internal fun printAgentCliUsage(out: PrintStream) {
           --beats=<0,1>          0-based beat indices filter (--render-slides only)
           --out=<dir|file>       Output directory (or .mp4 path for --export-video)
           --fps=<30|60>          Frame rate for --export-video (default: 30) or --playback-check (default: 60)
+          --check-only           With --export-video: look for quick flashes and write no files
           --size=<WxH>           Pixel resolution (default: 1280x720)
           --theme=<name>         Theme override (e.g. dark or light)
           --json                 Machine-readable JSON report (--lint, --verify-rewrite,

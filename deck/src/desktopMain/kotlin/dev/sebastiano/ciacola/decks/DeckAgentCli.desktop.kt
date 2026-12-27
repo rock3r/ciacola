@@ -9,11 +9,9 @@ import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
 import dev.bnorm.storyboard.easel.Easel
 import dev.bnorm.storyboard.easel.SceneMode
-import dev.bnorm.storyboard.easel.export.BeatExportSpan
 import dev.bnorm.storyboard.easel.export.ExportStatus
 import dev.bnorm.storyboard.easel.export.OffscreenSceneFailure
 import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
-import dev.bnorm.storyboard.easel.export.StoryboardVideoExporter
 import dev.bnorm.storyboard.easel.rememberAnimatic
 import dev.sebastiano.ciacola.theme.DeckHostTheme
 import dev.sebastiano.ciacola.DeckCatalog
@@ -70,23 +68,7 @@ object DeckAgentCli {
 
     internal const val DEFAULT_REVIEW_TIMEOUT_MILLIS = 30 * 60 * 1_000L
 
-    internal val defaultVideoExporterFactory: (
-        fps: Int,
-        holdDurationForState: (Storyboard.Index) -> Duration,
-        outputSize: IntSize,
-        onBeatSpan: (BeatExportSpan) -> Unit,
-        backward: Boolean,
-    ) -> StoryboardVideoExporter = { fps, holdDurationForState, outputSize, onBeatSpan, backward ->
-        StoryboardVideoExporter(
-            fps = fps,
-            holdDurationForState = holdDurationForState,
-            outputSize = outputSize,
-            onBeatSpan = onBeatSpan,
-            backward = backward,
-        )
-    }
-
-    internal var videoExporterFactory = defaultVideoExporterFactory
+    internal var videoExporterFactory: VideoExporterFactory = defaultVideoExporterFactory
 
     internal val prettyJson = Json {
         prettyPrint = true
@@ -234,6 +216,7 @@ object DeckAgentCli {
         val outArg: String?,
         val fps: Int?,
         val backward: Boolean = false,
+        val checkOnly: Boolean = false,
         val size: IntSize,
         val theme: String?,
         val jsonOutput: Boolean,
@@ -277,6 +260,7 @@ object DeckAgentCli {
         var outArg: String? = null
         var fps: Int? = null
         var backward = false
+        var checkOnly = false
         var size = IntSize(1280, 720)
         var theme: String? = null
         var jsonOutput = false
@@ -368,6 +352,7 @@ object DeckAgentCli {
                     fps = v
                 }
                 arg == "--backward" -> backward = true
+                arg == "--check-only" -> checkOnly = true
                 arg.startsWith("--size=") -> size = parseSize(arg.removePrefix("--size=").trim())
                 arg.startsWith("--theme=") -> theme = arg.removePrefix("--theme=").trim().takeIf { it.isNotEmpty() }
                 arg.startsWith("--fail-on=") -> failOn = DeckInsightsCli.parseFailOn(arg.removePrefix("--fail-on="))
@@ -404,6 +389,7 @@ object DeckAgentCli {
         if (listOf("--beat=", "--beats=").all { name -> args.any { it.startsWith(name) } }) {
             error("--beat and --beats are the same option. Give one of them, such as --beats=0,1.")
         }
+        if (checkOnly && !outArg.isNullOrEmpty()) error("--check-only writes no files. Drop --out or --check-only.")
         if (resolvedMode == CliMode.Lint) {
             if (!playbackCheck) refuseWithout("--playback-check", args, playbackCheckOptions)
             if (!visualCritique && styleGuideArg != null) refuseWithout("--visual-critique", args, setOf("--style-guide"))
@@ -430,6 +416,7 @@ object DeckAgentCli {
             outArg = outArg?.takeIf { it.isNotEmpty() },
             fps = fps,
             backward = backward,
+            checkOnly = checkOnly,
             size = size,
             theme = theme,
             jsonOutput = jsonOutput,
@@ -905,11 +892,13 @@ object DeckAgentCli {
         }
 
         val (mp4Path, spansTsvPath) = defaultVideoOutPaths(rawDoc.id, options.outArg)
-        videoOutProblem(mp4Path, spansTsvPath, options.outArg)?.let { problem ->
-            System.err.println("Error: Cannot write the video: $problem")
-            return 1
+        if (!options.checkOnly) {
+            videoOutProblem(mp4Path, spansTsvPath, options.outArg)?.let { problem ->
+                System.err.println("Error: Cannot write the video: $problem")
+                return 1
+            }
+            Files.createDirectories(mp4Path.parent)
         }
-        Files.createDirectories(mp4Path.parent)
 
         val themeName = if (options.theme != null) {
             runCatching { resolveValidatedTheme(prepared.document, options.theme) }.getOrElse { err ->
@@ -931,6 +920,7 @@ object DeckAgentCli {
         val exportFps = options.fps ?: 30
         val recordedSpans = ArrayList<ExportedBeatSpan>(storyboard.indices.size)
         val startNanos = System.nanoTime()
+        val flashCheck = VideoFlashCheck(writesVideo = !options.checkOnly)
         val exporter = videoExporterFactory(
             exportFps,
             { idx -> exportHoldDuration(prepared.document, idx) },
@@ -950,12 +940,14 @@ object DeckAgentCli {
                 )
             },
             options.backward,
+            flashCheck,
         )
 
         println(
-            "Exporting '${rawDoc.id}' (${prepared.slides.size} slide(s), ${storyboard.indices.size} beat(s), " +
+            (if (options.checkOnly) "Checking" else "Exporting") +
+                " '${rawDoc.id}' (${prepared.slides.size} slide(s), ${storyboard.indices.size} beat(s), " +
                 "${options.size.width}x${options.size.height} @ ${exportFps}fps" +
-                (if (options.backward) ", backward" else "") + ") -> $mp4Path",
+                (if (options.backward) ", backward" else "") + ")" + if (options.checkOnly) "" else " -> $mp4Path",
         )
         runBlocking {
             exporter.exportAsMp4(storyboard, mp4Path)
@@ -973,11 +965,15 @@ object DeckAgentCli {
 
             null -> Unit
         }
+        if (options.checkOnly) {
+            flashCheck.printCheckOnlyResult(rawDoc.id, recordedSpans)
+            return 0
+        }
         if (!Files.isRegularFile(mp4Path)) {
             System.err.println("Error: Video export produced no output file at $mp4Path")
             return 1
         }
-        writeExportSpansTsvInternal(spansTsvPath, recordedSpans)
+        writeExportSpansTsvInternal(spansTsvPath, recordedSpans, flashCheck::label)
 
         val totalFrames = recordedSpans.lastOrNull()?.span?.endFrameExclusive ?: 0
         val wallSec = (System.nanoTime() - startNanos) / 1_000_000_000.0
@@ -993,6 +989,7 @@ object DeckAgentCli {
                 spansTsvPath,
             ),
         )
+        flashCheck.printWarnings(recordedSpans)
         return 0
     }
 

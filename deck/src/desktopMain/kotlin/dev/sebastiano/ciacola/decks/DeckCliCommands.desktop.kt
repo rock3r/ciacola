@@ -139,7 +139,7 @@ internal object DeckCliCommands {
         agent(
             "export-video", "exportVideo", addsDir = true,
             deck, "slides" to value("slides"), "out" to value("out"), "fps" to value("fps"),
-            "size" to value("size"), "theme" to value("theme"),
+            "size" to value("size"), "theme" to value("theme"), "checkOnly" to switch("check-only"),
             // "direction" is handled on its own: forward adds nothing, backward adds --backward.
             otherFlags = setOf("backward"),
         ),
