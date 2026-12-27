@@ -148,7 +148,9 @@ internal fun DocumentSpecimenPayloadView(
         "specimen:${ctx.slide.id}/$nodeId/${payload.ref}"
     }
 
-    val emitted = if (ctx.session.purpose == RenderPurpose.Video) LocalExportEmittedFrameIndex.current else null
+    // Only loops need the clock. The export takes a specimen that reads it for one that moves.
+    val needsExportClock = ctx.session.purpose == RenderPurpose.Video && entry.loops.isNotEmpty()
+    val emitted = if (needsExportClock) LocalExportEmittedFrameIndex.current else null
     val fps = if (ctx.session.purpose == RenderPurpose.Video) LocalExportFps.current else null
     val specimenScope = DocumentSpecimenScope(
         slideId = ctx.slide.id,

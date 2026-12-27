@@ -6,6 +6,7 @@ import dev.bnorm.storyboard.easel.export.BeatExportSpan
 import dev.bnorm.storyboard.easel.export.FfmpegVideoFrameSink
 import dev.bnorm.storyboard.easel.export.StoryboardVideoExporter
 import dev.bnorm.storyboard.easel.export.VideoFrameSink
+import dev.bnorm.storyboard.easel.export.VideoMotionBlur
 import dev.bnorm.storyboard.easel.export.requireFfmpeg
 import dev.sebastiano.ciacola.flash.FlashAnalyzer
 import dev.sebastiano.ciacola.flash.FlashFrameScaler
@@ -26,10 +27,11 @@ internal typealias VideoExporterFactory = (
     onBeatSpan: (BeatExportSpan) -> Unit,
     backward: Boolean,
     flashCheck: VideoFlashCheck,
+    motionBlur: VideoMotionBlur?,
 ) -> StoryboardVideoExporter
 
 internal val defaultVideoExporterFactory: VideoExporterFactory =
-    { fps, holdDurationForState, outputSize, onBeatSpan, backward, flashCheck ->
+    { fps, holdDurationForState, outputSize, onBeatSpan, backward, flashCheck, motionBlur ->
         StoryboardVideoExporter(
             fps = fps,
             ffmpegChecker = {
@@ -41,6 +43,7 @@ internal val defaultVideoExporterFactory: VideoExporterFactory =
             outputSize = outputSize,
             onBeatSpan = onBeatSpan,
             backward = backward,
+            motionBlur = motionBlur,
         )
     }
 

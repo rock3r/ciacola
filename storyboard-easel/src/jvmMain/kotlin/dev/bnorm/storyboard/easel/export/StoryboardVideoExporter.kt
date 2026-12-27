@@ -1,5 +1,6 @@
 package dev.bnorm.storyboard.easel.export
 
+import androidx.compose.runtime.CompositionLocalAccessorScope
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -99,6 +100,37 @@ data class BeatExportSpan(
     val endSeconds: Double get() = endFrameExclusive.toDouble() / fps
 }
 
+/**
+ * The clock that drawn content reads in an export, in steps of a frame. Without motion blur a step is a
+ * whole frame. It notes who reads it: content that moves while the slide rests, such as a loop or a
+ * particle system, can only do so by reading this clock.
+ */
+private class ExportFrameClock(private val stepsPerFrame: Int) {
+    var step by mutableLongStateOf(0L)
+        private set
+
+    /** Whether any content has read the clock since the current frame began. */
+    var wasRead = false
+        private set
+
+    /** Reads [step] for content. Composition calls it, so the reader composes again when [step] changes. */
+    val readByContent: CompositionLocalAccessorScope.() -> Long? = {
+        wasRead = true
+        step
+    }
+
+    fun startFrame(frame: Int) {
+        wasRead = false
+        step = frame.toLong() * stepsPerFrame
+        Snapshot.sendApplyNotifications()
+    }
+
+    fun nextStep() {
+        step++
+        Snapshot.sendApplyNotifications()
+    }
+}
+
 private class FfmpegUnavailableException(override val message: String) : IOException(message)
 
 class StoryboardVideoExporter(
@@ -116,6 +148,11 @@ class StoryboardVideoExporter(
      * presentation does. Spans then come in reverse beat order.
      */
     private val backward: Boolean = false,
+    /**
+     * Blurs what moves, or `null` for sharp frames. Frames where nothing moves are drawn once, as without
+     * blur. Content that moves on a resting step without [LocalExportEmittedFrameIndex] stays sharp there.
+     */
+    private val motionBlur: VideoMotionBlur? = null,
     /** Asks where to write the file, given a suggested name without an extension. `null` cancels. */
     private val chooseTarget: suspend (suggestedName: String) -> Path? = ::chooseVideoExportTarget,
 ) {
@@ -128,6 +165,10 @@ class StoryboardVideoExporter(
             }
         }
     }
+
+    /** How many pictures the last export used for its frames, blur samples included. Tests read the cost here. */
+    internal var renderedPictures = 0
+        private set
 
     val status: ExportStatus? get() = coordinator.status
 
@@ -225,7 +266,9 @@ class StoryboardVideoExporter(
             "${width}x$height at $fps fps, ${indices.size} beats, about $estimatedTotalFrames frames",
         )
 
-        var emittedFrameIndex by mutableLongStateOf(0L)
+        val stepsPerFrame = motionBlur?.stepsPerFrame ?: 1
+        val clock = ExportFrameClock(stepsPerFrame)
+        renderedPictures = 0
         var animatic: Animatic? = null
         var sceneScope: CoroutineScope? = null
         val sceneFailure = OffscreenSceneFailure()
@@ -246,8 +289,12 @@ class StoryboardVideoExporter(
             )
             animatic = a
             CompositionLocalProvider(
-                LocalExportEmittedFrameIndex provides emittedFrameIndex,
-                LocalExportFps provides fps,
+                if (motionBlur == null) {
+                    LocalExportEmittedFrameIndex provides clock.step
+                } else {
+                    LocalExportEmittedFrameIndex providesComputed clock.readByContent
+                },
+                LocalExportFps provides fps * stepsPerFrame,
             ) {
                 Easel(a, mode = SceneMode.Preview)
             }
@@ -265,11 +312,15 @@ class StoryboardVideoExporter(
             }
             currentCoroutineContext().ensureActive()
             var frameTick = 0L
-            fun nextTimeNanos(): Long = (frameTick++) * 1_000_000_000L / fps
+            var frameTimeNanos = 0L
+            fun nextTimeNanos(): Long {
+                frameTimeNanos = (frameTick++) * 1_000_000_000L / fps
+                return frameTimeNanos
+            }
 
-            var renderedFrames = 0
-            suspend fun writeRenderedImage(image: Image) {
-                val bytes = try {
+            fun readAndClose(image: Image): ByteArray {
+                renderedPictures++
+                return try {
                     sceneFailure.throwIfFailed()
                     if (!image.readPixels(bitmap)) {
                         throw IOException("Failed to read pixels from rendered frame")
@@ -279,12 +330,38 @@ class StoryboardVideoExporter(
                 } finally {
                     image.close()
                 }
+            }
+
+            val average by lazy(LazyThreadSafetyMode.NONE) { LinearLightAverage(width * height) }
+
+            /**
+             * Renders the later samples of the frame that shows [rgba] and writes the average to [rgba].
+             * The next frame starts after the last sample, so time never goes back.
+             */
+            fun addMotionBlur(rgba: ByteArray, samples: Int, hasLeftSpan: () -> Boolean) {
+                val weights = hannWeights(samples)
+                average.reset()
+                average.add(rgba, weights[0])
+                for (sample in 1 until samples) {
+                    clock.nextStep()
+                    val offsetNanos = sample * 1_000_000_000L / (fps.toLong() * stepsPerFrame)
+                    val picture = readAndClose(scene.render(frameTimeNanos + offsetNanos))
+                    // The animation became shorter meanwhile, so this picture is already the next one.
+                    if (hasLeftSpan()) break
+                    average.add(picture, weights[sample])
+                }
+                average.writeTo(rgba)
+            }
+
+            var renderedFrames = 0
+            suspend fun writeRenderedImage(image: Image, samples: Int = 1, hasLeftSpan: () -> Boolean = { false }) {
+                val bytes = readAndClose(image)
+                if (samples > 1) addMotionBlur(bytes, samples, hasLeftSpan)
                 activeSink.writeFrame(bytes)
                 renderedFrames++
                 // Advance the observable emitted-frame counter only after frame `k` is emitted so
                 // every render attempt for frame `k+1` (including settle retries) observes `k+1`.
-                emittedFrameIndex = renderedFrames.toLong()
-                Snapshot.sendApplyNotifications()
+                clock.startFrame(renderedFrames)
                 val totalDenom = maxOf(estimatedTotalFrames, renderedFrames)
                 updateStatus(
                     ExportStatus.Exporting(
@@ -293,6 +370,13 @@ class StoryboardVideoExporter(
                     )
                 )
             }
+
+            /**
+             * The samples of a frame on a resting step: only what reads the clock moves there. The last frame
+             * stays sharp, because a simulation starts the next step from the last moment it has shown.
+             */
+            fun samplesAtRest(isLastFrame: Boolean): Int =
+                if (motionBlur == null || isLastFrame || !clock.wasRead) 1 else motionBlur.samples
 
             // Initial render and settle on Beat 0 (emittedFrameIndex == 0L throughout settle).
             var initialImage = scene.render(nextTimeNanos())
@@ -311,11 +395,12 @@ class StoryboardVideoExporter(
 
             // Hold on the starting beat.
             val beat0StartFrame = renderedFrames
-            writeRenderedImage(initialImage)
+            val firstHoldFrames = holdFramesPerBeat[firstBeat]
+            writeRenderedImage(initialImage, samplesAtRest(isLastFrame = firstHoldFrames <= 1))
             yield()
-            repeat(holdFramesPerBeat[firstBeat] - 1) {
+            repeat(firstHoldFrames - 1) {
                 val holdImage = scene.render(nextTimeNanos())
-                writeRenderedImage(holdImage)
+                writeRenderedImage(holdImage, samplesAtRest(isLastFrame = it == firstHoldFrames - 2))
                 yield()
             }
             onBeatSpan?.invoke(
@@ -347,8 +432,15 @@ class StoryboardVideoExporter(
                             // emit or advance emittedFrameIndex.
                             image.close()
                         } else {
-                            writeRenderedImage(image)
-                            if (advanceJob.isCompleted) {
+                            // A completed animation shows its resting picture, which stays sharp.
+                            val samples = if (motionBlur == null || advanceJob.isCompleted) {
+                                1
+                            } else {
+                                motionBlur.samplesWithin(activeAnimatic.remainingSegmentNanos(), fps)
+                            }
+                            writeRenderedImage(image, samples) { advanceJob.isCompleted || activeAnimatic.scrubSettling }
+                            // When it ended in a later sample, the resting picture still needs a frame.
+                            if (advanceJob.isCompleted && samples == 1) {
                                 emittedCompletionFrame = true
                             }
                         }
@@ -371,7 +463,7 @@ class StoryboardVideoExporter(
                 val remainingHoldFrames = if (emittedCompletionFrame) beatHoldFrames - 1 else beatHoldFrames
                 repeat(remainingHoldFrames.coerceAtLeast(0)) {
                     val holdImage = scene.render(nextTimeNanos())
-                    writeRenderedImage(holdImage)
+                    writeRenderedImage(holdImage, samplesAtRest(isLastFrame = it == remainingHoldFrames - 1))
                     yield()
                 }
                 onBeatSpan?.invoke(
@@ -463,6 +555,15 @@ class StoryboardVideoExporter(
         measurementFailure.cause?.let { EaselLog.warn("Could not measure the whole MP4 export: {}", it::class.simpleName) }
         return holdTotal + transitionFrames
     }
+}
+
+/**
+ * How long the running segment still moves. The fraction is a `Float`, so this is a little less than the
+ * real time: a sample must never reach the end by a rounding error.
+ */
+private fun Animatic.remainingSegmentNanos(): Double {
+    val duration = activeSegmentDurationNanos.toDouble()
+    return (1.0 - activeFraction) * duration - duration * 1e-6 - 1_000.0
 }
 
 /**

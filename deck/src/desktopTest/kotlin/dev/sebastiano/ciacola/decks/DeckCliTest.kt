@@ -183,6 +183,12 @@ class DeckCliTest {
     }
 
     @Test
+    fun `export video takes the samples of the motion blur`() {
+        val blur = resolve("exportVideo", "-Pciacola.deck=d", "-Pciacola.motionBlur=12")
+        assertEquals(listOf("--export-video", "--dir=$decksDir", "--deck=d", "--motion-blur=12"), blur.args)
+    }
+
+    @Test
     fun `an unknown property is ignored with a warning`() {
         val invocation = resolve("formatDecks", "-Pciacola.deck=x")
         assertEquals(1, invocation.warnings.size)

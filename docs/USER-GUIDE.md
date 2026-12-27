@@ -427,6 +427,8 @@ scripts/ciacola-cli export-video --deck=foundation --out=build/out.mp4
 scripts/ciacola-cli export-video --deck=foundation --out=build/back.mp4 --backward
 # Only look for quick flashes: draws every frame, but writes no files and does not need ffmpeg
 scripts/ciacola-cli export-video --deck=foundation --check-only
+# Blur what moves, as a film camera does. This takes longer to draw
+scripts/ciacola-cli export-video --deck=foundation --out=build/blur.mp4 --motion-blur
 
 # Capture a frame at any moment. Times are in milliseconds on the Studio Timeline.
 # Beat 2 of slide "beats", 0 ms, 120 ms and 240 ms into the transition that leads into it:
@@ -507,6 +509,26 @@ Warning: Slide 3, Build Step 2 flashes up to 5 times in one second, over most of
 - The check sees only what is in the video. A loop often plays there for only 1 or 2 seconds. Use `--fps=60`
   to find very fast effects that 30 fps can miss.
 - **File ▸ Export ▸ Video (MP4)…** in Studio and `capture-video` do not run this check.
+
+#### Motion blur in a video
+
+`export-video --motion-blur` blurs what moves. Without the option, every frame is sharp, as before. For a
+moving frame, Ciacola draws several pictures and mixes them into one.
+
+- `--motion-blur` uses 8 pictures. `--motion-blur=<2-32>` sets another number. When something moves fast and
+  you see separate copies of it, use more pictures. With Gradle, use `-Pciacola.motionBlur=8`.
+- The shutter is the time that a frame collects light. It opens at the frame's own time and stays open for half
+  of the frame. At 30 frames per second, that is 1/60 of a second. A lower `--fps` gives more blur.
+- Only moving frames take longer: 8 pictures take about 8 times as long to draw as one. A frame moves during a
+  transition or a build, and while a loop or particles play. The whole slide is then drawn again each time.
+- An animation always ends on a sharp picture. Two slides with a cut between them are never mixed. The last
+  frame before the next step is always sharp.
+- A change that happens at once in the middle of an animation, such as a loop that jumps back to its start,
+  can show both pictures in one frame.
+- Particles move in steps of 1/240 of a second. At 60 frames per second, their blur has only 2 or 3 positions.
+- An animated GIF or WebP does not play in a video, with or without blur. The video shows its poster frame.
+- `--check-only` and the flash warnings look at the blurred frames.
+- **File ▸ Export ▸ Video (MP4)…** in Studio and `capture-video` have no motion blur.
 
 #### Fonts from the command line
 

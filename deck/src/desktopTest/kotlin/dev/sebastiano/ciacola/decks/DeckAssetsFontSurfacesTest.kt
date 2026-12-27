@@ -116,7 +116,7 @@ class DeckAssetsFontSurfacesTest {
         try {
             val frames = decks.mapValues { (id, deck) ->
                 var last: ByteArray? = null
-                DeckAgentCli.videoExporterFactory = { fps, hold, size, onBeatSpan, _, _ ->
+                DeckAgentCli.videoExporterFactory = { fps, hold, size, onBeatSpan, _, _, _ ->
                     StoryboardVideoExporter(
                         fps = fps,
                         ffmpegChecker = { true },
