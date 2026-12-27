@@ -11,7 +11,10 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
@@ -123,6 +126,30 @@ class SliderKeyEditTest {
         assertEquals(moved, store.document, "the edit is saved, and the late release changes nothing")
         assertEquals(steps + 1, store.undoHistoryLabels().size, "one undo step: ${store.undoHistoryLabels()}")
         assertTrue(store.edit("Rename") { it.copy(title = "Next edit") }, "the store accepts the next edit")
+    }
+
+    @Test
+    fun `a click on the stiffness slider keeps a damping that was typed and not saved yet`() = runComposeUiTest {
+        val controller = controller().apply { selectBuildOf("spring") }
+        showInspector(controller)
+        fun spring() = controller.store.document.slides.single().nodes.first { it.id == "spring" }.builds.single().curve as Curve.Spring
+        val field = onNodeWithTag("ciacola-scrub-input-spring-damping", useUnmergedTree = true)
+        field.performClick()
+        waitForIdle()
+        field.performTextReplacement("0.9")
+        waitForIdle()
+        assertEquals(0.6, spring().damping, "nothing is saved while typing")
+
+        onNodeWithTag("ciacola-inspector-stiffness-slider", useUnmergedTree = true).performMouseInput {
+            moveTo(center)
+            press()
+        }
+        waitForIdle()
+        onNodeWithTag("ciacola-inspector-stiffness-slider", useUnmergedTree = true).performMouseInput { release() }
+        waitForIdle()
+
+        assertEquals(0.9, spring().damping, "the typed damping is saved")
+        assertNotEquals(300.0, spring().stiffness, "the click moves the stiffness")
     }
 
     @Test

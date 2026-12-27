@@ -2,20 +2,27 @@ package dev.sebastiano.ciacola.ui
 
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusEventModifierNode
+import androidx.compose.ui.focus.FocusRequesterModifierNode
 import androidx.compose.ui.focus.FocusState
+import androidx.compose.ui.focus.requestFocus
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.KeyInputModifierNode
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.ObserverModifierNode
+import androidx.compose.ui.node.PointerInputModifierNode
 import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.node.observeReads
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.IntSize
 import java.awt.event.KeyEvent.VK_DOWN
 import java.awt.event.KeyEvent.VK_END
 import java.awt.event.KeyEvent.VK_HOME
@@ -52,9 +59,32 @@ class SliderKeys {
  *
  * It does nothing during a mouse drag, whose release always reaches the slider. The late key-up
  * finds no open edit, so [onEnd] and the slider's own end must both allow a second call.
+ *
+ * It also gives the slider the focus when the mouse goes down on it, as a button takes it. Jewel's
+ * slider asks for the focus only at the release. A field with typed text would then save it while the
+ * slider's edit is still open, the store would refuse it, and the text would be lost.
  */
 fun Modifier.endsKeyEditOnFocusLoss(keys: SliderKeys, onEnd: () -> Unit): Modifier =
-    this then SliderKeyEditElement(keys, onEnd)
+    this then FocusOnPressElement then SliderKeyEditElement(keys, onEnd)
+
+private data object FocusOnPressElement : ModifierNodeElement<FocusOnPressNode>() {
+    override fun create() = FocusOnPressNode()
+
+    override fun update(node: FocusOnPressNode) = Unit
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "focusOnPress"
+    }
+}
+
+private class FocusOnPressNode : Modifier.Node(), FocusRequesterModifierNode, PointerInputModifierNode {
+    // Before the slider, which changes its value for this same event.
+    override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {
+        if (pass == PointerEventPass.Initial && pointerEvent.type == PointerEventType.Press) requestFocus()
+    }
+
+    override fun onCancelPointerInput() = Unit
+}
 
 private data class SliderKeyEditElement(
     private val keys: SliderKeys,
