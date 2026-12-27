@@ -70,6 +70,14 @@ internal fun Build.remapChildStaggerIds(idMap: Map<String, String>): Build = whe
     else -> this
 }
 
+/** This build with the `manual` delays of the copied children also under the ids of their copies, when it is delivered `by: child`. */
+internal fun Build.withCopiedChildDelays(idMap: Map<String, String>): Build = when (this) {
+    is Build.Enter -> if (by == DeliveryBy.Child) copy(stagger = stagger?.withCopiedDelays(idMap)) else this
+    is Build.Exit -> if (by == DeliveryBy.Child) copy(stagger = stagger?.withCopiedDelays(idMap)) else this
+    is Build.Emphasis -> if (by == DeliveryBy.Child) copy(stagger = stagger?.withCopiedDelays(idMap)) else this
+    else -> this
+}
+
 /** This build without the `manual` delays of the children [nodeIds], when it is delivered `by: child`. */
 internal fun Build.withoutChildDelays(nodeIds: Set<String>): Build = when (this) {
     is Build.Enter -> if (by.isChildDelayOf(nodeIds, stagger)) copy(stagger = stagger?.without(nodeIds)) else this

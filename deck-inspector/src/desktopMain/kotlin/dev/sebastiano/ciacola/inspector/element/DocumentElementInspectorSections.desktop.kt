@@ -348,20 +348,25 @@ internal fun DocumentTextSection(
         val deckFonts = controller.store.document.fonts
         val deckFamilies = remember(deckFonts) { DeckFontFamilyChoices.declaredFamilies(deckFonts) }
         val sheets = controller.fontSheets.takeIf { LocalInspectorEnabled.current }
-        val mixedFont = mixed { it.font }
+        // Words can have their own font, and the row shows the fonts that the texts really have.
+        val shownFonts = textTargets.mapNotNull { it.resolved.text }.flatMap { text ->
+            toolbarValuesFor(controller.store.document, text, 0, text.value.plainText.length, themeName = controller.stageThemeName()).ownFonts
+        }.distinct()
+        val mixedFont = shownFonts.size > 1
+        val shownFont = shownFonts.singleOrNull()
         fun sheetTarget() = controller.textFontSheetTarget(
             textPayload.style,
             family = textPayload.font ?: DocumentThemeResolver.resolveTextStyle(textPayload.style, themeSpec).font,
         )
         InspectorLabeledRow("Font") {
             InspectorMenuComboBox(
-                labelContent = { Text(if (mixedFont) MIXED_VALUE_PLACEHOLDER else textPayload.font ?: THEME_DEFAULT_FONT, style = inspectorBodyStyle()) },
+                labelContent = { Text(if (mixedFont) MIXED_VALUE_PLACEHOLDER else shownFont ?: THEME_DEFAULT_FONT, style = inspectorBodyStyle()) },
                 enabled = LocalInspectorEnabled.current,
                 modifier = Modifier.fillMaxWidth().height(InspectorTokens.RowHeight).testTag("ciacola-doc-text-font-dropdown"),
                 content = {
                     fontFamilyItems(
                         defaultLabel = THEME_DEFAULT_FONT,
-                        current = textPayload.font,
+                        current = shownFont,
                         mixed = mixedFont,
                         declaredFamilies = deckFamilies,
                         onPick = { family, source ->
