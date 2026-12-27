@@ -16,8 +16,9 @@ object MarkEdits {
     /**
      * Adds a [style] mark over `[start, end)` of text node [textNodeId] on [slideId], with a `draw`
      * enter build on [beat]. A highlighter goes just before the text's top-level element, so it
-     * draws under the glyphs. When the text or one of its containers has a fill on any step, that
-     * fill would cover it, so it goes just after the element and tints the glyphs. The other styles
+     * draws under the glyphs. When the text, one of its containers or an element behind it in a group
+     * has a fill on any step, that fill would cover it, so it goes just after the element and tints
+     * the glyphs. The other styles
      * go after the element, and after the highlighters of this text that follow it, so they draw over
      * both. Where a later step changes the text, the mark gets a `change` build that keeps it on the
      * same words ([followTextChanges]). Returns the new document and the mark's id, or `null` when
@@ -300,11 +301,41 @@ object MarkEdits {
     private fun isHighlighterOf(node: NodeSpec, textNodeId: String): Boolean =
         node.mark?.let { it.anchor == textNodeId && MarkStyles.styleOf(it) == MarkStyles.HIGHLIGHTER } == true
 
-    /** Whether text node [textNodeId], or a container that holds it in [node], has a fill on any step. */
+    /** Whether text node [textNodeId], a container that holds it in [node] or an element behind it there has a fill on any step. */
     private fun hasFillAround(node: NodeSpec, textNodeId: String): Boolean {
         if (node.id != textNodeId && !contains(node, textNodeId)) return false
         if ((changeBeats(node) + 0).any { hasFill(JsonMergePatch.resolveNodeAtBeat(node, it)) }) return true
-        return node.id != textNodeId && node.children.any { hasFillAround(it, textNodeId) }
+        if (node.id == textNodeId) return false
+        return hasFillBehind(node, textNodeId) || node.children.any { hasFillAround(it, textNodeId) }
+    }
+
+    /** Whether [container] is a stack with a filled element that draws before [textNodeId] and can lie behind it. */
+    private fun hasFillBehind(container: NodeSpec, textNodeId: String): Boolean {
+        val children = container.stack?.children ?: return false
+        val holder = children.firstOrNull { it.id == textNodeId || contains(it, textNodeId) } ?: return false
+        return children.takeWhile { it.id != holder.id }.any { sibling ->
+            drawsFill(sibling) && (changeBeats(sibling) + changeBeats(holder) + 0).any {
+                canOverlap(JsonMergePatch.resolveNodeAtBeat(sibling, it), JsonMergePatch.resolveNodeAtBeat(holder, it))
+            }
+        }
+    }
+
+    private fun drawsFill(node: NodeSpec): Boolean =
+        node.image != null || node.zoom != null || node.children.any(::drawsFill) ||
+            (changeBeats(node) + 0).any { step ->
+                val shown = JsonMergePatch.resolveNodeAtBeat(node, step)
+                hasFill(shown) || shown.shape?.fill != null || shown.code?.surface?.fill != null
+            }
+
+    /** False only when the frames of the two elements show that they are apart. */
+    private fun canOverlap(a: NodeSpec, b: NodeSpec): Boolean {
+        if (listOf(a, b).any { it.rotation != 0.0 || it.scale != null || it.offset != null }) return true
+        val from = a.frame.explicitPosition ?: return true
+        val to = b.frame.explicitPosition ?: return true
+        // A size that the document does not give is taken as endless.
+        fun apart(startA: Double, sizeA: Double?, startB: Double, sizeB: Double?) =
+            (sizeA != null && startA + sizeA <= startB) || (sizeB != null && startB + sizeB <= startA)
+        return !apart(from.x, a.frame?.w, to.x, b.frame?.w) && !apart(from.y, a.layoutFrameHeight, to.y, b.layoutFrameHeight)
     }
 
     private fun hasFill(node: NodeSpec): Boolean =
