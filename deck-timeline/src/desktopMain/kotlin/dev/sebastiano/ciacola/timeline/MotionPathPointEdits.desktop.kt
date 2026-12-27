@@ -273,6 +273,16 @@ internal fun DocumentTimelineController.setMotionPathPointType(target: MotionPat
     return true
 }
 
+/**
+ * Whether [deleteSelectedMotionPathPoint] would delete a point: the selected one is an anchor before the
+ * end of the move. A control or the end can be selected too, but neither can go.
+ */
+fun DocumentTimelineController.canDeleteSelectedMotionPathPoint(stageSelectedNodeIds: Set<String>): Boolean {
+    val target = motionPathEditTargetFor(stageSelectedNodeIds) ?: return false
+    val hit = selectedMotionPathHit(target)?.takeIf { it.kind == MotionPathHit.Kind.Anchor } ?: return false
+    return target.path?.let { MotionPathEditing.canRemovePoint(it, hit.handleIndex) } == true
+}
+
 /** Deletes the selected point (`Delete` / `Backspace`). A control, or the end of the move, stays: the key does nothing then. */
 fun DocumentTimelineController.deleteSelectedMotionPathPoint(stageSelectedNodeIds: Set<String>): Boolean {
     val target = motionPathEditTargetFor(stageSelectedNodeIds) ?: return false

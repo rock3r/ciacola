@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.window.MenuScope
 import dev.sebastiano.ciacola.inspector.element.DocumentElementArrangeOps
+import dev.sebastiano.ciacola.timeline.canDeleteSelectedMotionPathPoint
 import dev.sebastiano.ciacola.timeline.deleteSelectedMotionPathPoint
 import dev.sebastiano.ciacola.timeline.hasSelectedMotionPathPoint
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
@@ -52,7 +53,8 @@ internal fun MenuScope.ClipboardItems(workspace: StudioWorkspaceController) {
     }
     // A selected motion path point takes Delete from the element, as the stage key does (#375).
     if (workspace.timelineController.hasSelectedMotionPathPoint(element.selectedNodeIds)) {
-        item(StudioActions.DeletePathPoint, "Delete Point", writable) {
+        val deletable = workspace.timelineController.canDeleteSelectedMotionPathPoint(element.selectedNodeIds)
+        item(StudioActions.DeletePathPoint, "Delete Point", writable && deletable) {
             workspace.timelineController.deleteSelectedMotionPathPoint(element.selectedNodeIds)
         }
     } else {
