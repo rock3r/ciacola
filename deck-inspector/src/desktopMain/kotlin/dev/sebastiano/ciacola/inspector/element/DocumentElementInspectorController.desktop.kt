@@ -215,8 +215,8 @@ class DocumentElementInspectorController(
     internal val nudgeBurst = NudgeBurst()
 
     // Any other writer of the store (lint fix, slide operations, speaker notes, timeline, theme) saves
-    // the open stage session first, instead of being refused by its open transaction.
-    init { store.beforeEdit = { yieldStageSession() } }
+    // the open stage session or the inspector's typed text first, instead of being refused by its open transaction.
+    init { store.beforeEdit = { yieldStageSession().also { commitLiveTextEdit() } } }
     init { store.onExternalChange = ::keepEditedStep }
 
     /** Another program changed the deck: a field with a typed value saves it on the step where it was typed. */
