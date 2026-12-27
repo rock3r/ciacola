@@ -6,11 +6,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.ParamSpec
@@ -124,6 +128,32 @@ class ParamSpecRowsStringFieldTest {
         assertEquals(listOf("Hello world"), first)
         assertEquals(emptyList(), second)
         onNodeWithTag("ciacola-test-caption").assertTextEquals("Hello")
+    }
+
+    @Test
+    fun enterSavesTheTypedTextOnceAndKeepsTheFocus() = runComposeUiTest {
+        var values by mutableStateOf<Map<String, JsonElement>>(mapOf("caption" to JsonPrimitive("Hello")))
+        val saved = mutableListOf<String>()
+        var key by mutableStateOf("node-1")
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = false) {
+                Box(Modifier.width(320.dp)) {
+                    ParamSpecRows(listOf(spec), values, SavingEditor(saved), tagPrefix = "test", resetKey = key)
+                }
+            }
+        }
+        val field = onNodeWithTag("ciacola-test-caption")
+        field.performClick()
+        field.performTextInput(" world")
+        field.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals(listOf("Hello world"), saved)
+        field.assertIsFocused()
+
+        values = mapOf("caption" to JsonPrimitive("Hello world"))
+        key = "node-2"
+        waitForIdle()
+        assertEquals(listOf("Hello world"), saved, "Leaving the field saves nothing more")
     }
 
     /** Records each text it is asked to save in [saved]. */

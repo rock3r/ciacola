@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
@@ -56,7 +57,10 @@ import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import kotlin.math.abs
 import kotlinx.serialization.json.JsonElement
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
+import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
+import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
 import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
+import org.jetbrains.jewel.foundation.shortcut.claimShortcut
 import org.jetbrains.jewel.foundation.shortcut.shortcut
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.Slider
@@ -390,10 +394,10 @@ fun ParamSpecRows(
 }
 
 /**
- * A text parameter's row. Leaving the field, or removing it (the selection moved), saves what was
- * typed, and Esc puts the value back. Until something is typed the field follows the value, also while
- * it has the focus. With
- * [mixed] there is no one value: the field is empty over a `Mixed` placeholder.
+ * A text parameter's row. Enter, leaving the field, or removing it (the selection moved) saves what
+ * was typed, and Esc puts the value back. Until something is typed the field follows the value, also
+ * while it has the focus. With [mixed] there is no one value: the field is empty over a `Mixed`
+ * placeholder.
  */
 @Composable
 private fun StringParamRow(spec: ParamSpec.StringParam, raw: JsonElement?, editor: ParamRowEditor, tagPrefix: String, mixed: Boolean) {
@@ -447,6 +451,7 @@ private fun StringParamRow(spec: ParamSpec.StringParam, raw: JsonElement?, edito
                     editor.onTextFocusChanged(st.isFocused)
                     if (!st.isFocused) save()
                 }
+                .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.Enter))) { save() }
                 // With nothing typed, the pane keeps Esc. A held Esc does not go on to the pane.
                 .shortcut(StudioActions.Cancel, enabled = typed(), repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) { show() }
                 .trackAuthoringTextInputFocus()
