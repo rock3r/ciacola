@@ -65,7 +65,7 @@ internal fun arrivingGroupParts(
     }
     return ArrivingGroupPart(group, coveringIds) to travelling.indices.map { index ->
         val shown = idsAfterPair[index]?.toSet() ?: return@map null
-        ArrivingGroupPart(group.withoutChromeAround(shown), group.idsAround(shown) + (coveringIds - shown))
+        ArrivingGroupPart(group.withoutChromeAround(shown), group.idsHiddenAround(shown, coveringIds))
     }
 }
 
@@ -92,9 +92,11 @@ private fun NodeSpec.withoutChromeAround(shown: Set<String>): NodeSpec {
     return copy(stack = stack?.bare(), row = row?.bare(), column = column?.bare())
 }
 
-/** The elements of this group that are not [shown], each without the ones inside it. */
-private fun NodeSpec.idsAround(shown: Set<String>): Set<String> = when {
-    id in shown -> emptySet()
-    !holdsAny(shown) -> setOf(id)
-    else -> children.flatMapTo(HashSet()) { it.idsAround(shown) }
+/**
+ * The elements that a copy with only the [shown] ones hides: those outside them, without the containers of
+ * a shown element, and the [coveringIds] inside them, which another copy draws.
+ */
+private fun NodeSpec.idsHiddenAround(shown: Set<String>, coveringIds: Set<String>, inShown: Boolean = false): Set<String> = when {
+    id !in shown && (if (inShown) id in coveringIds else !holdsAny(shown)) -> setOf(id)
+    else -> children.flatMapTo(HashSet()) { it.idsHiddenAround(shown, coveringIds, inShown || id in shown) }
 }

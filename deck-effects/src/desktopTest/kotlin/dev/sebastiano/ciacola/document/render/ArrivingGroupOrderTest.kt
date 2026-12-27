@@ -104,4 +104,27 @@ class ArrivingGroupOrderTest {
         val middle = frame.pixelRgba(280, 120)
         assertTrue(middle[1] > 100 && middle[0] < 150, "the caption is above the photo (${middle.toList()})")
     }
+
+    @Test
+    fun `a panel over the photo keeps its caption above an element that travels into the panel`() {
+        // The white panel covers the middle of the photo, from 250, 90 to 310, 150 on stage.
+        val dot = box("dot", 10.0, 10.0, 40.0, "#FF00FF")
+        // From 270 to 308, so it ends outside the dot, on the panel.
+        val label = box("label", 20.0, 20.0, 20.0, "#00FF00").copy(frame = FrameSpec(20.0, 20.0, 38.0, 20.0))
+        val panel = NodeSpec(
+            id = "panel",
+            frame = FrameSpec(50.0, 50.0, 60.0, 60.0),
+            stack = ContainerPayload(surface = SurfaceSpec(fill = Fill.Solid("#FFFFFF")), children = listOf(dot, label)),
+        )
+        fun at(progress: Float) = arriving(card(photo, panel), progress, dot.copy(frame = FrameSpec(260.0, 100.0, 40.0, 40.0)))
+
+        val frame = at(0.9f)
+        val middle = frame.pixelRgba(280, 120)
+        assertTrue(middle[1] > 150 && middle[0] < 100, "the caption is above the dot (${middle.toList()})")
+        assertColorNear(frame.pixelColor(265, 105), 255, 0, 255, 4, "the panel does not cover the dot")
+        // Half faded, a second copy of the panel or the caption would show as a stronger colour.
+        val half = at(0.5f)
+        assertColorNear(half.pixelColor(254, 94), 255, 128, 128, 6, "the panel draws one time over the photo")
+        assertColorNear(half.pixelColor(304, 120), 128, 192, 64, 6, "the caption draws one time over the panel")
+    }
 }
