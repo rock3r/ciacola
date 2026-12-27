@@ -305,6 +305,7 @@ object DeckDocumentCodec {
             )
         }
         DeckValidationHelpers.validateLoopSettings(document, issues)
+        LiveMotionBlurValidation.validate(document, issues)
 
         // Validate fonts
         for (fontIssue in validateFontDeclarations(document.fonts)) {

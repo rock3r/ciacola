@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.graphicsLayer
@@ -19,6 +20,7 @@ import dev.sebastiano.ciacola.document.isWidthlessTextBox
 import dev.sebastiano.ciacola.effects.v2.BuildEffects
 import dev.sebastiano.ciacola.effects.v2.EffectTier
 import dev.sebastiano.ciacola.effects.v2.LayerState
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 @Immutable
@@ -197,7 +199,7 @@ internal class NodeEvalCache(
     private var ctx: DocumentNodeRenderContext,
     private var densityValue: Float,
     private var inheritedDeliveriesProvider: (() -> Map<String, ChildDeliveryOverride>)?,
-    private val placedByFrame: Boolean = true,
+    val placedByFrame: Boolean = true,
 ) {
     private var settledEval: EvaluatedNodeFrame? = null
     private var lastClock: DeckClock? = null
@@ -205,6 +207,12 @@ internal class NodeEvalCache(
     private var lastInherited: ChildDeliveryOverride? = null
     private var lastUnmatchedAlpha: Float = 1f
     private var lastEval: EvaluatedNodeFrame? = null
+
+    /** The stack that places the node, once a build takes the node from or to an alignment. */
+    var stackPlaces: StackPlaces? by mutableStateOf(null)
+
+    /** The last [evaluateNear] before and after now. */
+    private val nearEvals = arrayOfNulls<NearEval>(2)
     private val updateVersion = mutableIntStateOf(0)
 
     /** Commits updated structural inputs strictly after composition succeeds (speculation-safe). */
@@ -226,6 +234,7 @@ internal class NodeEvalCache(
             settledEval = null
             lastClock = null
             lastEval = null
+            nearEvals.fill(null)
             updateVersion.intValue += 1
         }
     }
@@ -291,6 +300,38 @@ internal class NodeEvalCache(
             }
         }
     }
+
+    /**
+     * The node [offsetMs] before or after now, inside the same segment (see [DeckClock.near]). Only its
+     * place is right: it leaves out the fade of an element without a partner in a Magic Move.
+     */
+    fun evaluateNear(offsetMs: Float): EvaluatedNodeFrame {
+        val now = evaluate()
+        val d = desc
+        if (!d.isAnimatedOnSegment) return now
+        val clk = ctx.clockProvider().near(offsetMs)
+        val held = if (ctx.hasPotentialHeldLoop) ctx.heldLoopProvider()?.near(offsetMs) else null
+        val inherited = inheritedDeliveriesProvider?.let { current ->
+            val near = ctx.containerMotion?.evalCache?.evaluateNear(offsetMs)?.childDeliveries ?: current()
+            near[d.rawNode.id]
+        }
+        val slot = if (offsetMs < 0f) 0 else 1
+        nearEvals[slot]?.takeIf { it.clock == clk && it.heldLoop == held && it.inherited == inherited }?.let { return it.eval }
+        return evaluateNow(clk, held, inherited, 1f).also { nearEvals[slot] = NearEval(clk, held, inherited, it) }
+    }
+
+    /** How long a way in the node's parent is on the slide, with all containers as they are now. */
+    fun lengthOnStage(x: Double, y: Double): Double {
+        val way = ctx.containerMotion?.wayOnStage(x, y) ?: return hypot(x, y)
+        return hypot(way.x, way.y)
+    }
+
+    private class NearEval(
+        val clock: DeckClock,
+        val heldLoop: HeldLoop?,
+        val inherited: ChildDeliveryOverride?,
+        val eval: EvaluatedNodeFrame,
+    )
 
     private fun evaluateNow(
         clock: DeckClock,

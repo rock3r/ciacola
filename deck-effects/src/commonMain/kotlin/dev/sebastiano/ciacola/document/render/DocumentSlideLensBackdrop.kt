@@ -19,7 +19,7 @@ import dev.sebastiano.ciacola.effects.recordGlassLensBackdrop
 import dev.sebastiano.ciacola.effects.rememberGlassLensBackdrop
 import dev.sebastiano.ciacola.theme.DeckTheme
 
-private fun containsLoupe(node: NodeSpec): Boolean = node.loupe != null || node.children.any(::containsLoupe)
+internal fun containsLoupe(node: NodeSpec): Boolean = node.loupe != null || node.children.any(::containsLoupe)
 
 private fun SlideSpec.hasPaintedBackground(): Boolean = background is Fill.Gradient || background is Fill.Image
 

@@ -467,25 +467,27 @@ internal fun DocumentMagicMoveOverlayLayer(
                                     object {
                                         var lastClock: DeckClock? = null
                                         var lastEval: EvaluatedTravellingNode? = null
+                                        fun evaluateAt(clk: DeckClock) = DocumentMotionEvaluator.evaluateTravellingNode(
+                                            pair = entry.pair,
+                                            moveTrack = moveTrack,
+                                            clock = clk,
+                                            transitionSpec = transitionSpec,
+                                            colorResolver = colorResolverB,
+                                            toSlideTransition = toSlideTransition,
+                                            fromSlideLastBeat = fromLastBeat,
+                                            resolveFromNodeAfterBuild = resolveFromAfterBuild,
+                                            resolveToNodeAfterBuild = resolveToAfterBuild,
+                                            unmatchedCutInMs = unmatchedCutInMs,
+                                            themeMotion = activeThemeSpec?.motion,
+                                        )
+                                        val readNear: (Float) -> EvaluatedTravellingNode = { evaluateAt(clockProvider().near(it)) }
                                         val read: () -> EvaluatedTravellingNode = {
                                             val clk = clockProvider()
                                             val prev = lastEval
                                             if (prev != null && lastClock == clk) {
                                                 prev
                                             } else {
-                                                DocumentMotionEvaluator.evaluateTravellingNode(
-                                                    pair = entry.pair,
-                                                    moveTrack = moveTrack,
-                                                    clock = clk,
-                                                    transitionSpec = transitionSpec,
-                                                    colorResolver = colorResolverB,
-                                                    toSlideTransition = toSlideTransition,
-                                                    fromSlideLastBeat = fromLastBeat,
-                                                    resolveFromNodeAfterBuild = resolveFromAfterBuild,
-                                                    resolveToNodeAfterBuild = resolveToAfterBuild,
-                                                    unmatchedCutInMs = unmatchedCutInMs,
-                                                    themeMotion = activeThemeSpec?.motion,
-                                                ).also {
+                                                evaluateAt(clk).also {
                                                     lastClock = clk
                                                     lastEval = it
                                                 }
@@ -496,6 +498,7 @@ internal fun DocumentMagicMoveOverlayLayer(
                                 DocumentTravellingOverlayNode(
                                     pair = entry.pair,
                                     evalProvider = evalHolder.read,
+                                    evalNear = evalHolder.readNear,
                                     fromSlide = fromSlide,
                                     transitionSpec = transitionSpec,
                                     toSlideTransition = toSlideTransition,
