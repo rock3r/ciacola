@@ -103,6 +103,7 @@ class MotionPathPointEditsTest {
         val (store, c) = setup("M 0 0 C 100 0 300 100 400 0")
         assertTrue(c.insertMotionPathPoint(c.target(), 1, 0.3))
         val split = store.path()
+        assertTrue(c.canDeleteSelectedMotionPathPoint(selected))
         assertTrue(c.deleteSelectedMotionPathPoint(selected))
         assertFalse(c.hasMotionPathPointSelection, "the deleted point is no longer selected")
         val joined = assertNotNull(MotionPath.parse(assertNotNull(store.path())))
@@ -119,10 +120,12 @@ class MotionPathPointEditsTest {
         val end = MotionPath.parse(assertNotNull(store.path()))!!.handles().last().index
         c.selectHandle(end)
         val beforeEnd = store.document
+        assertFalse(c.canDeleteSelectedMotionPathPoint(selected))
         assertFalse(c.deleteSelectedMotionPathPoint(selected), "the end of the move stays")
         assertTrue(beforeEnd === store.document)
 
         c.selectHandle(c.target().path!!.handles().first().index)
+        assertFalse(c.canDeleteSelectedMotionPathPoint(selected))
         assertFalse(c.deleteSelectedMotionPathPoint(selected), "a control is not deleted")
         assertTrue(beforeEnd === store.document)
     }
