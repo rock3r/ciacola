@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -88,6 +89,8 @@ data class ContrastPairing(
     val secondaryBackground: Color? = null,
     val enforceAaWarning: Boolean = true,
 )
+
+private val FixAaButtonHeight = 22.dp
 
 /** Size of a theme colour's swatch in the Deck Theme dialog, ring included. */
 internal val ThemeColorSwatchSize = 20.dp
@@ -204,7 +207,8 @@ internal fun ThemeColorSwatchPicker(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            // As tall as with Fix AA, so the square below stays under the pointer when a drag shows or hides it.
+                            modifier = Modifier.fillMaxWidth().heightIn(min = FixAaButtonHeight),
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -316,7 +320,7 @@ private fun ContrastRatioControls(
                     onFixAa(fixed)
                 },
                 modifier = Modifier
-                    .height(22.dp)
+                    .height(FixAaButtonHeight)
                     .designActivatableFocus(focusRingColor)
                     .testTag("design-color-$tokenId-fix-aa"),
             ) {
