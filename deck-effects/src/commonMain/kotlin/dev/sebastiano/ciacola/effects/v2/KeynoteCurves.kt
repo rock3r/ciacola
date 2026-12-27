@@ -131,8 +131,11 @@ object KeynoteCurves {
  */
 @Immutable
 sealed interface CurveV2 {
-    /** Evaluates this curve at normalized time [fraction] (`0..1`). */
-    fun sample(fraction: Float, durationMs: Float = 1000f): Float
+    /**
+     * Evaluates this curve at normalized time [fraction] (`0..1`). Only a spring reads [durationMs]: it
+     * stops after that time, also when it still moves. With 0 it plays until it is at rest.
+     */
+    fun sample(fraction: Float, durationMs: Float = 0f): Float
 
     /**
      * A repeated build: folds [fraction] across [passes] runs of [inner] (each pass eased on its
