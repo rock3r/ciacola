@@ -579,6 +579,8 @@ internal fun buildStepBlockedReason(controller: DocumentTimelineController, delt
     return when {
         delta < 0 && playheadMs <= beats.first().timeMs + 2 ->
             if (slideOnly) "Already at this slide's first build step" else "Already at the start of the deck"
+        // The time of a step is where it comes to rest. After it, the slide has no other step.
+        delta > 0 && slideOnly && playheadMs >= beats.last().timeMs - 2 -> "Already at this slide's last build step"
         delta > 0 && !slideOnly && playheadMs >= controller.snapshot.snapshot.totalDurationMs - 2 ->
             "Already at the end of the deck"
         else -> null
