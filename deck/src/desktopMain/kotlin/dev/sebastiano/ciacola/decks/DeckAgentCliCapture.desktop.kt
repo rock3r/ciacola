@@ -4,6 +4,8 @@ import dev.sebastiano.ciacola.capture.CaptureJson
 import dev.sebastiano.ciacola.capture.CaptureRequest
 import dev.sebastiano.ciacola.capture.CaptureService
 import dev.sebastiano.ciacola.capture.FrameTarget
+import dev.sebastiano.ciacola.capture.SheetPart
+import dev.sebastiano.ciacola.capture.SheetTarget
 import dev.sebastiano.ciacola.capture.SlideBeat
 import dev.sebastiano.ciacola.capture.VideoTarget
 import java.nio.charset.StandardCharsets
@@ -94,7 +96,10 @@ internal object DeckAgentCliCapture {
             theme = flags["theme"]?.takeIf { it.isNotEmpty() },
             outDir = flags["out"]?.takeIf { it.isNotEmpty() },
         )
-        return if (frames) base.copy(frames = frameTargets(flags)) else base.copy(videos = listOf(videoTarget(flags)))
+        if (video) return base.copy(videos = listOf(videoTarget(flags)))
+        val sheet = sheetTarget(flags) ?: return base.copy(frames = frameTargets(flags))
+        sheet.problem(base.width, base.height)?.let { throw IllegalArgumentException(it) }
+        return base.copy(sheets = listOf(sheet))
     }
 
     private fun frameTargets(flags: Map<String, String>): List<FrameTarget> {
@@ -116,8 +121,45 @@ internal object DeckAgentCliCapture {
         return positions.flatMap { p -> loops.map { p.copy(loopMs = it) } }
     }
 
+    /** The contact sheet that `--around` or `--sheet` asks for, or `null` for separate frames. */
+    private fun sheetTarget(flags: Map<String, String>): SheetTarget? {
+        val around = flags["around"]?.let { parseNonNegative("around", it) }
+        val part = flags["sheet"]?.let { raw ->
+            when (raw) {
+                "beat" -> SheetPart.Beat
+                "transition" -> SheetPart.Transition
+                else -> error("Invalid --sheet value '$raw' (expected beat or transition)")
+            }
+        }
+        if (around == null && part == null) {
+            for (name in SHEET_FLAGS) require(name !in flags) { "--$name needs --around or --sheet" }
+            return null
+        }
+        require(around == null || part == null) { "Use --around or --sheet, not both" }
+        for (name in VIDEO_ONLY_FLAGS) require(name !in flags) { "--$name only works with $VIDEO_FLAG" }
+        for (name in FRAME_ONLY_FLAGS) require(name !in flags) { "--$name does not work with --around or --sheet" }
+        val slide = flags["slide"]?.takeIf { it.isNotEmpty() }
+        if (around != null) {
+            require("slide" !in flags && "beat" !in flags) { "--around is a deck time, so it takes no --slide or --beat" }
+        } else {
+            require(slide != null) { "--sheet needs --slide=<id|number>" }
+            require("span-ms" !in flags) { "--span-ms only works with --around" }
+        }
+        val target = SheetTarget(
+            aroundMs = around,
+            spanMs = flags["span-ms"]?.let { parseNonNegative("span-ms", it) },
+            slide = slide,
+            beat = flags["beat"]?.let { parseNonNegative("beat", it) },
+            part = part,
+        )
+        return target.copy(
+            tiles = flags["tiles"]?.let { parseNonNegative("tiles", it) } ?: target.tiles,
+            tileWidth = flags["tile-width"]?.let { parseNonNegative("tile-width", it) } ?: target.tileWidth,
+        )
+    }
+
     private fun videoTarget(flags: Map<String, String>): VideoTarget {
-        for (name in FRAME_ONLY_FLAGS) require(name !in flags) { "--$name only works with $FRAMES_FLAG" }
+        for (name in FRAME_ONLY_FLAGS + SHEET_FLAGS) require(name !in flags) { "--$name only works with $FRAMES_FLAG" }
         val fps = flags["fps"]?.let { parseNonNegative("fps", it) } ?: 30
         val loopDuration = flags["loop-duration-ms"]?.let { parseNonNegative("loop-duration-ms", it) }
         return VideoTarget(
@@ -164,9 +206,10 @@ internal object DeckAgentCliCapture {
     }
 
     private val FRAME_ONLY_FLAGS = setOf("at-ms", "time-ms", "loop-ms")
+    private val SHEET_FLAGS = setOf("around", "span-ms", "sheet", "tiles", "tile-width")
     private val VIDEO_ONLY_FLAGS = setOf("from", "to", "from-ms", "to-ms", "loop-duration-ms", "fps")
     private val KNOWN_FLAGS = setOf("deck", "dir", "size", "theme", "out", "slide", "beat") +
-        FRAME_ONLY_FLAGS + VIDEO_ONLY_FLAGS
+        FRAME_ONLY_FLAGS + SHEET_FLAGS + VIDEO_ONLY_FLAGS
 
     private fun printCaptureUsage(out: java.io.PrintStream) {
         out.println(
@@ -180,6 +223,15 @@ internal object DeckAgentCliCapture {
                                      A beat at rest, or points in the transition into that beat
               --time-ms=<ms,...>     Deck times on the Studio Timeline
               --loop-ms=<ms,...>     Loop clock (time since the slide started) for every moment
+            Contact sheet (one PNG with a grid of labelled frames), with --capture-frames:
+              --around=<ms> [--span-ms=<ms>]
+                                     The deck times around a moment (default span: 1000)
+              --slide=<id|number> [--beat=<n>] --sheet=beat
+                                     The transition into a beat, then the beat at rest
+              --slide=<id|number> [--beat=<n>] --sheet=transition
+                                     The last frame before the transition into a beat, up to the beat at rest
+              --tiles=<n>            Number of frames, 2 to 64 (default: 12)
+              --tile-width=<px>      Width of one frame, 240 to 1280 (default: 320)
             Video (one MP4):
               --from=<slide[:beat]> --to=<slide[:beat]>   From one beat at rest to another
               --from-ms=<ms> --to-ms=<ms>                 A deck time range

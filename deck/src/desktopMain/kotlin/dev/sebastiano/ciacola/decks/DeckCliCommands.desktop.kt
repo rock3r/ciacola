@@ -149,6 +149,11 @@ internal object DeckCliCommands {
                 "atMs" to value("at-ms"),
                 "timeMs" to value("time-ms"),
                 "loopMs" to value("loop-ms"),
+                "around" to value("around"),
+                "spanMs" to value("span-ms"),
+                "sheet" to value("sheet"),
+                "tiles" to value("tiles"),
+                "tileWidth" to value("tile-width"),
             ),
         ),
         DeckCliCommand(

@@ -4,7 +4,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 /**
- * One capture job: still frames and video clips of one deck.
+ * One capture job: still frames, contact sheets and video clips of one deck.
  *
  * The request is transport-neutral. The command-line tool builds it from flags, and any other
  * caller (for example a running Studio that reads it from a local socket) can send the same JSON.
@@ -18,6 +18,7 @@ data class CaptureRequest(
     val decksDir: String? = null,
     val frames: List<FrameTarget> = emptyList(),
     val videos: List<VideoTarget> = emptyList(),
+    val sheets: List<SheetTarget> = emptyList(),
     val width: Int = 1280,
     val height: Int = 720,
     /** Theme name. `null` uses the deck's active theme. */
@@ -86,12 +87,14 @@ data class CaptureFile(
     val kind: String,
     /** Absolute path. */
     val path: String,
-    /** Where the file starts (for a PNG, the only moment it shows). */
+    /** Where the file starts (for a single frame, the only moment it shows). */
     val start: CaptureMoment,
-    /** Where a video ends. `null` for a PNG. */
+    /** Where a video or a contact sheet ends. `null` for a single frame. */
     val end: CaptureMoment? = null,
     val fps: Int? = null,
     val frameCount: Int? = null,
+    /** The grid and the tiles, only for the PNG of a contact sheet. */
+    val sheet: SheetInfo? = null,
 )
 
 @Serializable
