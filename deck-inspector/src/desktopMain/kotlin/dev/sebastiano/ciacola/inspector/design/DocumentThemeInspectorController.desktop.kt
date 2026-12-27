@@ -224,11 +224,6 @@ class DocumentThemeInspectorController(
         if (themeName in store.document.themes) onThemePicked(themeName)
     }
 
-    fun setDefaultTheme(themeName: String): Boolean =
-        applyMutation("Set default theme '$themeName'", useActiveGesture = false) { doc ->
-            doc.copy(defaultTheme = themeName)
-        }
-
     /** Opens a gesture that edits the active theme. */
     fun beginGesture(label: String): Boolean = openGesture(activeThemeLabel(label))
 

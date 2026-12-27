@@ -69,10 +69,6 @@ class StudioStyleGuides(private val library: StyleGuideLibrary) {
         }
     }
 
-    fun clearNotice() {
-        notice = null
-    }
-
     companion object {
         /**
          * Prompt for the speaker's coding agent: building a guide means reading their past talks,

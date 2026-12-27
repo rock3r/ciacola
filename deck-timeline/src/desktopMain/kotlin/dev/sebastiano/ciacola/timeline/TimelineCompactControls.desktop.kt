@@ -1,14 +1,12 @@
 package dev.sebastiano.ciacola.timeline
 
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -28,17 +26,12 @@ import org.jetbrains.jewel.ui.typography
 
 /** Shared Studio control metrics: 24dp controls, 4dp radius, 11/12/13sp type scale. */
 internal val STUDIO_CONTROL_HEIGHT: Dp = 24.dp
-internal val STUDIO_CONTROL_SHAPE = RoundedCornerShape(4.dp)
 
 @Composable
 internal fun studioCaptionStyle(): TextStyle = JewelTheme.typography.regular.copy(fontSize = 11.sp)
 
 @Composable
 internal fun studioLabelStyle(): TextStyle = JewelTheme.typography.regular.copy(fontSize = 12.sp)
-
-@Composable
-internal fun studioTitleStyle(): TextStyle =
-    JewelTheme.typography.regular.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
 
 /** Accent shared by selection everywhere in the timeline (Jewel focus outline colour). */
 @Composable

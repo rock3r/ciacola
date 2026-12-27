@@ -29,8 +29,6 @@ internal data class TimelinePanelModel(
     val activeHasOwnRows: Boolean,
     val boundaryGuides: TimelineGuides,
     val noTracksMessage: String,
-    /** `Slide 3 · Title` for each presented slide, by scene index. */
-    val slideGroupLabels: List<String>,
     val trackRefsByTrackId: Map<String, DocumentTimelineTrackRef>,
     /** The track list's items, one per row in [rows] order, worked out once per change (#235). */
     val listItems: List<TimelineTrackListItem>,
@@ -39,9 +37,6 @@ internal data class TimelinePanelModel(
     /** The `All` scope's "No tracks on this slide" note, when it is shown. */
     val noTracksNote: TimelineNoTracksNote?,
 ) {
-    fun slideGroupLabel(sceneIndex: Int): String =
-        slideGroupLabels.getOrNull(sceneIndex) ?: timelineSlideGroupLabel(null, sceneIndex)
-
     /** [rows] by their track id, for the lookups made while bars are laid out, drawn and hit. */
     val rowsById: Map<String, TimelineTrackRow> by lazy(LazyThreadSafetyMode.NONE) { rows.associateBy { it.trackId } }
 }
@@ -89,7 +84,6 @@ internal fun DocumentTimelineController.timelinePanelModel(): TimelinePanelModel
         activeHasOwnRows = activeHasOwnRows,
         boundaryGuides = buildTimelineGuides(buildHeaderBandEntries(docSnapshot)),
         noTracksMessage = noTracksMessage,
-        slideGroupLabels = slideGroupLabels,
         trackRefsByTrackId = refs,
         listItems = listItems,
         rowKeys = rows.map { it.trackId },

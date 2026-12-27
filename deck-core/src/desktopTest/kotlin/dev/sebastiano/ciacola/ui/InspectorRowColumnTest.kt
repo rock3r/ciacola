@@ -51,7 +51,7 @@ class InspectorRowColumnTest {
         setContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.width(320.dp)) {
-                    ParamSpecRows(specs, emptyMap<String, JsonElement>(), NoopEditor, tagPrefix = "test", resetKey = "n", numericFields = true)
+                    ParamSpecRows(specs, emptyMap<String, JsonElement>(), NoopEditor, tagPrefix = "test", resetKey = "n")
                 }
             }
         }

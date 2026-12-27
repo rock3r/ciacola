@@ -62,18 +62,6 @@ fun Color.toHexString(includeAlpha: Boolean = false): String {
     }
 }
 
-/**
- * Formats a [Color] as a Kotlin `0xAARRGGBBL` literal string.
- */
-fun Color.toKotlinHexLiteral(): String {
-    val argb = toArgbLong()
-    val a = ((argb ushr 24) and 0xFFL).toInt()
-    val r = ((argb ushr 16) and 0xFFL).toInt()
-    val g = ((argb ushr 8) and 0xFFL).toInt()
-    val b = (argb and 0xFFL).toInt()
-    return "0x${a.toHexByte()}${r.toHexByte()}${g.toHexByte()}${b.toHexByte()}L"
-}
-
 /** The hex digits of [raw] without its `#`, `0x` or `L`, or `null` when it has any other character. */
 private fun hexDigitsOrNull(raw: String): String? =
     raw.trim()

@@ -3,7 +3,6 @@ package dev.sebastiano.ciacola.timeline
 import androidx.compose.runtime.Immutable
 import dev.bnorm.storyboard.Storyboard
 import dev.sebastiano.ciacola.document.BeatSpec
-import java.util.Locale
 
 /** Visual rest between beats: the deck waits for a click here (not part of real playback time). */
 internal const val CLICK_HOLD_MS = 1_500
@@ -280,28 +279,4 @@ fun TimelinePlayheadLocation.description(): String = when (this) {
     is TimelinePlayheadLocation.SlideChange -> "From slide ${fromScene + 1} to slide ${toScene + 1}"
     is TimelinePlayheadLocation.Entrance -> "Slide ${scene + 1}, entrance"
     TimelinePlayheadLocation.Loop -> "Inside the loop's timeline"
-}
-
-/**
- * Formats the transport timecode & `S_:B_` location badge from the playhead's active [StateTimeSpan].
- */
-fun formatTimelineLocationBadge(
-    snapshot: DeckTimelineSnapshot,
-    timeMs: Int,
-    activeSubLoopId: String?,
-    fallbackIndex: Storyboard.Index,
-    sceneBeatsCountProvider: (sceneIndex: Int) -> Int,
-    playCurrentSlideOnly: Boolean = false,
-): String {
-    val safeMs = timeMs.coerceAtLeast(0)
-    val formattedTime = String.format(Locale.US, "%02d.%03ds", safeMs / 1000, safeMs % 1000)
-    val location = timelinePlayheadLocation(snapshot, timeMs, activeSubLoopId, fallbackIndex, sceneBeatsCountProvider, playCurrentSlideOnly)
-    val locationPart = when (location) {
-        is TimelinePlayheadLocation.Hold -> "S${location.scene + 1}:B${location.beat + 1}/${location.beatCount}"
-        is TimelinePlayheadLocation.StepChange -> "S${location.scene + 1}:B${location.beat + 1} → B${location.beat + 2}"
-        is TimelinePlayheadLocation.SlideChange -> "S${location.fromScene + 1}:B${location.fromBeatCount} → S${location.toScene + 1}:B1"
-        is TimelinePlayheadLocation.Entrance -> "S${location.scene + 1} · entrance"
-        TimelinePlayheadLocation.Loop -> "Loop"
-    }
-    return "$formattedTime · $locationPart"
 }

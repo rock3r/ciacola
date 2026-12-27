@@ -75,25 +75,12 @@ import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorSecondaryTextColor
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 import java.awt.Cursor
-import java.util.Locale
 import kotlin.math.abs
-import kotlin.math.roundToLong
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.Text
 
 /** Placeholder shown in numeric fields when a multi-selection has differing values. */
 const val MIXED_VALUE_PLACEHOLDER: String = "Mixed"
-
-/** Formats a number with up to [decimals] decimals and no trailing zeros, using `Locale.US`. */
-internal fun formatCompactNumber(value: Double, decimals: Int = 1): String {
-    val factor = Math.pow(10.0, decimals.toDouble())
-    val rounded = (value * factor).roundToLong() / factor
-    return if (abs(rounded - rounded.roundToLong()) < 1e-9) {
-        rounded.roundToLong().toString()
-    } else {
-        String.format(Locale.US, "%.${decimals}f", rounded).trimEnd('0').trimEnd('.')
-    }
-}
 
 /**
  * Returns the shared value of [values], or `null` ("Mixed") when they differ by more than

@@ -98,35 +98,6 @@ import org.jetbrains.jewel.ui.component.styling.ButtonMetrics
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.layout.PaddingValues
 
-/** Human-readable severity filter label (never raw enum names like `ErrorsOnly`). */
-fun humanLintFilterLabel(
-    filter: LintSeverityFilter,
-    totalCount: Int,
-    errorCount: Int,
-    warningCount: Int,
-    insightCount: Int = 0,
-): String = when (filter) {
-    LintSeverityFilter.All -> "All ($totalCount)"
-    LintSeverityFilter.ErrorsOnly -> "Errors Only ($errorCount)"
-    LintSeverityFilter.WarningsOnly -> "Warnings Only ($warningCount)"
-    LintSeverityFilter.InsightsOnly -> "Insights Only ($insightCount)"
-}
-
-/** Human-readable diagnostic source badge label. */
-fun humanLintSourceLabel(source: DocumentLintSource): String = when (source) {
-    DocumentLintSource.StaticValidation -> "Static"
-    DocumentLintSource.StaticContrast -> "Contrast"
-    DocumentLintSource.PixelContrast480x270 -> "Pixel Contrast"
-    DocumentLintSource.Layout -> "Layout"
-    DocumentLintSource.CrossSlide -> "Cross-Slide"
-    DocumentLintSource.Provenance -> "External Edit"
-    DocumentLintSource.TodoVideo -> "Video TODO"
-    DocumentLintSource.StructuralInsight -> "Insight"
-    DocumentLintSource.CopyInsight -> "Copy Insight"
-    DocumentLintSource.PlaybackPerformance -> "Playback"
-    DocumentLintSource.VisualInsight -> "Visual Insight"
-}
-
 /** Compact filter label for the Issues segmented control (`All 5`, `Errors 2`, `Warnings 3`, `Insights 4`). */
 fun compactLintFilterLabel(
     filter: LintSeverityFilter,

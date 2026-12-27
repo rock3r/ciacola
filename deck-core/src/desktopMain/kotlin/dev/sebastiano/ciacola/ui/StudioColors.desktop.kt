@@ -6,7 +6,6 @@ import androidx.compose.ui.graphics.Color
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.theme.dividerStyle
 import org.jetbrains.jewel.ui.theme.horizontalProgressBarStyle
-import org.jetbrains.jewel.ui.theme.iconButtonStyle
 
 /*
  * Studio's named semantic colours.
@@ -58,10 +57,6 @@ fun studioLinkTextColor(isDark: Boolean): Color =
  */
 fun studioSwatchOutlineColor(isDark: Boolean): Color =
     if (isDark) Color(0x4DFFFFFF) else Color(0x3D000000)
-
-/** The hover fill of a custom clickable: Jewel's icon button hover background. */
-@Composable
-fun studioHoverFill(): Color = JewelTheme.iconButtonStyle.colors.backgroundHovered
 
 /** The track behind a thin progress bar that Studio draws itself: Jewel's progress bar track. */
 @Composable

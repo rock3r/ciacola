@@ -132,9 +132,9 @@ class StudioStyleGuidePickerUiTest {
             assertEquals(StudioStyleGuides.CREATE_HANDOFF_NOTICE, state.notice?.message)
 
             val noClipboard = styleGuidePickerActions(state, pickFile = { null }, copyText = { false })
-            state.clearNotice()
+            val noticeBefore = state.notice
             noClipboard.onImport()
-            assertEquals(null, state.notice, "Cancelling the file picker changes nothing")
+            assertEquals(noticeBefore, state.notice, "Cancelling the file picker changes nothing")
             noClipboard.onCreate()
             assertEquals(StyleGuideNotice(StudioStyleGuides.CREATE_HANDOFF_FAILED_NOTICE, isError = true), state.notice)
             assertTrue(StyleGuidePickerModel.from(state).options.first().isPreset)

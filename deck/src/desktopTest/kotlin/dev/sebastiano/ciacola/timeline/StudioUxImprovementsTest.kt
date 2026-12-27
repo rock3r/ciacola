@@ -84,16 +84,8 @@ class StudioUxImprovementsTest {
         val snapshot = indexFoundationTimelineSnapshot()
         try {
             Locale.setDefault(Locale.ITALY)
-            assertEquals("1500ms", formatMasterTimelineTick(1_500, 500))
-            assertEquals("1:30", formatMasterTimelineTick(90_000, 30_000))
-            val badge = formatTimelineLocationBadge(
-                snapshot = snapshot,
-                timeMs = 1_500,
-                activeSubLoopId = null,
-                fallbackIndex = dev.bnorm.storyboard.Storyboard.Index(0, 0),
-                sceneBeatsCountProvider = { s -> snapshot.slides[s].beatCount },
-            )
-            assertTrue(badge.startsWith("01.500s"), "Expected US dot decimal under Locale.ITALY, got $badge")
+            assertEquals("2.5s", formatTimelineRulerLabel(2_500, 500))
+            assertEquals("1:30", formatTimelineRulerLabel(90_000, 30_000))
         } finally {
             Locale.setDefault(originalLocale)
         }

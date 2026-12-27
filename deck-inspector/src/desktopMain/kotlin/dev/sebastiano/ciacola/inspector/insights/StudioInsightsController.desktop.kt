@@ -183,13 +183,6 @@ class StudioInsightsController(
     val isModelConfigured: Boolean
         get() = computeIsModelConfigured(forCheck = false)
 
-    /**
-     * App Bar `· ⓘ I` segment is shown only when Insights is active (`Structure` or `All`) AND a
-     * check has already run, so `0` never implies "checked and clean" when `Off` or unchecked.
-     */
-    val showAppBarInsightsCount: Boolean
-        get() = level != InsightsLevel.Off && lintController.auditScope != LintAuditScope.None
-
     val logFile: Path
         get() = appPaths.logDir.resolve(INSIGHTS_LOG_FILE_NAME)
 
@@ -1015,28 +1008,6 @@ internal fun isExternalCredentialSpec(spec: String): Boolean =
         WINDOWS_DRIVE_PREFIX_REGEX.containsMatchIn(spec)
 
 private val WINDOWS_DRIVE_PREFIX_REGEX = Regex("^[A-Za-z]:[/\\\\]")
-
-/**
- * Checks whether [config] has enough information for `/v1/systemone` calls under [InsightsLevel.All].
- *
- * Out-of-the-box defaults with no saved `insights.json` return `false` unless the user has saved a
- * configuration or already has non-blank endpoint/model/credentials for remote providers, preventing
- * unsolicited remote calls or misleading "configured" states before setup.
- *
- * Callers on the Compose UI thread should read [StudioInsightsController.isModelConfigured] rather
- * than invoking this synchronously with helper-backed (`op://` / `!command`) API keys.
- */
-fun hasConfiguredSystemOneModel(
-    config: InsightsConfig,
-    configSavedOnDisk: Boolean,
-    credentialResolver: InsightsCredentialResolver = InsightsCredentialResolver(),
-    connectionVerified: Boolean = false,
-): Boolean {
-    if (!hasConfiguredEndpointAndModel(config, configSavedOnDisk, connectionVerified)) return false
-    val resolvedEndpoint = runCatching { config.resolvedEndpointUrl() }.getOrNull() ?: return false
-    if (InsightsConfig.isLoopbackEndpoint(resolvedEndpoint)) return true
-    return credentialResolver.resolve(config, allowPrompt = false) !is CredentialResolution.MissingOrInvalid
-}
 
 internal fun formatConnectionErrorMessage(error: Throwable, config: InsightsConfig): String = when (error) {
     is SystemOneCalibrationException -> formatCalibrationFailureMessage(error.calibrationResult, config)

@@ -14,7 +14,6 @@ class DesignSystemStoreAndMathTest {
         assertEquals(0xFFFF6B5EL, sample.toArgbLong())
         assertEquals("#FF6B5E", sample.toHexString())
         assertEquals("#FFFF6B5E", sample.toHexString(includeAlpha = true))
-        assertEquals("0xFFFF6B5EL", sample.toKotlinHexLiteral())
 
         assertEquals(sample, parseHexColorOrNull("#ff6b5e"))
         assertEquals(sample, parseHexColorOrNull("FF6B5E"))

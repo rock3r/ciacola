@@ -55,10 +55,6 @@ class InspectorNumberFormatTest {
         assertEquals(0, InspectorNumberFormat.Duration.decimals)
         assertEquals("", InspectorNumberFormat.Count.unit)
 
-        assertEquals("120.5px", InspectorNumberFormat.Length.formatWithUnit(120.5))
-        assertEquals("-12.5°", InspectorNumberFormat.Angle.formatWithUnit(-12.5))
-        assertEquals("80%", InspectorNumberFormat.Percent.formatWithUnit(80.0))
-        assertEquals("300ms", InspectorNumberFormat.Duration.formatWithUnit(300.0))
     }
 
     @Test

@@ -280,12 +280,6 @@ object StudioActions {
     /** Makes the focused panel as large as its splitter allows (`⌃⌥End` / `Ctrl+Alt+Shift+End`). */
     val ResizePanelToMaximum: JewelAction = command("panel.resizeToMaximum", "Make Panel Largest", "Panels")
 
-    /** The inspector divider's Left key: the same action as [ResizePanelLeft], kept for existing callers. */
-    val InspectorSplitterLeft: JewelAction = ResizePanelLeft
-
-    /** The inspector divider's Right key: the same action as [ResizePanelRight], kept for existing callers. */
-    val InspectorSplitterRight: JewelAction = ResizePanelRight
-
     /** The timeline keys, listed by hand in the shortcut sheet with the rest of the timeline's keys. */
     val TimelineKeys: List<JewelAction> = listOf(
         TimelinePlayPause, TimelinePreviousStep, TimelineNextStep,

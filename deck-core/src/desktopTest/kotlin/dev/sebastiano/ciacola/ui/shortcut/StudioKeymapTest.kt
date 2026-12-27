@@ -441,8 +441,5 @@ class StudioKeymapTest {
                 action.title,
             )
         }
-        // The old inspector divider actions are the same actions, so existing callers get these keys.
-        assertEquals(StudioActions.ResizePanelLeft, StudioActions.InspectorSplitterLeft)
-        assertEquals(StudioActions.ResizePanelRight, StudioActions.InspectorSplitterRight)
     }
 }

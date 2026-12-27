@@ -231,7 +231,6 @@ fun DocumentStageDirectEditOverlay(
         }
     }
     val textInputTracker = LocalAuthoringTextInputTracker.current
-    val latestKeyboardCaptured by rememberUpdatedState(keyboardCapturedProvider)
     val latestRestoreStageFocus by rememberUpdatedState(onRestoreStageFocus)
 
     var wasInlineEditing by remember(controller) { mutableStateOf(controller.inlineEditingNodeId != null) }

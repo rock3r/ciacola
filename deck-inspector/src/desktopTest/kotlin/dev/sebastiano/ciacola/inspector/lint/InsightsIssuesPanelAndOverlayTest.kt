@@ -166,7 +166,6 @@ class InsightsIssuesPanelAndOverlayTest {
             waitForIdle()
 
             val insight = controller.issues.first { it.severity == LintSeverity.Insight && it.nodeId == "emoji-title" }
-            assertEquals("Emoji used as an icon", humanInsightRuleTitle(insight.code))
             assertTrue(controller.errorCount >= 1)
             assertTrue(controller.insightCount >= 1)
             // Nothing is hidden yet, so the toolbar offers no Show Hidden toggle.

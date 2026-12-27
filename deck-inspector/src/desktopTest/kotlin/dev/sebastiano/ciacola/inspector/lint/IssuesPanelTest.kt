@@ -88,8 +88,6 @@ class IssuesPanelTest {
         assertEquals("\u201CBarely visible\u201D and \u201COff the edge\u201D overlap by 42%.", plainLintSentence(issues[2], d))
         assertEquals("Something is wrong.", plainLintSentence(issues[3], d))
         assertTrue(issues.map { plainLintSentence(it, d) }.none { "LOW_CONTRAST" in it || "'" in it })
-        assertEquals("52 errors · 270 warnings", humanLintSummary(52, 270))
-        assertEquals("1 error · 1 warning", humanLintSummary(1, 1))
     }
 
     @Test

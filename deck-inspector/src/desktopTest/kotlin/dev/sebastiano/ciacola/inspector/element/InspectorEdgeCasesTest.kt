@@ -127,9 +127,6 @@ class InspectorEdgeCasesTest {
         val joined = applyRangeEditToRuns(runs, dev.sebastiano.ciacola.document.TextRangeEdit(start = 3, removedLength = 3, insertedText = ""))
         assertEquals(listOf("Bol", "lain"), joined.map { it.text })
         assertEquals(listOf(700, null), joined.map { it.weight })
-        // Replacing everything keeps the first run's style.
-        val replaced = richValueWithText(dev.sebastiano.ciacola.document.RichTextValue.Runs(runs), "New")
-        assertEquals("New", replaced.plainText)
     }
 
     @Test
@@ -177,11 +174,7 @@ class InspectorEdgeCasesTest {
     }
 
     @Test
-    fun selectionContextKeepsPrimaryInsideTheSet() {
-        val ctx = StageSelectionContext(selectedElementId = "a").withSingleSelection("b")
-        assertEquals("b", ctx.selectedElementId)
-        assertEquals(setOf("b"), ctx.selectedElementIds)
-        assertTrue(runCatching { StageSelectionContext(selectedElementId = "a", selectedElementIds = setOf("b")) }.isFailure)
+    fun excerptJoinsSpacesAndCutsLongText() {
         assertEquals("Hello…", InspectorDisplayNames.excerpt("Hello   world", max = 7))
     }
 

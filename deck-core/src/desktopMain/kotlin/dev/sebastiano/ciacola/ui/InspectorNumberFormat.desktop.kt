@@ -46,9 +46,6 @@ data class InspectorNumberFormat(
     /** [value] as digits only, without the unit. */
     fun format(value: Double): String = formatInspectorNumber(value, decimals, trimTrailingZeros)
 
-    /** [value] with its unit, for text that has no separate unit slot (tooltips, spoken values). */
-    fun formatWithUnit(value: Double): String = format(value) + unit
-
     /**
      * [range] with both ends rounded to the decimals this format shows, so the bounds a field checks
      * are the bounds it shows. A bound computed in floating point, such as `0.05f * 100` for a 5%

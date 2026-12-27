@@ -119,56 +119,29 @@ class TimelineScaleTest {
             0.01f,
             0.03f,
             0.12f,
-            FRAME_LEVEL_DP_PER_MS,
+            0.72f,
             MAX_DP_PER_MS,
         )
         for (dpPerMs in zoomLevelsDpPerMs) {
             val majorStep = chooseMasterRulerTickStepMs(dpPerMs)
-            val minorStep = chooseMasterRulerMinorStepMs(majorStep)
             val spacingDp = majorStep * dpPerMs
             assertTrue(
                 spacingDp >= 84f,
                 "At dpPerMs=$dpPerMs, majorStep=${majorStep}ms gives spacing=${spacingDp}dp (< 84dp)",
             )
-            assertTrue(minorStep > 0 && majorStep % minorStep == 0, "minorStep=$minorStep must evenly divide majorStep=$majorStep")
 
-            val label0 = formatMasterTimelineTick(0, majorStep)
-            val label1 = formatMasterTimelineTick(majorStep, majorStep)
-            val label2 = formatMasterTimelineTick(majorStep * 2, majorStep)
+            val label0 = formatTimelineRulerLabel(0, majorStep)
+            val label1 = formatTimelineRulerLabel(majorStep, majorStep)
+            val label2 = formatTimelineRulerLabel(majorStep * 2, majorStep)
             assertTrue(label0.isNotBlank() && label1.isNotBlank() && label2.isNotBlank())
             assertTrue(label1 != label2, "Consecutive major ticks must have distinct labels ($label1 vs $label2)")
         }
 
-        assertEquals("10s", formatMasterTimelineTick(10_000, 10_000))
-        assertEquals("30s", formatMasterTimelineTick(30_000, 30_000))
-        assertEquals("1:00", formatMasterTimelineTick(60_000, 60_000))
-        assertEquals("1:30", formatMasterTimelineTick(90_000, 30_000))
-        assertEquals("2:00", formatMasterTimelineTick(120_000, 120_000))
-        assertEquals("5:00", formatMasterTimelineTick(300_000, 300_000))
-    }
-
-    @Test
-    fun minimapSlideIndexMappingAndVirtualizedTrackRangeScaleCleanly() {
-        val snapshot = syntheticLargeSnapshot(slideCount = 136, totalTracks = 136)
-        assertEquals(0, minimapSlideIndexForX(0f, 1_000f, snapshot.slides, snapshot.totalDurationMs))
-        assertEquals(135, minimapSlideIndexForX(1_000f, 1_000f, snapshot.slides, snapshot.totalDurationMs))
-
-        var prev = -1
-        for (i in 0..200) {
-            val x = i * 5f
-            val idx = minimapSlideIndexForX(x, 1_000f, snapshot.slides, snapshot.totalDurationMs)
-            assertTrue(idx in 0..135, "Slide index out of range: $idx")
-            assertTrue(idx >= prev, "Minimap mapping must be monotonically non-decreasing ($idx < $prev at x=$x)")
-            prev = idx
-        }
-
-        val midRange = computeVisibleTrackRowRange(
-            totalRows = 700,
-            scrollYPx = 350f * 30f,
-            viewportHeightPx = 300f,
-            rowHeightPx = 30f,
-        )
-        assertTrue(midRange.count() <= 30, "Mid-scroll visible+overscan window should be compact, got ${midRange.count()}")
-        assertTrue(350 in midRange)
+        assertEquals("10s", formatTimelineRulerLabel(10_000, 10_000))
+        assertEquals("30s", formatTimelineRulerLabel(30_000, 30_000))
+        assertEquals("1:00", formatTimelineRulerLabel(60_000, 60_000))
+        assertEquals("1:30", formatTimelineRulerLabel(90_000, 30_000))
+        assertEquals("2:00", formatTimelineRulerLabel(120_000, 120_000))
+        assertEquals("5:00", formatTimelineRulerLabel(300_000, 300_000))
     }
 }
