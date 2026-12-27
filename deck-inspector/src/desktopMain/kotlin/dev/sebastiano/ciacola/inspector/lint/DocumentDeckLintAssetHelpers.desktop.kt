@@ -199,29 +199,33 @@ internal object DocumentDeckLintAssets {
         } else {
             DocumentDeckLintLayout.drawnTextColors(text, Color.White, slide, document, themeSpec).flatMap { it.runs }.map { runs[it].size ?: fontSizeUnits }
         }
+        tinyTextIssue(slide, slideIndex, beat, entry, sizes)?.let { out += it }
+    }
+
+    /** The warning about [entry] when one of the [sizes] of its text, in slide units, is drawn too small. */
+    fun tinyTextIssue(slide: SlideSpec, slideIndex: Int, beat: Int, entry: LaidOutNode, sizes: List<Double>): DocumentLintIssue? {
         val scale = entry.drawnTextScale()
         // Text at size or scale 0 does not show.
         val drawnSp = sizes.map { it * scale / 2.0 }.filter { it > 0.0 }
-        val smallest = drawnSp.minOrNull() ?: return
+        val smallest = drawnSp.minOrNull() ?: return null
         // 40 units at 70% are 14 sp, but not exactly so in binary.
         fun isTiny(sp: Double) = sp < TINY_TEXT_MIN_SP - SIZE_TOLERANCE_SP
-        if (isTiny(smallest)) {
-            val subject = if (drawnSp.all(::isTiny)) "'${entry.node.id}'" else "$TINY_PART_PREFIX'${entry.node.id}'"
-            val scaled = if (abs(scale - 1.0) > 0.001) TINY_SCALED_SUFFIX else ""
-            out += DocumentLintIssue(
-                id = "tiny-text:${slide.id}:$beat:${entry.node.id}",
-                code = "TINY_STAGE_TEXT",
-                severity = LintSeverity.Warning,
-                source = DocumentLintSource.Layout,
-                slideIndex = slideIndex,
-                slideId = slide.id,
-                beatIndex = beat,
-                nodeId = entry.node.id,
-                title = "Text smaller than stage minimum",
-                detail = "$subject font size ${sizeLabel(smallest * 2.0)}u (${sizeLabel(smallest)}sp) is below ${TINY_TEXT_MIN_SP.roundToInt()}sp$scaled.",
-                stageBounds = entry.bounds,
-            )
-        }
+        if (!isTiny(smallest)) return null
+        val subject = if (drawnSp.all(::isTiny)) "'${entry.node.id}'" else "$TINY_PART_PREFIX'${entry.node.id}'"
+        val scaled = if (abs(scale - 1.0) > 0.001) TINY_SCALED_SUFFIX else ""
+        return DocumentLintIssue(
+            id = "tiny-text:${slide.id}:$beat:${entry.node.id}",
+            code = "TINY_STAGE_TEXT",
+            severity = LintSeverity.Warning,
+            source = DocumentLintSource.Layout,
+            slideIndex = slideIndex,
+            slideId = slide.id,
+            beatIndex = beat,
+            nodeId = entry.node.id,
+            title = "Text smaller than stage minimum",
+            detail = "$subject font size ${sizeLabel(smallest * 2.0)}u (${sizeLabel(smallest)}sp) is below ${TINY_TEXT_MIN_SP.roundToInt()}sp$scaled.",
+            stageBounds = entry.bounds,
+        )
     }
 
     /** [size] with one decimal at most, so that 13.6 does not read as 14. */

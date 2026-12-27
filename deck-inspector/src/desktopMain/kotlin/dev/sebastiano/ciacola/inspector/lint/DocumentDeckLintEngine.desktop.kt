@@ -812,9 +812,47 @@ class DocumentDeckLintEngine(
                         }
                     }
                 }
+
+                // 4. The same for the cells of a table.
+                val table = n.table ?: continue
+                val tableText = DocumentTableTextLint(entry, table, slide, beat, document, themeSpec)
+                if (!tableText.hasVisibleText) continue
+                DocumentDeckLintAssets.tinyTextIssue(slide, slideIndex, beat, entry, listOf(table.drawnTextSize))?.let { issues += it }
+                val contrast = when (val backdrop = tableText.backdrop(laidOut)) {
+                    is StaticContrastDecision.Eligible -> tableText.over(backdrop.background).also { staticChecks++ }
+                    is StaticContrastDecision.RequiresPixelRender -> {
+                        onBeforePixelRender()
+                        currentCoroutineContext().ensureActive()
+                        // Without the table and what is over it, the picture shows what is behind the cells.
+                        val hidden = laidOut.filter { it.paintOrder >= entry.paintOrder }.mapTo(HashSet()) { it.node.id }
+                        val missing = DocumentDeckLintAssets.findMissingBackdropAssetReason(entry, laidOut, slide, document.id, deckDir, assetsDir)
+                        val picture = if (missing != null) {
+                            null
+                        } else {
+                            backdropRenderer.renderRealSlideBackdropBuffer(document, slide, beat, themeName, deckDir, assetsDir, hidden)
+                        }
+                        pixelRenders++
+                        onAfterPixelRender()
+                        picture?.let { tableText.over(it, backdrop.reason) } ?: run {
+                            val reason = missing ?: "Real 480x270 slide render failed (${backdrop.reason})"
+                            issues += contrastUnknownIssue(slide, slideIndex, beat, entry, themeName, reason)
+                            null
+                        }
+                    }
+                    is StaticContrastDecision.Unknown -> null
+                }
+                if (contrast == null) {
+                    unknownCount++
+                } else if (contrast.contrast < contrast.required) {
+                    issues += lowContrastIssue(
+                        slide, slideIndex, beat, entry, themeName, contrast.source, contrast.contrast, contrast.required, contrast.note,
+                        unreadableRuns = emptySet(),
+                        runsFixedByForeground = emptySet(),
+                    )
+                }
             }
 
-            // 4. Text-to-text overlap check.
+            // 5. Text-to-text overlap check.
             for (i in 0 until textEntries.size) {
                 for (j in i + 1 until textEntries.size) {
                     val a = textEntries[i]
@@ -847,7 +885,7 @@ class DocumentDeckLintEngine(
                 }
             }
 
-            // 5. Real 480x270 slide render via DocumentStoryboardHost ONLY for ineligible text nodes.
+            // 6. Real 480x270 slide render via DocumentStoryboardHost ONLY for ineligible text nodes.
             if (pendingPixelEntries.isNotEmpty()) {
                 onBeforePixelRender()
                 currentCoroutineContext().ensureActive()
@@ -888,7 +926,7 @@ class DocumentDeckLintEngine(
                         ?.takeIf { runs -> text.value is RichTextValue.Runs || runs.any { lines -> lines.any { it.isTurned } } }
                     return backdropRenderer.textContrast(
                         buffer = buffer,
-                        colors = DocumentDeckLintLayout.drawnTextColors(text, fg, slide, document, themeSpec, fonts),
+                        colors = DocumentDeckLintLayout.drawnTextColors(text, fg, slide, document, themeSpec, fonts, entry.drawnTextScale()),
                         themeForeground = { DocumentDeckLintLayout.themeForeground(slide, document, themeSpec) },
                         runAreas = areas,
                         textRect = sampleRect,

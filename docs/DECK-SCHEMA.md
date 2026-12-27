@@ -228,7 +228,7 @@ Common layout/transform properties on `NodeSpec`:
 2. **`code` (`CodePayload`)**:
    - `value`: source string
    - `language`: e.g. `"kotlin"`, `"glsl"`, `"sksl"`, `"json"`. A `change` can set it, with or without a new `value`; each step has the colours of its own language.
-   - `highlightLines`: `List<Int>` (0-based line indices). The other lines are dimmed. Numbers with no line in the code do not count.
+   - `highlightLines`: `List<Int>` (0-based line indices). The other lines are dimmed. Numbers with no line in the code do not count (lint `CODE_HIGHLIGHT_LINE_MISSING`).
    - Changes of `value`, `language` and `highlightLines` on one beat play together, with the timing of the first, so put them in one `change`. Lint: `CODE_CHANGES_PLAY_TOGETHER`; two `value` changes on a beat are an error (`CODE_MULTIPLE_VALUE_CHANGES_ON_BEAT`).
    - `fit`: `"contain"` etc.
    - `surface`: `SurfaceSpec?`

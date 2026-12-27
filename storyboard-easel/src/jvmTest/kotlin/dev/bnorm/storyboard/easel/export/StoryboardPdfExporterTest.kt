@@ -1,5 +1,6 @@
 package dev.bnorm.storyboard.easel.export
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,6 +19,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.platform.Font
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
@@ -26,6 +28,7 @@ import androidx.compose.ui.unit.sp
 import dev.bnorm.storyboard.SceneFormat
 import dev.bnorm.storyboard.Storyboard
 import java.nio.file.Files
+import java.nio.file.Path
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.io.path.createFile
 import kotlin.io.path.deleteRecursively
@@ -252,11 +255,41 @@ class StoryboardPdfExporterTest {
         }
     }
 
-    private suspend fun withExportedPage(storyboard: Storyboard, check: (String, RecordingTextStripper) -> Unit) {
+    @Test
+    fun aLetterThatTheFirstFontDoesNotHaveIsSelectableToo() = runTest {
+        val fonts = Path.of("../deck/src/desktopMain/resources/fonts")
+        // JetBrains Mono has no Korean letters.
+        val latin = fonts.resolve("JetBrainsMono-Regular.ttf")
+        val exporter = StoryboardPdfExporter(textFonts = listOf(latin, fonts.resolve("NanumPenScript-Regular.ttf")))
+        val family = FontFamily(Font(latin.toFile()))
+        val mixedDeck = Storyboard.build(
+            title = "MixedTextDeck",
+            format = SceneFormat(IntSize(960, 540), Density(1f)),
+        ) {
+            scene(frames = listOf(0)) {
+                // Texts that are closer to each other are exported as one.
+                Row(horizontalArrangement = Arrangement.spacedBy(100.dp)) {
+                    for (text in listOf("[", "Hello 한글 world", "]")) Text(text, fontSize = 40.sp, fontFamily = family)
+                }
+            }
+        }
+
+        withExportedPage(mixedDeck, exporter) { text, stripper ->
+            assertTrue(text.contains("Hello 한글 world"), "Letters are missing in: $text")
+            // The text takes the space between its neighbours, as it does on the slide.
+            assertEquals(stripper.edgesOf("[").endInclusive + 100f, stripper.edgesOf("H").start, 1.5f, "start of the text")
+            assertEquals(stripper.edgesOf("]").start - 100f, stripper.edgesOf("d").endInclusive, 1.5f, "end of the text")
+        }
+    }
+
+    private suspend fun withExportedPage(
+        storyboard: Storyboard,
+        exporter: StoryboardPdfExporter = StoryboardPdfExporter(),
+        check: (String, RecordingTextStripper) -> Unit,
+    ) {
         val dir = Files.createTempDirectory("pdf-export-placement")
         try {
             val pdfPath = dir.resolve("placement.pdf")
-            val exporter = StoryboardPdfExporter()
             exporter.exportAsPdf(storyboard, pdfPath)
             assertNull(exporter.status)
             Loader.loadPDF(pdfPath.toFile()).use { doc ->
@@ -296,17 +329,23 @@ class StoryboardPdfExporterTest {
     private class RecordingTextStripper : PDFTextStripper() {
         private val positions = mutableListOf<Pair<String, Float>>()
         private val directions = mutableListOf<Pair<String, Float>>()
+        private val letters = mutableListOf<TextPosition>()
 
         override fun writeString(text: String, textPositions: MutableList<TextPosition>) {
             textPositions.firstOrNull()?.let { pos ->
                 positions += text to pos.yDirAdj
                 directions += text to pos.dir
             }
+            letters += textPositions
             super.writeString(text, textPositions)
         }
 
         fun firstYFor(substring: String): Float =
             positions.first { (chunk, _) -> chunk.contains(substring) }.second
+
+        /** The left and the right edge of the last [letter] on the page. */
+        fun edgesOf(letter: String): ClosedFloatingPointRange<Float> =
+            letters.last { it.unicode == letter }.let { it.xDirAdj..it.xDirAdj + it.widthDirAdj }
 
         /** The angle the text reads at, counterclockwise: 0, 90, 180 or 270. */
         fun directionOf(substring: String): Float =

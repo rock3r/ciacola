@@ -31,7 +31,6 @@ class TinyTextLintTest {
         size: Double = 40.0,
         scale: ScaleValue? = null,
         rotation: Double = 0.0,
-        color: String = "#FFFFFF",
         builds: List<Build> = emptyList(),
     ) = NodeSpec(
         id = "note",
@@ -39,7 +38,7 @@ class TinyTextLintTest {
         frame = FrameSpec(x = 300.0, y = 300.0, w = 600.0, h = 200.0),
         scale = scale,
         rotation = rotation,
-        text = TextPayload(value = value, size = size, color = color),
+        text = TextPayload(value = value, size = size, color = "#FFFFFF"),
         builds = builds,
     )
 
@@ -61,8 +60,8 @@ class TinyTextLintTest {
         ),
     )
 
-    private fun issues(document: DeckDocument, code: String = "TINY_STAGE_TEXT"): List<DocumentLintIssue> = runBlocking {
-        DocumentDeckLintEngine().use { engine -> engine.lintFullDeck(document).issues.filter { it.code == code } }
+    private fun issues(document: DeckDocument): List<DocumentLintIssue> = runBlocking {
+        DocumentDeckLintEngine().use { engine -> engine.lintFullDeck(document).issues.filter { it.code == "TINY_STAGE_TEXT" } }
     }
 
     /** What the Issues panel says about text that is too small in [node]. */
@@ -160,11 +159,5 @@ class TinyTextLintTest {
         assertEquals(emptyList(), sentences(text(runs(TextRun("Large and "), invisible))))
         val visible = TextRun("small", size = 20.0)
         assertEquals(tooSmall("10sp", "Part of \u201CNote\u201D"), sentences(text(runs(TextRun("Large and "), visible, invisible))))
-    }
-
-    @Test
-    fun `the contrast limit does not follow the scale of the text`() {
-        // #6B6B6B on #111111 is about 3.5:1: enough for large text (24 sp), not for smaller text.
-        assertEquals(emptyList(), issues(deck(text(size = 60.0, scale = ScaleValue.Uniform(0.4), color = "#6B6B6B")), "LOW_CONTRAST"))
     }
 }

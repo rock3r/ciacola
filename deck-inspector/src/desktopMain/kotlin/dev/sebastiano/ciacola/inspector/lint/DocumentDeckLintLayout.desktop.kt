@@ -392,7 +392,7 @@ internal object DocumentDeckLintLayout {
             }
         }
 
-        val drawn = drawnTextColors(textPayload, foreground, slide, document, themeSpec, fonts)
+        val drawn = drawnTextColors(textPayload, foreground, slide, document, themeSpec, fonts, entry.drawnTextScale())
             .mapNotNull { colors ->
                 colors.measured({ themeForeground(slide, document, themeSpec) }) { contrastRatio(it.foreground, it.highlight ?: bg) }
             }
@@ -911,6 +911,7 @@ internal object DocumentDeckLintLayout {
      * The colors that [text] is drawn in, one for each different pair of text color and highlight, and
      * for each contrast that its runs need.
      * [fallback] is used when no run is visible. Without [fonts], each run counts at the weight that it asks for.
+     * [scale] is how much larger or smaller than its font size the text is drawn.
      */
     fun drawnTextColors(
         text: TextPayload,
@@ -919,9 +920,10 @@ internal object DocumentDeckLintLayout {
         document: DeckDocument,
         themeSpec: DeckThemeSpec,
         fonts: DeckFontResolver? = null,
+        scale: Double = 1.0,
     ): List<DrawnTextColor> {
         val style = DocumentThemeResolver.resolveTextStyle(text.style, themeSpec)
-        fun requiredRatioOf(run: TextRun) = requiredContrast(text, run, style, themeSpec, fonts)
+        fun requiredRatioOf(run: TextRun) = requiredContrast(text, run, style, themeSpec, fonts, scale)
         val ofBlock = TextRun(text = "")
         val runs = (text.value as? RichTextValue.Runs)?.runs ?: return listOf(DrawnTextColor(fallback, null, listOf(0), requiredRatioOf(ofBlock)))
         val palette = slide.palette?.let { document.palettes[it] }
@@ -945,9 +947,10 @@ internal object DocumentDeckLintLayout {
         style: ResolvedTypographyStyle,
         themeSpec: DeckThemeSpec,
         fonts: DeckFontResolver?,
+        scale: Double,
     ): Float {
         // Document units are 2x Compose dp/sp, so convert to sp for WCAG large-text threshold.
-        val sizeSp = ((run.size ?: text.size ?: style.size) / 2.0).toFloat()
+        val sizeSp = ((run.size ?: text.size ?: style.size) * scale / 2.0).toFloat()
         val styleAxes = text.style?.let { themeSpec.typography[it]?.axes }.orEmpty()
         val textAxes = FontAxes.merge(styleAxes, text.axes, text.weight)
         val textFont = text.font ?: style.font

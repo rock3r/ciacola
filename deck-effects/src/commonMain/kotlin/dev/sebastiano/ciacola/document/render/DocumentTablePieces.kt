@@ -6,9 +6,11 @@ import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.BuildEffectRegistry
 import dev.sebastiano.ciacola.document.DeliveryBy
 import dev.sebastiano.ciacola.document.DocSegment
+import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.MotionChannelSpec
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.PieceDelivery
+import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TableDelivery
 import dev.sebastiano.ciacola.document.TrackKind
 import dev.sebastiano.ciacola.document.TrackPlan
@@ -97,7 +99,7 @@ internal class TablePieceLayers(
     }
 
     fun layer(row: Int, column: Int, t: Float): LayerState {
-        if (restMask != null && restMask.holdsBack(TableDelivery.pieceOf(row, column, restMask.unit))) return LayerState.Hidden
+        if (restMask != null && restMask.holdsBack(row, column)) return LayerState.Hidden
         if (tracks.isEmpty()) return LayerState.Identity
         return layerOf(tracks.indexOfLast { t >= it.track.startMs }.coerceAtLeast(0), row, column, t)
     }
@@ -121,8 +123,20 @@ internal class TablePieceLayers(
 /** The pieces of a `perBeat` enter in [unit] that are in place; the others are hidden. */
 @Immutable
 internal data class TableRestMask(val unit: DeliveryBy, val planned: Set<String>, val delivered: Set<String>) {
-    /** True for a piece the entrance planned but has not delivered yet. A piece a later change adds shows. */
-    fun holdsBack(piece: String): Boolean = piece in planned && piece !in delivered
+    /** True for a cell of a piece the entrance planned but has not delivered yet. A piece a later change adds shows. */
+    fun holdsBack(row: Int, column: Int): Boolean {
+        val piece = TableDelivery.pieceOf(row, column, unit)
+        return piece in planned && piece !in delivered
+    }
+}
+
+/**
+ * Tells which cells (row, column) of the table [rawNode] are still hidden when [slide] rests on [beat],
+ * because a `perBeat` enter has not delivered them yet. [rawNode] is the node as the deck stores it.
+ */
+fun hiddenTableCells(rawNode: NodeSpec, slide: SlideSpec, beat: Int): (row: Int, column: Int) -> Boolean {
+    val mask = restMask(rawNode, slide, JsonMergePatch::resolveNodeAfterBuild, throughBeat = beat, skip = emptySet())
+    return { row, column -> mask != null && mask.holdsBack(row, column) }
 }
 
 /** The beat whose segment is playing on [slideId], or `null` at rest. */
@@ -158,7 +172,7 @@ internal fun tablePieceLayers(
     // Without a piece build in the segment, the node's own layer plays everything.
     if (tracks.none { it.unit != null }) tracks.clear()
     tracks.sortBy { it.track.startMs }
-    val mask = restMask(rawNode, ctx, throughBeat = if (activeBeat == null) beat else beat - 1, skip = tracked)
+    val mask = restMask(rawNode, ctx.slide, ctx.resolveNodeAfterBuild, throughBeat = if (activeBeat == null) beat else beat - 1, skip = tracked)
     if (tracks.isEmpty() && mask == null) return null
     val context = EffectEvalContext(stageSize = ctx.stageSize, density = density, reducedMotion = ctx.reducedMotion)
     val stageSize = ctx.stageSize
@@ -176,7 +190,7 @@ private fun pieceTrack(rawNode: NodeSpec, index: Int, build: Build, beat: Int, c
     val track = ctx.segmentPlan.tracks.firstOrNull {
         it.kind == kind && it.nodeId == rawNode.id && it.buildIndex == index && it.pieces != null
     } ?: return null
-    val pieces = deliveredPieces(rawNode, index, build, by, ctx) ?: return null
+    val pieces = deliveredPieces(rawNode, index, build, by, ctx.resolveNodeAfterBuild) ?: return null
     val perBeat = build is Build.Enter && build.perBeat
     val pre = if (perBeat && beat > build.beat) pieces.take(beat - build.beat).toSet() else emptySet()
     val (effect, rawArgs, direction, channels) = when (build) {
@@ -207,14 +221,20 @@ private data class TableBuildArgs(
 )
 
 /** The pieces [build] delivers, in order (after `reverse`), or `null` when it plays on the whole table. */
-private fun deliveredPieces(rawNode: NodeSpec, index: Int, build: Build, by: DeliveryBy, ctx: DocumentNodeRenderContext): List<String>? {
+private fun deliveredPieces(
+    rawNode: NodeSpec,
+    index: Int,
+    build: Build,
+    by: DeliveryBy,
+    resolveNodeAfterBuild: (NodeSpec, Int) -> NodeSpec,
+): List<String>? {
     val (effect, reverse) = when (build) {
         is Build.Enter -> build.effect to (build.stagger?.reverse == true)
         is Build.Exit -> build.effect to (build.stagger?.reverse == true)
         else -> return null
     }
     // The table when the build starts, after every change before it (as the planner resolves it).
-    val node = runCatching { ctx.resolveNodeAfterBuild(rawNode, index) }.getOrNull() ?: return null
+    val node = runCatching { resolveNodeAfterBuild(rawNode, index) }.getOrNull() ?: return null
     val table = node.table ?: return null
     if (!PieceDelivery.deliversPieces(BuildEffectRegistry.Standard.find(effect), by, node)) return null
     return TableDelivery.dataPieces(table, by).let { if (reverse) it.reversed() else it }
@@ -225,8 +245,14 @@ private fun deliveredPieces(rawNode: NodeSpec, index: Int, build: Build, by: Del
  * order (by beat, then list order), or `null` when the table shows whole. An exit ends a delivery.
  * Builds in [skip] play in the segment and mask their own pieces.
  */
-private fun restMask(rawNode: NodeSpec, ctx: DocumentNodeRenderContext, throughBeat: Int, skip: Set<Int>): TableRestMask? {
-    val lastBeat = ctx.slide.beats.lastIndex
+private fun restMask(
+    rawNode: NodeSpec,
+    slide: SlideSpec,
+    resolveNodeAfterBuild: (NodeSpec, Int) -> NodeSpec,
+    throughBeat: Int,
+    skip: Set<Int>,
+): TableRestMask? {
+    val lastBeat = slide.beats.lastIndex
     var mask: TableRestMask? = null
     val ordered = rawNode.builds.withIndex().filter { it.value.beat <= throughBeat }.sortedWith(compareBy({ it.value.beat }, { it.index }))
     for ((index, build) in ordered) {
@@ -234,7 +260,7 @@ private fun restMask(rawNode: NodeSpec, ctx: DocumentNodeRenderContext, throughB
             is Build.Enter -> {
                 mask = null
                 if (!build.perBeat || index in skip || !TableDelivery.isTableUnit(build.by)) continue
-                val pieces = deliveredPieces(rawNode, index, build, build.by, ctx) ?: continue
+                val pieces = deliveredPieces(rawNode, index, build, build.by, resolveNodeAfterBuild) ?: continue
                 val count = if (throughBeat >= lastBeat) pieces.size else (throughBeat - build.beat + 1).coerceIn(0, pieces.size)
                 if (count < pieces.size) mask = TableRestMask(build.by, pieces.toSet(), pieces.take(count).toSet())
             }

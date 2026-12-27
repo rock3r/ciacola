@@ -85,6 +85,10 @@ table as authored and as each `change` build that sets `table` leaves it.
 | `TABLE_BAD_COLOR` | A colour field is neither hex nor a theme token. The default colour is used |
 | `TABLE_ROWS_TOO_TIGHT` | The frame gives each row less height than one line of text (1.2 times `textSize`), so the text is cut |
 
+Insights checks the text of the cells as it checks other text: `TINY_STAGE_TEXT` when it is drawn smaller
+than 28 units, and `LOW_CONTRAST` when it is hard to read on the fill of its cell or on what is behind the
+table.
+
 ## Delivery
 
 An `enter` or `exit` build on a table can split it into pieces with three `by` units:

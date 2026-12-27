@@ -31,6 +31,7 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
 import dev.sebastiano.ciacola.document.render.buildDocumentStoryboard
 import dev.sebastiano.ciacola.document.zoomedSlides
+import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
@@ -63,6 +64,7 @@ internal data class RealSlideRenderResult(
 /** What a render says about where its texts are. */
 private class RenderedTextPlaces(
     val glyphBounds: Map<String, Rect>,
+    /** For a table: the areas of the text of each cell, row by row. A cell with an empty text is left out. */
     val runAreas: Map<String, List<List<RunLineArea>>>,
 )
 
@@ -254,6 +256,8 @@ internal class DocumentDeckLintBackdropRenderer(
         stageHeight: Float,
         runTextsByNodeId: Map<String, List<String>>,
     ): RenderedTextPlaces? {
+        val tableIds = DocumentThemeResolver.flattenNodes(request.backdropDocument.slides.first().nodes)
+            .filter { it.table != null }.mapTo(HashSet()) { it.id }
         return runCatching {
             val bitmap = pixelBitmap ?: Bitmap().apply {
                 allocPixels(ImageInfo(LINT_AUDIT_WIDTH, LINT_AUDIT_HEIGHT, ColorType.BGRA_8888, ColorAlphaType.PREMUL))
@@ -267,7 +271,7 @@ internal class DocumentDeckLintBackdropRenderer(
                 } finally {
                     image.close()
                 }
-                if (ok) extractTextPlacesFromSemantics(scene, stageWidth, stageHeight, runTextsByNodeId) else null
+                if (ok) extractTextPlacesFromSemantics(scene, stageWidth, stageHeight, runTextsByNodeId, tableIds) else null
             }
         }.getOrNull()
     }
@@ -355,6 +359,7 @@ internal class DocumentDeckLintBackdropRenderer(
         stageWidth: Float,
         stageHeight: Float,
         runTextsByNodeId: Map<String, List<String>>,
+        tableIds: Set<String>,
     ): RenderedTextPlaces {
         val fitScale = min(LINT_AUDIT_WIDTH / stageWidth, LINT_AUDIT_HEIGHT / stageHeight)
             .coerceAtLeast(0.0001f)
@@ -381,13 +386,14 @@ internal class DocumentDeckLintBackdropRenderer(
             }
 
             if (activeNodeId != null) {
+                val isCell = activeNodeId in tableIds
                 val action = node.config.getOrNull(SemanticsActions.GetTextLayoutResult)
                 if (action != null) {
                     layouts.clear()
                     action.action?.invoke(layouts)
                     val nodeBox = node.boundsInRoot
                     val layout = layouts.firstOrNull()
-                    val runTexts = runTextsByNodeId[activeNodeId]
+                    val runTexts = if (isCell) layout?.let { listOf(it.layoutInput.text.text) } else runTextsByNodeId[activeNodeId]
                     if (layout != null && runTexts != null && layouts.size == 1) {
                         val areas = runCatching {
                             val coordinates = node.layoutInfo.coordinates
@@ -397,7 +403,12 @@ internal class DocumentDeckLintBackdropRenderer(
                             }
                         }.getOrNull()
                         if (areas != null) {
-                            runAreas[activeNodeId] = runAreas[activeNodeId]?.zip(areas) { a, b -> a + b } ?: areas
+                            val known = runAreas[activeNodeId]
+                            runAreas[activeNodeId] = when {
+                                known == null -> areas
+                                isCell -> known + areas
+                                else -> known.zip(areas) { a, b -> a + b }
+                            }
                         }
                     }
                     if (layout != null && layout.lineCount > 0 && nodeBox.width > 0.5f && nodeBox.height > 0.5f) {

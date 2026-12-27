@@ -764,6 +764,7 @@ object DeckDocumentCodec {
         }
 
         CodeChangeValidation.validate(node, addr, issues)
+        CodeHighlightLineValidation.validate(node, addr, issues)
         // Changing code node requires explicit w & h.
         if (kind == NodeKind.Code && codeValueChangedAnyBeat) {
             val w = node.frame?.w
