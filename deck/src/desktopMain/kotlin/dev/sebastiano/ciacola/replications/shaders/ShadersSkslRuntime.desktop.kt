@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.asComposeShader
+import dev.sebastiano.ciacola.document.render.ditheredPaint
 import dev.sebastiano.ciacola.effects.compileOrGetSkslEffect
 import kotlin.math.PI
 import org.jetbrains.skia.FilterTileMode
@@ -44,10 +45,13 @@ internal fun loopMillisToFraction(loopMillis: Long, periodMs: Long): Float {
  * Reusable native Skia shader holder that caches the compiled [RuntimeShaderBuilder], a single
  * Compose [Paint], and the most recently synthesized [SkiaShader] keyed on primitive draw inputs
  * so draw hot loops allocate zero Kotlin wrapper objects (`Paint`, `Rect`, `Map`, lambdas).
+ *
+ * With [dither], soft colour changes show no steps (see [ditheredPaint]). Leave it off for a shader
+ * that draws flat colours: a colour between two 8-bit values would get a fine pattern.
  */
-internal class ReusableSkslShaderHolder(effect: RuntimeEffect) {
+internal class ReusableSkslShaderHolder(effect: RuntimeEffect, dither: Boolean) {
     private val builder: RuntimeShaderBuilder = RuntimeShaderBuilder(effect)
-    private val paint: Paint = Paint()
+    private val paint: Paint = if (dither) ditheredPaint() else Paint()
     private var currentShader: SkiaShader? = null
     private var retiredShader: SkiaShader? = null
 
@@ -170,9 +174,9 @@ internal class ReusableSkslShaderHolder(effect: RuntimeEffect) {
  * [ReusableSkslShaderHolder]. Throws on invalid SkSL so tests catch compile errors immediately.
  */
 @Composable
-internal fun rememberSkslShaderHolder(sksl: String): ReusableSkslShaderHolder {
+internal fun rememberSkslShaderHolder(sksl: String, dither: Boolean = true): ReusableSkslShaderHolder {
     val effect = remember(sksl) { compileOrGetSkslEffect(sksl).getOrThrow() }
-    val holder = remember(effect) { ReusableSkslShaderHolder(effect) }
+    val holder = remember(effect, dither) { ReusableSkslShaderHolder(effect, dither) }
     DisposableEffect(holder) {
         onDispose { holder.close() }
     }
@@ -272,7 +276,7 @@ internal fun TimeVec2ParamSkslBox(
 }
 
 /**
- * Renders a SkSL shader taking `iResolution` and a `float4` uniform.
+ * Renders a SkSL shader taking `iResolution` and a `float4` uniform: a flat colour, so not dithered.
  */
 @Composable
 internal fun Float4SkslBox(
@@ -284,7 +288,7 @@ internal fun Float4SkslBox(
     w: Float,
     modifier: Modifier = Modifier,
 ) {
-    val holder = rememberSkslShaderHolder(sksl)
+    val holder = rememberSkslShaderHolder(sksl, dither = false)
     Box(
         modifier = modifier.drawBehind {
             if (size.width <= 0f || size.height <= 0f) return@drawBehind
