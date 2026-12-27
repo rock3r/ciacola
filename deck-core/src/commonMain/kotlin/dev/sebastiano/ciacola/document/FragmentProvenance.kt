@@ -250,6 +250,26 @@ object FragmentProvenance {
     }
 
     /**
+     * Remaps `stagger.manual` entries when only the two texts are known. An entry survives when its
+     * piece is outside the part that differs ([RichTextValueEdits.computeMinimalRangeEdit]), as in
+     * [remapForRangeEdit], or when [remapForWholeReplacement] knows it by its unique text.
+     */
+    fun remapForReplacement(
+        oldText: String,
+        newText: String,
+        manual: Map<String, Int>,
+        by: FragmentUnit,
+        editingExitSource: Boolean = false,
+    ): ManualDelayRemapResult {
+        val edit = RichTextValueEdits.computeMinimalRangeEdit(oldText, newText)
+        if (manual.isEmpty() || edit == null) return ManualDelayRemapResult(manual, emptyList())
+        val unique = remapForWholeReplacement(oldText, newText, manual, by, editingExitSource)
+        val outside = remapForRangeEdit(oldText, edit, manual, by, editingExitSource)
+        val lost = unique.notices.mapTo(HashSet()) { it.oldAddress }
+        return ManualDelayRemapResult(unique.updatedManual + outside.updatedManual, outside.notices.filter { it.oldAddress in lost })
+    }
+
+    /**
      * Evaluates an **external** edit to a file (which Studio does not rewrite automatically) and
      * produces lint warnings for any manual-delay entry whose token text is not unique in both
      * [oldText] and [newText].
@@ -539,7 +559,7 @@ object FragmentProvenance {
                 if (beforeText == oldText && afterText == newText) {
                     remap(keys, by, isExit)
                 } else {
-                    remapForWholeReplacement(beforeText, afterText, keys, by, isExit)
+                    remapForReplacement(beforeText, afterText, keys, by, isExit)
                 }
             }
             val res = if (isExit) ManualDelayKeys.remapExits(manual, targets, remapKeys) else remapKeys(manual)
@@ -767,7 +787,7 @@ object FragmentProvenance {
                 if (before == oldText && after == newText) {
                     remap(keys, by, isExit)
                 } else {
-                    remapForWholeReplacement(before, after, keys, by, isExit)
+                    remapForReplacement(before, after, keys, by, isExit)
                 }
             }
             val res = if (isExit) {
