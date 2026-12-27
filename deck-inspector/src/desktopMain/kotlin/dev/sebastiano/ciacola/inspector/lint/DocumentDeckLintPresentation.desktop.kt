@@ -106,13 +106,17 @@ fun lintGroupModels(
     issues: List<DocumentLintIssue>,
     document: DeckDocument?,
     isHidden: (DocumentLintIssue) -> Boolean = { false },
-): List<LintGroupModel> = lintGroupModels(issues, document, LintFixBasis(), isHidden)
+): List<LintGroupModel> = lintGroupModels(issues, document, LintFixBasis(), isHidden = isHidden)
 
-/** The same with the [basis] of the last checks, so that a row offers no fix that only works after a new check. */
+/**
+ * The same with the [basis] of the last checks, so that a row offers no fix that only works after a new
+ * check. Without [canEdit], no row offers a fix.
+ */
 internal fun lintGroupModels(
     issues: List<DocumentLintIssue>,
     document: DeckDocument?,
     basis: LintFixBasis,
+    canEdit: Boolean = true,
     isHidden: (DocumentLintIssue) -> Boolean,
 ): List<LintGroupModel> =
     groupLintIssuesBySlide(issues, document).map { group ->
@@ -121,7 +125,7 @@ internal fun lintGroupModels(
             group = group,
             rows = group.issues.map { issue ->
                 val fixes = lintFixOptions(issue).filter {
-                    issue.beatIndex < sameSteps && !basis.isRefused(issue, it.id) && fixChangesDocument(it, issue, document)
+                    canEdit && issue.beatIndex < sameSteps && !basis.isRefused(issue, it.id) && fixChangesDocument(it, issue, document)
                 }
                 LintIssueRowModel(
                     issue = issue,
