@@ -294,10 +294,10 @@ class PresentBackgroundWorkPauseTest {
 
             // 4. Closing Presenter View leaves all presenting modes and resumes the interrupted audit cleanly.
             runOnIdle { presenterOpen = false }
-            var resumeFrames = 0
-            while ((lintController.isAuditing || lintController.auditScope != LintAuditScope.Deck) && resumeFrames < 40) {
+            // The resumed audit runs off the UI thread too, so it takes real time and not a number of test frames.
+            waitUntil(timeoutMillis = 10_000) {
                 mainClock.advanceTimeByFrame()
-                resumeFrames++
+                !lintController.isAuditing && lintController.auditScope == LintAuditScope.Deck
             }
             assertFalse(lintController.isPaused)
             assertFalse(lintController.isAuditing)
