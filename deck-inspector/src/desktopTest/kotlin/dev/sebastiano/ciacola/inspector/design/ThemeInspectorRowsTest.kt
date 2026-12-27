@@ -89,6 +89,8 @@ class ThemeInspectorRowsTest {
         val note = onNodeWithTag("ciacola-doc-theme-motion-spring-note", useUnmergedTree = true)
         fun savedDuration() = store.document.themes.getValue("dark").motion?.durationMs
         note.assertDoesNotExist()
+        onNodeWithTag("ciacola-doc-theme-motion-use-note", useUnmergedTree = true)
+            .assertTextEquals("Changes and transitions without their own timing use these. Other animations use their effect's timing.")
 
         controller.setMotionDefaultCurve(Curve.Spring(damping = 0.8, stiffness = 380.0))
         waitForIdle()
