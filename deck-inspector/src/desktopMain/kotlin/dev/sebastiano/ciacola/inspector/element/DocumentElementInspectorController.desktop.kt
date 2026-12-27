@@ -227,6 +227,7 @@ class DocumentElementInspectorController(
         // Another step has the number now. A field for that one starts without the text typed for the old one.
         if (step.isGone) editedStep = EditedStep(step.beat)
     }
+
     /** Reads the revision so a reload or external change that drops the transaction recomposes readers. */
     val isLiveTextEditOpen: Boolean get() = store.revision.let { liveTextEdit != null && activeTx?.isActive == true }
 
