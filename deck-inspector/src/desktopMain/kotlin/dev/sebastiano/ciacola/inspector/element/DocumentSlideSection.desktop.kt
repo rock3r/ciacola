@@ -34,6 +34,8 @@ import dev.sebastiano.ciacola.ui.InspectorTokens
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.NoTouchSelectionHandles
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
+import dev.sebastiano.ciacola.ui.rememberRowKeys
+import dev.sebastiano.ciacola.ui.rowsAfterChange
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
@@ -254,33 +256,40 @@ private fun GradientRows(
             onCommitGesture = { controller.commitGesture() },
         )
     }
+    val rowKeys = rememberRowKeys(gradient.stops)
     gradient.stops.forEachIndexed { index, stop ->
-        fun editStop(inGesture: Boolean, edit: (GradientStop) -> GradientStop) =
-            onChange(inGesture) { g -> g.copy(stops = g.stops.mapIndexed { i, s -> if (i == index) edit(s) else s }) }
-        InspectorColorRow(
-            label = "Stop ${index + 1}",
-            currentValue = stop.color,
-            controller = controller,
-            tagPrefix = "slide-gradient-stop-$index",
-            modified = false,
-            onChanged = { value, inGesture -> if (value != null) editStop(inGesture) { it.copy(color = value) } },
-            onReset = null,
-            allowClear = false,
-        )
-        InspectorNumberField(
-            value = stop.at * 100.0,
-            onValueChange = { v, inGesture -> editStop(inGesture) { it.copy(at = v / 100.0) } },
-            tag = "ciacola-doc-slide-gradient-at-$index",
-            label = "At",
-            // Every stop has an `At` row, so the name says which stop it moves.
-            accessibleName = "Stop ${index + 1} position",
-            step = 1.0,
-            range = 0.0..100.0,
-            format = InspectorNumberFormat.Percent,
-            enabled = LocalInspectorEnabled.current,
-            onBeginGesture = { controller.beginGesture("Edit slide background") },
-            onCommitGesture = { controller.commitGesture() },
-        )
+        key(rowKeys[index]) {
+            fun editStop(inGesture: Boolean, edit: (GradientStop) -> GradientStop) =
+                onChange(inGesture) { g ->
+                    // A reload can move the stop while its value is typed.
+                    val at = rowsAfterChange(gradient.stops, g.stops)[index]
+                    g.copy(stops = g.stops.mapIndexed { i, s -> if (i == at) edit(s) else s })
+                }
+            InspectorColorRow(
+                label = "Stop ${index + 1}",
+                currentValue = stop.color,
+                controller = controller,
+                tagPrefix = "slide-gradient-stop-$index",
+                modified = false,
+                onChanged = { value, inGesture -> if (value != null) editStop(inGesture) { it.copy(color = value) } },
+                onReset = null,
+                allowClear = false,
+            )
+            InspectorNumberField(
+                value = stop.at * 100.0,
+                onValueChange = { v, inGesture -> editStop(inGesture) { it.copy(at = v / 100.0) } },
+                tag = "ciacola-doc-slide-gradient-at-$index",
+                label = "At",
+                // Every stop has an `At` row, so the name says which stop it moves.
+                accessibleName = "Stop ${index + 1} position",
+                step = 1.0,
+                range = 0.0..100.0,
+                format = InspectorNumberFormat.Percent,
+                enabled = LocalInspectorEnabled.current,
+                onBeginGesture = { controller.beginGesture("Edit slide background") },
+                onCommitGesture = { controller.commitGesture() },
+            )
+        }
     }
 }
 

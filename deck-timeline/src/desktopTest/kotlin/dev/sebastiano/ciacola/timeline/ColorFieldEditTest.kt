@@ -238,6 +238,33 @@ class ColorFieldEditTest {
         assertEquals("accent, #88AABBCC", colors())
     }
 
+    /** Types a colour in the second row of [colors] while a reload leaves [reloaded], and returns the saved list. */
+    private fun ComposeUiTest.typeThenReload(colors: String, reloaded: String): String? {
+        fun aurora(list: String) = aurora().copy(args = mapOf("colors" to JsonPrimitive(list)))
+        val controller = show(listOf(aurora(colors)), listOf(pulse()))
+        type(AURORA, "#ff9f0a")
+        runOnIdle {
+            controller.store.applyExternalChange(
+                DocumentTimelineMutationSupport.updateNodeOnSlide(controller.store.document, "s001", "s1:prose") { it.copy(builds = listOf(aurora(reloaded))) },
+            )
+            controller.refreshSnapshot()
+        }
+        waitForIdle()
+        runOnIdle { focusManager.clearFocus() }
+        waitForIdle()
+        return controller.arg("s1:prose", "colors")
+    }
+
+    @Test
+    fun `a typed colour stays with its row when a reload adds one before it`() = runComposeUiTest {
+        assertEquals("#000001, accent, #FF9F0A", typeThenReload("accent, #112233", "#000001, accent, #112233"))
+    }
+
+    @Test
+    fun `a typed colour is dropped when a reload removes its row`() = runComposeUiTest {
+        assertEquals("accent, #445566", typeThenReload("accent, #112233, #445566", "accent, #445566"))
+    }
+
     private companion object {
         const val TINT = "ciacola-track-tint-color-field"
         const val AURORA = "ciacola-track-colors-1-hex"

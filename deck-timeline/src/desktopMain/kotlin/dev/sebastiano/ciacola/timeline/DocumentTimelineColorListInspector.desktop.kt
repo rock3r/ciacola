@@ -35,6 +35,7 @@ import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.RegisterPendingTextEdit
 import dev.sebastiano.ciacola.ui.clipDisabledFilter
+import dev.sebastiano.ciacola.ui.rememberRowKeys
 import kotlinx.serialization.json.JsonPrimitive
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
@@ -114,7 +115,11 @@ private fun ColorListSection(
     }
 
     InspectorSection(title = "Colors", testTag = "ciacola-animate-section-track-colors") {
+        val rowKeys = rememberRowKeys(entries)
         entries.forEachIndexed { index, entry ->
+            fun change(next: ColorListArg.Entry) {
+                commit("Change color ${index + 1}", ColorListArg.replace(entries, index, next))
+            }
             ColorListEntryRow(
                 index = index,
                 count = entries.size,
@@ -122,11 +127,26 @@ private fun ColorListSection(
                 minCount = spec.min,
                 enabled = enabled,
                 swatchOf = swatchOf,
-                isCurrent = { controller.holdsBuild(ref, build) },
-                onChange = { commit("Change color ${index + 1}", ColorListArg.replace(entries, index, it)) },
+                onChange = ::change,
                 onMove = { delta -> commit("Move color ${index + 1}", ColorListArg.move(entries, index, delta)) },
                 onRemove = { commit("Remove color ${index + 1}", ColorListArg.remove(entries, index, spec.min)) },
             )
+            // Only the typed text goes with its color: the buttons stay in place, so the keyboard stays on them.
+            key(rowKeys[index]) {
+                if (entry !is ColorListArg.Entry.Token) {
+                    InspectorRow("", labelStyle = studioLabelStyle()) {
+                        ColorListHexField(
+                            entry = entry,
+                            label = "Color ${index + 1}",
+                            enabled = enabled,
+                            tag = "ciacola-track-colors-$index-hex",
+                            isCurrent = { controller.holdsBuild(ref, build) },
+                            onCommit = ::change,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             CompactTextButton(
@@ -164,7 +184,6 @@ private fun ColorListEntryRow(
     minCount: Int,
     enabled: Boolean,
     swatchOf: (String) -> Color?,
-    isCurrent: () -> Boolean,
     onChange: (ColorListArg.Entry) -> Unit,
     onMove: (Int) -> Unit,
     onRemove: () -> Unit,
@@ -246,11 +265,6 @@ private fun ColorListEntryRow(
             modifier = Modifier.size(24.dp).testTag("$tag-remove").clipDisabledFilter(),
             tooltip = { Text(if (count > minCount) "Remove color" else "Needs at least $minCount colors") },
         )
-    }
-    if (entry !is ColorListArg.Entry.Token) {
-        InspectorRow("", labelStyle = studioLabelStyle()) {
-            ColorListHexField(entry = entry, label = label, enabled = enabled, tag = "$tag-hex", isCurrent = isCurrent, onCommit = onChange, modifier = Modifier.weight(1f))
-        }
     }
 }
 

@@ -224,12 +224,15 @@ private fun FontCycleSection(
     val ringColor = rememberAccessibleFocusRingColor()
     val listFocus = remember { FocusRequester() }
     val addFocus = remember { FocusRequester() }
-    var openPicker by remember { mutableStateOf(-1) }
+    var openPicker by remember { mutableStateOf<FontCycleEdits.Entry?>(null) }
     // The picker whose Google Fonts search is open: a row's entry, GOOGLE_ADD for Add font family, or
     // null. An entry and not a row index, because the list can change while a family downloads.
     var googleTarget by remember { mutableStateOf<FontCycleEdits.Entry?>(null) }
-    // A search closes with its row, and stays closed when an undo brings the row back.
-    LaunchedEffect(families) { if (googleTarget != GOOGLE_ADD && googleTarget !in entries) googleTarget = null }
+    // A picker and a search close with their row, and stay closed when an undo brings the row back.
+    LaunchedEffect(families) {
+        if (openPicker !in entries) openPicker = null
+        if (googleTarget != GOOGLE_ADD && googleTarget !in entries) googleTarget = null
+    }
     val googleFonts = controller.googleFonts?.takeIf { enabled }
     // A focus move asked for by an edit, done after the edit's frame is applied.
     var pendingFocus by remember { mutableStateOf<FocusRequester?>(null) }
@@ -310,7 +313,7 @@ private fun FontCycleSection(
                     ) { index, _ ->
                         val row = index / FontCycleGrid.COLUMNS
                         when (val column = index % FontCycleGrid.COLUMNS) {
-                            FontCycleGrid.PICKER -> openPicker = row
+                            FontCycleGrid.PICKER -> openPicker = entries[row]
                             FontCycleGrid.UP -> move(row, column, -1)
                             FontCycleGrid.DOWN -> move(row, column, 1)
                             FontCycleGrid.REMOVE -> remove(row)
@@ -332,15 +335,15 @@ private fun FontCycleSection(
                             enabled = enabled,
                             roving = roving,
                             ringColor = ringColor,
-                            pickerOpen = openPicker == index,
-                            onPickerOpenChange = { open -> openPicker = if (open) index else -1 },
+                            pickerOpen = openPicker == entries[index],
+                            onPickerOpenChange = { open -> openPicker = if (open) entries[index] else null },
                             onChange = { picked, source ->
-                                openPicker = -1
+                                openPicker = null
                                 commit("Change font family to “$picked”", FontCycleEdits.replace(families, index, picked), picked, source)
                             },
                             onMove = { column, delta -> move(index, column, delta) },
                             onRemove = { remove(index) },
-                            onBrowseGoogleFonts = googleFonts?.let { { openPicker = -1; googleTarget = entries[index] } },
+                            onBrowseGoogleFonts = googleFonts?.let { { openPicker = null; googleTarget = entries[index] } },
                             googlePopup = { googlePopup(entries[index], "ciacola-track-font-cycle-$index-google") },
                         )
                     }
