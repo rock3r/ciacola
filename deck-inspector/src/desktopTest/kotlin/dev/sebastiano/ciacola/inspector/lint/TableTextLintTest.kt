@@ -5,6 +5,7 @@ import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.ContainerPayload
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckThemeSpec
+import dev.sebastiano.ciacola.document.DeliveryBy
 import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.NodeSpec
@@ -12,6 +13,7 @@ import dev.sebastiano.ciacola.document.ScaleValue
 import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.TableAlign
 import dev.sebastiano.ciacola.document.TablePayload
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -111,6 +113,44 @@ class TableTextLintTest {
             flagged("LOW_CONTRAST", card, table(TablePayload(rows = cells, textColor = "#111111", headerFill = "#DDDDDD"))),
             "dark text on the light card",
         )
+    }
+
+    @Test
+    fun `only the cells that a step shows are checked`() {
+        // Dark text is easy to read on the light header, and not in the rows below it.
+        val rowByRow = Build.Enter(beat = 0, effect = "dissolve", by = DeliveryBy.Row, perBeat = true)
+        val dark = TablePayload(rows = cells, textColor = "#222222", headerFill = "#FFFFFF")
+        fun steps(vararg steps: Int) = steps.map { step -> Pair<String?, Int>("table", step) }
+        assertEquals(steps(1, 2, 3), flagged("LOW_CONTRAST", table(dark, listOf(rowByRow)), steps = 4))
+        val exit = Build.Exit(beat = 3, effect = "dissolve", by = DeliveryBy.Row)
+        assertEquals(steps(1, 2), flagged("LOW_CONTRAST", table(dark, listOf(rowByRow, exit)), steps = 5), "the rows leave on step 3")
+
+        val smallBelowEmptyHeader = TablePayload(rows = listOf(listOf("", "")) + cells.drop(1), textSize = 20.0)
+        assertEquals(steps(1, 2, 3), flagged("TINY_STAGE_TEXT", table(smallBelowEmptyHeader, listOf(rowByRow)), steps = 4))
+    }
+
+    @Test
+    fun `text in a cell is compared with what is behind its letters`() {
+        // Each cell is 900 units wide, and its text is less than 60.
+        fun label(align: TableAlign) =
+            table(TablePayload(rows = List(3) { listOf("Go") }, headerRows = 0, textColor = "#FFFFFF", columnAlign = listOf(align)))
+        fun light(x: Double, w: Double) = NodeSpec(
+            id = "light",
+            frame = FrameSpec(x = x, y = 200.0, w = w, h = 500.0),
+            shape = ShapePayload(geometry = ShapeGeometry.Rect, fill = Fill.Solid("#FFFFFF")),
+        )
+        assertEquals(found, flagged("LOW_CONTRAST", light(308.0, 60.0), label(TableAlign.Start)), "a light spot under the letters")
+        assertEquals(emptyList(), flagged("LOW_CONTRAST", light(700.0, 450.0), label(TableAlign.Start)), "light in the empty part")
+        assertEquals(emptyList(), flagged("LOW_CONTRAST", light(308.0, 60.0), label(TableAlign.End)))
+        assertEquals(found, flagged("LOW_CONTRAST", light(1130.0, 60.0), label(TableAlign.End)))
+    }
+
+    @Test
+    fun `text and fill of a faded table fade together`() {
+        val black = table(TablePayload(rows = cells, headerRows = 3, textColor = "#000000", headerFill = "#FFFFFF"))
+        // Letters #080808 on #888888 are 5.7:1.
+        assertEquals(emptyList(), flagged("LOW_CONTRAST", black.copy(opacity = 0.5)))
+        assertEquals(found, flagged("LOW_CONTRAST", black.copy(opacity = 0.3)))
     }
 
     @Test

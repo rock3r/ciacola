@@ -158,7 +158,7 @@ private fun DocumentDeckLintBackdropRenderer.contrastOf(
  * The contrast of these letters where the render without letters has [pixel]. The text and its highlight
  * fade together, so [opacity] applies to the letters as they look on top of the highlight.
  */
-private fun DrawnTextColor.contrastAt(pixel: Color, opacity: Float, pixelHasHighlight: Boolean): Float {
+internal fun DrawnTextColor.contrastAt(pixel: Color, opacity: Float, pixelHasHighlight: Boolean): Float {
     val under = highlight ?: Color.Transparent
     val cover = under.alpha * opacity
 
@@ -184,7 +184,7 @@ private fun DrawnTextColor.contrastAt(pixel: Color, opacity: Float, pixelHasHigh
 }
 
 /** The 10th percentile of [ratioOver] in all [areas] together, or null when none is inside [buffer]. */
-private fun sampleAreas(
+internal fun sampleAreas(
     buffer: StagePixelBuffer,
     areas: List<RunLineArea>,
     stageWidth: Float,

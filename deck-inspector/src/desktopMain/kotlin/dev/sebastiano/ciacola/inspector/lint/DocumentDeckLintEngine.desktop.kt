@@ -814,10 +814,10 @@ class DocumentDeckLintEngine(
                 }
 
                 // 4. The same for the cells of a table.
-                val table = n.table?.takeIf { it.hasText } ?: continue
-                DocumentDeckLintAssets.tinyTextIssue(slide, slideIndex, beat, entry, listOf(table.drawnTextSize))?.let { issues += it }
-                val tableText = DocumentTableTextLint(entry, table, slide, document, themeSpec)
+                val table = n.table ?: continue
+                val tableText = DocumentTableTextLint(entry, table, slide, beat, document, themeSpec)
                 if (!tableText.hasVisibleText) continue
+                DocumentDeckLintAssets.tinyTextIssue(slide, slideIndex, beat, entry, listOf(table.drawnTextSize))?.let { issues += it }
                 val contrast = when (val backdrop = tableText.backdrop(laidOut)) {
                     is StaticContrastDecision.Eligible -> tableText.over(backdrop.background).also { staticChecks++ }
                     is StaticContrastDecision.RequiresPixelRender -> {
@@ -833,7 +833,7 @@ class DocumentDeckLintEngine(
                         }
                         pixelRenders++
                         onAfterPixelRender()
-                        picture?.let { tableText.over(it.buffer, backdropRenderer, backdrop.reason) } ?: run {
+                        picture?.let { tableText.over(it, backdrop.reason) } ?: run {
                             val reason = missing ?: "Real 480x270 slide render failed (${backdrop.reason})"
                             issues += contrastUnknownIssue(slide, slideIndex, beat, entry, themeName, reason)
                             null

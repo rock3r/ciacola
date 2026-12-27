@@ -85,7 +85,7 @@ internal fun tableLook(table: TablePayload, theme: DeckTheme, colors: DocumentCo
 }
 
 /** Column widths in px for [width]: [TablePayload.columnWidths] as weights, invalid ones as `1`. */
-fun tableColumnWidths(table: TablePayload, width: Int): IntArray {
+internal fun tableColumnWidths(table: TablePayload, width: Int): IntArray {
     val n = table.columnCount
     if (n == 0) return IntArray(0)
     val weights = DoubleArray(n) { j -> table.columnWidths.getOrNull(j)?.takeIf { it.isFinite() && it > 0.0 } ?: 1.0 }
@@ -101,7 +101,7 @@ fun tableColumnWidths(table: TablePayload, width: Int): IntArray {
 }
 
 /** Row heights in px for [height]: equal rows, in whole pixels that add up to the height. */
-fun tableRowHeights(rows: Int, height: Int): IntArray {
+internal fun tableRowHeights(rows: Int, height: Int): IntArray {
     if (rows == 0) return IntArray(0)
     var start = 0
     return IntArray(rows) { i ->

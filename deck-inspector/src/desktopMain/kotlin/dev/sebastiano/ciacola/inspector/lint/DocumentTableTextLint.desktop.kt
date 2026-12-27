@@ -1,42 +1,37 @@
 package dev.sebastiano.ciacola.inspector.lint
 
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TablePayload
 import dev.sebastiano.ciacola.document.TextPayload
-import dev.sebastiano.ciacola.document.render.tableColumnWidths
-import dev.sebastiano.ciacola.document.render.tableRowHeights
+import dev.sebastiano.ciacola.document.render.hiddenTableCells
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
-import dev.sebastiano.ciacola.theme.contrastRatio
-import kotlin.math.roundToInt
 
 /** The size of the cell text of this table in slide units, as the stage draws it. */
 internal val TablePayload.drawnTextSize: Double
     get() = textSize?.takeIf { it.isFinite() && it > 0.0 } ?: TablePayload.DEFAULT_TEXT_SIZE
-
-/** Whether a cell of this table has text. */
-internal val TablePayload.hasText: Boolean get() = rows.any { row -> row.any { it.isNotBlank() } }
 
 /** The [contrast] of the text that is hardest to read in a table, measured in the way that [note] says. */
 internal data class TableContrast(val contrast: Float, val required: Float, val source: DocumentLintSource, val note: String)
 
 /**
  * Compares the text of a table with what is behind it: the fill of its cell, and the slide or the elements
- * under the table where that fill lets them through. The table has the colors that the stage gives it.
+ * under the table where that fill lets them through. The table has the colors that the stage gives it, and
+ * the cells that [beat] shows.
  */
 internal class DocumentTableTextLint(
     private val entry: LaidOutNode,
     private val table: TablePayload,
     private val slide: SlideSpec,
+    private val beat: Int,
     private val document: DeckDocument,
     private val theme: DeckThemeSpec,
 ) {
-    private class CellText(val area: Rect, val fill: Color, val required: Float)
+    /** The colors of the text of a cell. [index] counts the cells with a text, as a render lists them. */
+    private class CellText(val index: Int, val color: DrawnTextColor)
 
     private val palette = slide.palette?.let { document.palettes[it] }
     private val foreground = color(table.textColor) ?: DocumentDeckLintLayout.themeForeground(slide, document, theme)
@@ -55,28 +50,32 @@ internal class DocumentTableTextLint(
     }
 
     fun over(background: Color): TableContrast =
-        checkNotNull(worst(DocumentLintSource.StaticContrast, "static analytical contrast") { cell -> ratio(cell, background) })
+        checkNotNull(worst(DocumentLintSource.StaticContrast, "static analytical contrast") { cell -> cell.ratioOver(background) })
 
-    /** The contrast over [picture], a picture of the slide without the table, or `null` when no cell is in it. */
-    fun over(picture: StagePixelBuffer, renderer: DocumentDeckLintBackdropRenderer, reason: String): TableContrast? =
-        worst(DocumentLintSource.PixelContrast480x270, "real 480x270 render ($reason)") { cell ->
-            renderer.sampleWorstBackdropContrastRatio(
-                buffer = picture,
-                sampleRect = cell.area,
+    /**
+     * The contrast over [render], a render of the slide with the table hidden, or `null` when it does not
+     * say where the letters are or none of them is on the slide.
+     */
+    fun over(render: RealSlideRenderResult, reason: String): TableContrast? {
+        val areas = render.runAreasByNodeId[entry.node.id]?.takeIf { it.size == table.rows.sumOf { row -> row.count(String::isNotEmpty) } }
+            ?: return null
+        return worst(DocumentLintSource.PixelContrast480x270, "real 480x270 render ($reason)") { cell ->
+            sampleAreas(
+                buffer = render.buffer,
+                areas = areas[cell.index],
                 stageWidth = document.stage.width.toFloat(),
                 stageHeight = document.stage.height.toFloat(),
-            ) { pixel -> ratio(cell, pixel) }
+                ratioOver = { cell.ratioOver(it) },
+            )
         }
+    }
 
     private fun worst(source: DocumentLintSource, note: String, ratioOf: (CellText) -> Float?): TableContrast? =
-        cells.mapNotNull { cell -> ratioOf(cell)?.let { TableContrast(it, cell.required, source, note) } }
+        cells.mapNotNull { cell -> ratioOf(cell)?.let { TableContrast(it, cell.color.requiredRatio, source, note) } }
             .minByOrNull { it.contrast / it.required }
 
-    private fun ratio(cell: CellText, background: Color): Float {
-        val opacity = entry.effectiveOpacity.toFloat()
-        val behind = cell.fill.copy(alpha = cell.fill.alpha * opacity).compositeOver(background)
-        return contrastRatio(foreground.copy(alpha = foreground.alpha * opacity).compositeOver(behind), behind)
-    }
+    private fun CellText.ratioOver(background: Color): Float =
+        color.contrastAt(background, entry.effectiveOpacity.toFloat(), pixelHasHighlight = false)
 
     private fun color(token: String?): Color? = DocumentThemeResolver.resolveColor(token, palette, theme)
 
@@ -86,35 +85,31 @@ internal class DocumentTableTextLint(
         val bandFill = color(table.bandFill) ?: surface.copy(alpha = surface.alpha * 0.5f)
         // Slide units are 2x sp.
         val sizeSp = (table.drawnTextSize * entry.drawnTextScale() / 2.0).toFloat()
-        val lefts = tableColumnWidths(table, entry.bounds.width.roundToInt()).runningFold(0, Int::plus)
-        val tops = tableRowHeights(table.rows.size, entry.bounds.height.roundToInt()).runningFold(0, Int::plus)
-        fun cellArea(row: Int, column: Int) = entry.drawnBounds(
-            Rect(
-                entry.bounds.left + lefts[column],
-                entry.bounds.top + tops[row],
-                entry.bounds.left + lefts[column + 1],
-                entry.bounds.top + tops[row + 1],
-            ),
-        )
+        val isHidden = hiddenTableCells(DocumentThemeResolver.findNode(slide.nodes, entry.node.id) ?: entry.node, slide, beat)
 
-        return table.rows.flatMapIndexed { row, texts ->
-            texts.indices.filter { texts[it].isNotBlank() }.map { column ->
-                val isHeader = table.isHeader(row, column)
-                val bodyRow = row - table.headerRows.coerceIn(0, table.rows.size)
-                CellText(
-                    area = cellArea(row, column),
-                    fill = when {
-                        isHeader -> headerFill
-                        table.banded && bodyRow >= 0 && bodyRow % 2 == 1 -> bandFill
-                        else -> Color.Transparent
-                    },
-                    required = if (sizeSp >= WCAG_LARGE_TEXT_SP || (isHeader && sizeSp >= WCAG_LARGE_BOLD_TEXT_SP)) {
-                        WCAG_LARGE_TEXT_RATIO
-                    } else {
-                        WCAG_NORMAL_TEXT_RATIO
-                    },
-                )
-            }
+        fun colorOf(row: Int, column: Int): DrawnTextColor {
+            val isHeader = table.isHeader(row, column)
+            val bodyRow = row - table.headerRows.coerceIn(0, table.rows.size)
+            return DrawnTextColor(
+                foreground = foreground,
+                highlight = when {
+                    isHeader -> headerFill
+                    table.banded && bodyRow >= 0 && bodyRow % 2 == 1 -> bandFill
+                    else -> null
+                },
+                runs = emptyList(),
+                requiredRatio = if (sizeSp >= WCAG_LARGE_TEXT_SP || (isHeader && sizeSp >= WCAG_LARGE_BOLD_TEXT_SP)) {
+                    WCAG_LARGE_TEXT_RATIO
+                } else {
+                    WCAG_NORMAL_TEXT_RATIO
+                },
+            )
         }
+
+        return table.rows.indices.flatMap { row -> table.rows[row].indices.map { column -> row to column } }
+            .filter { (row, column) -> table.cell(row, column).isNotEmpty() }
+            .mapIndexedNotNull { index, (row, column) ->
+                CellText(index, colorOf(row, column)).takeIf { table.cell(row, column).isNotBlank() && !isHidden(row, column) }
+            }
     }
 }
