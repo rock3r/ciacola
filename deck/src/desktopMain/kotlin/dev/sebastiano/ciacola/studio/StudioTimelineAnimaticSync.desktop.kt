@@ -166,8 +166,13 @@ internal fun TimelineAnimaticSyncEffects(
             val atLockedBoundaryStart = activeDesc?.isBoundaryStart == true &&
                 activeDesc.sceneIndex == lockedScene &&
                 animatic.activeFraction <= 0f
+            // While a step still plays, another press goes on from the step it heads for, not from the one it left.
+            val heading = animatic.targetIndex.takeIf { !animatic.isParkedBetweenFrames && it != cur }
             val canStep = if (!timelineController.playCurrentSlideOnly) {
                 true
+            } else if (delta >= 0 && heading != null) {
+                val next = Storyboard.Index(lockedScene, heading.frameIndex + 1)
+                heading.sceneIndex == lockedScene && next in animatic.storyboard.indices
             } else if (atLockedBoundaryStart) {
                 delta > 0
             } else if (delta >= 0) {
@@ -424,8 +429,11 @@ internal fun TimelineAnimaticSyncEffects(
                     }
                 }
                 lastAppliedAnimaticPos = null
+                // Play in an open loop timeline plays only that loop: the playhead still follows the stage.
+                val playsLoopOnly = timelineController.activeSubCompLoopId != null
                 if (
                     timelineController.isPlaying &&
+                    !playsLoopOnly &&
                     hasExternalStageNavigation(
                         animatic = animatic,
                         startNavEpoch = playbackStartNavEpoch,
@@ -436,7 +444,7 @@ internal fun TimelineAnimaticSyncEffects(
                 ) {
                     cancelPlayback()
                 }
-                if (!timelineController.isPlaying) {
+                if (!timelineController.isPlaying || playsLoopOnly) {
                     val syncedMs = snap.timeMsForStateFraction(stateIdx, frac)
                     timelineController.syncPlayheadFromStage(syncedMs)
                     stageMatch[0] = StageMatch(snap, syncedMs)
