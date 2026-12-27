@@ -5,6 +5,8 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
@@ -196,6 +198,38 @@ class InPlaceTextGeometryTest {
         assertEquals(4, InPlaceTextGeometry.verticalMove(layout, 2, 1), "Down goes to the empty line")
         assertEquals(0, InPlaceTextGeometry.verticalMove(layout, 4, -1), "Up goes back from it")
     }
+
+    /** On an empty last line, the caret must not jump when the first letter is typed. */
+    @Test
+    fun theCaretOnAnEmptyLastLineFollowsTheAlignment() {
+        fun caret(text: String, align: TextAlign) = InPlaceTextGeometry.caretRect(aligned(text, align), text.length)
+        for (align in listOf(TextAlign.Left, TextAlign.Start, TextAlign.Center, TextAlign.Right, TextAlign.End)) {
+            for (first in listOf("abc", "\u05D0\u05D1\u05D2")) {
+                // Without a letter there, a line of its own shows where the next one appears.
+                val empty = caret("$first\n", align)
+                val expected = aligned("$first\n$first", align).let { full ->
+                    val left = full.getLineLeft(1)
+                    val right = full.getLineRight(1)
+                    when {
+                        align == TextAlign.Center -> (left + right) / 2f
+                        first == "abc" -> if (align == TextAlign.Right || align == TextAlign.End) right else left
+                        else -> if (align == TextAlign.Left || align == TextAlign.End) left else right
+                    }
+                }
+                assertEquals(expected, empty.left, 1f, "$align, $first")
+            }
+        }
+        val centered = aligned("oooooo\n", TextAlign.Center)
+        val up = InPlaceTextGeometry.verticalMove(centered, 7, -1)
+        assertEquals(3, up, "Up goes to the letter above the caret")
+    }
+
+    private fun aligned(text: String, align: TextAlign) =
+        testTextMeasurer().measure(
+            text = text,
+            style = TextStyle(fontSize = 40.sp, textAlign = align, textDirection = TextDirection.Content),
+            constraints = Constraints.fixedWidth(600),
+        )
 
     @Test
     fun aKeptColumnBringsDownBackToItsStartingColumnPastAShortLine() {
