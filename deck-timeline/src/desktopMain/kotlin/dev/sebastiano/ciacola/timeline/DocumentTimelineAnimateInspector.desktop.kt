@@ -838,6 +838,7 @@ private fun SelectedTrackInspectorSection(
     // An unmatched element edits its own exit or enter: effect, direction, timing and stagger offset.
     val unmatched = facts.unmatched
     if (unmatched != null) MagicMoveUnmatchedSection(controller, unmatched)
+    val edited = controller.editedTimings.of(ref)
     if (moveElement == null && unmatched == null) InspectorSection(
         title = "Timing",
         testTag = "ciacola-animate-section-track-timing",
@@ -861,8 +862,8 @@ private fun SelectedTrackInspectorSection(
                         value = liveStartMs,
                         tag = "track-start",
                         enabled = facts.takesOwnStart,
-                        editTarget = ref.trackId,
-                        onValueChange = { v, g -> controller.dragTrackBarStart(controller.liveTrackRef(ref), v, useActiveGesture = g) },
+                        editTarget = edited,
+                        onValueChange = { v, g -> controller.editTiming(edited) { controller.dragTrackBarStart(controller.liveTrackRef(it), v, useActiveGesture = g) } },
                         onBeginGesture = { controller.beginGesture("Move start of $nodeName") },
                         onCommitGesture = { controller.commitActiveGesture() },
                         suffix = "ms",
@@ -878,8 +879,8 @@ private fun SelectedTrackInspectorSection(
                     value = plan.durationMs,
                     tag = "track-duration",
                     enabled = facts.takesOwnLength,
-                    editTarget = ref.trackId,
-                    onValueChange = { v, g -> controller.resizeTrackBarDuration(controller.liveTrackRef(ref), v, useActiveGesture = g) },
+                    editTarget = edited,
+                    onValueChange = { v, g -> controller.editTiming(edited) { controller.resizeTrackBarDuration(controller.liveTrackRef(it), v, useActiveGesture = g) } },
                     onBeginGesture = { controller.beginGesture("Resize duration of $nodeName") },
                     onCommitGesture = { controller.commitActiveGesture() },
                     suffix = "ms",
@@ -905,13 +906,13 @@ private fun SelectedTrackInspectorSection(
 
     if (moveElement == null && unmatched == null) InspectorSection(title = "Curve", testTag = "ciacola-animate-section-track-curve") {
         DocumentTimelineCurveEditor(
-            targetKey = ref.trackId,
+            targetKey = edited,
             curve = plan.curve,
             onBeginGesture = { controller.beginGesture("Edit curve of $nodeName") },
             onBeginNudge = { burst -> controller.beginGesture("Edit curve of $nodeName", mergeKey = burst) },
             onCommitGesture = { controller.commitActiveGesture() },
             onCancelGesture = { controller.cancelActiveGesture() },
-            onCurveChanged = { curve, inGesture -> controller.updateTrackCurve(ref, curve, useActiveGesture = inGesture) },
+            onCurveChanged = { curve, inGesture -> controller.editTiming(edited) { controller.updateTrackCurve(it, curve, useActiveGesture = inGesture) } },
             onPresetPicked = { controller.playPickedCurve(ref) },
         )
     }

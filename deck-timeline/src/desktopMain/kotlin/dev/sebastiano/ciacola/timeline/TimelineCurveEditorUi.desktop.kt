@@ -104,7 +104,7 @@ private fun displayNameForDocumentCurve(curve: Curve): String = TimelineDisplayN
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun DocumentTimelineCurveEditor(
-    targetKey: String,
+    targetKey: Any,
     curve: Curve,
     onBeginGesture: () -> Unit,
     onCommitGesture: () -> Unit,
@@ -250,7 +250,7 @@ private fun SpringCurveCanvasPreview(curve: Curve.Spring) {
 
 @Composable
 private fun DocumentSpringCurveControls(
-    targetKey: String,
+    targetKey: Any,
     curve: Curve.Spring,
     onBeginGesture: () -> Unit,
     onCommitGesture: () -> Unit,
@@ -325,7 +325,7 @@ private fun DocumentSpringCurveControls(
 
 @Composable
 private fun DocumentBezierCurveCanvas(
-    targetKey: String,
+    targetKey: Any,
     bezier: Curve.Bezier,
     label: String,
     onBeginGesture: () -> Unit,
@@ -559,7 +559,7 @@ private fun Modifier.bezierHandleOffset(x: Double, y: Double): Modifier = layout
 @Composable
 private fun DocumentBezierNumericInputsRow(
     /** What the curve belongs to: a typed point goes to the curve it was typed for. */
-    targetKey: String,
+    targetKey: Any,
     bezier: Curve.Bezier,
     onBeginGesture: () -> Unit,
     onCommitGesture: () -> Unit,

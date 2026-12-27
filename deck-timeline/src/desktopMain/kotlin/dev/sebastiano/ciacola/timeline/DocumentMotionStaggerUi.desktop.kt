@@ -114,6 +114,7 @@ fun DocumentMotionStaggerInspector(
             val headerInfo = controller.snapshot.beatHeader(selection.slideId, selection.beatIndex)
             val stagger = beatSpec.stagger ?: Stagger()
             val resolvedPhases = controller.resolvedBeatPhases(selection.slideId, selection.beatIndex)
+            val edited = controller.editedTimings.of(selection)
 
             Column(
                 modifier = modifier.fillMaxWidth().testTag("ciacola-motion-stagger-inspector"),
@@ -144,8 +145,9 @@ fun DocumentMotionStaggerInspector(
                         onBeginGesture = { controller.beginGesture("Adjust beat stagger") },
                         onCommitGesture = { controller.commitActiveGesture() },
                         onStaggerMsChanged = { ms, inGesture ->
-                            controller.updateBeatStagger(selection.slideId, selection.beatIndex, ms = ms, useActiveGesture = inGesture)
+                            controller.editTiming(edited) { controller.updateBeatStagger(it.slideId, it.beatIndex, ms = ms, useActiveGesture = inGesture) }
                         },
+                        editTarget = edited,
                         onOrderSelected = { order -> controller.updateBeatStagger(selection.slideId, selection.beatIndex, order = order) },
                         onReverseChanged = { rev -> controller.updateBeatStagger(selection.slideId, selection.beatIndex, reverse = rev) },
                     )
@@ -158,15 +160,17 @@ fun DocumentMotionStaggerInspector(
                         onCommitGesture = { controller.commitActiveGesture() },
                         onCancelGesture = { controller.cancelActiveGesture() },
                         onPhaseUpdated = { phase, delayMs, durationMs, curve, inGesture ->
-                            controller.updateBeatPhaseTiming(
-                                slideId = selection.slideId,
-                                beatIndex = selection.beatIndex,
-                                phase = phase,
-                                delayMs = delayMs,
-                                durationMs = durationMs,
-                                curve = curve,
-                                useActiveGesture = inGesture,
-                            )
+                            controller.editTiming(edited) { now ->
+                                controller.updateBeatPhaseTiming(
+                                    slideId = now.slideId,
+                                    beatIndex = now.beatIndex,
+                                    phase = phase,
+                                    delayMs = delayMs,
+                                    durationMs = durationMs,
+                                    curve = curve,
+                                    useActiveGesture = inGesture,
+                                )
+                            }
                         },
                     )
                 }
@@ -176,7 +180,7 @@ fun DocumentMotionStaggerInspector(
                         manualMap = stagger.manual,
                         displayName = { id -> TimelineDisplayNames.nodeName(findNode(doc, listOf(selection.slideId), id), id, controller.specimens) },
                         plannedDelayForNode = { nodeId -> controller.plannedNodeDelayMs(selection.slideId, selection.beatIndex, nodeId) },
-                        onSetManual = { nodeId, ms -> controller.setBeatNodeManualDelay(selection.slideId, selection.beatIndex, nodeId, ms) },
+                        onSetManual = { nodeId, ms -> controller.editTiming(edited) { controller.setBeatNodeManualDelay(it.slideId, it.beatIndex, nodeId, ms) } },
                         onResetManual = { nodeId -> controller.resetBeatNodeManualDelay(selection.slideId, selection.beatIndex, nodeId) },
                         hasFixedStart = { nodeId ->
                             DocumentTimelineMutationSupport.waitsForAnotherNode(controller.snapshot, selection.slideId, selection.beatIndex, nodeId)
@@ -606,6 +610,7 @@ fun IntraTextFragmentStaggerEditor(
     } else {
         fragmentSummaryLabel(slots.size, morphSpec?.by, stagger, startTogether)
     }
+    val edited = controller.editedTimings.of(trackRef)
     val textOrders = textStaggerOrders(stagger?.order ?: StaggerOrder.Document)
     val textOrderProblem = { order: StaggerOrder -> textStaggerOrderProblem(order, fromTopTogether) }
 
@@ -624,10 +629,10 @@ fun IntraTextFragmentStaggerEditor(
                     tagPrefix = "text-morph",
                     orders = textOrders,
                     orderProblem = textOrderProblem,
-                    editTarget = trackRef.trackId,
+                    editTarget = edited,
                     onBeginGesture = { controller.beginGesture("Adjust text fragment stagger") },
                     onCommitGesture = { controller.commitActiveGesture() },
-                    onStaggerMsChanged = { ms, inGesture -> controller.updateTextMorphStagger(trackRef, ms = ms, useActiveGesture = inGesture) },
+                    onStaggerMsChanged = { ms, inGesture -> controller.editTiming(edited) { controller.updateTextMorphStagger(it, ms = ms, useActiveGesture = inGesture) } },
                     onOrderSelected = { order -> controller.updateTextMorphStagger(trackRef, order = order) },
                     onReverseChanged = { rev -> controller.updateTextMorphStagger(trackRef, reverse = rev) },
                 )
@@ -644,10 +649,10 @@ fun IntraTextFragmentStaggerEditor(
                     showOrder = !DataDelivery.isDataUnit(BuildEffectEdits.byOf(deliveryBuild)),
                     orders = if (isText) textOrders else StaggerOrder.entries,
                     orderProblem = { order -> if (isText) textOrderProblem(order) else null },
-                    editTarget = trackRef.trackId,
+                    editTarget = edited,
                     onBeginGesture = { controller.beginGesture("Adjust piece stagger") },
                     onCommitGesture = { controller.commitActiveGesture() },
-                    onStaggerMsChanged = { ms, inGesture -> controller.updateTextMorphStagger(trackRef, ms = ms, useActiveGesture = inGesture) },
+                    onStaggerMsChanged = { ms, inGesture -> controller.editTiming(edited) { controller.updateTextMorphStagger(it, ms = ms, useActiveGesture = inGesture) } },
                     onOrderSelected = { order -> controller.updateTextMorphStagger(trackRef, order = order) },
                     onReverseChanged = { rev -> controller.updateTextMorphStagger(trackRef, reverse = rev) },
                 )

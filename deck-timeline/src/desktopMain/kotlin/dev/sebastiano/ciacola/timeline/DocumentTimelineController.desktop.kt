@@ -191,6 +191,7 @@ class DocumentTimelineController(
 
     // Decides when [snapshot] is out of date and plans it; see TimelineSnapshotSync.desktop.kt.
     internal val snapshotSync = TimelineSnapshotSync(this)
+    internal val editedTimings = EditedTimings()
 
     val hasActiveGesture: Boolean
         get() = activeGestureTx?.isActive == true

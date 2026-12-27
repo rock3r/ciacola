@@ -213,6 +213,7 @@ internal fun BuildPathInspectorSection(
     val node = rememberInspectedNode(controller, ref.slideId, ref.nodeId) ?: return
     val (build, _) = DocumentTimelineMotionPathEdits.pathBuild(node, ref.buildIndex) ?: return
     val readOnly = controller.store.isReadOnly
+    val edited = controller.editedTimings.of(ref)
     InspectorSection(title = "Path", testTag = "ciacola-animate-section-track-path") {
         CheckboxRow(
             text = "Align to path",
@@ -236,9 +237,9 @@ internal fun BuildPathInspectorSection(
                 InspectorNumberField(
                     label = "Offset",
                     value = (build.alignOffset ?: 0.0).roundToInt(),
-                    onValueChange = { v, g -> controller.setPathAlign(ref, true, v.toDouble(), useActiveGesture = g) },
+                    onValueChange = { v, g -> controller.editTiming(edited) { controller.setPathAlign(it, true, v.toDouble(), useActiveGesture = g) } },
                     tag = "track-path-offset",
-                    editTarget = ref.trackId,
+                    editTarget = edited,
                     step = 1,
                     range = -360..360,
                     suffix = "°",

@@ -120,12 +120,13 @@ internal fun SharedStepFields(
     val curves = tracks.map { it.trackPlan.curve }.distinct()
     val label = animationsLabel(tracks.size)
     // A value typed for one group of animations never goes to the next group that is selected.
-    val editTarget = tracks.map { it.trackId }
+    val editTarget = tracks.map { controller.editedTimings.of(it) }
 
     // One transform over every track: a gesture preview restarts from the gesture's base document,
     // so editing the tracks one call at a time would keep only the last one.
     fun applyToAll(inGesture: Boolean, title: String, edit: (DeckDocument, DocumentTimelineTrackRef.SlideBuildTrack) -> DeckDocument) {
-        controller.applyDocumentMutation(title, useActiveGesture = inGesture) { doc -> tracks.fold(doc, edit) }
+        if (controller.snapshotSync.isBehindStore()) controller.refreshSnapshot()
+        controller.applyDocumentMutation(title, useActiveGesture = inGesture) { doc -> editTarget.mapNotNull { it.now }.fold(doc, edit) }
     }
 
     if (showDelay) {

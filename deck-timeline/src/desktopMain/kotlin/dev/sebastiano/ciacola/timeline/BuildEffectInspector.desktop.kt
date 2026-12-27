@@ -132,7 +132,7 @@ internal fun BuildEffectInspectorSection(controller: DocumentTimelineController,
                         values = BuildEffectEdits.displayArgsOf(build),
                         editor = remember(controller, ref) { BuildArgEditor(controller, ref) },
                         tagPrefix = "effect-arg",
-                        resetKey = ref.trackId,
+                        resetKey = controller.editedTimings.of(ref),
                         textInputModifier = Modifier.studioTextInputFocus(),
                     )
                 }
@@ -510,20 +510,23 @@ internal fun BuildDelayField(
         derivedStateOf { buildDelayFacts(controller, ref) }
     }
     val (delayMs, inheritedMs, autoWaitMs) = facts ?: return
+    val edited = controller.editedTimings.of(ref)
     InspectorNumberField(
         label = "Delay",
         labelWidth = labelWidth,
         leading = leading,
         value = autoWaitMs ?: delayMs,
         tag = "track-delay",
-        editTarget = ref.trackId,
+        editTarget = edited,
         onValueChange = { v, g ->
-            if (autoWaitMs != null) {
-                controller.applyDocumentMutation("Set delay of $nodeName", useActiveGesture = g) { doc ->
-                    BuildStartEdits.setAutoAdvanceWait(doc, ref.slideId, ref.nodeId, ref.buildIndex, v, inheritedMs)
+            controller.editTiming(edited) { now ->
+                if (autoWaitMs != null) {
+                    controller.applyDocumentMutation("Set delay of $nodeName", useActiveGesture = g) { doc ->
+                        BuildStartEdits.setAutoAdvanceWait(doc, now.slideId, now.nodeId, now.buildIndex, v, inheritedMs)
+                    }
+                } else {
+                    controller.updateBuildTiming(now.slideId, now.nodeId, now.buildIndex, delayMs = v, useActiveGesture = g)
                 }
-            } else {
-                controller.updateBuildTiming(ref.slideId, ref.nodeId, ref.buildIndex, delayMs = v, useActiveGesture = g)
             }
         },
         onBeginGesture = { controller.beginGesture("Set delay of $nodeName") },
@@ -560,9 +563,11 @@ private class BuildArgEditor(
     private val controller: DocumentTimelineController,
     private val ref: DocumentTimelineTrackRef.SlideBuildTrack,
 ) : ParamRowEditor {
-    private fun set(name: String, value: JsonElement?, inGesture: Boolean = false) {
+    private val edited = controller.editedTimings.of(ref)
+
+    private fun set(name: String, value: JsonElement?, inGesture: Boolean = false) = controller.editTiming(edited) { now ->
         controller.applyDocumentMutation(if (value == null) "Reset $name" else "Set $name", inGesture) { doc ->
-            DocumentTimelineAxisEdits.updateBuild(doc, ref.slideId, ref.nodeId, ref.buildIndex) { BuildEffectEdits.withArg(it, name, value) }
+            DocumentTimelineAxisEdits.updateBuild(doc, now.slideId, now.nodeId, now.buildIndex) { BuildEffectEdits.withArg(it, name, value) }
         }
     }
 

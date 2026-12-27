@@ -41,13 +41,21 @@ private fun DocumentTimelineController.dropMissingStep(): Boolean {
  */
 private fun DocumentTimelineController.followSelectedStep(oldDocument: DeckDocument, newDocument: DeckDocument): Boolean {
     val sel = selection as? DocumentTimelineSelection.BeatHeader ?: return false
-    val old = oldDocument.slides.firstOrNull { it.id == sel.slideId }
-    val new = newDocument.slides.firstOrNull { it.id == sel.slideId }
-    if (old == null || new == null || sel.beatIndex !in old.beats.indices) return dropMissingStep()
-    val step = stepAfterChange(old, sel.beatIndex, new) ?: return dropSelectionQuietly()
-    if (step == sel.beatIndex) return false
-    selection = sel.copy(beatIndex = step)
+    val now = sel.after(oldDocument, newDocument) ?: return dropSelectionQuietly()
+    if (now == sel) return false
+    selection = now
     return true
+}
+
+/** The same Build Step in [newDocument]; `null` when it is gone or cannot be told apart. */
+internal fun DocumentTimelineSelection.BeatHeader.after(
+    oldDocument: DeckDocument,
+    newDocument: DeckDocument,
+): DocumentTimelineSelection.BeatHeader? {
+    val new = newDocument.slides.firstOrNull { it.id == slideId } ?: return null
+    val old = oldDocument.slides.firstOrNull { it.id == slideId }
+    if (old == null || beatIndex !in old.beats.indices) return takeIf { beatIndex in 0..new.beats.lastIndex.coerceAtLeast(0) }
+    return stepAfterChange(old, beatIndex, new)?.let { copy(beatIndex = it) }
 }
 
 /**
@@ -156,7 +164,7 @@ private fun DocumentTimelineController.rowSelectionFor(rowId: String): DocumentT
 }
 
 /** The row that now shows the animation [rowId] showed in [before]; `null` when it is gone and [rowId] shows another one. */
-private fun DocumentTimelineController.rowOfSameBuild(
+internal fun DocumentTimelineController.rowOfSameBuild(
     rowId: String,
     before: DocumentTimelineSnapshot,
     oldDocument: DeckDocument,
@@ -168,7 +176,7 @@ private fun DocumentTimelineController.rowOfSameBuild(
     if (old == new || ref.buildIndex !in old.indices) return rowId
     val newIndices = matchBuilds(old, new)
     val index = newIndices[ref.buildIndex]
-    if (index == ref.buildIndex) return rowId
+    if (index == ref.buildIndex && new[index].beat == old[index].beat) return rowId
     if (index >= 0) {
         // A delivery over several steps has a row on each of them, so the row moves as far as the build did.
         val beat = ref.beatIndex + new[index].beat - old[ref.buildIndex].beat

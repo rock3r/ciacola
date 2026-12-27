@@ -208,6 +208,7 @@ private fun textMorphTrackRef(
 /** Exit, move and enter timing of a text morph: one bar per phase, edited in place. */
 @Composable
 internal fun TextMorphPhasesEditor(controller: DocumentTimelineController, trackRef: DocumentTimelineTrackRef) {
+    val edited = controller.editedTimings.of(trackRef)
     InteractivePhaseBarsEditor(
         resolvedPhases = controller.resolvedTextMorphPhases(trackRef),
         tagPrefix = "text-morph",
@@ -215,14 +216,16 @@ internal fun TextMorphPhasesEditor(controller: DocumentTimelineController, track
         onCommitGesture = { controller.commitActiveGesture() },
         onCancelGesture = { controller.cancelActiveGesture() },
         onPhaseUpdated = { phase, delayMs, durationMs, curve, inGesture ->
-            controller.updateTextMorphPhaseTiming(
-                ref = trackRef,
-                phase = phase,
-                delayMs = delayMs,
-                durationMs = durationMs,
-                curve = curve,
-                useActiveGesture = inGesture,
-            )
+            controller.editTiming(edited) { now ->
+                controller.updateTextMorphPhaseTiming(
+                    ref = now,
+                    phase = phase,
+                    delayMs = delayMs,
+                    durationMs = durationMs,
+                    curve = curve,
+                    useActiveGesture = inGesture,
+                )
+            }
         },
         selectedPhase = controller.selectedMorphPhase?.takeIf { it.first == trackRef.trackId }?.second,
         onPhaseSelected = { phase -> controller.selectedMorphPhase = trackRef.trackId to phase },
