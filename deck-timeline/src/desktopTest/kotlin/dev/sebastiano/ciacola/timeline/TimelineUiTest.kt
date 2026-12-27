@@ -728,6 +728,24 @@ class TimelineUiTest {
     }
 
     @Test
+    fun deleteDoesNothingWhileALoopTimelineIsOpen() = runComposeUiTest {
+        val controller = TimelineFixtures.controller()
+        controller.updatePresentedLocation("s001", sceneIndex = 0, beatIndex = 1)
+        val loop = controller.snapshot.trackRefsByTrackId.values.filterIsInstance<DocumentTimelineTrackRef.LoopTrackBar>().first()
+        controller.enterLoopSubComp(loop.loopId)
+        controller.selectTracksForNode("s001", "s1:prose")
+        assertEquals(loop.loopId, controller.activeSubCompLoopId, "picking an element leaves the loop open")
+        setTimelinePanel(controller, 1_200.dp)
+        focusPanelAndPress(Key.Delete)
+        assertFalse(controller.store.canUndo, "the loop's timeline does not show the selected animation")
+
+        controller.exitLoopSubComp()
+        waitForIdle()
+        focusPanelAndPress(Key.Delete)
+        assertTrue(controller.store.canUndo, "Delete works again in the slide timeline")
+    }
+
+    @Test
     fun deleteRemovesTheSelectedAnimationLikeItsContextMenu() = runComposeUiTest {
         val controller = TimelineFixtures.controller()
         controller.updatePresentedLocation("s001", sceneIndex = 0, beatIndex = 1)
