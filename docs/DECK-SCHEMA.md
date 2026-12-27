@@ -755,6 +755,54 @@ its final left edge for the whole build.
 ]
 ```
 
+### Recipe: zoom into a part of a slide
+
+Put the content in one `stack`, and change the `scale` and the `offset` of that `stack` on a step. The
+rest of the slide does not need a change. The stack covers the whole slide, and its `origin` is its
+top left corner:
+
+```json
+{
+  "id": "diagram",
+  "frame": { "x": 0, "y": 0, "w": 1920, "h": 1080 },
+  "origin": { "x": 0, "y": 0 },
+  "stack": { "children": [] },
+  "builds": [
+    { "kind": "change", "beat": 1, "durationMs": 900, "curve": "easeInOut",
+      "set": { "scale": 3, "offset": { "x": -3300, "y": -1500 } } },
+    { "kind": "change", "beat": 2, "durationMs": 900, "curve": "easeInOut",
+      "set": { "scale": 1, "offset": { "x": 0, "y": 0 } } }
+  ]
+}
+```
+
+Step 1 fills the slide with the region at `x` 1100, `y` 500, which is 640 wide and 360 high. Step 2 goes
+back to the whole slide. For another region, use these two formulas. `x`, `y`, `w` and `h` are the
+region, in the units of the slide:
+
+- `scale` = the smaller of `1920 / w` and `1080 / h`
+- `offset.x` = `960 - scale * (x + w / 2)`, and `offset.y` = `540 - scale * (y + h / 2)`
+
+They are for a slide of 1920 by 1080 and for a stack with exactly this `frame` and `origin`. A region with
+the proportions of the slide fills it. Any other region is shown whole and in the center, with some of
+the content around it.
+
+- **To move to another region**, add a `change` with the `scale` and `offset` of that region. No step back
+  to the whole slide is needed.
+- **What stays in place:** the background of the slide, and each element outside the stack. Put a title
+  there, after the stack in the list, so that it is drawn on top.
+- **Builds inside the stack** work as usual, also on the step that zooms.
+- **Text and shapes** are drawn again at the new size, so they stay sharp. An image has only the pixels of
+  its file. Many copies made with `repeat` (48 or more) are drawn from a picture at twice the size of the
+  slide. Both get soft when the zoom needs more pixels than that.
+- **With reduced motion**, the zoom takes 150 ms.
+- **Lint** does not report an element that the zoom pushes over the edge of the slide, all of it or a part,
+  if another step shows it inside. It still reports an element that no step shows inside, one that appears
+  outside the slide while the zoom is on, and one that its own values put outside.
+
+A full example is in [`docs/decks/zoom-into-diagram.deck.json`](decks/zoom-into-diagram.deck.json). To fly
+into another slide, see [Zoom navigation](#zoom-navigation).
+
 ### 5.0 Piece delivery (`by`)
 
 Which `by` units split a build into pieces. Enter, exit and emphasis builds behave the same; every

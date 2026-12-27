@@ -74,7 +74,7 @@ tasks.named<Test>("desktopTest") {
     inputs.files(root.file("docs/USER-GUIDE.md"))
         .withPropertyName("userGuide").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.files(
-        listOf("aot-coverage", "charts", "glass-loupe", "motion-presets", "particles", "zoom-navigation")
+        listOf("aot-coverage", "charts", "glass-loupe", "motion-presets", "particles", "zoom-into-diagram", "zoom-navigation")
             .map { root.file("docs/decks/$it.deck.json") },
         root.dir("docs/decks/glass-loupe.assets").asFileTree,
     ).withPropertyName("exampleDecks").withPathSensitivity(PathSensitivity.RELATIVE)

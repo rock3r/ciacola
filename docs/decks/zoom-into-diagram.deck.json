@@ -1,0 +1,408 @@
+{
+  "format": 1,
+  "id": "zoom-into-diagram",
+  "title": "Zoom into a part of a slide",
+  "stage": { "width": 1920, "height": 1080 },
+  "defaultTheme": "dark",
+  "fonts": [
+    { "family": "Inter", "src": "fonts/Inter-Regular.ttf", "weight": 400 },
+    { "family": "Inter", "src": "fonts/Inter-Medium.ttf", "weight": 500 },
+    { "family": "Inter", "src": "fonts/Inter-Bold.ttf", "weight": 700 }
+  ],
+  "themes": {
+    "dark": {
+      "preset": "stageDark",
+      "colors": {
+        "background": "#0B0D12",
+        "foreground": "#F4F1EA",
+        "muted": "#A9B0C0",
+        "accent": "#6F8BFF",
+        "surface": "#171B24",
+        "border": "#2B3345"
+      }
+    }
+  },
+  "slides": [
+    {
+      "id": "shop",
+      "title": "Zoom into a diagram",
+      "beats": [
+        { "notes": "The whole diagram." },
+        {
+          "notes": "Zoom to the payments. The region is x 960, y 180, 960 by 540, so the scale is 2 and the offset is -1920, -360."
+        },
+        { "notes": "The zoom stays. A note comes in inside the enlarged diagram." },
+        {
+          "notes": "Move to the sign-in, at the same size. The region is x 30, y 450, 960 by 540, so the offset is -60, -900."
+        },
+        { "notes": "Back to the whole diagram." }
+      ],
+      "nodes": [
+        {
+          "id": "shop:diagram",
+          "name": "Diagram",
+          "frame": { "x": 0, "y": 0, "w": 1920, "h": 1080 },
+          "origin": { "x": 0, "y": 0 },
+          "stack": {
+            "children": [
+              {
+                "id": "shop:web",
+                "frame": { "x": 120, "y": 260, "w": 320, "h": 140 },
+                "text": {
+                  "value": "Web shop",
+                  "font": "Inter",
+                  "size": 40,
+                  "lineHeight": 52,
+                  "weight": 500,
+                  "align": "center",
+                  "verticalAlign": "middle",
+                  "surface": { "fill": "surface", "stroke": { "color": "border", "width": 3 }, "cornerRadius": 20 }
+                }
+              },
+              {
+                "id": "shop:gateway",
+                "frame": { "x": 580, "y": 260, "w": 320, "h": 140 },
+                "text": {
+                  "value": "Gateway",
+                  "font": "Inter",
+                  "size": 40,
+                  "lineHeight": 52,
+                  "weight": 500,
+                  "align": "center",
+                  "verticalAlign": "middle",
+                  "surface": { "fill": "surface", "stroke": { "color": "border", "width": 3 }, "cornerRadius": 20 }
+                }
+              },
+              {
+                "id": "shop:orders",
+                "frame": { "x": 1040, "y": 260, "w": 320, "h": 140 },
+                "text": {
+                  "value": "Orders",
+                  "font": "Inter",
+                  "size": 40,
+                  "lineHeight": 52,
+                  "weight": 500,
+                  "align": "center",
+                  "verticalAlign": "middle",
+                  "surface": { "fill": "surface", "stroke": { "color": "border", "width": 3 }, "cornerRadius": 20 }
+                }
+              },
+              {
+                "id": "shop:payments",
+                "frame": { "x": 1500, "y": 260, "w": 320, "h": 140 },
+                "text": {
+                  "value": "Payments",
+                  "font": "Inter",
+                  "size": 40,
+                  "lineHeight": 52,
+                  "weight": 500,
+                  "align": "center",
+                  "verticalAlign": "middle",
+                  "surface": { "fill": "surface", "stroke": { "color": "border", "width": 3 }, "cornerRadius": 20 }
+                }
+              },
+              {
+                "id": "shop:mobile",
+                "frame": { "x": 120, "y": 540, "w": 320, "h": 140 },
+                "text": {
+                  "value": "Mobile app",
+                  "font": "Inter",
+                  "size": 40,
+                  "lineHeight": 52,
+                  "weight": 500,
+                  "align": "center",
+                  "verticalAlign": "middle",
+                  "surface": { "fill": "surface", "stroke": { "color": "border", "width": 3 }, "cornerRadius": 20 }
+                }
+              },
+              {
+                "id": "shop:signin",
+                "frame": { "x": 580, "y": 540, "w": 320, "h": 140 },
+                "text": {
+                  "value": "Sign-in",
+                  "font": "Inter",
+                  "size": 40,
+                  "lineHeight": 52,
+                  "weight": 500,
+                  "align": "center",
+                  "verticalAlign": "middle",
+                  "surface": { "fill": "surface", "stroke": { "color": "border", "width": 3 }, "cornerRadius": 20 }
+                }
+              },
+              {
+                "id": "shop:stock",
+                "frame": { "x": 1040, "y": 540, "w": 320, "h": 140 },
+                "text": {
+                  "value": "Stock",
+                  "font": "Inter",
+                  "size": 40,
+                  "lineHeight": 52,
+                  "weight": 500,
+                  "align": "center",
+                  "verticalAlign": "middle",
+                  "surface": { "fill": "surface", "stroke": { "color": "border", "width": 3 }, "cornerRadius": 20 }
+                }
+              },
+              {
+                "id": "shop:bank",
+                "frame": { "x": 1500, "y": 540, "w": 320, "h": 140 },
+                "text": {
+                  "value": "Bank",
+                  "font": "Inter",
+                  "size": 40,
+                  "lineHeight": 52,
+                  "weight": 500,
+                  "align": "center",
+                  "verticalAlign": "middle",
+                  "surface": { "fill": "surface", "stroke": { "color": "border", "width": 3 }, "cornerRadius": 20 }
+                }
+              },
+              {
+                "id": "shop:help",
+                "frame": { "x": 120, "y": 820, "w": 320, "h": 140 },
+                "text": {
+                  "value": "Help desk",
+                  "font": "Inter",
+                  "size": 40,
+                  "lineHeight": 52,
+                  "weight": 500,
+                  "align": "center",
+                  "verticalAlign": "middle",
+                  "surface": { "fill": "surface", "stroke": { "color": "border", "width": 3 }, "cornerRadius": 20 }
+                }
+              },
+              {
+                "id": "shop:accounts",
+                "frame": { "x": 580, "y": 820, "w": 320, "h": 140 },
+                "text": {
+                  "value": "Accounts",
+                  "font": "Inter",
+                  "size": 40,
+                  "lineHeight": 52,
+                  "weight": 500,
+                  "align": "center",
+                  "verticalAlign": "middle",
+                  "surface": { "fill": "surface", "stroke": { "color": "border", "width": 3 }, "cornerRadius": 20 }
+                }
+              },
+              {
+                "id": "shop:database",
+                "frame": { "x": 1040, "y": 820, "w": 320, "h": 140 },
+                "text": {
+                  "value": "Database",
+                  "font": "Inter",
+                  "size": 40,
+                  "lineHeight": 52,
+                  "weight": 500,
+                  "align": "center",
+                  "verticalAlign": "middle",
+                  "surface": { "fill": "surface", "stroke": { "color": "border", "width": 3 }, "cornerRadius": 20 }
+                }
+              },
+              {
+                "id": "shop:mail",
+                "frame": { "x": 1500, "y": 820, "w": 320, "h": 140 },
+                "text": {
+                  "value": "Mail",
+                  "font": "Inter",
+                  "size": 40,
+                  "lineHeight": 52,
+                  "weight": 500,
+                  "align": "center",
+                  "verticalAlign": "middle",
+                  "surface": { "fill": "surface", "stroke": { "color": "border", "width": 3 }, "cornerRadius": 20 }
+                }
+              },
+              {
+                "id": "shop:web-gateway",
+                "connector": {
+                  "from": "shop:web",
+                  "to": "shop:gateway",
+                  "fromAnchor": "right",
+                  "toAnchor": "left",
+                  "style": "arrow",
+                  "gap": 8
+                }
+              },
+              {
+                "id": "shop:gateway-orders",
+                "connector": {
+                  "from": "shop:gateway",
+                  "to": "shop:orders",
+                  "fromAnchor": "right",
+                  "toAnchor": "left",
+                  "style": "arrow",
+                  "gap": 8
+                }
+              },
+              {
+                "id": "shop:orders-payments",
+                "connector": {
+                  "from": "shop:orders",
+                  "to": "shop:payments",
+                  "fromAnchor": "right",
+                  "toAnchor": "left",
+                  "style": "arrow",
+                  "gap": 8
+                }
+              },
+              {
+                "id": "shop:payments-bank",
+                "connector": {
+                  "from": "shop:payments",
+                  "to": "shop:bank",
+                  "fromAnchor": "bottom",
+                  "toAnchor": "top",
+                  "style": "arrow",
+                  "gap": 8
+                }
+              },
+              {
+                "id": "shop:bank-mail",
+                "connector": {
+                  "from": "shop:bank",
+                  "to": "shop:mail",
+                  "fromAnchor": "bottom",
+                  "toAnchor": "top",
+                  "style": "arrow",
+                  "gap": 8
+                }
+              },
+              {
+                "id": "shop:orders-stock",
+                "connector": {
+                  "from": "shop:orders",
+                  "to": "shop:stock",
+                  "fromAnchor": "bottom",
+                  "toAnchor": "top",
+                  "style": "arrow",
+                  "gap": 8
+                }
+              },
+              {
+                "id": "shop:stock-database",
+                "connector": {
+                  "from": "shop:stock",
+                  "to": "shop:database",
+                  "fromAnchor": "bottom",
+                  "toAnchor": "top",
+                  "style": "arrow",
+                  "gap": 8
+                }
+              },
+              {
+                "id": "shop:mobile-signin",
+                "connector": {
+                  "from": "shop:mobile",
+                  "to": "shop:signin",
+                  "fromAnchor": "right",
+                  "toAnchor": "left",
+                  "style": "arrow",
+                  "gap": 8
+                }
+              },
+              {
+                "id": "shop:gateway-signin",
+                "connector": {
+                  "from": "shop:gateway",
+                  "to": "shop:signin",
+                  "fromAnchor": "bottom",
+                  "toAnchor": "top",
+                  "style": "arrow",
+                  "gap": 8
+                }
+              },
+              {
+                "id": "shop:signin-accounts",
+                "connector": {
+                  "from": "shop:signin",
+                  "to": "shop:accounts",
+                  "fromAnchor": "bottom",
+                  "toAnchor": "top",
+                  "style": "arrow",
+                  "gap": 8
+                }
+              },
+              {
+                "id": "shop:mobile-help",
+                "connector": {
+                  "from": "shop:mobile",
+                  "to": "shop:help",
+                  "fromAnchor": "bottom",
+                  "toAnchor": "top",
+                  "style": "arrow",
+                  "gap": 8
+                }
+              },
+              {
+                "id": "shop:note",
+                "frame": { "x": 1230, "y": 440, "w": 400, "h": 60 },
+                "text": {
+                  "value": "Two tries, then stop",
+                  "font": "Inter",
+                  "size": 34,
+                  "lineHeight": 46,
+                  "weight": 700,
+                  "align": "center",
+                  "verticalAlign": "middle",
+                  "color": "accent"
+                },
+                "builds": [
+                  {
+                    "kind": "enter",
+                    "beat": 2,
+                    "effect": "fadeMove",
+                    "direction": "up",
+                    "args": { "distance": 20 },
+                    "durationMs": 500
+                  }
+                ]
+              }
+            ]
+          },
+          "builds": [
+            {
+              "kind": "change",
+              "beat": 1,
+              "durationMs": 900,
+              "curve": "easeInOut",
+              "set": { "scale": 2, "offset": { "x": -1920, "y": -360 } }
+            },
+            {
+              "kind": "change",
+              "beat": 3,
+              "durationMs": 900,
+              "curve": "easeInOut",
+              "set": { "scale": 2, "offset": { "x": -60, "y": -900 } }
+            },
+            {
+              "kind": "change",
+              "beat": 4,
+              "durationMs": 900,
+              "curve": "easeInOut",
+              "set": { "scale": 1, "offset": { "x": 0, "y": 0 } }
+            }
+          ]
+        },
+        {
+          "id": "shop:band",
+          "name": "Title background",
+          "frame": { "x": 0, "y": 0, "w": 1920, "h": 140 },
+          "shape": { "geometry": "rect", "fill": "background" }
+        },
+        {
+          "id": "shop:title",
+          "frame": { "x": 120, "y": 32, "w": 1680, "h": 88 },
+          "text": {
+            "value": "How an order moves through the shop",
+            "font": "Inter",
+            "size": 64,
+            "lineHeight": 76,
+            "weight": 700,
+            "align": "left"
+          }
+        }
+      ]
+    }
+  ]
+}

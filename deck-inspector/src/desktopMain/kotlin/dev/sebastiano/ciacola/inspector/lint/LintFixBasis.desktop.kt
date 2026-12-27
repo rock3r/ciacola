@@ -93,9 +93,10 @@ internal class LintFixBasis(
         // The finding does not say in which theme the element was outside.
         val active = DocumentThemeResolver.resolveActiveThemeName(document)
         val now = (listOf(active) + document.themes.keys).distinct().firstNotNullOfOrNull { themeName ->
-            val entry = layout(document, slide, issue.beatIndex, themeName).firstOrNull { it.node.id == issue.nodeId }
+            val pushed = PushedOutByContainer(slide, document, DocumentThemeResolver.resolveThemeSpec(document, themeName))
+            val entry = pushed.laidOut(issue.beatIndex).firstOrNull { it.node.id == issue.nodeId }
             val found = mutableListOf<DocumentLintIssue>()
-            if (entry != null) {
+            if (entry != null && !pushed.isPushedOut(entry, issue.beatIndex)) {
                 DocumentDeckLintAssets.checkBounds(
                     slide = slide,
                     slideIndex = issue.slideIndex,
@@ -119,10 +120,12 @@ internal class LintFixBasis(
         fontsDir: Path?,
         looksTheSame: () -> Boolean,
     ): LintFindingNow {
-        val laidOut = layout(document, slide, issue.beatIndex, issue.themeName)
+        val theme = DocumentThemeResolver.resolveThemeSpec(document, issue.themeName)
+        val pushed = PushedOutByContainer(slide, document, theme)
+        val laidOut = pushed.laidOut(issue.beatIndex)
         // Text that does not show on this step any more is not hard to read.
         val entry = laidOut.firstOrNull { it.node.id == issue.nodeId } ?: return LintFindingNow.Solved
-        val theme = DocumentThemeResolver.resolveThemeSpec(document, issue.themeName)
+        if (pushed.isOutOfSight(entry, issue.beatIndex)) return LintFindingNow.Solved
         val fonts = createDocumentFontResolver(document, fontsDir?.toAbsolutePath()?.toString())
         return when (val decision = DocumentDeckLintLayout.evaluateStaticContrast(entry, laidOut, slide, document, theme, fonts)) {
             is StaticContrastDecision.Eligible ->
