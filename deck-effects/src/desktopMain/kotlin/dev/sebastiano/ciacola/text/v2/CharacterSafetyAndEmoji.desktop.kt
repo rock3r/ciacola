@@ -101,33 +101,6 @@ fun truePaintedBaselinePx(typeface: SkiaTypeface, fontSizePx: Float): Float {
 }
 
 /**
- * Exact painted alphabetic baseline Y inside a multi-line resting paragraph, matching
- * `TextLine::paint()` to `<= 0.06 px` across wrapped mixed-style paragraphs.
- */
-fun wholeLinePaintedBaselinePx(
-    wholeLineBaseline: Float,
-    pieceFirstBaseline: Float,
-    line: Int,
-    typeface: SkiaTypeface,
-    fontSizePx: Float,
-    lineHeightPx: Float?,
-    trimsFirstTop: Boolean,
-): Float {
-    val lineY = wholeLineBaseline - pieceFirstBaseline
-    val metrics = SkiaFont(typeface, fontSizePx).use { it.metrics }
-    val unscaledAscent = -metrics.ascent
-    val naturalHeight = unscaledAscent + metrics.descent
-    val localAscent = if (line == 0 && trimsFirstTop) {
-        unscaledAscent
-    } else if (lineHeightPx != null && lineHeightPx > 0f && naturalHeight > 0f) {
-        unscaledAscent * (lineHeightPx / naturalHeight)
-    } else {
-        unscaledAscent
-    }
-    return lineY + floor(localAscent + 0.5f)
-}
-
-/**
  * Thread-safe cache resolving Compose [FontFamily] / [LoadedFont] into Skia [SkiaTypeface]
  * instances (reusing [DeckFontResolver.renderingTypeface] first so bundled TTF bytes are decoded
  * once) for exact baseline metric queries.

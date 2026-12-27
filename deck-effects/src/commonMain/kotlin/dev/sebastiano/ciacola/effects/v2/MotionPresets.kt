@@ -232,7 +232,8 @@ object MotionPresets {
         val perspective = perspective3D(resolved, context, em, ::value)
         // A piece turning away from the viewer fades out instead of showing its mirrored back.
         val reach = maskClearingReach(resolved, clip, context, em)
-        val translationX = (value(MotionChannelNames.OFFSET_X).toFloat() * reach + tracking * trackingSlots) * em
+        val offsetX = value(MotionChannelNames.OFFSET_X).toFloat() * reach
+        val translationX = piece.trackingRunPx?.let { offsetX * em + tracking * it } ?: ((offsetX + tracking * trackingSlots) * em)
         val translationY = value(MotionChannelNames.OFFSET_Y).toFloat() * reach * em
         if (perspective != null) {
             // Pieces carry their translation through the 3D placement; a whole node's graphics layer
@@ -320,7 +321,7 @@ object MotionPresets {
             depth = resolved.depthEm * em,
             distance = distance,
             originX = if (text != null) text.center.x - box.center.x else 0f,
-            originY = if (text != null) text.center.y - box.center.y else 0f,
+            originY = if (text != null) text.center.y - box.center.y - context.piece.pivotShiftPx else 0f,
         )
     }
 
@@ -393,6 +394,28 @@ object MotionPresets {
             ranks[i] = rank++
         }
         return ranks
+    }
+
+    /**
+     * How far each piece moves for one em of tracking when the pieces have several font [sizes], or `null`
+     * when all have the same size. The gap between two pieces grows with the mean of their sizes, so a
+     * large piece never moves over a small one. [ranks] are from [visualRanksInLine]. Each line stays centred.
+     */
+    fun trackingRunsInLine(lines: IntArray, ranks: IntArray, sizes: FloatArray): FloatArray? {
+        if (sizes.isEmpty() || sizes.all { it == sizes[0] }) return null
+        val order = lines.indices.sortedWith(compareBy<Int>({ lines[it] }, { ranks[it] }))
+        val runs = FloatArray(lines.size)
+        var start = 0
+        for (k in order.indices) {
+            val piece = order[k]
+            if (lines[piece] != lines[order[start]]) start = k
+            if (k > start) runs[piece] = runs[order[k - 1]] + (sizes[order[k - 1]] + sizes[piece]) / 2f
+            if (k == order.lastIndex || lines[order[k + 1]] != lines[piece]) {
+                val middle = runs[piece] / 2f
+                for (i in start..k) runs[order[i]] -= middle
+            }
+        }
+        return runs
     }
 
     // ── Presets ─────────────────────────────────────────────────────────────────────────────────

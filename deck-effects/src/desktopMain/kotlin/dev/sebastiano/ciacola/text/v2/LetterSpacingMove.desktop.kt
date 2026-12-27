@@ -202,7 +202,6 @@ internal class LetterSpacingSplitter(
             wholeLayout = at.partition.wholeLayout,
             measurer = measurer,
             density = density,
-            fontResolver = fontResolver,
         )
 
     /**

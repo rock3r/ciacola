@@ -529,7 +529,6 @@ internal object JointGroupingPlanner {
             pieceBox = fromSmallBox,
             scaledVectorBox = fromVecAtFromScale,
             nominalScale = nomFromScale,
-            mixedSizes = fromEnd.hasMixedSizes,
         )
 
         if (!styleChanged && fromEnd.hasSameSizesAs(toEnd)) {
@@ -552,7 +551,6 @@ internal object JointGroupingPlanner {
                 pieceBox = toSmallBox,
                 scaledVectorBox = fromVecAtToScale,
                 nominalScale = nomToScale,
-                mixedSizes = toEnd.hasMixedSizes,
             )
             coverage?.run {
                 sampleFrom(fromSmallBox, fromVectorRuns, fromLargeLayout, fromLargeBaseline, fitFromSx, fitFromSy, fromFracX, fromFracBaseY)
@@ -610,7 +608,6 @@ internal object JointGroupingPlanner {
             pieceBox = toSmallBox,
             scaledVectorBox = toVecAtToScale,
             nominalScale = nomToScale,
-            mixedSizes = toEnd.hasMixedSizes,
         )
         coverage?.run {
             sampleFrom(fromSmallBox, fromVectorRuns, fromLargeLayout, fromLargeBaseline, fitFromSx, fitFromSy, fromFracX, fromFracBaseY)
@@ -675,12 +672,11 @@ internal object JointGroupingPlanner {
         pieceBox: SubpixelInkBox?,
         scaledVectorBox: SubpixelInkBox?,
         nominalScale: Float,
-        mixedSizes: Boolean,
     ): EndpointTransform {
         if (pieceBox == null || scaledVectorBox == null) {
             return EndpointTransform(
                 originX = piece.originX,
-                baselineY = if (mixedSizes) piece.originY + floor(piece.layout.firstBaseline + 0.5f) else piece.paintedBaselineY,
+                baselineY = piece.paintedBaselineY,
                 scaleX = nominalScale,
                 scaleY = nominalScale,
             )
