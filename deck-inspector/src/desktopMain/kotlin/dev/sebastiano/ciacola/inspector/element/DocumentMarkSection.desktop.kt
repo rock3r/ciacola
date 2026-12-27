@@ -12,6 +12,7 @@ import dev.sebastiano.ciacola.document.MarkPayload
 import dev.sebastiano.ciacola.document.MarkStyles
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.clampedRange
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import dev.sebastiano.ciacola.ui.InspectorNumberField
@@ -195,6 +196,13 @@ private fun MarkRange(controller: DocumentElementInspectorController, marks: Lis
         onBeginGesture = { controller.beginGesture("Edit mark range") },
         onCommitGesture = { controller.commitGesture() },
     )
+    // Below the fields, so they stay under the pointer while a drag shows and hides it.
+    if (oneText && max > 0 && marks.any { it.mark.clampedRange(it.textLength) == null }) {
+        InlineInformationBanner(
+            text = "A mark shows when From is less than To.",
+            modifier = Modifier.fillMaxWidth().testTag("ciacola-mark-range-empty"),
+        )
+    }
 }
 
 /** One number of [marks]. Nothing when none of the selected marks uses it. */

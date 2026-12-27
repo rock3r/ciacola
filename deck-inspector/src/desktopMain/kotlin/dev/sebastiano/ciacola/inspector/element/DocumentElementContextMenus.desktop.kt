@@ -347,29 +347,40 @@ internal object DocumentElementAuthoringOps {
         // Only the first paste brings the same elements back, with their ids and settings. Later ones are copies.
         val isSameElement = goesBack && clipboard.putBackIds.isEmpty()
         val nextCount = if (goesBack) prevCount else prevCount + 1
-        // Same-slide shortcut paste offsets on every paste; cross-slide lands once cleanly then cascades +24 per repeat.
-        val stepMultiplier = if (goesBack) 0 else if (sameSlide) nextCount else prevCount
-        val stepOffset = if (targetStagePoint == null) 24.0 * stepMultiplier else 0.0
+        val staysInPlace = goesBack || targetStagePoint != null
+        // On the slide of the copied elements every paste moves. On another slide the first one goes to the same place.
+        val firstPaste = if (sameSlide && !staysInPlace) 1 else 0
         val stagePt = targetStagePoint?.let { it.x.toDouble() to it.y.toDouble() }
         var createdIds: List<String> = emptyList()
         var noticeText: String? = null
         val reservedIds = reservedIds(controller, slide.id)
         val copied = clipboard.nodes.filter { it.id !in clipboard.markIds }
-        fun pastedInto(doc: DeckDocument) = DeckStructureEdits.insertCopiedNodes(
-            document = doc,
-            slideId = slide.id,
-            nodes = clipboard.nodes,
-            offsetX = stepOffset,
-            offsetY = stepOffset,
-            targetStagePoint = stagePt,
-            sourceSlideId = clipboard.sourceSlideId,
-            reservedIds = reservedIds,
-            keepReservedIds = isSameElement,
-            targetBeat = controller.activeBeat,
-            drawnFrames = clipboard.drawnFrames,
-            settings = clipboard.settings,
-            markIds = clipboard.markIds,
-        )
+        fun pastedInto(doc: DeckDocument): Pair<DeckDocument, List<String>> {
+            val shift = DeckStructureEdits.pasteShift(
+                document = doc,
+                slideId = slide.id,
+                nodes = clipboard.nodes,
+                drawnFrames = clipboard.drawnFrames,
+                targetBeat = controller.activeBeat,
+                paste = if (staysInPlace) 0 else prevCount + firstPaste,
+                firstPaste = firstPaste,
+            )
+            return DeckStructureEdits.insertCopiedNodes(
+                document = doc,
+                slideId = slide.id,
+                nodes = clipboard.nodes,
+                offsetX = shift,
+                offsetY = shift,
+                targetStagePoint = stagePt,
+                sourceSlideId = clipboard.sourceSlideId,
+                reservedIds = reservedIds,
+                keepReservedIds = isSameElement,
+                targetBeat = controller.activeBeat,
+                drawnFrames = clipboard.drawnFrames,
+                settings = clipboard.settings,
+                markIds = clipboard.markIds,
+            )
+        }
         // The undo label counts what arrives, so the paste is made before the edit opens.
         val before = controller.store.document
         val ready = pastedInto(before)

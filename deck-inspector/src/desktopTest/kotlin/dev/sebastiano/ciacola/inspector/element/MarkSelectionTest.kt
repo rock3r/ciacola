@@ -169,6 +169,19 @@ class MarkSelectionTest {
     }
 
     @Test
+    fun aRangeThatEndsBeforeItStartsSaysWhyNothingIsDrawn() = runComposeUiTest {
+        show(mark("a", "highlighter") { copy(start = 1, end = 4) })
+        val notice = onNodeWithTag("ciacola-mark-range-empty", useUnmergedTree = true)
+        notice.assertDoesNotExist()
+        for (start in listOf("6", "4")) {
+            type("start", start)
+            notice.assertExists("From $start, To 4")
+        }
+        type("end", "9")
+        notice.assertDoesNotExist()
+    }
+
+    @Test
     fun marksOnDifferentTextsKeepTheirRanges() = runComposeUiTest {
         show(mark("a", "highlighter"), mark("b", "highlighter", on = "body"))
         // Both go to the end of their text, which is at another character in each.

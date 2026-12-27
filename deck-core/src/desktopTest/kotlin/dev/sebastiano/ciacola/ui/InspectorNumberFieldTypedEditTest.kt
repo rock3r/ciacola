@@ -3,10 +3,12 @@ package dev.sebastiano.ciacola.ui
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertTextEquals
@@ -14,10 +16,13 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -27,6 +32,7 @@ import kotlin.test.assertEquals
 class InspectorNumberFieldTypedEditTest {
     private var value by mutableDoubleStateOf(10.0)
     private val changes = mutableListOf<Pair<Double, Boolean>>()
+    private var unit by mutableStateOf("")
 
     /** Shows a field at 10 and types [text] in it, without saving. */
     private fun ComposeUiTest.type(text: String) {
@@ -41,6 +47,7 @@ class InspectorNumberFieldTypedEditTest {
                     },
                     onReset = { value = 0.0 },
                     tag = "size",
+                    suffix = unit,
                     modifier = Modifier.width(240.dp),
                 )
             }
@@ -61,6 +68,24 @@ class InspectorNumberFieldTypedEditTest {
         waitForIdle()
         assertEquals(listOf(51.0 to false), changes)
         input.assertTextEquals("51")
+    }
+
+    @Test
+    fun aPastedNumberCanHaveTheUnitOfTheFieldAndSpaces() = runComposeUiTest {
+        type("")
+        val input = onNodeWithTag("ciacola-scrub-input-size", useUnmergedTree = true)
+        fun shownAfterPasting(text: String, unit: String): String {
+            this@InspectorNumberFieldTypedEditTest.unit = unit
+            input.performTextReplacement("7")
+            input.performTextInputSelection(TextRange(0, 1))
+            input.performTextInput(text)
+            waitForIdle()
+            return input.fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+        }
+        for (text in listOf("120 px", "120px", " 120 ", "120 PX\n")) assertEquals("120", shownAfterPasting(text, unit = "px"), "'$text' in px")
+        assertEquals("50", shownAfterPasting("50 %", unit = "%"))
+        assertEquals("120", shownAfterPasting("120 px", unit = ""), "a field that shows no unit takes slide units")
+        for (text in listOf("2 s", "50%", "px", " ", "12 0", "about 12 px")) assertEquals("7", shownAfterPasting(text, unit = "ms"), "'$text' in ms")
     }
 
     @Test

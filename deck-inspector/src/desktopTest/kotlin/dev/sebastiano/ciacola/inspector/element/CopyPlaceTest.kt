@@ -291,6 +291,50 @@ class CopyPlaceTest {
         assertNull(placed.offset)
     }
 
+    private fun DocumentElementInspectorController.pastePlace(): Vec2 {
+        assertTrue(DocumentElementArrangeOps.pasteNodes(this))
+        val frame = nodes(activeSlide()!!.id).last().frame!!
+        return Vec2(frame.x!!, frame.y!!)
+    }
+
+    @Test
+    fun `copies pasted in a row start again before they leave the slide`() {
+        val c = controller(shape("box", FrameSpec(1700.0, 100.0, 200.0, 80.0)))
+        c.copy("box")
+        // At 1892 the copy still shows 28 units of its width. The next one would show 4.
+        val cascade = (1..8).map { Vec2(1700.0 + it * 24, 100.0 + it * 24) }
+        assertEquals(cascade + cascade.take(2), List(10) { c.pastePlace() })
+        c.selectLocation("s2", 0)
+        assertEquals(listOf(Vec2(1700.0, 100.0)) + cascade + Vec2(1700.0, 100.0), List(10) { c.pastePlace() }, "on another slide")
+    }
+
+    @Test
+    fun `a copy of an element at the bottom right edge goes up and left`() {
+        val corner = FrameSpec(1890.0, 500.0, 200.0, 80.0)
+        val c = controller(shape("box", corner))
+        c.copy("box")
+        assertEquals(Vec2(1866.0, 476.0), c.pastePlace())
+
+        val cut = controller(shape("box", corner))
+        cut.selectNode("box")
+        assertTrue(DocumentElementArrangeOps.cutSelectedNodes(cut))
+        assertEquals(Vec2(1890.0, 500.0), cut.pastePlace(), "a cut element goes back to its place")
+    }
+
+    @Test
+    fun `an element beside the slide does not stop the copies of the others`() {
+        val stack = NodeSpec(
+            id = "stack",
+            frame = FrameSpec(0.0, 0.0, 1920.0, 1080.0),
+            stack = ContainerPayload(children = listOf(shape("box", FrameSpec(100.0, 100.0, 200.0, 80.0)), shape("beside", FrameSpec(2000.0, 100.0, 200.0, 80.0)))),
+        )
+        val c = controller(stack, mapOf("box" to Rect(100f, 100f, 300f, 180f), "beside" to Rect(2000f, 100f, 2200f, 180f)))
+        c.selectNodes(setOf("box", "beside"), primaryId = "box")
+        assertTrue(DocumentElementArrangeOps.copySelectedNodes(c))
+        repeat(2) { assertTrue(DocumentElementArrangeOps.pasteNodes(c)) }
+        assertEquals(listOf(148.0, 2048.0), c.nodes("s1").takeLast(2).map { it.frame?.x })
+    }
+
     @Test
     fun `a duplicate in a row is still placed by the row`() {
         val row = NodeSpec(

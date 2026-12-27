@@ -398,6 +398,7 @@ private fun InspectorNumberFieldContent(
     val latestEditTarget by rememberUpdatedState(editTarget)
     val unit = 10.0.pow(-format.decimals)
     val latestUnit by rememberUpdatedState(unit)
+    val latestUnitText by rememberUpdatedState(format.unit)
     val latestDecimals by rememberUpdatedState(format.decimals)
     val latestMaxDigits by rememberUpdatedState(maxDigits)
 
@@ -639,6 +640,7 @@ private fun InspectorNumberFieldContent(
                     allowNegative = { latestRange.start < 0.0 },
                     decimals = { latestDecimals },
                     maxDigits = { latestMaxDigits },
+                    unit = { latestUnitText },
                     onEdit = {
                         selectAllOnNextCaret = false
                         invalid = false
@@ -871,13 +873,15 @@ private class PendingEdit {
 
 /**
  * Lets a typed edit through only when it is a plausible partial number ([sanitizeNumberEdit]), with a
- * comma typed as a decimal point; anything else leaves the text as it was. [onEdit] runs when the
+ * comma typed as a decimal point. A pasted number can have the field's unit ([pastedNumber]). Anything
+ * else leaves the text as it was. [onEdit] runs when the
  * text changes.
  */
 private class NumberInputTransformation(
     private val allowNegative: () -> Boolean,
     private val decimals: () -> Int,
     private val maxDigits: () -> Int,
+    private val unit: () -> String,
     private val onEdit: () -> Unit,
 ) : InputTransformation {
     override fun TextFieldBuffer.transformInput() {
@@ -888,12 +892,17 @@ private class NumberInputTransformation(
         if (comma >= 0) {
             for (i in typed.indices) if (typed[i] == ',') replace(i, i + 1, ".")
         }
-        val next = asCharSequence().toString()
         val previous = originalText.toString()
-        if (sanitizeNumberEdit(previous, next, allowNegative(), decimals(), maxDigits()) != next) {
+        fun isNumber() = asCharSequence().toString().let { sanitizeNumberEdit(previous, it, allowNegative(), decimals(), maxDigits()) == it }
+        if (!isNumber()) {
+            val added = changes.getRange(0)
+            pastedNumber(asCharSequence().substring(added.min, added.max), unit())?.let { replace(added.min, added.max, it) }
+        }
+        if (!isNumber()) {
             revertAllChanges()
             return
         }
+        val next = asCharSequence().toString()
         if (next != previous) onEdit()
     }
 }

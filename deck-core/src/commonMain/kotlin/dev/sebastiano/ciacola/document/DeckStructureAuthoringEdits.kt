@@ -349,6 +349,49 @@ internal object DeckStructureAuthoringEdits {
         slide.copy(nodes = next)
     }
 
+    /**
+     * How far right and down paste number [paste] of [nodes] goes, from [firstPaste], the number of the first
+     * one. The copies start again from there when the next place would show less than [INSERT_SHIFT] of an
+     * element. Without room for even one step, they go one step up and left. An element that is beside the
+     * slide already does not count.
+     */
+    fun pasteShift(
+        document: DeckDocument,
+        slideId: String,
+        nodes: List<NodeSpec>,
+        drawnFrames: Map<String, FrameSpec>,
+        targetBeat: Int,
+        paste: Int,
+        firstPaste: Int,
+    ): Double {
+        val maxBeat = document.slides.first { it.id == slideId }.beats.lastIndex.coerceAtLeast(0)
+        val stage = document.stage
+        val room = shownFrames(nodes.map { placedAsDrawn(it, drawnFrames) }, drawnFrames, stage, maxBeat, targetBeat)
+            .map { minOf(stage.width - (it.x ?: 0.0), stage.height - (it.y ?: 0.0)) }
+            .filter { it > 0.0 }
+            .minOrNull()
+            ?: return paste * INSERT_SHIFT
+        val lastPaste = (room / INSERT_SHIFT).toInt() - 1
+        val steps = when {
+            paste <= lastPaste -> paste
+            lastPaste < firstPaste -> -firstPaste
+            else -> firstPaste + (paste - firstPaste) % (lastPaste - firstPaste + 1)
+        }
+        return steps * INSERT_SHIFT
+    }
+
+    /** Where [nodes] are on [targetBeat]: an element can move on a later step, and the author sees this one. */
+    private fun shownFrames(
+        nodes: List<NodeSpec>,
+        drawnFrames: Map<String, FrameSpec>,
+        stage: StageSize,
+        maxBeat: Int,
+        targetBeat: Int,
+    ): List<FrameSpec> = nodes.mapNotNull { node ->
+        val shown = JsonMergePatch.resolveNodeAtBeat(clampBuildsToBeatRange(node, maxBeat), targetBeat)
+        pastedFrame(shown, drawnFrames[node.id], stage)
+    }
+
     fun insertCopiedNodes(
         document: DeckDocument,
         slideId: String,
@@ -373,11 +416,7 @@ internal object DeckStructureAuthoringEdits {
             val maxBeat = slide.beats.lastIndex.coerceAtLeast(0)
             val placedNodes = nodes.map { placedAsDrawn(it, drawnFrames) }
             val (dx, dy) = if (targetStagePoint != null) {
-                // An element can move on a later step: the author points at where it is on this one.
-                val framed = placedNodes.mapNotNull { node ->
-                    val shown = JsonMergePatch.resolveNodeAtBeat(clampBuildsToBeatRange(node, maxBeat), targetBeat)
-                    pastedFrame(shown, drawnFrames[node.id], document.stage)
-                }
+                val framed = shownFrames(placedNodes, drawnFrames, document.stage, maxBeat, targetBeat)
                 if (framed.isNotEmpty()) {
                     val minX = framed.minOf { it.x ?: 0.0 }
                     val minY = framed.minOf { it.y ?: 0.0 }
