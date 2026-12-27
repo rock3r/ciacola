@@ -86,9 +86,10 @@ private val TransportBindings: List<ObservedShortcut<TimelineTransportKeys>> = l
     ObservedShortcut(StudioActions.TimelineZoomIn, enabled = { it.master }) { it.zoomIn() },
     ObservedShortcut(StudioActions.TimelineZoomOut, enabled = { it.master }) { it.zoomOut() },
     ObservedShortcut(StudioActions.TimelineFit, enabled = { it.master }) { it.fit() },
+    // An open loop's timeline does not show the selected animation or Build Step.
     ObservedShortcut(
         StudioActions.TimelineDelete,
-        enabled = { it.keysEnabled && it.allowDelete && canDeleteSelectedBuildOrBeat(it.controller) },
+        enabled = { it.master && it.allowDelete && canDeleteSelectedBuildOrBeat(it.controller) },
     ) { deleteSelectedBuildOrBeat(it.controller) },
 )
 
