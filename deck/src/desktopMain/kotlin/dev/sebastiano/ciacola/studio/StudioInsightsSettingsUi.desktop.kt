@@ -19,6 +19,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.shape.ZeroCornerSize
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
@@ -56,8 +57,14 @@ import dev.sebastiano.ciacola.inspector.insights.normalizeInsightsFieldInput
 import dev.sebastiano.ciacola.inspector.insights.requestModelSuggestions
 import dev.sebastiano.ciacola.inspector.insights.showLogsButtonLabel
 import dev.sebastiano.ciacola.ui.DisclosureGroupHeader
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 import kotlinx.coroutines.CoroutineScope
+import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
+import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
+import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
+import org.jetbrains.jewel.foundation.shortcut.claimShortcut
+import org.jetbrains.jewel.foundation.shortcut.shortcut
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.Outline
 import org.jetbrains.jewel.ui.component.ButtonState
@@ -215,6 +222,11 @@ fun InsightsSettingsPage(
                 errorTestTag = "ciacola-insights-endpoint-error",
             ) {
                 val isDark = JewelTheme.isDark
+                // Also called when the page opens, so only a changed value is saved.
+                fun saveEndpoint() {
+                    val draft = endpointState.text.toString()
+                    if (draft != controller.config.endpoint) controller.updateEndpoint(draft)
+                }
                 TextField(
                     state = endpointState,
                     outline = if (endpointError != null) Outline.Error else Outline.None,
@@ -230,11 +242,8 @@ fun InsightsSettingsPage(
                     modifier = Modifier
                         .fillMaxWidth()
                         .trackAuthoringTextInputFocus()
-                        .onFocusChanged { state ->
-                            // Also called when the page opens, so only a changed value is saved.
-                            val draft = endpointState.text.toString()
-                            if (!state.isFocused && draft != controller.config.endpoint) controller.updateEndpoint(draft)
-                        }
+                        .onFocusChanged { state -> if (!state.isFocused) saveEndpoint() }
+                        .settingsFieldKeys(endpointState, saved = config.endpoint, save = ::saveEndpoint)
                         .invalidInput(endpointError)
                         .testTag("ciacola-insights-endpoint-field"),
                 )
@@ -243,6 +252,7 @@ fun InsightsSettingsPage(
             SettingsLabeledRow(label = "Model") {
                 InsightsModelField(
                     state = modelState,
+                    saved = config.model,
                     placeholder = config.provider.defaultModel.ifBlank { "clef-flash" },
                     suggestions = controller.modelCatalog.models,
                     onCommit = { model -> if (model != controller.config.model) controller.updateModel(model) },
@@ -366,6 +376,12 @@ fun InsightsSettingsPage(
                             error = samplesError,
                             errorTestTag = "ciacola-insights-samples-error",
                         ) {
+                            // A value out of range is not clamped in silence: the field keeps it
+                            // and shows the error, and the saved value stays until it is fixed.
+                            fun saveSamples() {
+                                val parsed = insightsSamplesDraftValue(samplesState.text.toString())
+                                if (parsed != null && parsed != controller.config.samples) controller.updateSamples(parsed)
+                            }
                             TextField(
                                 state = samplesState,
                                 outline = if (samplesError != null) Outline.Error else Outline.None,
@@ -373,14 +389,8 @@ fun InsightsSettingsPage(
                                 modifier = Modifier
                                     .width(88.dp)
                                     .trackAuthoringTextInputFocus()
-                                    .onFocusChanged { state ->
-                                        // A value out of range is not clamped in silence: the field keeps it
-                                        // and shows the error, and the saved value stays until it is fixed.
-                                        val parsed = insightsSamplesDraftValue(samplesState.text.toString())
-                                        if (!state.isFocused && parsed != null && parsed != controller.config.samples) {
-                                            controller.updateSamples(parsed)
-                                        }
-                                    }
+                                    .onFocusChanged { state -> if (!state.isFocused) saveSamples() }
+                                    .settingsFieldKeys(samplesState, saved = config.samples.toString(), save = ::saveSamples)
                                     .invalidInput(samplesError)
                                     .testTag("ciacola-insights-samples-field"),
                             )
@@ -433,6 +443,19 @@ fun InsightsSettingsPage(
         )
     }
 }
+
+/** Enter saves the text of a settings field, and Esc puts the [saved] text back. */
+internal fun Modifier.settingsFieldKeys(state: TextFieldState, saved: String, save: () -> Unit): Modifier =
+    claimShortcut(JewelKeySequence(JewelKeyStroke(Key.Enter))) { save() }
+        .settingsFieldRevertKey(state, saved)
+
+/** Esc puts the [saved] text back. With nothing typed the dialog keeps Esc; a held Esc does not go on to it. */
+internal fun Modifier.settingsFieldRevertKey(state: TextFieldState, saved: String, enabled: Boolean = true): Modifier =
+    shortcut(
+        StudioActions.Cancel,
+        enabled = enabled && state.text.toString() != saved,
+        repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
+    ) { state.setTextAndPlaceCursorAtEnd(saved) }
 
 @Composable
 private fun SettingsLabeledRow(

@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -15,7 +16,9 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.core.paths.CiacolaAppPaths
@@ -173,6 +176,52 @@ class StudioInsightsSettingsValidationTest {
         }
     }
 
+    @Test
+    fun enterSavesTheEndpointAndEscPutsItBack() = runComposeUiTest {
+        withSettingsPage { controller ->
+            enterSavesAndEscReverts("ciacola-insights-endpoint-field", "http://127.0.0.1:8080/v1", "http://127.0.0.1:9") {
+                controller.config.endpoint
+            }
+        }
+    }
+
+    @Test
+    fun enterSavesTheModelAndEscPutsItBack() = runComposeUiTest {
+        withSettingsPage { controller ->
+            enterSavesAndEscReverts("ciacola-insights-model-field", "my-model", "other") { controller.config.model }
+        }
+    }
+
+    @Test
+    fun enterSavesTheSamplesAndEscPutsThemBack() = runComposeUiTest {
+        withSettingsPage { controller ->
+            onNodeWithTag("ciacola-insights-advanced-toggle").performClick()
+            enterSavesAndEscReverts("ciacola-insights-samples-field", "8", "40") { controller.config.samples.toString() }
+
+            onNodeWithTag("ciacola-insights-samples-field").performTextReplacement("40")
+            onNodeWithTag("ciacola-insights-samples-field").performKeyInput { pressKey(Key.Enter) }
+            waitForIdle()
+            assertEquals(8, controller.config.samples, "Enter does not save a value out of range")
+            onNodeWithTag("ciacola-insights-samples-field").assertTextEquals("40")
+        }
+    }
+
+    /** Types [text] and presses Enter, then types [dropped] and presses Esc, all without leaving the field. */
+    private fun ComposeUiTest.enterSavesAndEscReverts(tag: String, text: String, dropped: String, saved: () -> String) {
+        val field = onNodeWithTag(tag)
+        field.performClick()
+        field.performTextReplacement(text)
+        field.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals(text, saved(), "Enter saves the typed text")
+
+        field.performTextReplacement(dropped)
+        field.performKeyInput { pressKey(Key.Escape) }
+        waitForIdle()
+        field.assertTextEquals(text)
+        assertEquals(text, saved(), "Esc saves nothing")
+    }
+
     private fun hasError(message: String? = null): SemanticsMatcher =
         SemanticsMatcher("has error ${message.orEmpty()}") { node ->
             val error = node.config.getOrElseNullable(SemanticsProperties.Error) { null }
@@ -208,7 +257,7 @@ class StudioInsightsSettingsValidationTest {
                 ),
             )
             try {
-                setContent {
+                setKeymapContent {
                     val scope = rememberCoroutineScope()
                     CiacolaJewelTheme(isDark = false) {
                         Box(Modifier.size(440.dp, 900.dp)) {
