@@ -719,12 +719,16 @@ private fun ThemeColorsEditorSection(
 }
 
 @Composable
+private fun MotionNote(text: String, name: String) =
+    Text(text, Modifier.testTag("ciacola-doc-theme-motion-$name-note"), JewelTheme.globalColors.text.info, style = inspectorCaptionStyle())
+
+@Composable
 private fun ThemeMotionEditorSection(controller: DocumentThemeInspectorController) {
     val motion = rememberThemeSpec(controller).value.motion
     val durationMs = motion?.durationMs ?: DEFAULT_THEME_MOTION_DURATION_MS
-    val colors = JewelTheme.globalColors
 
     InspectorSection(title = "Motion defaults", testTag = "ciacola-doc-theme-motion-section") {
+        MotionNote("Changes and transitions without their own timing use these. Other animations use their effect's timing.", "use")
         CompactSliderRow(
             label = "Duration",
             value = durationMs.toFloat().coerceIn(50f, 2000f),
@@ -746,12 +750,7 @@ private fun ThemeMotionEditorSection(controller: DocumentThemeInspectorControlle
         )
         (motion?.curve as? Curve.Spring)?.let { spring ->
             val settleMs = CurveEvaluator.springSettleDurationMs(spring.damping, spring.stiffness)
-            Text(
-                "Animations with this spring take $settleMs ms. Duration is only used with other curves.",
-                style = inspectorCaptionStyle(),
-                color = colors.text.info,
-                modifier = Modifier.testTag("ciacola-doc-theme-motion-spring-note"),
-            )
+            MotionNote("Animations with this spring take $settleMs ms. Duration is only used with other curves.", "spring")
         }
         // The same row grid as Duration: an empty dot column, then the shared label column.
         InspectorRow(label = "Curve", modifier = Modifier.height(InspectorTokens.RowHeight), labelStyle = inspectorBodyStyle()) {
