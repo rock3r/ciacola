@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.inspector.element
 
+import androidx.compose.runtime.mutableStateOf
 import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -9,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -173,10 +173,11 @@ internal fun DocumentParticlesSection(controller: DocumentElementInspectorContro
         }
 
         if (particles.emitters.isNotEmpty()) {
-            var selected by remember(node.id) { mutableIntStateOf(0) }
-            val index = selected.coerceIn(0, particles.emitters.lastIndex)
+            // By id: a reload can add or remove emitters before the one shown.
+            var selected by remember(node.id) { mutableStateOf(particles.emitters.first().id) }
+            val index = particles.emitters.indexOfFirst { it.id == selected }.coerceAtLeast(0)
             val emitter = particles.emitters[index]
-            PickerRow("Emitter", "emitter", particles.emitters.map { InspectorDisplayNames.humanizeIdentifier(it.id) }, index) { selected = it }
+            PickerRow("Emitter", "emitter", particles.emitters.map { InspectorDisplayNames.humanizeIdentifier(it.id) }, index) { selected = particles.emitters[it].id }
             number("emitter-rate", "Rate", emitter.rate, 0f..5000f, 10f, 0.0, part = emitter.id) { v, p -> p.withEmitter(emitter.id) { it.copy(rate = v) } }
             number("emitter-speed", "Speed", emitter.speed, 0f..2000f, 5f, 100.0, part = emitter.id) { v, p -> p.withEmitter(emitter.id) { it.copy(speed = v) } }
             number("emitter-direction", "Direction", emitter.direction, -180f..180f, 1f, -90.0, InspectorNumberFormat.Angle, part = emitter.id) { v, p ->
@@ -190,10 +191,10 @@ internal fun DocumentParticlesSection(controller: DocumentElementInspectorContro
         }
 
         if (particles.fields.isNotEmpty()) {
-            var selected by remember(node.id) { mutableIntStateOf(0) }
-            val index = selected.coerceIn(0, particles.fields.lastIndex)
+            var selected by remember(node.id) { mutableStateOf(particles.fields.first().id) }
+            val index = particles.fields.indexOfFirst { it.id == selected }.coerceAtLeast(0)
             val field = particles.fields[index]
-            PickerRow("Field", "field", particles.fields.map { "${InspectorDisplayNames.humanizeIdentifier(it.id)} (${humanizeTokenKey(it.kind)})" }, index) { selected = it }
+            PickerRow("Field", "field", particles.fields.map { "${InspectorDisplayNames.humanizeIdentifier(it.id)} (${humanizeTokenKey(it.kind)})" }, index) { selected = particles.fields[it].id }
             number("field-strength", "Strength", field.strength, 0f..2f, 0.01f, 1.0, part = field.id) { v, p -> p.withField(field.id) { it.copy(strength = v) } }
             field.force?.let { force ->
                 // Below zero the force points the other way (an attractor repels), and an attractor's

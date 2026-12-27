@@ -370,4 +370,20 @@ class FontCycleInspectorTest {
         onNodeWithTag("ciacola-track-font-cycle-list", useUnmergedTree = true).assertDoesNotExist()
         node("ciacola-track-font-cycle-add").assertIsFocused()
     }
+
+    @Test
+    fun `an open picker stays with its family when a reload adds one before it`() = runComposeUiTest {
+        fun cycle(fonts: String) = fontCycle(mapOf(FontCycleEdits.ARG to JsonPrimitive(fonts)))
+        val controller = show(cycle("Fraunces, Inter"))
+        node("ciacola-track-font-cycle-1-family").performClick()
+        waitForIdle()
+        runOnIdle {
+            controller.store.applyExternalChange(deckWith(cycle("Lora, Fraunces, Inter")))
+            controller.refreshSnapshot()
+        }
+        waitForIdle()
+
+        onNodeWithTag("ciacola-track-font-cycle-2-popup", useUnmergedTree = true).assertExists()
+        onNodeWithTag("ciacola-track-font-cycle-1-popup", useUnmergedTree = true).assertDoesNotExist()
+    }
 }

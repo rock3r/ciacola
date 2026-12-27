@@ -114,8 +114,42 @@ class ParticlesInspectorTest {
                 // As a reload of the deck file does when somebody added an emitter in front.
                 c.editSparks("Add emitter") { it.copy(emitters = listOf(ParticleEmitterSpec(id = "new", rate = 5.0)) + it.emitters) }
             }
+            waitForIdle()
+            onNodeWithTag("ciacola-scrub-input-ciacola-particles-emitter-rate", useUnmergedTree = true).performKeyInput { pressKey(Key.Enter) }
         }
         assertEquals(mapOf("new" to 5.0, "a" to 55.0, "b" to 20.0), sparks(store).particles!!.emitters.associate { it.id to it.rate })
+    }
+
+    @Test
+    fun `a reload that adds an emitter and a field in front keeps the shown ones`() = runComposeUiTest {
+        val (store, c) = controller()
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(380.dp, 3000.dp)) { DocumentElementInspectorUi(controller = c, onCopyText = { true }) }
+            }
+        }
+        waitForIdle()
+        runOnIdle {
+            val document = store.document
+            val slide = document.slides.single()
+            val p = sparks(store).particles!!
+            val changed = p.copy(
+                emitters = listOf(ParticleEmitterSpec(id = "new", rate = 5.0)) + p.emitters,
+                fields = listOf(ParticleFieldSpec(id = "wind", kind = "turbulence")) + p.fields,
+            )
+            store.applyExternalChange(document.copy(slides = listOf(slide.copy(nodes = listOf(sparks(store).copy(particles = changed))))))
+        }
+        waitForIdle()
+        for ((tag, value) in listOf("emitter-rate" to "55", "field-strength" to "0.25")) {
+            val field = onNodeWithTag("ciacola-scrub-input-ciacola-particles-$tag", useUnmergedTree = true)
+            field.performClick()
+            field.performTextReplacement(value)
+            field.performKeyInput { pressKey(Key.Enter) }
+            waitForIdle()
+        }
+        val p = sparks(store).particles!!
+        assertEquals(mapOf("new" to 5.0, "a" to 55.0, "b" to 20.0), p.emitters.associate { it.id to it.rate })
+        assertEquals(mapOf("wind" to 1.0, "swirl" to 0.25), p.fields.associate { it.id to it.strength })
     }
 
     @Test

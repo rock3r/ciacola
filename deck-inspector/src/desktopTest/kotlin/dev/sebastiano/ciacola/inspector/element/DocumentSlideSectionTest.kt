@@ -392,4 +392,73 @@ class DocumentSlideSectionTest {
         assertEquals("Second deck", second.store.document.slides.first().title)
         assertFalse(second.store.canUndo, "nothing was edited in the second deck")
     }
+
+    private val start = GradientStop(at = 0.0, color = "#000000")
+    private val middle = GradientStop(at = 0.5, color = "#808080")
+    private val end = GradientStop(at = 1.0, color = "#FFFFFF")
+
+    /** The slide with a gradient of [stops], after [edit] ran with a reload that leaves the stops it is given. */
+    private fun androidx.compose.ui.test.ComposeUiTest.stopsAfter(
+        vararg stops: GradientStop,
+        edit: androidx.compose.ui.test.ComposeUiTest.(reload: (List<GradientStop>) -> Unit) -> Unit,
+    ): List<GradientStop> {
+        val (store, c) = setup()
+        fun withStops(list: List<GradientStop>) = DeckSlideEdits.setBackground(store.document, "s1", Fill.Gradient(GradientSpec(stops = list)))
+        store.applyExternalChange(withStops(stops.toList()))
+        show(c)
+        edit { list ->
+            runOnIdle { store.applyExternalChange(withStops(list)) }
+            waitForIdle()
+        }
+        runOnIdle { c.selectLocation("s2", 0) }
+        waitForIdle()
+        return (store.document.slides.first().background as Fill.Gradient).gradient.stops
+    }
+
+    private fun androidx.compose.ui.test.ComposeUiTest.typeInto(tag: String, text: String) {
+        val field = onNodeWithTag(tag, useUnmergedTree = true)
+        field.performClick()
+        field.performTextReplacement(text)
+        waitForIdle()
+    }
+
+    @Test
+    fun aTypedStopPositionStaysWithItsStopWhenAReloadAddsOneBeforeIt() = runComposeUiTest {
+        val stops = stopsAfter(start, end) { reload ->
+            typeInto("ciacola-scrub-input-ciacola-doc-slide-gradient-at-1", "90")
+            reload(listOf(start, middle, end))
+        }
+        assertEquals(listOf(start, middle, end.copy(at = 0.9)), stops)
+    }
+
+    @Test
+    fun aTypedStopPositionIsDroppedWhenAReloadRemovesItsStop() = runComposeUiTest {
+        val stops = stopsAfter(start, middle, end) { reload ->
+            typeInto("ciacola-scrub-input-ciacola-doc-slide-gradient-at-1", "90")
+            reload(listOf(start, end))
+        }
+        assertEquals(listOf(start, end), stops)
+    }
+
+    @Test
+    fun aHexTypedForAStopStaysWithItWhenAReloadAddsOneBeforeIt() = runComposeUiTest {
+        val stops = stopsAfter(start, end) { reload ->
+            onNodeWithTag("ciacola-slide-gradient-stop-1-token-dropdown", useUnmergedTree = true).performClick()
+            waitForIdle()
+            typeInto("ciacola-slide-gradient-stop-1-input", "#FF0000")
+            reload(listOf(start, middle, end))
+        }
+        assertEquals(listOf(start, middle, end.copy(color = "#FF0000")), stops)
+    }
+
+    @Test
+    fun aHexTypedForAStopIsDroppedWhenAReloadRemovesIt() = runComposeUiTest {
+        val stops = stopsAfter(start, middle, end) { reload ->
+            onNodeWithTag("ciacola-slide-gradient-stop-1-token-dropdown", useUnmergedTree = true).performClick()
+            waitForIdle()
+            typeInto("ciacola-slide-gradient-stop-1-input", "#FF0000")
+            reload(listOf(start, end))
+        }
+        assertEquals(listOf(start, end), stops)
+    }
 }

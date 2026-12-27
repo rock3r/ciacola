@@ -498,10 +498,12 @@ private fun InspectorNumberFieldContent(
     }
 
     // Leaving the composition with an edit commits it, as losing focus does; an invalid one is dropped.
-    // The effect outlives recompositions, so it calls the latest commit, with the latest range.
-    val latestCommitTyped by rememberUpdatedState({ commitTyped() })
+    // The effect outlives recompositions, so it calls the latest commit, with the latest range. Each tag has its
+    // own: after a row of a list moved, the latest one of the new tag has nothing typed.
+    val latestCommitTyped = remember(tag) { mutableStateOf({ commitTyped() }) }
+    latestCommitTyped.value = { commitTyped() }
     DisposableEffect(tag) {
-        onDispose { if (edited) latestCommitTyped() }
+        onDispose { if (edited) latestCommitTyped.value() }
     }
 
     // Undo from the App Bar or a menu while typing here puts the value back, as `⌘Z` in the field
