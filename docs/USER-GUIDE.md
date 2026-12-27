@@ -425,6 +425,8 @@ scripts/ciacola-cli export-video --deck=foundation --out=build/out.mp4
 # The same, played backward from the last beat. Live navigation steps back instantly;
 # this export plays every transition in reverse, to check how backward transitions look
 scripts/ciacola-cli export-video --deck=foundation --out=build/back.mp4 --backward
+# Only look for quick flashes: draws every frame, but writes no files and does not need ffmpeg
+scripts/ciacola-cli export-video --deck=foundation --check-only
 
 # Capture a frame at any moment. Times are in milliseconds on the Studio Timeline.
 # Beat 2 of slide "beats", 0 ms, 120 ms and 240 ms into the transition that leads into it:
@@ -483,6 +485,28 @@ directory.
   sheets and videos. The format is `CaptureRequest` in `deck/src/desktopMain/kotlin/dev/sebastiano/ciacola/capture/`.
 - `export-video` and `render-slides` are unchanged. Videos need `ffmpeg` on `PATH` or
   in Homebrew's folder. When it is there but does not work, the error says so.
+
+#### Quick flashes in a video
+
+`export-video` warns when a part of the video flashes more than 3 times in one second. Such flashes can
+cause seizures in some people. The check follows WCAG (Web Content Accessibility Guidelines) success
+criterion 2.3.1. It never stops the export and never changes the exit code. A warning looks like this:
+
+```text
+Warning: Slide 3, Build Step 2 flashes up to 5 times in one second, over most of the slide, from 12.4 s to 14.0 s in the video.
+```
+
+- One flash is a clear change of brightness and the change back. A change to a strong red and back also
+  counts, even when the brightness stays the same. A slow fade counts as one change.
+- Small flashes are fine. The check warns when more than a quarter of a 10 degree field of view flashes.
+  Ciacola takes this field as a third of the slide's width by a third of its height, at any place:
+  640 x 360 pixels on a 1920 x 1080 slide. WCAG uses the same share, 341 x 256 pixels on a 1024 x 768 screen.
+- People who sit close to a big screen see everything larger. A video without a warning is not a promise.
+- In the `.spans.tsv` file, the last column, `flashWarning`, is `general`, `red`, `general+red` or empty.
+- `--check-only` draws every frame and runs only this check.
+- The check sees only what is in the video. A loop often plays there for only 1 or 2 seconds. Use `--fps=60`
+  to find very fast effects that 30 fps can miss.
+- **File ▸ Export ▸ Video (MP4)…** in Studio and `capture-video` do not run this check.
 
 #### Fonts from the command line
 

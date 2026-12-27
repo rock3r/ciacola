@@ -177,6 +177,12 @@ class DeckCliTest {
     }
 
     @Test
+    fun `export video can check for flashes without a video`() {
+        val check = resolve("exportVideo", "-Pciacola.deck=d", "-Pciacola.checkOnly=true")
+        assertEquals(listOf("--export-video", "--dir=$decksDir", "--deck=d", "--check-only"), check.args)
+    }
+
+    @Test
     fun `an unknown property is ignored with a warning`() {
         val invocation = resolve("formatDecks", "-Pciacola.deck=x")
         assertEquals(1, invocation.warnings.size)

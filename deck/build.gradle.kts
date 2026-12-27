@@ -275,6 +275,7 @@ val requestedOutProp = ciacolaArgProp("ciacola.out")
 val requestedFpsProp = ciacolaArgProp("ciacola.fps")
 val requestedSizeProp = ciacolaArgProp("ciacola.size")
 val requestedDirectionProp = ciacolaArgProp("ciacola.direction")
+val requestedCheckOnlyProp = ciacolaArgProp("ciacola.checkOnly")
 val requestedThemeProp = ciacolaArgProp("ciacola.theme")
 val requestedFailOnProp = ciacolaArgProp("ciacola.failOn")
 val requestedJsonProp = ciacolaArgProp("ciacola.json")
@@ -559,7 +560,7 @@ tasks.register<JavaExec>("renderSlides") {
 }
 
 tasks.register<JavaExec>("exportVideo") {
-    description = "Headlessly exports a deck (or slide subset) to CFR H.264 MP4 and .spans.tsv (use -Pciacola.deck=<id|path> [-Pciacola.direction=backward])."
+    description = "Headlessly exports a deck (or slide subset) to CFR H.264 MP4 and .spans.tsv (use -Pciacola.deck=<id|path> [-Pciacola.direction=backward] [-Pciacola.checkOnly=true])."
     group = "distribution"
     javaLauncher.set(jbr25)
     mainClass.set("dev.sebastiano.ciacola.decks.DeckAgentCli")
@@ -573,6 +574,9 @@ tasks.register<JavaExec>("exportVideo") {
     requestedFpsProp.orNull?.let { args("--fps=$it") }
     requestedSizeProp.orNull?.let { args("--size=$it") }
     requestedThemeProp.orNull?.let { args("--theme=$it") }
+    if (requestedCheckOnlyProp.orNull.equals("true", ignoreCase = true)) {
+        args("--check-only")
+    }
     requestedDirectionProp.orNull?.let { direction ->
         when (direction.trim().lowercase()) {
             "forward", "" -> Unit
