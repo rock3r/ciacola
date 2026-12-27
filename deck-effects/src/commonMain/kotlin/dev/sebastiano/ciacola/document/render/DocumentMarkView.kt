@@ -30,6 +30,7 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.isSpecified
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.MarkGeometry
 import dev.sebastiano.ciacola.document.MarkLine
@@ -166,6 +167,18 @@ class LayoutMarkMetrics(private val layout: TextLayoutResult) : MarkTextMetrics 
     override fun charLeft(offset: Int): Float = layout.getBoundingBox(offset).left
     override fun charRight(offset: Int): Float = layout.getBoundingBox(offset).right
     override fun charAt(offset: Int): Char = text[offset]
+
+    override fun sizeShare(line: Int, start: Int, end: Int): Float {
+        val textSize = layout.layoutInput.style.fontSize
+        if (!textSize.isSp || textSize.value <= 0f) return 1f
+        val spans = layout.layoutInput.text.spanStyles.filter { it.item.fontSize.isSpecified }
+        if (spans.isEmpty()) return 1f
+        fun sizeAt(offset: Int): Float =
+            spans.lastOrNull { offset in it.start until it.end }?.item?.fontSize?.let { if (it.isEm) it.value * textSize.value else it.value } ?: textSize.value
+        // The size of the whole text counts on every line, also where no letter has it.
+        val tallest = (layout.getLineStart(line) until layout.getLineEnd(line)).maxOfOrNull(::sizeAt) ?: return 1f
+        return (start until end).maxOf(::sizeAt) / max(tallest, textSize.value)
+    }
 }
 
 /** The look of one mark, resolved from its payload. */
@@ -392,7 +405,7 @@ private fun DrawScope.drawMark(
             }
             MarkStyles.STRIKE -> {
                 // Through the middle of the lower-case letters: a little above half the cap height.
-                val y = line.baseline - (line.baseline - line.top) * 0.36f
+                val y = line.baseline - (line.baseline - line.top) * 0.36f * line.sizeShare
                 val t = h * look.thickness
                 drawLine(ink, Offset(s.left + t / 2f, y), Offset(max(s.left + t / 2f, s.right - t / 2f), y), strokeWidth = t, cap = StrokeCap.Round)
             }
