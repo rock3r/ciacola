@@ -14,8 +14,10 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -48,9 +50,9 @@ class ReviewCommentSaveFailureTest {
         root.deleteRecursively()
     }
 
-    private fun openStore(env: Map<String, String> = emptyMap()) = reviewStores.track(
+    private fun openStore(env: Map<String, String> = emptyMap(), dir: Path = storyboardDir) = reviewStores.track(
         ReviewCommentStore(
-            storyboardDir = storyboardDir,
+            storyboardDir = dir,
             workspaceRoot = root,
             envProvider = { env[it] },
             systemPropertyProvider = { null },
@@ -384,6 +386,44 @@ class ReviewCommentSaveFailureTest {
         val atExit = store.onDisk().single()
         assertEquals(ReviewCommentStatus.Failed, atExit.status)
         assertTrue(atExit.deliveryError.orEmpty().startsWith("Studio closed before"), atExit.deliveryError)
+        click.join()
+    }
+
+    /** Sends "rc-1" with an agent command that takes two seconds, then closes the store as a deck switch does. */
+    private suspend fun CoroutineScope.sendAndSwitchDeck(): Pair<ReviewCommentStore, Job> {
+        val started = root.resolve("started")
+        val left = openStoreWithAgent("touch '$started'\nsleep 2")
+        val click = launch(Dispatchers.Default) {
+            left.submitComment(comment("rc-1"), dispatchImmediate = true)
+        }
+        withTimeout(10_000) { while (!Files.exists(started)) delay(10) }
+        left.close()
+        return left to click
+    }
+
+    @Test
+    fun aSendOfTheDeckThatWasOpenBeforeDoesNotLookSentWhenStudioCloses() = runBlocking {
+        val (left, click) = sendAndSwitchDeck()
+        val open = openStore(dir = Files.createDirectories(root.resolve("other-deck")))
+        open.awaitReady()
+
+        open.closeAndAwait(timeoutMs = 50)
+
+        val atExit = left.onDisk().single()
+        assertEquals(ReviewCommentStatus.Failed, atExit.status)
+        assertTrue(atExit.deliveryError.orEmpty().startsWith("Studio closed before"), atExit.deliveryError)
+        click.join()
+    }
+
+    @Test
+    fun closingStudioWaitsForASendOfTheDeckThatWasOpenBefore() = runBlocking {
+        val (left, click) = sendAndSwitchDeck()
+        val open = openStore(dir = Files.createDirectories(root.resolve("other-deck")))
+        open.awaitReady()
+
+        open.closeAndAwait(timeoutMs = 10_000)
+
+        assertEquals(ReviewCommentStatus.Applying, left.onDisk().single().status, "the agent has the comment")
         click.join()
     }
 

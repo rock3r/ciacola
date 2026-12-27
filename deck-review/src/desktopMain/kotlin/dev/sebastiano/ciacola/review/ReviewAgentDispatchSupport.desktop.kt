@@ -11,6 +11,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
 import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlin.io.path.exists
 import kotlinx.coroutines.Dispatchers
@@ -85,6 +86,7 @@ internal suspend fun ReviewCommentStore.dispatchItemsToAgent(
             Snapshot.withMutableSnapshot {
                 deliveringIds.addAll(free.map { it.id })
             }
+            storesWithSends.add(this@dispatchItemsToAgent)
         }
         free
     }
@@ -129,6 +131,7 @@ internal suspend fun ReviewCommentStore.dispatchItemsToAgent(
         Snapshot.withMutableSnapshot {
             deliveringIds.removeAll(mineIds)
         }
+        if (deliveringIds.isEmpty()) storesWithSends.remove(this@dispatchItemsToAgent)
     }
 
     if (result.isFailure) {
@@ -185,17 +188,32 @@ internal suspend fun ReviewCommentStore.dispatchItemsToAgent(
     }
 }
 
+/** Stores with a send that has not ended. A deck switch closes a store, but its send goes on. */
+private val storesWithSends = ConcurrentHashMap.newKeySet<ReviewCommentStore>()
+
+private fun closedStoresWithSends(): List<ReviewCommentStore> = snapshotOf(storesWithSends).filter { it.closed.get() }
+
+/** Waits for the sends of the decks that were open before. Call it with a timeout, before the app exits. */
+suspend fun awaitSendsOfClosedStores() {
+    closedStoresWithSends().forEach { it.awaitIdle() }
+}
+
 /**
- * Marks the comments whose send has not ended as failed. Call it only when the app is about to exit:
- * nobody records the result of the send after that, and the comments would look sent for ever.
+ * Marks the comments whose send has not ended as failed, also those of the decks that were open
+ * before. Call it only when the app is about to exit: nobody records the result of the send after
+ * that, and the comments would look sent for ever.
  */
 suspend fun ReviewCommentStore.markUnfinishedSends() {
+    (closedStoresWithSends() + this).distinct().forEach { it.markOwnUnfinishedSends() }
+}
+
+private suspend fun ReviewCommentStore.markOwnUnfinishedSends() {
     withContext(NonCancellable + Dispatchers.IO) {
         val ids = deliveringIds.toSet()
         if (ids.isEmpty()) return@withContext
         try {
             ReviewQueueFile.withLock(storyboardDir, EXIT_LOCK_WAIT) {
-                synchronized(this@markUnfinishedSends) {
+                synchronized(this@markOwnUnfinishedSends) {
                     reloadFromDiskInternal()
                     persistCommentsInternal(
                         updated = comments.map { existing ->
