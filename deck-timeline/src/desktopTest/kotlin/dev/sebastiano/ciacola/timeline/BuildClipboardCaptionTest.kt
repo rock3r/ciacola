@@ -117,6 +117,28 @@ class BuildClipboardCaptionTest {
     }
 
     @Test
+    fun `a paste with the keys tells which animations it left out`() = runComposeUiTest {
+        val controller = showInspector()
+        fun hold(vararg effects: String) {
+            controller.copiedBuilds = CopiedBuilds("s1", "two", effects.map { Build.Enter(beat = 0, effect = it, durationMs = 300) })
+        }
+        // What the Paste Animations keys run.
+        runOnIdle {
+            hold("keyboard")
+            assertEquals(0, controller.pasteBuildsOntoInspectedNode()?.pasted)
+        }
+        waitForIdle()
+        assertEquals(1, captions("Nothing pasted: 'keyboard' does not play on shape nodes."))
+
+        runOnIdle {
+            hold("wipe", "keyboard")
+            assertEquals(1, controller.pasteBuildsOntoInspectedNode()?.pasted)
+        }
+        waitForIdle()
+        assertEquals(1, captions("Pasted 1; left out 1: 'keyboard' does not play on shape nodes."))
+    }
+
+    @Test
     fun `a paste keeps its report until something else is copied`() = runComposeUiTest {
         val controller = showInspector()
         runOnIdle {

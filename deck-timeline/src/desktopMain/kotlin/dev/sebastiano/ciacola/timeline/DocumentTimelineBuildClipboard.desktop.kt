@@ -328,7 +328,7 @@ internal fun DocumentTimelineController.copyBuildsOfInspectedNode(): Boolean {
  * Pastes the copied builds onto the inspected node as one undoable edit. `null` when there is
  * nothing to paste or no valid target, also when the inspected node still has exactly what was copied
  * from it; otherwise the result, including why builds were left out
- * when none could be pasted.
+ * when none could be pasted. The clipboard row reports that result, for the button and for the keys.
  */
 internal fun DocumentTimelineController.pasteBuildsOntoInspectedNode(): BuildPasteResult? {
     val copied = copiedBuilds ?: return null
@@ -342,7 +342,14 @@ internal fun DocumentTimelineController.pasteBuildsOntoInspectedNode(): BuildPas
         result = r
         next
     }
-    return result
+    return result?.also { buildClipboardReport = BuildClipboardReport(it.reportText(), buildClipboardFacts(this)) }
+}
+
+private fun BuildPasteResult.reportText(): String = when {
+    pasted == 0 && skipped.isNotEmpty() -> "Nothing pasted: ${skipped.joinToString("; ")}."
+    pasted == 0 -> "Nothing pasted."
+    skipped.isEmpty() -> "Pasted $pasted animations."
+    else -> "Pasted $pasted; left out ${skipped.size}: ${skipped.joinToString("; ")}."
 }
 
 /**
@@ -370,17 +377,7 @@ internal fun BuildClipboardRow(controller: DocumentTimelineController) {
         )
         CompactTextButton(
             label = "Paste Animations",
-            onClick = {
-                val result = controller.pasteBuildsOntoInspectedNode()
-                val text = when {
-                    result == null -> "Nothing pasted."
-                    result.pasted == 0 && result.skipped.isNotEmpty() -> "Nothing pasted: ${result.skipped.joinToString("; ")}."
-                    result.pasted == 0 -> "Nothing pasted."
-                    result.skipped.isEmpty() -> "Pasted ${result.pasted} animations."
-                    else -> "Pasted ${result.pasted}; left out ${result.skipped.size}: ${result.skipped.joinToString("; ")}."
-                }
-                showReport(text)
-            },
+            onClick = { controller.pasteBuildsOntoInspectedNode() },
             tag = "ciacola-builds-paste",
             enabled = canPaste,
         )
