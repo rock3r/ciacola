@@ -10,6 +10,8 @@ import dev.sebastiano.ciacola.document.MarkEdits
 import dev.sebastiano.ciacola.document.MarkStyles
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
+import dev.sebastiano.ciacola.document.ShapeGeometry
+import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SurfaceSpec
 import dev.sebastiano.ciacola.document.TextPayload
@@ -77,6 +79,17 @@ class MarkOverFillTest {
         assertHighlightOnBlue(NodeSpec(id = "c", frame = frame, stack = ContainerPayload(children = listOf(stacked), surface = blue)), "stack")
         val inFlow = text(FrameSpec(w = 760.0, h = 100.0))
         assertHighlightOnBlue(NodeSpec(id = "c", frame = frame, column = ContainerPayload(children = listOf(inFlow), surface = blue)), "column")
+    }
+
+    @Test
+    fun `a highlight shows on a text that is grouped with a filled shape`() {
+        val card = NodeSpec(
+            id = "card",
+            frame = FrameSpec(0.0, 0.0, 800.0, 160.0),
+            shape = ShapePayload(geometry = ShapeGeometry.Rect, fill = Fill.Solid("#0000FF")),
+        )
+        val group = ContainerPayload(children = listOf(card, text(FrameSpec(20.0, 20.0, 760.0, 100.0))))
+        assertHighlightOnBlue(NodeSpec(id = "g", frame = FrameSpec(100.0, 60.0, 800.0, 160.0), stack = group), "group")
     }
 
     @Test

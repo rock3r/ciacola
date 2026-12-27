@@ -56,6 +56,33 @@ class MarkLayerOrderTest {
         assertOverFill(container, "container")
     }
 
+    private fun card(x: Double, fill: Fill? = Fill.Solid("#FFFFFF"), builds: List<Build> = emptyList()) = NodeSpec(
+        id = "card",
+        frame = FrameSpec(x, 0.0, 300.0, 200.0),
+        shape = ShapePayload(geometry = ShapeGeometry.Rect, fill = fill),
+        builds = builds,
+    )
+
+    private fun groupOf(vararg children: NodeSpec) =
+        NodeSpec(id = "g", frame = FrameSpec(100.0, 100.0, 900.0, 200.0), stack = ContainerPayload(children = children.toList()))
+
+    @Test
+    fun `a highlighter goes over a filled shape that is behind the text in a group`() {
+        val label = text().copy(frame = FrameSpec(20.0, 20.0, 200.0, 60.0))
+        assertOverFill(groupOf(card(0.0), label), "shape")
+        assertOverFill(groupOf(groupOf(card(0.0)).copy(id = "inner", frame = FrameSpec(0.0, 0.0, 300.0, 200.0)), label), "shape in an inner group")
+        val fillLater = Build.Change(beat = 1, set = buildJsonObject { putJsonObject("shape") { put("fill", "#FFFFFF") } })
+        assertOverFill(groupOf(card(0.0, fill = null, builds = listOf(fillLater)), label), "a fill on a later step")
+    }
+
+    @Test
+    fun `a highlighter stays under a grouped text when no fill is behind it`() {
+        val label = text().copy(frame = FrameSpec(20.0, 20.0, 200.0, 60.0))
+        assertUnderText(groupOf(card(400.0), label), "a shape next to the text")
+        assertUnderText(groupOf(label, card(0.0)), "a shape in front of the text")
+        assertUnderText(groupOf(card(0.0, fill = null), label), "a shape without a fill")
+    }
+
     @Test
     fun `a highlighter stays under a text that no fill is behind`() {
         assertUnderText(text(), "text")
