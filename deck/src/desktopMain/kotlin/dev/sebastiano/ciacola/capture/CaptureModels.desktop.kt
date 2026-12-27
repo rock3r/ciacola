@@ -4,7 +4,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 /**
- * One capture job: still frames, contact sheets and video clips of one deck.
+ * One capture job: still frames, contact sheets, video clips and a loop check of one deck.
  *
  * The request is transport-neutral. The command-line tool builds it from flags, and any other
  * caller (for example a running Studio that reads it from a local socket) can send the same JSON.
@@ -25,6 +25,8 @@ data class CaptureRequest(
     val theme: String? = null,
     /** Output directory. `null` writes into a fresh temporary directory. */
     val outDir: String? = null,
+    /** Also look for loops that jump when they start again. */
+    val loopSeams: LoopSeamTarget? = null,
 )
 
 /**
@@ -80,6 +82,8 @@ data class CaptureResult(
     /** Total length of the deck's Timeline, in milliseconds. */
     val timelineDurationMs: Int,
     val files: List<CaptureFile>,
+    /** Only for a request with [CaptureRequest.loopSeams]. */
+    val loopSeams: LoopSeamReport? = null,
 )
 
 @Serializable
@@ -98,6 +102,11 @@ data class CaptureFile(
     val sheet: SheetInfo? = null,
     /** What is at the point of [FrameTarget.pick], only for a frame that asked for it. */
     val pick: CapturePick? = null,
+    /**
+     * SHA-256 of the pixels of a single frame, as RGBA bytes row by row. The same moment of the same deck
+     * gives the same value on the same machine. `null` for a contact sheet or a video.
+     */
+    val pixelHash: String? = null,
 )
 
 @Serializable

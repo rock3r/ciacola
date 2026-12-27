@@ -151,6 +151,7 @@ internal object DeckCliCommands {
                 "timeMs" to value("time-ms"),
                 "loopMs" to value("loop-ms"),
                 "pick" to value("pick"),
+                "loopSeams" to switch("loop-seams"),
                 "around" to value("around"),
                 "spanMs" to value("span-ms"),
                 "sheet" to value("sheet"),

@@ -447,6 +447,10 @@ scripts/ciacola-cli capture-frames --deck=foundation --around=3600 --span-ms=800
 scripts/ciacola-cli capture-frames --deck=foundation --slide=beats --beat=2 --sheet=beat
 scripts/ciacola-cli capture-frames --deck=foundation --slide=beats --beat=2 --sheet=transition --tiles=20 --tile-width=480
 
+# Find the loops that jump when they start again, in the whole deck or on one slide:
+scripts/ciacola-cli capture-frames --deck=foundation --loop-seams
+scripts/ciacola-cli capture-frames --deck=foundation --loop-seams --slide=ambient-loop
+
 # Capture an MP4 of a range: beat to beat, a deck time range, or one beat's loops for a while
 scripts/ciacola-cli capture-video --deck=foundation --from=beats:1 --to=shared-move:0
 scripts/ciacola-cli capture-video --deck=foundation --from-ms=3000 --to-ms=6000 --fps=60
@@ -505,6 +509,34 @@ directory.
     not checked. The dotted lines and the frame that a loupe draws around its target, and the shadow of a
     glass lens, have no note.
   - It does not work with a contact sheet or a video.
+- In the JSON, each separate frame has a `pixelHash`. A script can compare it with an earlier value to
+  see whether a change altered the picture.
+  - It is the SHA-256 of the pixels, as RGBA bytes row by row. It does not depend on how the PNG file
+    is written.
+  - The same moment of the same deck gives the same value on the same computer, with the same version of
+    Ciacola, the same fonts, theme and `--size`.
+  - Another computer, operating system, font version or version of Ciacola can give another value for a
+    picture that looks the same. So compare values from one computer, and do not keep them in a deck's
+    repository.
+  - One pixel that is a little different changes the whole value. The value does not say how much changed.
+- `--loop-seams` looks for endless loops that jump when they start again. It plays each loop alone and
+  compares the frame just before the end of a round with the frame just after the next round starts.
+  Small differences at edges and fine noise do not count.
+  - It checks emphasis builds with `"repeat": "loop"`, and the loops of specimens. Without `--slide`, it
+    checks all slides that are not skipped. A long deck can take a while.
+  - It does not check a build with `autoReverse`, which always ends where it started. It also does not
+    check a build or a loop that plays a set number of times, because it restarts on purpose. Particle
+    systems have no round, and the loop of a GIF or WebP clip is part of its file.
+  - In the JSON, `loopSeams` has the number of loops `checked` and a list of `jumps`. Each jump has its
+    slide, beat, `elements` and `periodMs`, with the `effect` of a build or the `loopId` of a specimen.
+    `place` is the box around everything that jumps, in stage units. `changedPercent` is how much of the
+    picture jumps, and `strengthPercent` is the strongest colour change.
+  - `endFrame` and `startFrame` are the paths of two PNG files, so you can look at the jump.
+  - To fix a build, turn on `autoReverse`, or make its last value equal to its first one. For a specimen,
+    check its period in `loopPeriodsMs`, or the code that draws it. Some loops start over on purpose, for
+    example a demo that plays again. The check cannot know this and reports them too.
+  - A jump is not an error: the command still ends with exit code 0.
+  - `--beat`, the options for moments, `--pick` and the contact sheet options do not work with it.
 - `--around` and `--sheet` write one contact sheet instead of separate frames. Each tile has a label
   under it with the deck time, the beat and the slide ID. "into beat 2" means that the frame is in
   the transition that leads into beat 2. The sheet shows evenly spaced times.
@@ -523,7 +555,7 @@ directory.
     `moment` holds the slide, beat, deck time and loop time.
   - `--at-ms`, `--time-ms`, `--loop-ms` and `--pick` do not work with a contact sheet.
 - `capture-request <file.json>` runs a JSON capture request instead, with any mix of frames, contact
-  sheets and videos. The format is `CaptureRequest` in `deck/src/desktopMain/kotlin/dev/sebastiano/ciacola/capture/`.
+  sheets, videos and one loop check. The format is `CaptureRequest` in `deck/src/desktopMain/kotlin/dev/sebastiano/ciacola/capture/`.
 - `export-video` and `render-slides` are unchanged. Videos need `ffmpeg` on `PATH` or
   in Homebrew's folder. When it is there but does not work, the error says so.
 
