@@ -3,12 +3,8 @@ package dev.sebastiano.ciacola.inspector.element
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.createFontFamilyResolver
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 import kotlin.math.cos
@@ -27,7 +23,7 @@ import kotlin.test.assertTrue
 class InPlaceTextGeometryTest {
     private val text = "Hello world\nsecond line"
 
-    private val layout: TextLayoutResult = TextMeasurer(createFontFamilyResolver(), Density(1f), LayoutDirection.Ltr)
+    private val layout: TextLayoutResult = testTextMeasurer()
         .measure(text, TextStyle(fontSize = 40.sp))
 
     /** A node turned by 30° about its top-left corner, placed at (300, 120), at a 0.5 stage zoom. */
@@ -72,6 +68,25 @@ class InPlaceTextGeometryTest {
         assertNull(InPlaceTextGeometry.offsetAt(layout, outside, ::toLocal))
     }
 
+    /** The word that a double-click selects at [share] of the width of the letter at [index] of [text]. */
+    private fun wordAtLetter(text: String, index: Int, share: Float): String {
+        val layout = testTextMeasurer().measure(text, TextStyle(fontSize = 40.sp))
+        val box = layout.getBoundingBox(index)
+        val press = toEditor(Offset(box.left + box.width * share, box.center.y))
+        val word = assertNotNull(InPlaceTextGeometry.wordUnder(layout, press, ::toLocal))
+        return text.substring(word.min, word.max)
+    }
+
+    @Test
+    fun aDoubleClickAnywhereOnALetterSelectsItsWord() {
+        for (share in listOf(0.2f, 0.8f)) {
+            assertEquals("Hello", wordAtLetter("Hello, world", index = 4, share), "on the last letter before a comma, at $share")
+            assertEquals("world", wordAtLetter("Hello, world", index = 7, share), "on the first letter, at $share")
+            assertEquals("world", wordAtLetter("Hello, world", index = 11, share), "on the last letter of the text, at $share")
+        }
+        assertEquals("world", wordAtLetter("Hello world", index = 5, share = 0.8f), "on the second half of a space")
+    }
+
     @Test
     fun downAndUpFollowTheRenderedLines() {
         val down = InPlaceTextGeometry.verticalMove(layout, offset = 2, lines = 1)
@@ -92,7 +107,7 @@ class InPlaceTextGeometryTest {
     @Test
     fun lineEdgesFollowTheRenderedSoftWrapsNotTheTextsOwnLines() {
         val words = "alpha beta gamma delta epsilon zeta"
-        val wrapped = TextMeasurer(createFontFamilyResolver(), Density(1f), LayoutDirection.Ltr)
+        val wrapped = testTextMeasurer()
             .measure(words, TextStyle(fontSize = 40.sp), constraints = Constraints(maxWidth = 260))
         assertTrue(wrapped.lineCount >= 3, "the layout wraps the one-line text")
         val second = wrapped.getLineStart(1)
@@ -124,7 +139,7 @@ class InPlaceTextGeometryTest {
     }
     @Test
     fun aKeptColumnBringsDownBackToItsStartingColumnPastAShortLine() {
-        val short = TextMeasurer(createFontFamilyResolver(), Density(1f), LayoutDirection.Ltr)
+        val short = testTextMeasurer()
             .measure("abcdefghij\nx\nabcdefghij", TextStyle(fontSize = 40.sp))
         val start = 8
         val x = InPlaceTextGeometry.columnX(short, start)

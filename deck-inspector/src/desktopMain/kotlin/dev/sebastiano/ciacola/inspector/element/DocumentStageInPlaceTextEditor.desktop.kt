@@ -429,8 +429,7 @@ internal fun DocumentStageInPlaceTextEditor(
             ?: withTimeoutOrNull(START_PLACEMENT_TIMEOUT_MS) { snapshotFlow { editorCoords }.filterNotNull().first() }
         val text = textLayout()
         if (start != null && text != null && coords != null) {
-            InPlaceTextGeometry.offsetAt(text.layout, start.pointPx, { text.targetToLocal(coords, it) }, slack = Float.MAX_VALUE)
-                ?.let { select(InPlaceTextGeometry.wordAt(text.layout, it)) }
+            InPlaceTextGeometry.wordUnder(text.layout, start.pointPx, { text.targetToLocal(coords, it) }, slack = Float.MAX_VALUE)?.let(::select)
         }
         // At most one preview write per frame: keystrokes that arrive within one frame are written
         // together at the start of the next. A save writes any pending keystroke first (flushPreview).
@@ -670,7 +669,7 @@ internal fun DocumentStageInPlaceTextEditor(
                         }
                         val anchor = when {
                             clicks >= 3 -> TextRange(0, state.text.length)
-                            clicks == 2 -> InPlaceTextGeometry.wordAt(text.layout, offset)
+                            clicks == 2 -> InPlaceTextGeometry.wordUnder(text.layout, down.position, toLocal) ?: TextRange(offset)
                             shift -> TextRange(state.selection.start, offset)
                             else -> TextRange(offset)
                         }

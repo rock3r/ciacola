@@ -106,6 +106,21 @@ internal object InPlaceTextGeometry {
     fun columnX(layout: TextLayoutResult, offset: Int): Float =
         layout.getHorizontalPosition(offset.coerceIn(0, layout.layoutInput.text.length), usePrimaryDirection = true)
 
+    /**
+     * The word under [point], or `null` when [offsetAt] finds no text there. On the second half of a letter
+     * the nearest caret place is after the letter, which can be the next word or a comma.
+     */
+    fun wordUnder(layout: TextLayoutResult, point: Offset, toLocal: (Offset) -> Offset?, slack: Float = HIT_SLACK): TextRange? {
+        val offset = offsetAt(layout, point, toLocal, slack) ?: return null
+        val local = toLocal(point) ?: return null
+        val before = offset - 1
+        val isOnLetterBefore = before >= 0 &&
+            !layout.layoutInput.text[before].isWhitespace() &&
+            layout.getLineForOffset(before) == layout.getLineForVerticalPosition(local.y) &&
+            layout.getBoundingBox(before).let { local.x > it.left && local.x < it.right }
+        return wordAt(layout, if (isOnLetterBefore) before else offset)
+    }
+
     /** The word around [offset], by the rendered layout's word boundaries. */
     fun wordAt(layout: TextLayoutResult, offset: Int): TextRange {
         val length = layout.layoutInput.text.length

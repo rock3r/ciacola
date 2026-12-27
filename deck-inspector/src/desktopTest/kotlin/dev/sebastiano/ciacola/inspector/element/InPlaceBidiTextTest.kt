@@ -4,14 +4,10 @@ import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.registerSkikoComposeImplementation
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.createFontFamilyResolver
 import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.text.style.TextDirection
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
 import dev.sebastiano.ciacola.document.TextRangeEdit
 import kotlin.test.Test
@@ -31,7 +27,7 @@ class InPlaceBidiTextTest {
 
     /** A layout whose paragraph direction comes from its first strong letter, as in a deck's text. */
     private fun measure(text: String): TextLayoutResult =
-        TextMeasurer(createFontFamilyResolver(), Density(1f), LayoutDirection.Ltr)
+        testTextMeasurer()
             .measure(text, TextStyle(fontSize = 40.sp, textDirection = TextDirection.Content))
 
     private val hebrew = "שלום עולם"
