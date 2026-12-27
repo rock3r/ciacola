@@ -18,10 +18,18 @@ class InPlaceTextSessionTest {
     private val session = InPlaceTextSession(clockMs = { now })
     private var text = "Hi"
 
-    private fun type(at: Int, s: String) {
+    private fun type(at: Int, s: String, ownStep: Boolean = false) {
         val before = text
         text = before.substring(0, at) + s + before.substring(at)
-        session.recordInput(listOf(TextRangeEdit(at, 0, s)), before, TextRange(at), text) { TextRoleBase() }
+        session.recordInput(listOf(TextRangeEdit(at, 0, s)), before, TextRange(at), text, ownStep) { TextRoleBase() }
+    }
+
+    @Test
+    fun `a paste is a step of its own between the words typed around it`() {
+        type(2, " a")
+        type(4, " pasted", ownStep = true)
+        type(11, "!")
+        assertEquals(3, undoCount())
     }
 
     @Test

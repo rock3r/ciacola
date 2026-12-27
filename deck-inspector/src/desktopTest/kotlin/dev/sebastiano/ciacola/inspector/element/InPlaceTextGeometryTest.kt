@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.inspector.element
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.sp
@@ -136,7 +137,66 @@ class InPlaceTextGeometryTest {
         assertEquals(InPlaceTextGeometry.LineEdge.End, key(Key.MoveEnd, mac = false))
         assertNull(key(Key.MoveHome, ctrl = true, mac = false))
         assertNull(key(Key.DirectionLeft, meta = true, mac = false))
+        // macOS also has the keys of its text fields; elsewhere Ctrl+A selects everything.
+        assertEquals(InPlaceTextGeometry.LineEdge.Start, key(Key.A, ctrl = true, mac = true))
+        assertEquals(InPlaceTextGeometry.LineEdge.End, key(Key.E, ctrl = true, mac = true))
+        assertNull(key(Key.A, ctrl = true, mac = false))
+        assertNull(key(Key.A, mac = true))
+        assertNull(key(Key.A, meta = true, mac = true))
     }
+
+    @Test
+    fun theKeysThatChangeTheLineAndDeleteUpToItsEdgeMatchThePlatform() {
+        fun step(k: Key, ctrl: Boolean = false, meta: Boolean = false, mac: Boolean = true) =
+            InPlaceTextGeometry.lineStepKey(k, meta, ctrl, alt = false, isMac = mac)
+        for (mac in listOf(true, false)) {
+            assertEquals(-1, step(Key.DirectionUp, mac = mac))
+            assertEquals(1, step(Key.DirectionDown, mac = mac))
+            assertNull(step(Key.DirectionUp, ctrl = true, mac = mac))
+            assertNull(step(Key.P, mac = mac))
+        }
+        assertEquals(-1, step(Key.P, ctrl = true))
+        assertEquals(1, step(Key.N, ctrl = true))
+        assertNull(step(Key.P, ctrl = true, mac = false))
+
+        fun delete(k: Key, meta: Boolean = false, ctrl: Boolean = false, alt: Boolean = false, mac: Boolean = true) =
+            InPlaceTextGeometry.deleteToEdgeKey(k, meta, ctrl, alt, shift = false, isMac = mac)
+        assertEquals(InPlaceTextGeometry.LineEdge.Start, delete(Key.Backspace, meta = true))
+        assertEquals(InPlaceTextGeometry.LineEdge.End, delete(Key.K, ctrl = true))
+        assertNull(delete(Key.Backspace))
+        assertNull(delete(Key.Backspace, alt = true))
+        assertNull(delete(Key.K, meta = true))
+        assertNull(delete(Key.K, ctrl = true, mac = false))
+    }
+
+    @Test
+    fun deletingUpToALineEdgeStopsWhereTheSlideBreaksTheLine() {
+        val words = "alpha beta gamma delta epsilon zeta"
+        val wrapped = testTextMeasurer().measure(words, TextStyle(fontSize = 40.sp), constraints = Constraints(maxWidth = 260))
+        val start = wrapped.getLineStart(1)
+        val end = wrapped.getLineEnd(1, visibleEnd = true)
+        assertTrue(start > 0 && end < words.length, "the second of several lines")
+        val caret = TextRange(start + 2)
+        fun deleted(selection: TextRange, edge: InPlaceTextGeometry.LineEdge) =
+            InPlaceTextGeometry.deletedToEdge(wrapped, selection, edge).let { words.substring(it.min, it.max) }
+        assertEquals(words.substring(start, start + 2), deleted(caret, InPlaceTextGeometry.LineEdge.Start))
+        assertEquals(words.substring(start + 2, end), deleted(caret, InPlaceTextGeometry.LineEdge.End))
+        assertEquals("", deleted(TextRange(start), InPlaceTextGeometry.LineEdge.Start))
+        assertEquals("", deleted(TextRange(end), InPlaceTextGeometry.LineEdge.End))
+        assertEquals("lph", deleted(TextRange(1, 4), InPlaceTextGeometry.LineEdge.Start), "a selection goes, and nothing else")
+    }
+    @Test
+    fun theKeysOfALineStayOnAnEmptyLastLine() {
+        val layout = testTextMeasurer().measure("abc\n", TextStyle(fontSize = 40.sp))
+        for (edge in InPlaceTextGeometry.LineEdge.entries) {
+            assertEquals(4, InPlaceTextGeometry.lineEdge(layout, 4, edge), "$edge")
+            assertTrue(InPlaceTextGeometry.deletedToEdge(layout, TextRange(4), edge).collapsed, "$edge")
+        }
+        assertEquals(0, InPlaceTextGeometry.lineEdge(layout, 3, InPlaceTextGeometry.LineEdge.Start))
+        assertEquals(4, InPlaceTextGeometry.verticalMove(layout, 2, 1), "Down goes to the empty line")
+        assertEquals(0, InPlaceTextGeometry.verticalMove(layout, 4, -1), "Up goes back from it")
+    }
+
     @Test
     fun aKeptColumnBringsDownBackToItsStartingColumnPastAShortLine() {
         val short = testTextMeasurer()

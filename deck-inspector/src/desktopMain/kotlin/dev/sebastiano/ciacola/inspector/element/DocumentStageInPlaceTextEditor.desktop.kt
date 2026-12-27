@@ -90,6 +90,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
@@ -101,6 +102,9 @@ import org.jetbrains.jewel.ui.component.TextArea
 
 /** How long a new session waits for its first layout before it skips the double-click word selection. */
 private const val START_PLACEMENT_TIMEOUT_MS = 500L
+
+/** How long a key that deletes up to the edge of a line waits for the slide to draw the text it was pressed on. */
+private const val LINES_TIMEOUT_MS = 500L
 
 /** Where a double-click that started an edit landed, in the overlay's pixels, so the edit selects the word there. */
 internal data class InPlaceEditStart(val nodeId: String, val pointPx: Offset)
@@ -350,19 +354,46 @@ internal fun DocumentStageInPlaceTextEditor(
     }
 
     // Puts [text] in place of [range] (the selection by default), leaving the caret after it, and returns the caret.
-    fun replaceRange(text: String, range: TextRange? = null): Int {
+    // Undo takes back an [ownStep] alone, without the text typed around it.
+    fun replaceRange(text: String, range: TextRange? = null, ownStep: Boolean = false): Int {
         settleComposition()
         val selection = state.selection
         val before = state.text.toString()
         val target = (range ?: selection).let { TextRange(it.min.coerceIn(0, before.length), it.max.coerceIn(0, before.length)) }
         val after = before.substring(0, target.min) + text + before.substring(target.max)
         val edit = TextRangeEdit(target.min, target.length, text)
-        session.recordInput(listOf(edit), before, selection, after) { role() }
+        session.recordInput(listOf(edit), before, selection, after, ownStep) { role() }
         state.edit {
             replace(target.min, target.max, text)
             this.selection = TextRange(target.min + text.length)
         }
         return target.min + text.length
+    }
+
+    // Deletes the selection, or from the caret to [edge] of its line on the slide. A paste or a key of this same
+    // frame is not drawn yet, and by the old lines this could delete another line: then it waits for the new ones.
+    fun deleteToEdge(edge: InPlaceTextGeometry.LineEdge) {
+        val selection = state.selection
+        val text = state.text.toString()
+        fun deleteIfDrawn(): Boolean {
+            val layout = textLayout()?.layout?.takeIf { it.layoutInput.text.text == text } ?: return false
+            val deleted = InPlaceTextGeometry.deletedToEdge(layout, selection, edge)
+            if (!deleted.collapsed) replaceRange("", deleted)
+            return true
+        }
+        if (!selection.collapsed) {
+            replaceRange("")
+        } else if (!deleteIfDrawn()) {
+            scope.launch {
+                withTimeoutOrNull(LINES_TIMEOUT_MS) {
+                    do {
+                        withFrameNanos { }
+                        // Another key came first, or the session ended.
+                        val changed = state.text.toString() != text || state.selection != selection || state.composition != null
+                    } while (!changed && controller.inlineEditingNodeId == editingNodeId && !deleteIfDrawn())
+                }
+            }
+        }
     }
     typeRef[0] = { text -> if (controller.inlineEditingNodeId == editingNodeId) replaceRange(text) }
 
@@ -375,7 +406,7 @@ internal fun DocumentStageInPlaceTextEditor(
             scope = scope,
             read = { clipboard.getClipEntry()?.plainText() },
             // The range selected when the paste started: a blur since then has dropped the field's selection.
-            apply = { text, range -> if (controller.inlineEditingNodeId == editingNodeId) replaceRange(text, range) else range.max },
+            apply = { text, range -> if (controller.inlineEditingNodeId == editingNodeId) replaceRange(text, range, ownStep = true) else range.max },
         ).also { pastesRef[0] = it }
     }
 
@@ -583,17 +614,21 @@ internal fun DocumentStageInPlaceTextEditor(
                         .trackAuthoringTextInputFocus()
                         // ⌥Tab types a tab as Enter types a new line: through the session, or leaving would drop it.
                         .multiLineTextFieldTabKeys(state) { if (state.composition == null && settle()) replaceRange("\t") }
-                        // Up and Down, and the line start and end keys, follow the slide's own line
-                        // breaks, not the hidden field's. Shift extends the selection from its anchor.
+                        // Up and Down, the line start and end keys, and the keys that delete up to there follow
+                        // the slide's own line breaks, not the hidden field's. Shift extends the selection from its anchor.
                         .onPreviewKeyEvent { ev ->
                             // While an input method composes, its own keys move inside the composition.
                             if (state.composition != null) return@onPreviewKeyEvent false
-                            val vertical = (ev.key == Key.DirectionUp || ev.key == Key.DirectionDown) &&
-                                !ev.isMetaPressed && !ev.isCtrlPressed && !ev.isAltPressed
+                            val lines = InPlaceTextGeometry.lineStepKey(ev.key, ev.isMetaPressed, ev.isCtrlPressed, ev.isAltPressed, IsMac)
                             val lineEdge = InPlaceTextGeometry.lineEdgeKey(ev.key, ev.isMetaPressed, ev.isCtrlPressed, ev.isAltPressed, IsMac)
-                            if (!vertical && lineEdge == null) return@onPreviewKeyEvent false
+                            val deletesTo = InPlaceTextGeometry.deleteToEdgeKey(
+                                ev.key, ev.isMetaPressed, ev.isCtrlPressed, ev.isAltPressed, ev.isShiftPressed, IsMac,
+                            )
+                            if (lines == null && lineEdge == null && deletesTo == null) return@onPreviewKeyEvent false
                             val layout = textLayout()?.layout ?: return@onPreviewKeyEvent false
-                            if (ev.type == KeyEventType.KeyDown) {
+                            if (ev.type == KeyEventType.KeyDown && deletesTo != null) {
+                                deleteToEdge(deletesTo)
+                            } else if (ev.type == KeyEventType.KeyDown) {
                                 val sel = state.selection
                                 val text = state.text.toString()
                                 val to = if (lineEdge != null) {
@@ -601,7 +636,7 @@ internal fun DocumentStageInPlaceTextEditor(
                                 } else {
                                     val x = column.x?.takeIf { column.selection == sel && column.text == text }
                                         ?: InPlaceTextGeometry.columnX(layout, sel.end)
-                                    InPlaceTextGeometry.verticalMove(layout, sel.end, if (ev.key == Key.DirectionUp) -1 else 1, x)
+                                    InPlaceTextGeometry.verticalMove(layout, sel.end, lines ?: 0, x)
                                         .also { column.x = x }
                                 }
                                 select(if (ev.isShiftPressed) TextRange(sel.start, to) else TextRange(to))
