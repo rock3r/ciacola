@@ -68,6 +68,20 @@ internal class SpacingEndpoint(
         }
     }
 
+    /** Whether a part of the text is larger or smaller than [largeSp]. */
+    val hasMixedSizes: Boolean by lazy(LazyThreadSafetyMode.NONE) {
+        rangeStarts(cuts).any { abs(fontSpAt(it) - largeSp) > SAME_SIZE_SP }
+    }
+
+    /**
+     * Whether each letter has the same size here as in [other], which has the same characters. Both are
+     * at the large size, so this compares each letter with the main size of its own end.
+     */
+    fun hasSameSizesAs(other: SpacingEndpoint): Boolean =
+        rangeStarts(cuts + other.cuts).all { abs(fontSpAt(it) - other.fontSpAt(it)) <= SAME_SIZE_SP }
+
+    private fun rangeStarts(cuts: List<Int>): List<Int> = (cuts + 0).distinct().filter { it in text.indices }
+
     private fun resolve(spacing: TextUnit, fontSp: Float): Float? = when {
         spacing.isSp -> spacing.value * ratio
         spacing.isEm -> spacing.value * fontSp
@@ -75,6 +89,11 @@ internal class SpacingEndpoint(
     }
 
     private fun hasSpacing(spacing: TextUnit): Boolean = !spacing.isUnspecified && spacing.value != 0f
+
+    private companion object {
+        /** Font sizes closer than this, in sp, are the same size. */
+        const val SAME_SIZE_SP = 0.05f
+    }
 }
 
 /**

@@ -20,6 +20,7 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import org.jetbrains.skia.Rect as SkiaRect
+import org.jetbrains.skia.Typeface as SkiaTypeface
 
 /**
  * Drawable group kind decided by symmetric `piece–match–piece` connected components.
@@ -342,6 +343,8 @@ internal object JointGroupingPlanner {
                         fontResolver = fontResolver,
                         coverageRemap = coverageRemap,
                     )
+                    // A word whose letters change size against each other needs both layouts too.
+                    styleChanged = sizeAsset.toLargeLayout != null
                 } else if (letterSplitter.spacingMayChange) {
                     styleChanged = styleChanged && letterSplitter.looksDifferent(sp, dp)
                 }
@@ -439,6 +442,7 @@ internal object JointGroupingPlanner {
         return DrawableGroupKind.CrossFadeInPlace
     }
 
+    /** The asset has a `to` layout, and the move cross-fades to it, when one large layout cannot show both ends. */
     private fun buildSizeMorphAsset(
         fromPiece: AdmittedPiece,
         toPiece: AdmittedPiece,
@@ -478,11 +482,9 @@ internal object JointGroupingPlanner {
             largeSp,
         )
         // The scale shrinks the letter spacing too, so each end has its own spacing at the large size.
-        val slices = spacingSlices(
-            length = fromSub.length,
-            from = SpacingEndpoint(fromSub, fromLargeStyle, largeSp, largeSp / fromPiece.dominantFontSizeSp.coerceAtLeast(0.1f)),
-            to = SpacingEndpoint(toSub, toLargeStyle, largeSp, largeSp / toPiece.dominantFontSizeSp.coerceAtLeast(0.1f)),
-        )
+        val fromEnd = SpacingEndpoint(fromSub, fromLargeStyle, largeSp, largeSp / fromPiece.dominantFontSizeSp.coerceAtLeast(0.1f))
+        val toEnd = SpacingEndpoint(toSub, toLargeStyle, largeSp, largeSp / toPiece.dominantFontSizeSp.coerceAtLeast(0.1f))
+        val slices = spacingSlices(length = fromSub.length, from = fromEnd, to = toEnd)
         val fromLarge = layOutLargeText(fromSub, fromLargeStyle, fromPiece.isRtl, slices, measurer, density, fontResolver)
         val fromLargeLayout = fromLarge.layout
         val fromVectorRuns = fromLarge.runs
@@ -493,11 +495,7 @@ internal object JointGroupingPlanner {
             fontResolver = fontResolver,
             fontFamilyResolver = fromLargeLayout.layoutInput.fontFamilyResolver,
         )
-        val fromLargeBaseline = if (fromTypeface != null) {
-            truePaintedBaselinePx(fromTypeface, largePx)
-        } else {
-            fromLargeLayout.firstBaseline
-        }
+        val fromLargeBaseline = largePaintedBaselinePx(fromEnd, fromTypeface, largePx, fromLargeLayout)
 
         val nomFromScale = (fromPiece.dominantFontSizeSp / largeSp).coerceAtLeast(1e-4f)
         val nomToScale = (toPiece.dominantFontSizeSp / largeSp).coerceAtLeast(1e-4f)
@@ -531,9 +529,10 @@ internal object JointGroupingPlanner {
             pieceBox = fromSmallBox,
             scaledVectorBox = fromVecAtFromScale,
             nominalScale = nomFromScale,
+            mixedSizes = fromEnd.hasMixedSizes,
         )
 
-        if (!styleChanged) {
+        if (!styleChanged && fromEnd.hasSameSizesAs(toEnd)) {
             val fromVecAtToScale = if (fromVectorRuns != null) {
                 PieceInkBounds.measureVectorRunsSubpixelInkBox(
                     runs = fromVectorRuns,
@@ -553,6 +552,7 @@ internal object JointGroupingPlanner {
                 pieceBox = toSmallBox,
                 scaledVectorBox = fromVecAtToScale,
                 nominalScale = nomToScale,
+                mixedSizes = toEnd.hasMixedSizes,
             )
             coverage?.run {
                 sampleFrom(fromSmallBox, fromVectorRuns, fromLargeLayout, fromLargeBaseline, fitFromSx, fitFromSy, fromFracX, fromFracBaseY)
@@ -590,11 +590,7 @@ internal object JointGroupingPlanner {
             fontResolver = fontResolver,
             fontFamilyResolver = toLargeLayout.layoutInput.fontFamilyResolver,
         )
-        val toLargeBaseline = if (toTypeface != null) {
-            truePaintedBaselinePx(toTypeface, largePx)
-        } else {
-            toLargeLayout.firstBaseline
-        }
+        val toLargeBaseline = largePaintedBaselinePx(toEnd, toTypeface, largePx, toLargeLayout)
         val toVecAtToScale = if (toVectorRuns != null) {
             PieceInkBounds.measureVectorRunsSubpixelInkBox(
                 runs = toVectorRuns,
@@ -614,6 +610,7 @@ internal object JointGroupingPlanner {
             pieceBox = toSmallBox,
             scaledVectorBox = toVecAtToScale,
             nominalScale = nomToScale,
+            mixedSizes = toEnd.hasMixedSizes,
         )
         coverage?.run {
             sampleFrom(fromSmallBox, fromVectorRuns, fromLargeLayout, fromLargeBaseline, fitFromSx, fitFromSy, fromFracX, fromFracBaseY)
@@ -656,6 +653,16 @@ internal object JointGroupingPlanner {
         )
     }
 
+    /**
+     * The baseline that [layout] paints its line on. Text of one size takes it from the font. A run of
+     * another size can raise the line, so there the layout tells it.
+     */
+    private fun largePaintedBaselinePx(end: SpacingEndpoint, typeface: SkiaTypeface?, largePx: Float, layout: TextLayoutResult): Float = when {
+        typeface == null -> layout.firstBaseline
+        end.hasMixedSizes -> floor(layout.firstBaseline + 0.5f)
+        else -> truePaintedBaselinePx(typeface, largePx)
+    }
+
     private data class EndpointTransform(
         val originX: Float,
         val baselineY: Float,
@@ -668,11 +675,12 @@ internal object JointGroupingPlanner {
         pieceBox: SubpixelInkBox?,
         scaledVectorBox: SubpixelInkBox?,
         nominalScale: Float,
+        mixedSizes: Boolean,
     ): EndpointTransform {
         if (pieceBox == null || scaledVectorBox == null) {
             return EndpointTransform(
                 originX = piece.originX,
-                baselineY = piece.paintedBaselineY,
+                baselineY = if (mixedSizes) piece.originY + floor(piece.layout.firstBaseline + 0.5f) else piece.paintedBaselineY,
                 scaleX = nominalScale,
                 scaleY = nominalScale,
             )
