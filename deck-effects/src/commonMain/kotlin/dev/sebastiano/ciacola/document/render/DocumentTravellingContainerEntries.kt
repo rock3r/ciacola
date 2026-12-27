@@ -251,11 +251,12 @@ internal fun resolveChildLookaheadBox(
 /**
  * Draws the `repeat` copies of a travelling container's child, as the overlay does for a root node:
  * a matched child's copies blend between both slides with the move, and an unmatched child keeps the
- * copies of its own slide while it fades.
+ * copies of its own slide while it fades. A child that leaves with a loop draws its copies itself.
  */
 private fun Modifier.travellingChildRepeat(
     entry: TravellingChildEntry,
     ctx: DocumentNodeRenderContext,
+    playsLoop: Boolean,
     moveProgress: () -> Float,
 ): Modifier {
     val node = entry.settledLayoutNode
@@ -267,7 +268,7 @@ private fun Modifier.travellingChildRepeat(
     }
     // A child that travels by itself leaves only an empty box here.
     val travelling = if (entry is TravellingChildEntry.UnmatchedExiting) ctx.outgoingSuppressedNodeIds else ctx.suppressedNodeIds
-    return if (node.repeat == null || node.id in travelling) this else documentRepeat(node.repeat, ctx.colorResolver) { null }
+    return if (node.repeat == null || playsLoop || node.id in travelling) this else documentRepeat(node.repeat, ctx.colorResolver) { null }
 }
 
 @Composable
@@ -375,6 +376,8 @@ internal fun RenderTravellingChildEntry(
         val nodeSx = (settledNode.scale?.scaleX ?: 1.0).toFloat()
         val nodeSy = (settledNode.scale?.scaleY ?: 1.0).toFloat()
         val nodeOrigin = settledNode.origin?.let { TransformOrigin(it.x.toFloat(), it.y.toFloat()) } ?: TransformOrigin.Center
+        val fadesUnbounded = holdsParticles ||
+            (entry is TravellingChildEntry.UnmatchedExiting && leavingLoopFadesUnbounded(settledNode, entry.rawFromNode, fromLastBeat, isFromSide = true))
         childMod = childMod.graphicsLayer {
             translationX = nodeTx
             translationY = nodeTy
@@ -382,12 +385,15 @@ internal fun RenderTravellingChildEntry(
             scaleX = nodeSx
             scaleY = nodeSy
             transformOrigin = nodeOrigin
-            alpha = if (holdsParticles) 1f else effectiveAlphaProvider()
+            alpha = if (fadesUnbounded) 1f else effectiveAlphaProvider()
             overflow.applyTo(this)
-        }.unboundedFade(holdsParticles, effectiveAlphaProvider)
+        }.unboundedFade(fadesUnbounded, effectiveAlphaProvider)
     }
     // Inside the child's own transform, as on its slide, so a loupe stays on the child where it is drawn.
-    childMod = childMod.decorateLoupeTarget(ctx.loupeTargets, settledNode.id).travellingChildRepeat(entry, ctx, moveProgressProvider).then(childHooksMod)
+    val playsLoop = entry is TravellingChildEntry.UnmatchedExiting && leavesWithLoop(entry.rawFromNode, fromLastBeat, isFromSide = true)
+    childMod = childMod.decorateLoupeTarget(ctx.loupeTargets, settledNode.id)
+        .travellingChildRepeat(entry, ctx, playsLoop, moveProgressProvider)
+        .then(childHooksMod)
 
     when (entry) {
         is TravellingChildEntry.Matched -> {

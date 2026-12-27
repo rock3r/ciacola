@@ -306,6 +306,7 @@ internal fun DocumentMagicMoveOverlayLayer(
 
     CompositionLocalProvider(
         LocalStageAnchorRegistry provides (LocalStageAnchorRegistry.current ?: overlayAnchorRegistry),
+        LocalLeavingLoop provides rememberHeldLoopProvider(fromSlide, structuralClock.segment, session, renderCache, reducedMotion),
     ) {
         // Unbounded top-left root overlay layout so oversized nodes (w > stageW or h > stageH)
         // never undergo Compose Placeable constraint-coercion centering (`apparentToRealOffset`).
