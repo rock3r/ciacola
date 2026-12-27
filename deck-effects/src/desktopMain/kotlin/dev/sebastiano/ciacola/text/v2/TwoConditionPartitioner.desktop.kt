@@ -25,12 +25,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.isSpecified
 import dev.bnorm.storyboard.text.magic.MagicTextDiff
 import dev.sebastiano.ciacola.core.fonts.DeckFontResolver
 import dev.sebastiano.ciacola.core.fonts.EffectiveFontFeatureConfig
 import dev.sebastiano.ciacola.core.fonts.effectiveFeatureConfigForTextNode
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.max
 import org.jetbrains.skia.ColorAlphaType
 import org.jetbrains.skia.ColorType
@@ -672,7 +674,11 @@ internal object TwoConditionPartitioner {
                 fontResolver = fontResolver,
                 fontFamilyResolver = wholeLayout.layoutInput.fontFamilyResolver,
             )
-            val paintedBaselineY = if (typeface != null) {
+            val paintedBaselineY = if (typeface != null && hasOwnSize(text, style, cand.start, cand.end)) {
+                // The size of the whole text also sets the height of the line, so the font of the piece
+                // does not tell where its baseline is. The layout does.
+                originY + floor(pieceLayout.firstBaseline + 0.5f)
+            } else if (typeface != null) {
                 wholeLinePaintedBaselinePx(
                     wholeLineBaseline = wholeBaseline,
                     pieceFirstBaseline = pieceLayout.firstBaseline,
@@ -707,6 +713,13 @@ internal object TwoConditionPartitioner {
             )
         }
     }
+
+    /** Whether a letter from [start] to [end] has another size than [baseStyle]. */
+    private fun hasOwnSize(text: AnnotatedString, baseStyle: TextStyle, start: Int, end: Int): Boolean =
+        text.spanStyles.any { span ->
+            val size = span.item.fontSize
+            span.start < end && span.end > start && size.isSpecified && size != baseStyle.fontSize && !(size.isEm && size.value == 1f)
+        }
 
     private data class DominantStyle(
         val fontFamily: FontFamily?,
