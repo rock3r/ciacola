@@ -3,10 +3,12 @@ package dev.sebastiano.ciacola.timeline
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -20,6 +22,8 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.BeatSpec
@@ -39,6 +43,8 @@ import dev.sebastiano.ciacola.document.Stagger
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.Timing
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import dev.sebastiano.ciacola.ui.LocalPendingTextEdits
+import dev.sebastiano.ciacola.ui.PendingTextEdits
 import java.io.File
 import javax.imageio.ImageIO
 import kotlin.test.Test
@@ -115,6 +121,47 @@ class DelayTableAndPhaseRulerTest {
         onNodeWithTag("ciacola-stagger-delay-mode-card-b-auto", useUnmergedTree = true).performClick()
         waitForIdle()
         assertNull(store.document.slides[0].beats[1].stagger?.manual?.get("card-b"))
+    }
+
+    @Test
+    fun `dragging the Stagger label keeps a start that was typed and not saved yet`() = runComposeUiTest {
+        val store = DeckDocumentStore(deck(), initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentTimelineController(store)
+        setKeymapContent {
+            CompositionLocalProvider(LocalPendingTextEdits provides PendingTextEdits()) {
+                CiacolaJewelTheme(isDark = true) {
+                    Box(Modifier.size(360.dp, 1_100.dp)) {
+                        DocumentMotionStaggerInspector(controller = controller, selection = DocumentTimelineSelection.BeatHeader("s", 1))
+                    }
+                }
+            }
+        }
+        waitForIdle()
+        fun stagger() = store.document.slides[0].beats[1].stagger
+        val start = onNodeWithTag("ciacola-scrub-input-node-card-b", useUnmergedTree = true)
+        start.performClick()
+        waitForIdle()
+        start.performTextReplacement("300")
+        waitForIdle()
+        assertNull(stagger()?.manual?.get("card-b"), "nothing is saved while typing")
+
+        val label = onNodeWithTag("ciacola-scrub-label-beat-stagger", useUnmergedTree = true)
+        label.performMouseInput {
+            moveTo(center)
+            press()
+        }
+        repeat(4) {
+            label.performMouseInput { moveBy(Offset(10.dp.toPx(), 0f)) }
+            waitForIdle()
+        }
+        label.performMouseInput { release() }
+        waitForIdle()
+
+        assertTrue(stagger()!!.ms > 120, "the drag changes the stagger: ${stagger()}")
+        assertEquals(300, stagger()?.manual?.get("card-b"), "the typed start is saved")
+        runOnIdle { store.undo() }
+        assertEquals(120, stagger()?.ms, "the drag is one undo step")
+        assertEquals(300, stagger()?.manual?.get("card-b"), "the typed start is its own undo step")
     }
 
     @Test

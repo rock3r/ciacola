@@ -531,6 +531,7 @@ private fun InspectorNumberFieldContent(
     // One scrub gesture: start from the value at the press, add scrubUnitsPerDp per dp of drag (times
     // the modifier held at each move), snap to the field's precision.
     val focusedNow: () -> Boolean = { focused }
+    val latestTypedTexts by rememberUpdatedState(LocalPendingTextEdits.current)
     var scrubBase by remember(tag) { mutableStateOf(0.0) }
     var scrubAccum by remember(tag) { mutableStateOf(0.0) }
     val scrubber = remember(tag, isEnabled) {
@@ -541,6 +542,8 @@ private fun InspectorNumberFieldContent(
                 // nothing), and the field then follows the scrubbed value.
                 val typed = typedValue()
                 if (focusedNow()) focusManager.clearFocus()
+                // Another field can hold typed text. Save it now: the store refuses it while the scrub's edit is open.
+                latestTypedTexts?.flushAll()
                 // The host has the typed value now, but `latestValue` waits for the next composition.
                 scrubBase = typed ?: latestValue
                 scrubAccum = 0.0
