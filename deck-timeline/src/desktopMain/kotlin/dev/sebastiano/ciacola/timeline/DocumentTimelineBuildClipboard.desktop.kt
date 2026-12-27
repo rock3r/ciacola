@@ -18,6 +18,7 @@ import dev.sebastiano.ciacola.document.BuildEffectRegistry
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckStructureEdits
 import dev.sebastiano.ciacola.document.DeliveryBy
+import dev.sebastiano.ciacola.document.EditedBuildLinks
 import dev.sebastiano.ciacola.document.LoupeBuilds
 import dev.sebastiano.ciacola.document.LoupeGlass
 import dev.sebastiano.ciacola.document.ManualStart
@@ -164,6 +165,10 @@ internal object DocumentTimelineBuildClipboard {
         )
         // The target's kept builds, in the order they have in both lists.
         val keptIndices = original.indices.filterNot { isEffect(original[it]) }
+        // A change of the target stays. What waited for it as the last build on its step still does.
+        next = EditedBuildLinks.follow(doc, next, slideId, nodeId) { index ->
+            if (sequence[index] in copiedIndexOf) null else keptIndices[sequence.take(index).count { it !in copiedIndexOf }]
+        }
         next = ManualStarts.replace(next, slideId, nodeId) { beat, index ->
             val build = sequence[index]
             val copiedIndex = copiedIndexOf[build]

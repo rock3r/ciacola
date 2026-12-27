@@ -356,7 +356,8 @@ object RichTextFormatEdits {
             }
         }
         if (!changed) return document
-        return document.copy(slides = document.slides.map { if (it.id == slideId) it.copy(nodes = nodes) else it })
+        val edited = document.copy(slides = document.slides.map { if (it.id == slideId) it.copy(nodes = nodes) else it })
+        return EditedBuildLinks.follow(document, edited, slideId, nodeId)
     }
 
     /**

@@ -408,6 +408,20 @@ class DocumentTimelineBuildClipboardTest {
     }
 
     @Test
+    fun `an animation pasted after a change does not delay what waits for the change`() {
+        val turn = Build.Change(beat = 1, set = buildJsonObject { put("rotation", 45) }, durationMs = 500)
+        val document = startsDoc(source = listOf(pulseOn(1)), target = listOf(turn), starts = emptyMap()).let { doc ->
+            val slide = doc.slides.first()
+            val nodes = slide.nodes.map { if (it.id == "other") it.copy(builds = listOf(enterOn(1, after = "target"))) else it }
+            doc.copy(slides = listOf(slide.copy(nodes = nodes)) + doc.slides.drop(1))
+        }
+        assertEquals(500, document.startOf("a", 1, "other"))
+        val pasted = pasteOnto(document, "a", "target").document
+        assertEquals(2, pasted.node("a", "target").builds.size)
+        assertEquals(500, pasted.startOf("a", 1, "other"))
+    }
+
+    @Test
     fun `a paste drops the starts of the animations it replaces and keeps those of the target's changes`() {
         val document = startsDoc(
             source = listOf(pulseOn(1)),
