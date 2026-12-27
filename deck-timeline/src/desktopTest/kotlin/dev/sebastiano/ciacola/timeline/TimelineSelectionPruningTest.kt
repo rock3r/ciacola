@@ -273,6 +273,31 @@ class TimelineSelectionPruningTest {
         }
 
     @Test
+    fun `deleting another animation keeps the selected one`() {
+        val controller = controllerWith(enter, pulse, exit)
+        controller.selectRow(controller.proseRow(2))
+        var stageNotified = false
+        controller.onSelectedNodeChanged = { stageNotified = true }
+
+        assertTrue(controller.deleteBuild("s001", "s1:prose", 1))
+        assertEquals(listOf(enter, exit), controller.proseBuilds())
+        assertEquals(listOf("dissolve"), controller.selectedEffects())
+
+        assertTrue(controller.deleteBuild("s001", "s1:aside", 0), "an animation of another element")
+        assertEquals(listOf("dissolve"), controller.selectedEffects())
+        assertFalse(stageNotified, "the stage selection stays")
+    }
+
+    @Test
+    fun `deleting the selected animation selects another one of its element`() {
+        val controller = controllerWith(enter, pulse, exit)
+        controller.selectRow(controller.proseRow(2))
+        assertTrue(controller.deleteBuild("s001", "s1:prose", 2))
+        assertEquals(listOf(enter, pulse), controller.proseBuilds())
+        assertEquals(1, controller.selectedEffects().size)
+    }
+
+    @Test
     fun `undoing a deletion keeps the selection on the animation the author picked`() {
         val controller = controllerWith(enter, pulse, exit)
         assertTrue(controller.deleteBuild("s001", "s1:prose", 0))

@@ -326,11 +326,19 @@ internal fun DocumentTimelineController.deleteBeatImpl(slideId: String, beatInde
     return ok
 }
 
+/**
+ * Deletes an animation. When it was the selected one, or nothing was selected, another animation of its
+ * element is selected. Any other selection stays: the rows and the menus can delete an animation that
+ * is not the one the author edits.
+ */
 internal fun DocumentTimelineController.deleteBuildImpl(slideId: String, nodeId: String, buildIndex: Int): Boolean {
+    val selected = selectedTrackRef() as? DocumentTimelineTrackRef.SlideBuildTrack
+    val deletesSelected =
+        selected != null && selected.slideId == slideId && selected.nodeId == nodeId && selected.buildIndex == buildIndex
     val ok = applyDocumentMutation("Delete build", useActiveGesture = false) { doc ->
         DeckStructureEdits.deleteBuild(doc, slideId, nodeId, buildIndex)
     }
-    if (ok) {
+    if (ok && (deletesSelected || selection == DocumentTimelineSelection.None)) {
         val remaining = DocumentTimelineSelectionSupport
             .elementOwnTrackRefsForNode(snapshot, slideId, nodeId, currentPresentedBeatIndex)
             .firstOrNull()
