@@ -644,7 +644,7 @@ object DocumentElementArrangeOps {
             }
         }
         val transform = controller.patchNodesTransform(patches) ?: return false
-        return controller.applyMutation(label, useActiveGesture = false, mergeKey, transform)
+        return controller.applyMutation(label, useActiveGesture = false, mergeKey, transform = transform)
     }
 
     /** Relative frame change applied across base + every `Build.Change` frame override. */

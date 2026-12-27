@@ -47,7 +47,7 @@ internal fun DocumentElementInspectorController.setMarkEdge(
         val stored = if (edge == MarkEdge.End && inText >= textLength) null else JsonPrimitive(inText)
         return setMarkField(edge.field, stored, inGesture, at)
     }
-    return applyMutation("Edit mark ${InspectorDisplayNames.fieldWords(edge.field)}", inGesture) { doc ->
+    return applyMutation("Edit mark ${InspectorDisplayNames.fieldWords(edge.field)}", inGesture, at = at) { doc ->
         val slide = doc.slides.firstOrNull { it.id == at.slideId } ?: return@applyMutation doc
         at.nodeIds.fold(doc) { acc, id ->
             val anchorBeats = JsonMergePatch.referencedNodeAnchorBeats(slide, id)

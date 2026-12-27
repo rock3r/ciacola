@@ -352,8 +352,9 @@ private fun SlideAutoAdvanceRows(controller: DocumentElementInspectorController,
     val slideId = slide.id
     val beat = controller.activeBeat.coerceIn(0, slide.beats.lastIndex.coerceAtLeast(0))
     val autoAdvance = slide.beats.getOrNull(beat)?.autoAdvanceMs
+    val step = controller.editedStep
     fun set(ms: Int?, inGesture: Boolean = false) =
-        controller.editSlide(slideId, "Edit auto-advance", inGesture) { d, id -> DeckSlideEdits.setBeatAutoAdvance(d, id, beat, ms) }
+        controller.editSlide(slideId, "Edit auto-advance", inGesture) { d, id -> DeckSlideEdits.setBeatAutoAdvance(d, id, step.beat, ms) }
     InspectorLabeledRow("Advance") {
         Checkbox(
             checked = autoAdvance != null,
@@ -370,11 +371,11 @@ private fun SlideAutoAdvanceRows(controller: DocumentElementInspectorController,
             value = autoAdvance,
             onValueChange = { v, inGesture ->
                 // A time typed before another change turned auto-advance off must not turn it on again.
-                val current = controller.store.document.slides.firstOrNull { it.id == slideId }?.beats?.getOrNull(beat)
-                if (current?.autoAdvanceMs != null) set(v, inGesture)
+                val current = controller.store.document.slides.firstOrNull { it.id == slideId }?.beats?.getOrNull(step.beat)
+                if (!step.isGone && current?.autoAdvanceMs != null) set(v, inGesture)
             },
             tag = "ciacola-doc-slide-auto-advance-ms",
-            editTarget = slideId to beat,
+            editTarget = step,
             label = "After",
             step = 100,
             range = 0..600_000,

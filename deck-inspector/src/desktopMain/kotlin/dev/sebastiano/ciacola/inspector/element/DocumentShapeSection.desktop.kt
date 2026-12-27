@@ -177,7 +177,7 @@ internal fun DocumentElementInspectorController.editShapeStrokes(
     if (edits.isEmpty()) return false
     val slideId = at?.slideId ?: activeSlide()?.id ?: return false
     val onlyBeat = if (at != null) at.beat.takeUnless { at.allBuilds } else activeBeat.takeUnless { editAllBuilds && it > 0 }
-    return applyMutation(label, useActiveGesture) { doc ->
+    return applyMutation(label, useActiveGesture, at = at) { doc ->
         val slide = doc.slides.firstOrNull { it.id == slideId }
         edits.entries.fold(doc) { acc, (id, edit) ->
             val anchorBeats = slide?.let { JsonMergePatch.referencedNodeAnchorBeats(it, id) }.orEmpty()
@@ -242,7 +242,7 @@ internal fun DocumentElementInspectorController.setShapeStrokeColor(
     useActiveGesture: Boolean = false,
 ): Boolean {
     if (at == null || at.nodeIds.isEmpty()) return false
-    return applyMutation("Edit stroke", useActiveGesture) { doc ->
+    return applyMutation("Edit stroke", useActiveGesture, at = at) { doc ->
         val slide = doc.slides.firstOrNull { it.id == at.slideId }
         at.nodeIds.fold(doc) { acc, id ->
             val anchorBeats = slide?.let { JsonMergePatch.referencedNodeAnchorBeats(it, id) }.orEmpty()
@@ -324,7 +324,7 @@ internal fun DocumentElementInspectorController.clearShapeStroke(
     useActiveGesture: Boolean = false,
 ): Boolean {
     if (at == null || at.nodeIds.isEmpty()) return false
-    return applyMutation(label, useActiveGesture) { doc ->
+    return applyMutation(label, useActiveGesture, at = at) { doc ->
         val slide = doc.slides.firstOrNull { it.id == at.slideId }
         at.nodeIds.fold(doc) { acc, id ->
             val anchorBeats = slide?.let { JsonMergePatch.referencedNodeAnchorBeats(it, id) }.orEmpty()

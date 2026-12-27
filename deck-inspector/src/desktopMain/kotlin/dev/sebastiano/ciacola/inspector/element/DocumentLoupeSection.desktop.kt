@@ -123,7 +123,7 @@ internal fun DocumentElementInspectorController.setLoupeAnchorAxis(
     centres: Map<String, Vec2> = loupeTargetCentres(target?.nodeIds.orEmpty()),
 ): Boolean {
     if (target == null || target.nodeIds.isEmpty()) return false
-    return applyMutation("Edit loupe ${InspectorDisplayNames.fieldWords("anchor")}", useActiveGesture) { doc ->
+    return applyMutation("Edit loupe ${InspectorDisplayNames.fieldWords("anchor")}", useActiveGesture, at = target) { doc ->
         val slide = doc.slides.firstOrNull { it.id == target.slideId }
         target.nodeIds.fold(doc) { acc, id ->
             val anchorBeats = slide?.let { JsonMergePatch.referencedNodeAnchorBeats(it, id) }.orEmpty()
@@ -148,7 +148,7 @@ internal fun DocumentElementInspectorController.moveLoupeAnchor(
     target: NodeEditTarget? = nodeEditTarget(targetsFor(null)),
 ): Boolean {
     if (target == null || target.nodeIds.isEmpty()) return false
-    return applyMutation(MOVE_LOUPE_ANCHOR_LABEL, useActiveGesture) { doc ->
+    return applyMutation(MOVE_LOUPE_ANCHOR_LABEL, useActiveGesture, at = target) { doc ->
         val slide = doc.slides.firstOrNull { it.id == target.slideId }
         target.nodeIds.fold(doc) { acc, id ->
             val anchorBeats = slide?.let { JsonMergePatch.referencedNodeAnchorBeats(it, id) }.orEmpty()

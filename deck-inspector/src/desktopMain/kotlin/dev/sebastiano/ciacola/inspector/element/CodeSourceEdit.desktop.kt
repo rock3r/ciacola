@@ -26,7 +26,7 @@ internal fun highlightLinesJson(lines: List<Int>): JsonElement =
  * build that shows the new source.
  */
 internal fun DocumentElementInspectorController.setCodeSource(text: String, at: NodeEditTarget): Boolean =
-    applyMutation("Edit code", useActiveGesture = false) { doc ->
+    applyMutation("Edit code", useActiveGesture = false, at = at) { doc ->
         val slide = doc.slides.firstOrNull { it.id == at.slideId }
         at.nodeIds.fold(doc) { acc, id ->
             val anchorBeats = slide?.let { JsonMergePatch.referencedNodeAnchorBeats(it, id) }.orEmpty()
@@ -60,7 +60,7 @@ internal fun withCodeSource(node: NodeSpec, text: String, onlyBeat: Int?, anchor
  * typed for the source on that build, so a build that shows other source keeps the lines it had.
  */
 internal fun DocumentElementInspectorController.setHighlightLines(lines: List<Int>, at: NodeEditTarget): Boolean =
-    applyMutation("Edit highlighted lines", useActiveGesture = false) { doc ->
+    applyMutation("Edit highlighted lines", useActiveGesture = false, at = at) { doc ->
         val slide = doc.slides.firstOrNull { it.id == at.slideId }
         at.nodeIds.fold(doc) { acc, id ->
             val anchorBeats = slide?.let { JsonMergePatch.referencedNodeAnchorBeats(it, id) }.orEmpty()

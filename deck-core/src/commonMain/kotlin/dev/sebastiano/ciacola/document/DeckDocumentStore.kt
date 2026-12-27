@@ -369,6 +369,13 @@ class DeckDocumentStore(
      */
     var onDocumentCommitted: ((before: DeckDocument, after: DeckDocument, external: Boolean) -> Unit)? = null
 
+    /**
+     * Runs when an outside change replaces the document, before anyone sees the new one. The element inspector
+     * sets it to keep an open edit on its Build Step. It runs under the state lock and off the UI
+     * thread, so it must not write snapshot state.
+     */
+    var onExternalChange: ((before: DeckDocument, after: DeckDocument) -> Unit)? = null
+
     /** Where the edit that [undo] would undo was made, or `null` when unknown. */
     val undoTarget: HistoryTarget?
         get() = withDocumentLock(stateLock) { undoStack.lastOrNull()?.target }
@@ -655,6 +662,7 @@ class DeckDocumentStore(
             revision++
             committedPair = committedDocumentState to revision
             externalChangeRevision = revision
+            onExternalChange?.invoke(before, newDocument)
             onDocumentCommitted?.invoke(before, newDocument, true)
         }
         lintIssues = resolvedIssues
