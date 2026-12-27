@@ -255,7 +255,7 @@ internal fun DocumentElementInspectorController.setConnectorWidths(
 ): Boolean {
     if (widths.isEmpty()) return false
     val target = at ?: nodeEditTarget(widths.keys.toList()) ?: return false
-    return applyMutation(label, useActiveGesture) { doc ->
+    return applyMutation(label, useActiveGesture, at = target) { doc ->
         val slide = doc.slides.firstOrNull { it.id == target.slideId }
         widths.entries.fold(doc) { acc, (id, width) ->
             val anchorBeats = slide?.let { JsonMergePatch.referencedNodeAnchorBeats(it, id) }.orEmpty()
@@ -287,7 +287,7 @@ internal fun DocumentElementInspectorController.setConnectorStrokeColor(
     useActiveGesture: Boolean = false,
 ): Boolean {
     if (at == null || at.nodeIds.isEmpty()) return false
-    return applyMutation("Edit connector stroke", useActiveGesture) { doc ->
+    return applyMutation("Edit connector stroke", useActiveGesture, at = at) { doc ->
         val slide = doc.slides.firstOrNull { it.id == at.slideId }
         at.nodeIds.fold(doc) { acc, id ->
             val anchorBeats = slide?.let { JsonMergePatch.referencedNodeAnchorBeats(it, id) }.orEmpty()
@@ -329,7 +329,7 @@ private fun withConnectorStrokeColor(node: NodeSpec, color: String, at: NodeEdit
  */
 internal fun DocumentElementInspectorController.setConnectorHead(start: Boolean, style: HeadStyle, at: NodeEditTarget?): Boolean {
     if (at == null || at.nodeIds.isEmpty()) return false
-    return applyMutation("Edit connector head", useActiveGesture = false) { doc ->
+    return applyMutation("Edit connector head", useActiveGesture = false, at = at) { doc ->
         val slide = doc.slides.firstOrNull { it.id == at.slideId }
         at.nodeIds.fold(doc) { acc, id ->
             val anchorBeats = slide?.let { JsonMergePatch.referencedNodeAnchorBeats(it, id) }.orEmpty()

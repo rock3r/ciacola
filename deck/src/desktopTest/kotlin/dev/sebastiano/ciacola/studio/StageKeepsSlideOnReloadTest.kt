@@ -23,12 +23,14 @@ import dev.bnorm.storyboard.easel.Animatic
 import dev.bnorm.storyboard.easel.Easel
 import dev.sebastiano.ciacola.DeckEntry
 import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.CodePayload
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.DocSegment
 import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.LocalDeckClock
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RenderSession
@@ -46,6 +48,7 @@ import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
 import dev.sebastiano.ciacola.document.render.rememberDocumentStoryboard
 import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
+import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorUi
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
 import dev.sebastiano.ciacola.presenter.PresenterController
 import dev.sebastiano.ciacola.presenter.PresenterDashboard
@@ -141,6 +144,7 @@ class StageKeepsSlideOnReloadTest {
         session: DeckSessionNavigationController? = null,
         withPresenter: Boolean = false,
         withNotesPanel: Boolean = false,
+        withInspector: Boolean = false,
     ): DeckDocumentStore {
         val store = DeckDocumentStore(DeckDocument(id = "reload", title = "Reload", slides = slides), initialLoad = DeckLoadState.Loaded)
         val lintController = DocumentDeckLintController(store = store, specimens = DeckSpecimenRegistry.Empty)
@@ -181,6 +185,13 @@ class StageKeepsSlideOnReloadTest {
             Box(Modifier.size(960.dp, 540.dp)) { Easel(animatic) }
             if (withPresenter) Presenter(store)
             if (withNotesPanel) NotesPanel(store)
+            if (withInspector) {
+                CiacolaJewelTheme(isDark = true) {
+                    Box(Modifier.shortcutTestHost().size(380.dp, 2_400.dp)) {
+                        DocumentElementInspectorUi(controller = workspace.elementController, onCopyText = { true })
+                    }
+                }
+            }
         }
         settle()
         if (mode != StudioMode.Edit) {
@@ -870,6 +881,78 @@ class StageKeepsSlideOnReloadTest {
         field.performTextReplacement("Typed more")
         settle()
         assertEquals(listOf("Note 1", "New", "Note 2", "Typed more", "Note 4"), store.notesOfB(), "the author goes on")
+    }
+
+    /** A field of the Design inspector that writes to one step: what to type in it, and what a step then has. */
+    private class StepField(val tag: String, val typed: String, val ofCode: Boolean = true, val read: (SlideSpec, Int) -> Any?)
+
+    private fun codeOf(slide: SlideSpec, step: Int) = JsonMergePatch.resolveNodeAtBeat(slide.nodes.first { it.id == "b-code" }, step)
+
+    private val stepFields = mapOf(
+        "source" to StepField("ciacola-doc-code-source", "typed") { slide, step -> if (codeOf(slide, step).code?.value == "typed") "typed" else "-" },
+        "highlight" to StepField("ciacola-doc-code-highlight", "2") { slide, step -> if (codeOf(slide, step).code?.highlightLines == listOf(1)) "typed" else "-" },
+        "rotation" to StepField("ciacola-scrub-input-ciacola-doc-rotation", "45") { slide, step -> if (codeOf(slide, step).rotation == 45.0) "typed" else "-" },
+        "auto-advance" to StepField("ciacola-scrub-input-ciacola-doc-slide-auto-advance-ms", "90000", ofCode = false) { slide, step ->
+            if (slide.beats[step].autoAdvanceMs == 90_000) "typed" else "-"
+        },
+    )
+
+    /**
+     * Types in [field] for the step [at] of "b" with `This build`, reloads with [change], and then leaves the
+     * slide, which saves the text. Says which steps have the typed value.
+     */
+    private fun stepsTypedAfterReload(field: StepField, at: Int, change: (List<BeatSpec>) -> List<BeatSpec>): List<Any?> {
+        var typed: List<Any?> = emptyList()
+        runComposeUiTest {
+            val code = NodeSpec(id = "b-code", frame = FrameSpec(100.0, 700.0, 800.0, 200.0), code = CodePayload(value = "one\ntwo\nthree"))
+            val slides = numberedNotes().changeStepsOfB { steps -> steps.map { it.copy(autoAdvanceMs = 60_000) } }
+                .map { if (it.id == "b") it.copy(nodes = it.nodes + code) else it }
+            val store = showStudio(slides = slides, withInspector = true)
+            goTo(sceneIndex = 1, beatIndex = at)
+            if (field.ofCode) runOnIdle { workspace.elementController.selectNode("b-code") }
+            settle()
+            runOnIdle { workspace.elementController.editAllBuilds = false }
+            settle()
+            val input = onNodeWithTag(field.tag, useUnmergedTree = true)
+            input.performTextReplacement(field.typed)
+            mainClock.advanceTimeByFrame()
+            assertEquals(slides, store.document.slides, "not saved yet")
+
+            reload(store, store.document.slides.changeStepsOfB(change))
+            goTo(sceneIndex = 0, beatIndex = 0)
+
+            val slide = store.document.slides.first { it.id == "b" }
+            typed = slide.beats.indices.map { field.read(slide, it) }
+        }
+        return typed
+    }
+
+    /** A later step takes the value of an element from the step before it, but every step has its own auto-advance. */
+    private fun assertTypedSteps(from: Int?, count: Int, change: (List<BeatSpec>) -> List<BeatSpec>) {
+        val typed = stepFields.mapValues { (_, field) -> stepsTypedAfterReload(field, at = 2, change) }
+        val expected = stepFields.mapValues { (_, field) ->
+            List(count) { step -> if (from != null && (step == from || field.ofCode && step > from)) "typed" else "-" }
+        }
+        assertEquals<Map<String, List<Any?>>>(expected, typed)
+    }
+
+    @Test
+    fun `a value typed in the inspector stays with its step when a reload adds an earlier step`() =
+        assertTypedSteps(from = 3, count = 5) { it.take(1) + BeatSpec(notes = "New", autoAdvanceMs = 60_000) + it.drop(1) }
+
+    @Test
+    fun `a value typed in the inspector stays with its step when a reload removes an earlier step`() =
+        assertTypedSteps(from = 1, count = 3) { it.take(1) + it.drop(2) }
+
+    @Test
+    fun `a value typed in the inspector is not saved on another step when a reload removes its step`() =
+        assertTypedSteps(from = null, count = 3) { it.take(2) + it.drop(3) }
+
+    @Test
+    fun `a value typed on the first step stays the element's own when a reload adds a step before it`() {
+        val withFirst = { steps: List<BeatSpec> -> listOf(BeatSpec(notes = "New", autoAdvanceMs = 60_000)) + steps }
+        assertEquals(List(5) { "typed" }, stepsTypedAfterReload(stepFields.getValue("rotation"), at = 0, withFirst))
+        assertEquals(listOf("-", "typed", "-", "-", "-"), stepsTypedAfterReload(stepFields.getValue("auto-advance"), at = 0, withFirst))
     }
 
     @Test

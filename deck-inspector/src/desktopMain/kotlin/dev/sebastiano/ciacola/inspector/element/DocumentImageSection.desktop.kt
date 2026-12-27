@@ -87,7 +87,7 @@ private val ClipFields = listOf("loop", "playbackRate", "startMs", "endMs", "pos
 private fun DocumentElementInspectorController.setImageSource(src: String, target: NodeEditTarget): Boolean {
     val patch = JsonMergePatch.nestedPatch(listOf("image", "src"), JsonPrimitive(src))
     val write = patchNodesTransform(target.nodeIds.associateWith { patch }, target) ?: return false
-    return applyMutation("Edit image file", useActiveGesture = false) { doc ->
+    return applyMutation("Edit image file", useActiveGesture = false, at = target) { doc ->
         target.nodeIds.fold(write(doc)) { acc, id ->
             val anchorBeats = acc.slides.firstOrNull { it.id == target.slideId }?.let { JsonMergePatch.referencedNodeAnchorBeats(it, id) }.orEmpty()
             DocumentThemeResolver.updateNodeInSlide(acc, target.slideId, id) { node ->

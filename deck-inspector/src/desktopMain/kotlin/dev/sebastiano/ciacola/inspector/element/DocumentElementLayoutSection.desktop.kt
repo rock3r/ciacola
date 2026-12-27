@@ -68,17 +68,25 @@ import org.jetbrains.jewel.ui.component.Text
 internal data class EditTarget(val id: String, val base: NodeSpec, val resolved: NodeSpec)
 
 /**
- * Where a section's number fields write: the slide, the nodes, the build ([beat]) and whether the
+ * Where a section's number fields write: the slide, the nodes, the build ([step]) and whether the
  * edit goes to all builds. A section reads it when it composes, and its fields write to it. So an
  * edit typed before the selection or the build changes still lands where it was typed.
  * [GridPropertyField] captures one for its [EditTarget]s. It is also the fields' `editTarget`.
  */
-data class NodeEditTarget(val slideId: String, val nodeIds: List<String>, val beat: Int, val allBuilds: Boolean)
+data class NodeEditTarget(val slideId: String, val nodeIds: List<String>, val step: EditedStep, val allBuilds: Boolean) {
+    /** The number of the build now: a reload that adds or removes builds can change it. */
+    val beat: Int get() = step.beat
+
+    /** Whether a reload removed the only build that this edit is for, so there is nowhere to save it. */
+    val isGone: Boolean get() = step.isGone && !allBuilds
+}
 
 /** A [NodeEditTarget] for [nodeIds] on the active slide and build, or `null` when no slide is active. */
 internal fun DocumentElementInspectorController.nodeEditTarget(nodeIds: List<String>): NodeEditTarget? {
     val slideId = activeSlide()?.id ?: return null
-    return NodeEditTarget(slideId, nodeIds, activeBeat, editAllBuilds && activeBeat > 0)
+    // The first build sets the element's own values, so an edit there is for no other build after a reload.
+    val step = if (activeBeat == 0) firstStep else editedStep
+    return NodeEditTarget(slideId, nodeIds, step, editAllBuilds && activeBeat > 0)
 }
 
 /** Resolves every node in the multi-selection (primary first) at the active beat. */
@@ -214,7 +222,7 @@ private fun DocumentElementInspectorController.setFrameHeights(
     val patches = heights.mapValues { (_, height) -> framePatch("h", height) }
     val switching = if (target.allBuilds) sized.filter { node -> node.eachBuildState().any { it.isTextBox } }.map { it.id } else emptyList()
     val writeOthers = patchNodesTransform(patches - switching.toSet(), target)
-    return applyMutation(label, useActiveGesture) { doc ->
+    return applyMutation(label, useActiveGesture, at = target) { doc ->
         switching.fold(writeOthers?.invoke(doc) ?: doc) { acc, id ->
             val anchorBeats = JsonMergePatch.referencedNodeAnchorBeats(slide, id)
             DocumentThemeResolver.updateNodeInSlide(acc, target.slideId, id) { node ->
@@ -713,7 +721,7 @@ private fun DocumentElementInspectorController.editScales(
 ): Boolean {
     if (edits.isEmpty()) return false
     val target = at ?: nodeEditTarget(edits.keys.toList()) ?: return false
-    return applyMutation(label, useActiveGesture) { doc ->
+    return applyMutation(label, useActiveGesture, at = target) { doc ->
         val slide = doc.slides.firstOrNull { it.id == target.slideId }
         edits.entries.fold(doc) { acc, (id, edit) ->
             val anchorBeats = slide?.let { JsonMergePatch.referencedNodeAnchorBeats(it, id) }.orEmpty()

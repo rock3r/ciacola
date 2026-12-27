@@ -96,18 +96,30 @@ class DocumentElementInspectorController(
         set(value) {
             if (value == activeSlideIdState) return
             activeSlideIdState = value
+            editedStep = EditedStep(activeBeatState)
             editAllBuilds = true
         }
 
     private var activeBeatState: Int by mutableIntStateOf(initialBeat.coerceAtLeast(0))
 
-    /** The build being edited. Moving to another build puts [editAllBuilds] back to `All builds`. */
+    /** The step at [activeBeat], for the fields that save later. After a reload it has its new number before [activeBeat] does. */
+    @Volatile
+    internal var editedStep: EditedStep = EditedStep(activeBeatState)
+        private set
+    internal val firstStep: EditedStep = EditedStep(0)
+
+    /**
+     * The build being edited. Moving to another build puts [editAllBuilds] back to `All builds`. The new number
+     * of the same build after a reload does not.
+     */
     var activeBeat: Int
         get() = activeBeatState
         set(value) {
+            val sameStep = value == editedStep.beat
+            if (!sameStep) editedStep = EditedStep(value)
             if (value == activeBeatState) return
             activeBeatState = value
-            editAllBuilds = true
+            if (!sameStep) editAllBuilds = true
         }
 
     private var primarySelectionId: String? by mutableStateOf(null)
@@ -205,6 +217,17 @@ class DocumentElementInspectorController(
     // Any other writer of the store (lint fix, slide operations, speaker notes, timeline, theme) saves
     // the open stage session first, instead of being refused by its open transaction.
     init { store.beforeEdit = { yieldStageSession() } }
+    init { store.onExternalChange = ::keepEditedStep }
+
+    /** Another program changed the deck: a field with a typed value saves it on the step where it was typed. */
+    private fun keepEditedStep(before: DeckDocument, after: DeckDocument) {
+        val was = slideIn(before) ?: return
+        val now = after.slides.firstOrNull { it.id == was.id } ?: return
+        val step = editedStep.also { it.follow(was, now) }
+        // Another step has the number now. A field for that one starts without the text typed for the old one.
+        if (step.isGone) editedStep = EditedStep(step.beat)
+    }
+
     /** Reads the revision so a reload or external change that drops the transaction recomposes readers. */
     val isLiveTextEditOpen: Boolean get() = store.revision.let { liveTextEdit != null && activeTx?.isActive == true }
 
@@ -399,12 +422,15 @@ class DocumentElementInspectorController(
         pruneMissingSelection()
     }
 
+    /** Makes one edit of the document. An edit for [at] is refused when a reload removed its build. */
     internal fun applyMutation(
         label: String,
         useActiveGesture: Boolean,
         mergeKey: Any? = null,
+        at: NodeEditTarget? = null,
         transform: (DeckDocument) -> DeckDocument,
     ): Boolean {
+        if (at?.isGone == true) return false
         yieldStageSession()
         if (useActiveGesture) {
             // A transaction the store dropped (reload, external change) no longer holds a live text edit.
@@ -455,7 +481,7 @@ class DocumentElementInspectorController(
         at: NodeEditTarget? = null,
         prepare: (DeckDocument) -> DeckDocument = { it },
     ): Boolean =
-        patchNodesTransform(patches, at, prepare)?.let { applyMutation(label, useActiveGesture, transform = it) } ?: false
+        patchNodesTransform(patches, at, prepare)?.let { applyMutation(label, useActiveGesture, at = at, transform = it) } ?: false
 
     fun applyPatchToAllBeats(
         label: String,
