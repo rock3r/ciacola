@@ -33,8 +33,8 @@ data class InlineMarkToggle(val style: String, val on: Boolean)
  * in order, and the session's own undo history.
  *
  * Typing is undone in bursts, as in Keynote: a burst ends when the caret jumps, after a pause, when
- * typing switches to deleting or back, at a new line, a tab or a format edit. A new line and a tab are
- * steps of their own. Each format edit is its own step. `⌘Z` / `Ctrl+Z` steps back through this
+ * typing switches to deleting or back, at a new line, a tab or a format edit. A new line, a tab and a
+ * paste are steps of their own. Each format edit is its own step. `⌘Z` / `Ctrl+Z` steps back through this
  * history while the session is open, and the same steps become separate document undo steps when it ends ([history]).
  *
  * A format toggle, colour, size or font at a collapsed caret changes nothing yet: it sets a pending
@@ -107,14 +107,22 @@ internal class InPlaceTextSession(private val clockMs: () -> Long = { System.nan
 
     /**
      * Records the [changes] one input made, from [textBefore] (with [selectionBefore]) to [textAfter].
-     * A pending typing style becomes a format edit on the text typed at its caret.
+     * A pending typing style becomes a format edit on the text typed at its caret. A paste [isOwnStep]:
+     * undo takes it back without the text typed around it.
      */
-    fun recordInput(changes: List<TextRangeEdit>, textBefore: String, selectionBefore: TextRange, textAfter: String, role: () -> TextRoleBase) {
+    fun recordInput(
+        changes: List<TextRangeEdit>,
+        textBefore: String,
+        selectionBefore: TextRange,
+        textAfter: String,
+        isOwnStep: Boolean = false,
+        role: () -> TextRoleBase,
+    ) {
         val real = changes.filter { it.removedLength > 0 || it.insertedText.isNotEmpty() }
         if (real.isEmpty()) return
         val now = clockMs()
         val first = real.first()
-        val ownStep = real.any { '\n' in it.insertedText || it.insertedText == "\t" }
+        val ownStep = isOwnStep || real.any { '\n' in it.insertedText || it.insertedText == "\t" }
         val deletes = first.insertedText.isEmpty()
         val continues = !ownStep && typingCaret >= 0 && now - typingAtMs <= BURST_GAP_MS && real.size == 1 && deletes == typingDeletes &&
             (first.start == typingCaret || (deletes && first.start + first.removedLength == typingCaret))

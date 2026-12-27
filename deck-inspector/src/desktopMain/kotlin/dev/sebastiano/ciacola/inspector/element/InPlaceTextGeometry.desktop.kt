@@ -68,6 +68,8 @@ internal object InPlaceTextGeometry {
     fun lineEdge(layout: TextLayoutResult, offset: Int, edge: LineEdge): Int {
         val length = layout.layoutInput.text.length
         val clamped = offset.coerceIn(0, length)
+        // The empty line after a last line break has one place. The layout starts that line before the break.
+        if (clamped == length && layout.layoutInput.text.text.endsWith('\n')) return length
         val line = layout.getLineForOffset(clamped)
         val rtl = layout.getParagraphDirection(layout.getLineStart(line).coerceIn(0, length)) == ResolvedTextDirection.Rtl
         val toEnd = when (edge) {
@@ -82,11 +84,16 @@ internal object InPlaceTextGeometry {
     /**
      * Which line edge a key moves to, as the platform's text fields read it, or `null` for any
      * other key. On macOS these are `⌘←` and `⌘→`, which go to the visual left and right edge
-     * (Home and End go to the start and end of the text there). Elsewhere Home and End go to the
-     * logical start and end of the line. Shift only extends the selection, so it is not checked here.
+     * (Home and End go to the start and end of the text there), and `⌃A` and `⌃E`, which go to the
+     * logical start and end of the line. Elsewhere those are Home and End. Shift only extends the selection, so it is not checked here.
      */
     fun lineEdgeKey(key: Key, meta: Boolean, ctrl: Boolean, alt: Boolean, isMac: Boolean): LineEdge? {
-        if (ctrl || alt) return null
+        if (alt) return null
+        if (ctrl) return if (!isMac || meta) null else when (key) {
+            Key.A -> LineEdge.Start
+            Key.E -> LineEdge.End
+            else -> null
+        }
         return if (isMac) {
             if (!meta) null else when (key) {
                 Key.DirectionLeft, Key.NumPadDirectionLeft -> LineEdge.Left
@@ -100,6 +107,36 @@ internal object InPlaceTextGeometry {
                 else -> null
             }
         }
+    }
+
+    /** How many lines a key moves the caret: -1 for Up, 1 for Down, and `⌃P` and `⌃N` on macOS. `null` for any other key. */
+    fun lineStepKey(key: Key, meta: Boolean, ctrl: Boolean, alt: Boolean, isMac: Boolean): Int? = when {
+        meta || alt -> null
+        !ctrl -> when (key) {
+            Key.DirectionUp -> -1
+            Key.DirectionDown -> 1
+            else -> null
+        }
+        !isMac -> null
+        key == Key.P -> -1
+        key == Key.N -> 1
+        else -> null
+    }
+
+    /** Up to which line edge a key deletes: `⌘⌫` to the start and `⌃K` to the end, on macOS only. `null` for any other key. */
+    fun deleteToEdgeKey(key: Key, meta: Boolean, ctrl: Boolean, alt: Boolean, shift: Boolean, isMac: Boolean): LineEdge? = when {
+        !isMac || alt -> null
+        meta && !ctrl && key == Key.Backspace -> LineEdge.Start
+        ctrl && !meta && !shift && key == Key.K -> LineEdge.End
+        else -> null
+    }
+
+    /** What deleting up to [edge] of the rendered line takes away: the [selection] when there is one, as every delete key does. */
+    fun deletedToEdge(layout: TextLayoutResult, selection: TextRange, edge: LineEdge): TextRange {
+        if (!selection.collapsed) return selection
+        val to = lineEdge(layout, selection.end, edge)
+        // After the space where a line breaks, the visible end is before the caret: nothing is left to delete.
+        return if (edge == LineEdge.End && to < selection.end) selection else TextRange(selection.end, to)
     }
 
     /** The horizontal position of the caret at [offset] in the rendered layout. */
