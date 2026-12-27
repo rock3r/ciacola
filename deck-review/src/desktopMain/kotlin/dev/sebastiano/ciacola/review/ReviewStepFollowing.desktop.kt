@@ -14,7 +14,19 @@ import java.io.IOException
  */
 internal class SlideEdit(val before: SlideSpec, val after: SlideSpec, val external: Boolean, val rename: NodeRename? = null) {
     val changesStepCount: Boolean get() = before.beats.size != after.beats.size
+
+    /** The title that [comment] keeps after this edit: the slide's new one when the comment has the old one. */
+    fun retitled(comment: SlideReviewComment): SlideReviewComment {
+        val old = before.titleInComments
+        val new = after.titleInComments
+        if (old == new) return comment
+        fun titleOf(saved: String) = if (saved == old) new else saved
+        return comment.copy(sceneTitle = titleOf(comment.sceneTitle), sceneHeader = titleOf(comment.sceneHeader))
+    }
 }
+
+/** What the stage calls the slide, which a new comment keeps: its title, or its id without one. */
+private val SlideSpec.titleInComments: String get() = title?.takeIf { it.isNotBlank() } ?: id
 
 /** The slides that are in both documents and that the change touched. */
 internal fun slideEditsOf(before: DeckDocument, after: DeckDocument, external: Boolean): List<SlideEdit> {
@@ -37,6 +49,7 @@ private data class CommentPlace(
 
 /**
  * Moves comments with their Build Step and their animation, and with their elements when those get a new id.
+ * The slide's title in a comment changes with the title of the slide.
  *
  * It keeps where the comments were on each slide that an edit replaced. Undo and redo bring back that
  * same slide object, and then each comment goes back to exactly where it was, also when its step had
@@ -57,8 +70,9 @@ internal class CommentStepFollower {
         remembered.removeAll { it.slide === edit.before }
         remembered.addLast(Remembered(edit.before, here.associate { it.id to it.place() }))
         while (remembered.size > MAX_REMEMBERED) remembered.removeFirst()
-        return comments.map { comment ->
-            if (comment.slideId != slideId) return@map comment
+        return comments.map { saved ->
+            if (saved.slideId != slideId) return@map saved
+            val comment = edit.retitled(saved)
             val place = back?.get(comment.id)
                 ?: edit.rename?.let { comment.place().renamed(it) }
                 ?: steps?.let { comment.placeAfter(edit, it) }
@@ -142,7 +156,7 @@ internal class CommentStepFollower {
 /** Whether [edit] can move a comment of this store, a discarded one included. */
 internal fun ReviewCommentStore.concernsComments(edit: SlideEdit): Boolean =
     (comments + trashedComments).any {
-        it.slideId == edit.after.id && (edit.changesStepCount || edit.rename != null || it.animation != null)
+        it.slideId == edit.after.id && (edit.changesStepCount || edit.rename != null || it.animation != null || edit.retitled(it) != it)
     }
 
 /**
