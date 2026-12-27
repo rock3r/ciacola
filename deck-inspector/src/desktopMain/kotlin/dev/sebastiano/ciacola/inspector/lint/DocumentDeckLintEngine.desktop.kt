@@ -737,10 +737,11 @@ class DocumentDeckLintEngine(
         val restingBeatIndex = (beatCount - 1).coerceAtLeast(0)
         val textOverflow = DocumentTextOverflowLint(document, slide, slideIndex, themeName, lintFontsDir(deckDir, assetsDir))
         val fonts = createDocumentFontResolver(document, lintFontsDir(deckDir, assetsDir)?.toAbsolutePath()?.toString())
+        val pushed = PushedOutByContainer(slide, document, themeSpec)
 
         for (beat in 0 until beatCount) {
             currentCoroutineContext().ensureActive()
-            val laidOut = DocumentDeckLintLayout.layoutSlideAtBeat(slide, beat, document, themeSpec)
+            val laidOut = pushed.laidOut(beat)
             if (beat == restingBeatIndex) {
                 restingLaidOut = laidOut
             }
@@ -749,7 +750,8 @@ class DocumentDeckLintEngine(
                 text != null &&
                     text.value.plainText.isNotBlank() &&
                     entry.effectiveOpacity > 0.05 &&
-                    DocumentDeckLintLayout.hasVisibleTextColor(text, slide, document, themeSpec)
+                    DocumentDeckLintLayout.hasVisibleTextColor(text, slide, document, themeSpec) &&
+                    !pushed.isOutOfSight(entry, beat)
             }
             val pendingPixelEntries = mutableListOf<Pair<LaidOutNode, StaticContrastDecision.RequiresPixelRender>>()
 
@@ -759,7 +761,7 @@ class DocumentDeckLintEngine(
                 // 1. Out-of-bounds & safe-area checks for non-full-bleed leaf content.
                 val drawnBounds = entry.drawnBounds()
                 val isFullBleed = entry.overlapBounds().let { it.width >= stageW * 0.96f && it.height >= stageH * 0.96f }
-                if (!isFullBleed && (n.text != null || n.code != null)) {
+                if (!isFullBleed && (n.text != null || n.code != null) && !pushed.isPushedOut(entry, beat)) {
                     checkBounds(slide, slideIndex, beat, entry.copy(bounds = drawnBounds), stageW, stageH, issues)
                 }
 
@@ -786,6 +788,7 @@ class DocumentDeckLintEngine(
                     }
                 }
 
+                if (pushed.isOutOfSight(entry, beat)) continue
                 // 3. Text tiny-size + static contrast fast-path.
                 if (n.text != null) {
                     when (val decision = DocumentDeckLintLayout.evaluateStaticContrast(entry, laidOut, slide, document, themeSpec, fonts)) {
