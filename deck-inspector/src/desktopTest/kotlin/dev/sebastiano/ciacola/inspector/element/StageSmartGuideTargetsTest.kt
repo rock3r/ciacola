@@ -244,6 +244,20 @@ class StageSmartGuideTargetsTest {
     }
 
     @Test
+    fun `a resize of a centred child does not snap to a place that its edge does not reach`() {
+        val row = row(fixed, a, shape("b", FrameSpec(w = 80.0, h = 160.0)), align = "center")
+        val measured = mapOf(
+            "row" to Rect(200f, 100f, 1200f, 700f),
+            "a" to Rect(200f, 350f, 300f, 450f),
+            "b" to Rect(320f, 320f, 400f, 480f),
+        )
+        // The pointer ends 2 units before the bottom of "b", but the row centres "a", so its edge goes only half as far.
+        assertEquals(128.0, resizedInRow(row, measured, "S", 0f, 28f).h)
+        // The height of "b" is still one to match.
+        assertEquals(160.0, resizedInRow(row, measured, "S", 0f, 57f).h)
+    }
+
+    @Test
     fun `a resize snaps to the first child of a row that spreads its children`() {
         val row = row(fixed, shape("b", FrameSpec(w = 800.0, h = 100.0)), a, justify = "spaceBetween")
         val measured = mapOf(

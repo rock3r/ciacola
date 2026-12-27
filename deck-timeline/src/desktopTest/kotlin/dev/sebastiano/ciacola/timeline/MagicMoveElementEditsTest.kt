@@ -13,9 +13,12 @@ import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.MagicMoveElementSpec
 import dev.sebastiano.ciacola.document.MotionPath
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.TextLayouts
+import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
 import kotlin.math.abs
@@ -154,6 +157,27 @@ class MagicMoveElementEditsTest {
         assertEquals(MagicMovePathPreset.Custom, MagicMovePathPresets.read("garbage", 400.0, 0.0).preset)
         assertNull(MagicMovePathPresets.build(MagicMovePathPreset.ArcUp, 0.0, 0.0, 100), "No arc for an element that does not move")
         assertNull(MagicMovePathPresets.build(MagicMovePathPreset.Straight, 400.0, 0.0, 100))
+    }
+
+    @Test
+    fun aTurnedTextBoxHasTheMoveThatItsFramesGive() {
+        // A text box stores no height, so only the layout knows the point it turns about.
+        fun title(x: Double, y: Double) = NodeSpec(
+            id = "one",
+            frame = FrameSpec(x = x, y = y, w = 300.0),
+            rotation = 30.0,
+            text = TextPayload(value = RichTextValue.Plain("Title"), layout = TextLayouts.BOX),
+        )
+        val doc = deck().let { d ->
+            d.copy(slides = listOf(d.slides[0].copy(nodes = listOf(title(100.0, 50.0))), d.slides[1].copy(nodes = listOf(title(500.0, 250.0)))))
+        }
+        val (dx, dy) = assertNotNull(MagicMovePathPresets.displacement(doc, "a", "b", "one"))
+        assertEquals(400.0, dx, 1e-6)
+        assertEquals(200.0, dy, 1e-6)
+        val (_, c) = setup(doc)
+        val preview = assertNotNull(magicMoveStagePreview(c.store.document, c.activeThemeName, c.moveRef("one")))
+        assertEquals(400f, preview.end.x - preview.start.x, 0.01f)
+        assertEquals(200f, preview.end.y - preview.start.y, 0.01f)
     }
 
     @Test
