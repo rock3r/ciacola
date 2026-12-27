@@ -643,8 +643,12 @@ internal object TwoConditionPartitioner {
 
             val baseOriginX = when {
                 cand.isFullLine && mixedBidi -> wholeLayout.getLineLeft(cand.line) - pieceLayout.getLineLeft(0)
-                isRtl -> wholeLayout.getHorizontalPosition(cand.start, usePrimaryDirection = true) - pieceLayout.getLineRight(0)
-                else -> wholeLayout.getHorizontalPosition(cand.start, usePrimaryDirection = true)
+                // `false` gives the edge of the piece's own first letter. After text of the other direction,
+                // `true` gives the edge of the letter before it, which is not next to it on the line.
+                mixedBidi -> wholeLayout.getHorizontalPosition(cand.start, usePrimaryDirection = false) -
+                    pieceLayout.getHorizontalPosition(0, usePrimaryDirection = false)
+                isRtl -> wholeLayout.getHorizontalPosition(cand.start, usePrimaryDirection = false) - pieceLayout.getLineRight(0)
+                else -> wholeLayout.getHorizontalPosition(cand.start, usePrimaryDirection = false)
             }
             val overrideOx = originXOverrides?.getOrNull(idx)?.takeIf { !it.isNaN() }
             val originX = overrideOx ?: PieceInkBounds.refineFloat32UlpOriginX(

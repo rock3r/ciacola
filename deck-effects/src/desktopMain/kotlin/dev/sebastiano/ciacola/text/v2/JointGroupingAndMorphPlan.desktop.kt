@@ -5,7 +5,6 @@ import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.sp
 import dev.bnorm.storyboard.text.magic.MagicTextDiff
@@ -461,7 +460,7 @@ internal object JointGroupingPlanner {
             fontSize = largeSp.sp,
             lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified,
             textAlign = TextAlign.Start,
-            textDirection = if (fromPiece.isRtl) TextDirection.Rtl else TextDirection.Ltr,
+            textDirection = fromPiece.layout.layoutInput.style.textDirection,
             lineHeightStyle = LineHeightStyle.Default,
         )
         val fromSub = scaleSpanFontSizesTo(
@@ -473,7 +472,7 @@ internal object JointGroupingPlanner {
             fontSize = largeSp.sp,
             lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified,
             textAlign = TextAlign.Start,
-            textDirection = if (toPiece.isRtl) TextDirection.Rtl else TextDirection.Ltr,
+            textDirection = toPiece.layout.layoutInput.style.textDirection,
             lineHeightStyle = LineHeightStyle.Default,
         )
         val toSub = scaleSpanFontSizesTo(

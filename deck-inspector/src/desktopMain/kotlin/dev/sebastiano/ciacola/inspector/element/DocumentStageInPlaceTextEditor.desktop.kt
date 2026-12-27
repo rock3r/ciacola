@@ -61,6 +61,7 @@ import androidx.compose.ui.platform.asAwtTransferable
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.MarkStyles
@@ -98,6 +99,7 @@ import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
 import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
 import org.jetbrains.jewel.foundation.shortcut.claimShortcut
 import org.jetbrains.jewel.foundation.shortcut.shortcut
+import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.TextArea
 
 /** How long a new session waits for its first layout before it skips the double-click word selection. */
@@ -576,6 +578,8 @@ internal fun DocumentStageInPlaceTextEditor(
                     state = state,
                     inputTransformation = provenanceRecorder,
                     undecorated = true,
+                    // The same direction as the text on the stage, so ← and → move the caret to the side they name.
+                    textStyle = JewelTheme.defaultTextStyle.copy(textDirection = TextDirection.Content),
                     lineLimits = TextFieldLineLimits.MultiLine(),
                     modifier = Modifier
                         .fillMaxSize()

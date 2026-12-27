@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.TextUnit
@@ -794,12 +795,41 @@ internal fun buildStyledTextV2(
 
     return StyledTextV2(
         text = annotated,
-        style = textStyle,
+        style = textStyle.withDirectionOf(annotated.text),
         maxWidthPx = maxWidthPx,
         minWidthPx = minWidthPx.coerceIn(0, maxWidthPx.coerceAtLeast(1)),
         softWrap = true,
         maxLines = Int.MAX_VALUE,
     )
+}
+
+/**
+ * Lays out text whose first strong character is Hebrew or Arabic from right to left. "start" and
+ * "end" are the left and the right side in a deck, so the text stays on the side it is aligned to.
+ */
+private fun TextStyle.withDirectionOf(text: String): TextStyle {
+    if (!startsRightToLeft(text)) return this
+    return copy(
+        textDirection = TextDirection.Rtl,
+        textAlign = when (textAlign) {
+            TextAlign.Center, TextAlign.Justify, TextAlign.Right -> textAlign
+            TextAlign.End -> TextAlign.Right
+            else -> TextAlign.Left
+        },
+    )
+}
+
+private fun startsRightToLeft(text: String): Boolean {
+    var i = 0
+    while (i < text.length) {
+        val cp = text.codePointAt(i)
+        when (Character.getDirectionality(cp)) {
+            Character.DIRECTIONALITY_LEFT_TO_RIGHT -> return false
+            Character.DIRECTIONALITY_RIGHT_TO_LEFT, Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC -> return true
+        }
+        i += Character.charCount(cp)
+    }
+    return false
 }
 
 private fun applyTextStyleOverride(
