@@ -7,6 +7,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
@@ -28,7 +29,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** A rotation typed but not saved yet, when the author goes on with an arrow key or a label drag. */
+/** A rotation typed but not saved yet, when the author goes on with an arrow key, a label drag or a slider. */
 @OptIn(ExperimentalTestApi::class)
 class TypedValueThenStepOrScrubTest {
     private val nodes = listOf("a" to 10.0, "b" to 20.0).map { (id, rotation) ->
@@ -90,6 +91,41 @@ class TypedValueThenStepOrScrubTest {
         assertTrue(rotations().first() in 50.5..70.0, "the drag went on from 50: ${rotations()}")
         runOnIdle { store.undo() }
         assertEquals(50.0, rotations().first(), "the typed value is its own undo step")
+    }
+
+    private fun opacity() = store.document.slides.single().nodes.first().opacity
+
+    private fun assertTypedValueThenSlider() {
+        assertTrue(opacity() in 0.3..0.8, "the slider changed the opacity: ${opacity()}")
+        assertEquals(50.0, rotations().first(), "the typed value is saved")
+        store.undo()
+        assertEquals(1.0, opacity(), "the slider is one undo step")
+        assertEquals(50.0, rotations().first(), "the typed value is its own undo step")
+    }
+
+    @Test
+    fun `dragging a slider saves the typed value first`() = runComposeUiTest {
+        typeRotation("a")
+        onNodeWithTag("ciacola-doc-opacity-slider", useUnmergedTree = true).performMouseInput {
+            moveTo(centerRight - Offset(8.dp.toPx(), 0f))
+            press()
+            advanceEventTime(50)
+            repeat(5) {
+                moveBy(Offset(-width / 10f, 0f))
+                advanceEventTime(50)
+            }
+            release()
+        }
+        waitForIdle()
+        runOnIdle { assertTypedValueThenSlider() }
+    }
+
+    @Test
+    fun `clicking a slider saves the typed value first`() = runComposeUiTest {
+        typeRotation("a")
+        onNodeWithTag("ciacola-doc-opacity-slider", useUnmergedTree = true).performMouseInput { click(center) }
+        waitForIdle()
+        runOnIdle { assertTypedValueThenSlider() }
     }
 
     @Test
