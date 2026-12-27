@@ -15,7 +15,8 @@ private class PlayedSlides(var slides: List<SlideSpec>)
  * same [document].
  *
  * When slides are added, removed or moved, the stage stays on the slide it shows, found by its id
- * (see [restoreNavigationIndex]). The new position is known before the first frame, so no other slide
+ * (see [restoreNavigationIndex]). It also stays on its Build Step when steps are added or removed before
+ * that one (see [stepAfterChange]). The new position is known before the first frame, so no other slide
  * is ever composed in between.
  */
 @Composable
@@ -33,7 +34,10 @@ fun rememberDocumentAnimatic(storyboard: Storyboard, document: DeckDocument): An
 private fun restoreIndexById(previous: List<SlideSpec>, index: Storyboard.Index, next: List<SlideSpec>): Storyboard.Index {
     // With the same ids in the same order nothing moved. This also keeps the position in a broken deck
     // that uses one id twice, where a search by id would find the first of the two.
-    if (previous.map { it.id } == next.map { it.id }) return index
+    if (previous.map { it.id } == next.map { it.id }) {
+        val before = previous.getOrNull(index.sceneIndex) ?: return index
+        return Storyboard.Index(index.sceneIndex, stepAfterChange(before, index.frameIndex, next[index.sceneIndex]) ?: index.frameIndex)
+    }
     val shown = previous.getOrNull(index.sceneIndex) ?: return index
     return restoreNavigationIndex(previous, shown.id, index.frameIndex, next)
 }

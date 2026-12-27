@@ -720,6 +720,43 @@ class StageKeepsSlideOnReloadTest {
         onNodeWithTag("ciacola-presenter-notes-input").assertTextContains(store.notesOfB()[presenter.editingNoteTarget!!.beatIndex]!!)
     }
 
+    /** Goes to step 3 of "b", changes the slides with [change], and checks the step then on stage. */
+    private fun assertStepStays(sceneIndex: Int, beatIndex: Int, change: (List<SlideSpec>) -> List<SlideSpec>) {
+        for (mode in listOf(StudioMode.Edit, StudioMode.Present)) runComposeUiTest {
+            val store = showStudio(slides = numberedNotes(), mode = mode)
+            goTo(sceneIndex = 1, beatIndex = 2)
+
+            reload(store, change(store.document.slides))
+
+            assertStayedOn("b", sceneIndex, beatIndex, what = mode.name)
+            assertEquals("Note 3", store.notesOfB()[beatIndex], mode.name)
+            val (scene, beat) = runOnIdle { workspace.timelineController.run { currentPresentedSceneIndex to currentPresentedBeatIndex } }
+            if (mode == StudioMode.Edit) assertEquals(sceneIndex to beatIndex, scene to beat, "the playhead")
+        }
+    }
+
+    private fun List<SlideSpec>.changeStepsOfB(change: (List<BeatSpec>) -> List<BeatSpec>) =
+        map { if (it.id == "b") it.copy(beats = change(it.beats)) else it }
+
+    @Test
+    fun `a step added before the one on stage leaves the stage on it`() =
+        assertStepStays(sceneIndex = 1, beatIndex = 3) { all -> all.changeStepsOfB { it.take(2) + BeatSpec(notes = "New") + it.drop(2) } }
+
+    @Test
+    fun `a step removed before the one on stage leaves the stage on it`() =
+        assertStepStays(sceneIndex = 1, beatIndex = 1) { all -> all.changeStepsOfB { it.take(1) + it.drop(2) } }
+
+    @Test
+    fun `a slide and a step added before the ones on stage leave the stage on them`() =
+        assertStepStays(sceneIndex = 2, beatIndex = 3) { all ->
+            listOf(slide("new")) + all.changeStepsOfB { it.take(1) + BeatSpec(notes = "New") + it.drop(1) }
+        }
+
+    /** A guard: this also holds when the stage keeps the number. */
+    @Test
+    fun `a step added after the one on stage leaves the stage on it`() =
+        assertStepStays(sceneIndex = 1, beatIndex = 2) { all -> all.changeStepsOfB { it.take(3) + BeatSpec(notes = "New") + it.drop(3) } }
+
     /** The slides after another program added a step after the first one of "b". */
     private fun DeckDocumentStore.withNewStep() = document.slides.map { slide ->
         if (slide.id == "b") slide.copy(beats = slide.beats.take(1) + BeatSpec(notes = "New") + slide.beats.drop(1)) else slide
@@ -735,6 +772,25 @@ class StageKeepsSlideOnReloadTest {
         runOnIdle { presenter.commitEditingNotesIfDirty() }
 
         assertEquals(listOf("Note 1", "New", "Note 2", "Typed", "Note 4"), store.notesOfB())
+    }
+
+    @Test
+    fun `typing in the Presenter window goes on when a reload adds an earlier step`() = runComposeUiTest {
+        // Only the last step has a note, so the notes alone do not tell the steps apart.
+        val noted = numberedNotes().changeStepsOfB { steps ->
+            steps.mapIndexed { i, step -> step.copy(notes = step.notes.takeIf { i == 3 }, autoAdvanceMs = 60_000 + i) }
+        }
+        val store = showStudio(slides = noted, withPresenter = true)
+        goTo(sceneIndex = 1, beatIndex = 2)
+        typeNote("Typed")
+
+        reload(store, store.withNewStep().changeStepsOfB { steps -> steps.map { if (it.notes == "New") BeatSpec() else it } })
+
+        assertEquals(true, presenter.isEditingNotes)
+        onNodeWithTag("ciacola-presenter-notes-input").assertTextContains("Typed")
+        assertEquals(3, presenter.editingNoteTarget?.beatIndex)
+        runOnIdle { presenter.commitEditingNotes("Typed more") }
+        assertEquals(listOf(null, null, null, "Typed more", "Note 4"), store.notesOfB())
     }
 
     @Test

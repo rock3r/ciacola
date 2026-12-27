@@ -1,11 +1,9 @@
 package dev.sebastiano.ciacola.timeline
 
-import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocument
-import dev.sebastiano.ciacola.document.NodeSpec
-import dev.sebastiano.ciacola.document.SlideSpec
-import dev.sebastiano.ciacola.presenter.sameStep
+import dev.sebastiano.ciacola.document.stepAfterChange
+import dev.sebastiano.ciacola.document.withoutLinks
 
 /**
  * Removes timeline selections that no longer exist in the document, for example after Undo or Redo
@@ -45,27 +43,11 @@ private fun DocumentTimelineController.followSelectedStep(oldDocument: DeckDocum
     val sel = selection as? DocumentTimelineSelection.BeatHeader ?: return false
     val old = oldDocument.slides.firstOrNull { it.id == sel.slideId }
     val new = newDocument.slides.firstOrNull { it.id == sel.slideId }
-    // With as many steps as before, an edit changed them in place.
-    if (old == null || new == null || old.beats.size == new.beats.size || sel.beatIndex !in old.beats.indices) return dropMissingStep()
-    val step = sameStep(old.stepContents(), sel.beatIndex, new.stepContents()) ?: return dropSelectionQuietly()
+    if (old == null || new == null || sel.beatIndex !in old.beats.indices) return dropMissingStep()
+    val step = stepAfterChange(old, sel.beatIndex, new) ?: return dropSelectionQuietly()
     if (step == sel.beatIndex) return false
     selection = sel.copy(beatIndex = step)
     return true
-}
-
-/** What each Build Step has, without what an edit of another step can rewrite; `null` for an empty step. */
-private fun SlideSpec.stepContents(): List<Any?> {
-    val builds = HashMap<Int, MutableList<Pair<String, Build>>>()
-    fun visit(node: NodeSpec) {
-        for (build in node.builds) builds.getOrPut(build.beat) { ArrayList() } += node.id to build.withoutLinks()
-        node.children.forEach(::visit)
-    }
-    nodes.forEach(::visit)
-    return beats.mapIndexed { index, beat ->
-        val settings = beat.copy(stagger = beat.stagger?.copy(manual = emptyMap()))
-        val played = builds[index].orEmpty()
-        if (played.isEmpty() && settings == BeatSpec()) null else settings to played
-    }
 }
 
 /**
@@ -247,13 +229,4 @@ private fun Build.look(): Pair<Any, Any> = when (this) {
     is Build.Change -> Build.Change::class to set.keys
     is Build.Playback -> Build.Playback::class to action
     is Build.Sim -> Build.Sim::class to (action to target)
-}
-
-private fun Build.withoutLinks(): Build = when (this) {
-    is Build.Enter -> copy(id = null, beat = 0, after = null)
-    is Build.Exit -> copy(id = null, beat = 0, after = null)
-    is Build.Emphasis -> copy(id = null, beat = 0, after = null)
-    is Build.Change -> copy(id = null, beat = 0, after = null)
-    is Build.Playback -> copy(id = null, beat = 0)
-    is Build.Sim -> copy(id = null, beat = 0)
 }

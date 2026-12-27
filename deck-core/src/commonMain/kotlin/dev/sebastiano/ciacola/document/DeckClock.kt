@@ -447,7 +447,8 @@ data class DeckStructureKey(
 
 /**
  * Resolves navigation restoration after a structural edit:
- * - Same `slideId` and beat (clamped) if the slide still exists and is non-skipped.
+ * - Same `slideId` and beat if the slide still exists and is non-skipped. The beat is found by its content
+ *   when beats were added or removed ([stepAfterChange]), else it keeps its number, clamped.
  * - The same for a slide whose id changed and nothing else: it is still the slide on show.
  * - Else nearest following slide that existed after the old position (or the new slide at the same
  *   index), else the previous one, with beat clamped to `0`.
@@ -463,7 +464,9 @@ fun restoreNavigationIndex(
     val sameIdx = nextNonSkippedSlides.indexOfFirst { it.id == previousSlideId }
     if (sameIdx >= 0) {
         val maxBeat = (nextNonSkippedSlides[sameIdx].beats.size - 1).coerceAtLeast(0)
-        return Storyboard.Index(sameIdx, previousBeat.coerceIn(0, maxBeat))
+        val previous = previousNonSkippedSlides.firstOrNull { it.id == previousSlideId }
+        val beat = previous?.let { stepAfterChange(it, previousBeat, nextNonSkippedSlides[sameIdx]) } ?: previousBeat
+        return Storyboard.Index(sameIdx, beat.coerceIn(0, maxBeat))
     }
 
     val prevIdx = previousNonSkippedSlides.indexOfFirst { it.id == previousSlideId }
