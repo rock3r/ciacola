@@ -103,6 +103,7 @@ import dev.sebastiano.ciacola.ui.LocalAuthoringTextInputTracker
 import dev.sebastiano.ciacola.ui.LocalPendingTextEdits
 import dev.sebastiano.ciacola.ui.shortcut.LocalStudioKeyPresses
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.StudioCommandGate
 import dev.sebastiano.ciacola.ui.shortcut.StudioShortcutRoot
 import dev.sebastiano.ciacola.ui.shortcut.TrackWindowFocusForKeyPresses
 import dev.sebastiano.ciacola.ui.shortcut.rememberStudioShortcutHost
@@ -544,6 +545,7 @@ internal fun ApplicationScope.MainDesktopEaselHost(
                 StudioMenus(studioWorkspace, studioCommands, sections)
             },
             fullscreenShortcut = studioWorkspace.keymap.keyShortcut(StudioActions.Fullscreen),
+            runFullscreen = { toggle -> studioWorkspace.runCommand(StudioActions.Fullscreen, StudioCommandGate.Origin.Menu, toggle) },
             windowHost = { onClose, state, title, content ->
                 SideEffect { windowMinimizedHolder[0] = state.isMinimized }
                 // One shortcut host per window: every key goes through the keymap (#329).

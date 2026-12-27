@@ -158,10 +158,9 @@ class StudioWorkspaceController(
     val keymap: StudioKeymap = StudioKeymap.Default,
     /** The key that is down now in Studio's windows: one press starts or stops presenting once. */
     val keyPresses: StudioKeyPresses = StudioKeyPresses(),
-) {
     /** Runs a command once when both a menu accelerator and a keymap binding see one key press. */
-    val commandGate: StudioCommandGate = StudioCommandGate()
-
+    val commandGate: StudioCommandGate = StudioCommandGate(),
+) {
     var store: DeckDocumentStore by mutableStateOf(store)
     var timelineController: DocumentTimelineController by mutableStateOf(timelineController)
     var elementController: DocumentElementInspectorController by mutableStateOf(elementController)
@@ -1022,11 +1021,22 @@ class StudioWorkspaceController(
 
     /**
      * Runs [action] through [commandGate], so a menu-bar accelerator and this window's keymap
-     * binding seeing the same key press run it once.
+     * binding seeing the same key press run it once. A held key that ran one of the [OncePerPressCommands]
+     * does nothing more in the menu bar either.
      */
-    fun runCommand(action: JewelAction, origin: StudioCommandGate.Origin, block: () -> Unit): Boolean =
+    fun runCommand(action: JewelAction, origin: StudioCommandGate.Origin, block: () -> Unit): Boolean {
         // A deck with nothing to show refuses the commands that need a slide (StudioNoUsableDeck.allows).
-        noUsableDeck.allows(action) && commandGate.run(action.id, origin, block)
+        if (!noUsableDeck.allows(action)) return false
+        val menuKey = commandGate.currentKeyEvent.takeIf { origin == StudioCommandGate.Origin.Menu }
+        if (menuKey != null && keyPresses.isRepeatForMenuBar(menuKey)) return false
+        return commandGate.run(action.id, origin) {
+            if (action in OncePerPressCommands) {
+                // The window's shortcut host did not run a command of the menu bar, so it would run the next repeat.
+                if (menuKey != null) keyPresses.spendCurrentPress() else keyPresses.markRanOnce()
+            }
+            block()
+        }
+    }
 
     /** Whether a text field or inline stage text edit holds the keyboard (document undo must yield). */
     val isTextEditingActive: Boolean

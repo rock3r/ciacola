@@ -99,6 +99,8 @@ fun ApplicationScope.DesktopEasel(
      */
     menuBar: (@Composable MenuBarScope.(EaselMenuItems) -> Unit)? = null,
     fullscreenShortcut: KeyShortcut? = defaultFullscreenShortcut(),
+    /** Runs the Fullscreen item of [menuBar], so an app can treat it as one of its own commands. */
+    runFullscreen: (toggle: () -> Unit) -> Unit = { toggle -> toggle() },
     /** Hoisted overview visibility, so an app can open the overview itself or redefine what Esc does. */
     overview: OverviewVisibility? = null,
     windowHost: @Composable (
@@ -164,6 +166,7 @@ fun ApplicationScope.DesktopEasel(
         placeIsTemporary = isShownToAudience,
     )
     var storyWindow by remember { mutableStateOf<ComposeWindow?>(null) }
+    val latestRunFullscreen by rememberUpdatedState(runFullscreen)
     val overviewVisibility = overview ?: rememberOverviewVisibility()
 
     @Composable
@@ -178,6 +181,7 @@ fun ApplicationScope.DesktopEasel(
                         storyWindow,
                         overviewVisibility.takeIf { includeOverview },
                         fullscreenShortcut,
+                        runFullscreen = { toggle -> latestRunFullscreen(toggle) },
                     )
                 }
             }
