@@ -543,7 +543,8 @@ internal fun HsvChannelPickers(
         onGestureEnd = onGestureEnd,
         onSatValChanged = { sat, value, coalesce ->
             val base = currentBaseHsv()
-            val pickedAlpha = if (supportsAlpha) resolvePickedAlpha(base.alpha) else 1f
+            // Without an alpha slider the colour keeps its alpha too, as it does with a typed hex.
+            val pickedAlpha = resolvePickedAlpha(base.alpha)
             val updated = base.copy(saturation = sat, value = value, alpha = pickedAlpha)
             onHsvAndColorChanged(updated, hsvToColor(updated.hue, updated.saturation, updated.value, updated.alpha), coalesce)
         },
@@ -558,7 +559,7 @@ internal fun HsvChannelPickers(
         onGestureEnd = onGestureEnd,
         onHueChanged = { hue, coalesce ->
             val base = currentBaseHsv()
-            val pickedAlpha = if (supportsAlpha) resolvePickedAlpha(base.alpha) else 1f
+            val pickedAlpha = resolvePickedAlpha(base.alpha)
             val updated = base.copy(hue = hue, alpha = pickedAlpha)
             onHsvAndColorChanged(updated, hsvToColor(updated.hue, updated.saturation, updated.value, updated.alpha), coalesce)
         },
