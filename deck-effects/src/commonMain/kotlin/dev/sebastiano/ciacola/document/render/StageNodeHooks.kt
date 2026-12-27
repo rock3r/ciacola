@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.IntSize
 import dev.sebastiano.ciacola.document.NodeContentExtent
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.Vec2
 import dev.sebastiano.ciacola.effects.LocalStageAnchorRegistry
 import dev.sebastiano.ciacola.effects.resolveDrawnStageBounds
 import dev.sebastiano.ciacola.effects.resolveStageBounds
@@ -234,6 +235,8 @@ internal class NodeMotion(
     private val evalProvider: () -> EvaluatedNodeFrame,
     private val dragPreview: StageDragPreview?,
     private val container: NodeMotion?,
+    /** The node's evaluations, for what its builds do to its children. */
+    val evalCache: NodeEvalCache? = null,
 ) {
     /**
      * False while the node plays only builds that leave its own transform alone: they move its ink,
@@ -255,6 +258,12 @@ internal class NodeMotion(
         evalProvider()
         dragPreview?.offsetFor(nodeId)
         container?.readWithEffects?.invoke()
+    }
+
+    /** A way inside this node, as it is on the slide. */
+    fun wayOnStage(x: Double, y: Double): Vec2 {
+        val way = evalProvider().wayInParent(x, y)
+        return container?.wayOnStage(way.x, way.y) ?: way
     }
 }
 

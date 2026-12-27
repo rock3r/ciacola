@@ -129,18 +129,21 @@ internal data class ActiveCrossSlideContext(
         if (prev != null && cachedT == clock.t && cachedEffMs == clock.effMs && cachedStageSize == stageSize) {
             return prev
         }
-        val built = composeSlideTransition(
-            transition = transitionV2,
-            canonicalProgress = canonicalProgress(clock),
-            stageSize = stageSize,
-            reducedMotion = reducedMotion,
-        )
+        val built = composeAt(clock, stageSize)
         cachedT = clock.t
         cachedEffMs = clock.effMs
         cachedStageSize = stageSize
         cachedComposition = built
         return built
     }
+
+    /** The composition at any [clock], without the cache. */
+    fun composeAt(clock: DeckClock, stageSize: Size): SlideTransitionComposition = composeSlideTransition(
+        transition = transitionV2,
+        canonicalProgress = canonicalProgress(clock),
+        stageSize = stageSize,
+        reducedMotion = reducedMotion,
+    )
 }
 
 internal val LocalActiveCrossSlideContext =
@@ -604,6 +607,7 @@ private fun DocumentStageHostDecorator(
         LocalDeckTheme provides theme,
         *deckSurfaceSelectionValues(theme), // The deck's selection colours, when the host is Jewel chrome (#217).
         LocalReducedMotion provides reducedMotion,
+        LocalLiveMotionBlurMs provides liveMotionBlurMs(doc, session, config, reducedMotion, isAnimatedMount),
         LocalDocumentRenderConfig provides config,
         LocalMovableSpecimenSlotPool provides movableSlotPool,
         LocalDocumentKeyboardController provides config.keyboardController,
@@ -782,13 +786,14 @@ private fun DocumentSlideSceneBody(
     val isIncomingB = crossCtx != null && crossCtx.toSlide.id == slide.id
     val isActiveMagicMove = crossCtx != null && crossCtx.isMagicMoveActive && (isOutgoingA || isIncomingB)
 
+    val blurMs = LocalLiveMotionBlurMs.current
     val slideLayerMod: Modifier = when {
         crossCtx == null -> Modifier
         isActiveMagicMove -> Modifier // Per-node Exit/Enter tracks handle unmatched fade; matched nodes move in overlay.
-        isOutgoingA -> Modifier.slideLayerTransform {
+        isOutgoingA -> Modifier.slideMotionBlur(crossCtx, clockProvider, stageSize, outgoing = true, blurMs).slideLayerTransform {
             crossCtx.evaluateComposition(clockProvider(), stageSize).slideA.layer
         }
-        isIncomingB -> Modifier.slideLayerTransform {
+        isIncomingB -> Modifier.slideMotionBlur(crossCtx, clockProvider, stageSize, outgoing = false, blurMs).slideLayerTransform {
             crossCtx.evaluateComposition(clockProvider(), stageSize).slideB.layer
         }
         else -> Modifier

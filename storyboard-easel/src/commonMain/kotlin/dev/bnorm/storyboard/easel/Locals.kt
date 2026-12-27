@@ -38,6 +38,12 @@ val LocalExportEmittedFrameIndex: ProvidableCompositionLocal<Long?> = compositio
 val LocalExportFps: ProvidableCompositionLocal<Int?> = compositionLocalOf { null }
 
 /**
+ * `true` while a video export blurs what moves by drawing each frame at several moments. Content that
+ * blurs its own motion stays sharp then, so nothing is blurred twice.
+ */
+val LocalExportBlursMotion: ProvidableCompositionLocal<Boolean> = compositionLocalOf { false }
+
+/**
  * `true` while the Story window presents fullscreen, i.e. it is the audience-facing view. Window
  * decorators use it to keep authoring chrome (HUDs, review pins) off the audience's screen.
  */

@@ -599,7 +599,41 @@ moving frame, Ciacola draws several pictures and mixes them into one.
 - Particles move in steps of 1/240 of a second. At 60 frames per second, their blur has only 2 or 3 positions.
 - An animated GIF or WebP does not play in a video, with or without blur. The video shows its poster frame.
 - `--check-only` and the flash warnings look at the blurred frames.
-- **File ▸ Export ▸ Video (MP4)…** in Studio and `capture-video` have no motion blur.
+- **File ▸ Export ▸ Video (MP4)…** in Studio and `capture-video` do not have this option. They show the motion
+  blur of the deck, if it has one.
+- With `--motion-blur`, the motion blur of the deck is off. So nothing is blurred twice.
+
+#### Motion blur in the show
+
+A deck can blur what moves fast while you present. This is off until you add `motionBlur` to the deck file,
+next to `slides`. Studio has no control for it yet.
+
+```json
+"motionBlur": 0.5
+```
+
+The number says how long the shutter is open, as a part of 1/60 second. Use more than 0 and at most 1. A higher
+number gives a longer blur.
+
+| Where | Motion blur of the deck |
+|---|---|
+| Show Mode, and the stage in Studio while something moves | Yes |
+| A video without `--motion-blur`, and a picture of a moment in the middle of a move | Yes |
+| A video with `--motion-blur` | No, the video has its own blur |
+| Reduced motion | No |
+| Thumbnails, PDF and the small pictures in the Presenter window | No |
+
+- It blurs an element that an animation moves, an element that a Magic Move takes to the next slide, and a
+  whole slide in a transition such as `push`. A group is blurred as one picture.
+- The blur follows the straight way of the element at that moment. It is never longer than 32 stage pixels.
+- Something slow stays sharp: it must move more than 1 stage pixel while the shutter is open. Something that
+  rests is always sharp.
+- An element that only turns or grows in place stays sharp. So does an animation with a `Frame rate`, because
+  it stands still between its steps.
+- These also stay sharp: words and letters that come in one by one, an element that slides out from behind
+  an edge, a loupe, and an element inside a group that moves in its own way during a Magic Move.
+- It needs less work than `--motion-blur`, because Ciacola draws the slide only once. It is also less exact:
+  use `--motion-blur` for the best video.
 
 #### Fonts from the command line
 

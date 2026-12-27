@@ -38,7 +38,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpOffset
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
@@ -66,7 +65,6 @@ import dev.sebastiano.ciacola.document.explicitPosition
 import dev.sebastiano.ciacola.document.hasSameEndsAs
 import dev.sebastiano.ciacola.document.isWidthlessTextBox
 import dev.sebastiano.ciacola.document.layoutFrameHeight
-import dev.sebastiano.ciacola.document.parseBoxAlignment
 import dev.sebastiano.ciacola.effects.LocalStageAnchorRegistry
 import dev.sebastiano.ciacola.effects.LocalWarpSegmentObserver
 import dev.sebastiano.ciacola.effects.loupeVisibilityAlpha
@@ -411,6 +409,7 @@ internal fun DocumentStackChildrenLayout(
 
         val placeables = ArrayList<androidx.compose.ui.layout.Placeable>(measurables.size)
         val positions = ArrayList<Pair<Int, Int>>(measurables.size)
+        val stackPlaces = StackPlaces(IntSize(boxW, boxH), defaultAlign, layoutDirection)
 
         for (i in measurables.indices) {
             val desc = descriptors[i]
@@ -450,17 +449,9 @@ internal fun DocumentStackChildrenLayout(
             placeables += placeable
 
             val size = IntSize(placeable.width, placeable.height)
-            fun alignedPlace(node: NodeSpec): IntOffset =
-                parseBoxAlignment(node.align ?: defaultAlign).align(size, IntSize(boxW, boxH), layoutDirection)
-            positions += when {
-                blend != null -> {
-                    val x = blend.lerp { it.frame.explicitPosition?.x ?: alignedPlace(it).x.toDouble() }
-                    val y = blend.lerp { it.frame.explicitPosition?.y ?: alignedPlace(it).y.toDouble() }
-                    x.roundToInt() to y.roundToInt()
-                }
-                hasExplicitPos -> xPx to yPx
-                else -> alignedPlace(resolvedNode).let { it.x to it.y }
-            }
+            if (blend != null) evalHolders[i].stackPlaces = stackPlaces
+            val place = if (blend != null) stackPlaces.placeOf(blend, size) else stackPlaces.placeOf(resolvedNode, size)
+            positions += place.x.roundToInt() to place.y.roundToInt()
         }
 
         val outW = if (constraints.hasBoundedWidth) constraints.maxWidth else {
@@ -560,8 +551,8 @@ internal fun DocumentNodeItem(
     val isGhost = desc.isGhostChild
     val ghostCtx = if (isGhost && !ctx.isGhostSubtree) ctx.copy(isGhostSubtree = true) else ctx
     val dragPreview = LocalStageDragPreview.current
-    val motion = remember(rawNode.id, evalProvider, dragPreview, ctx.containerMotion) {
-        NodeMotion(rawNode.id, evalProvider, dragPreview, ctx.containerMotion)
+    val motion = remember(rawNode.id, evalProvider, dragPreview, ctx.containerMotion, evalCache) {
+        NodeMotion(rawNode.id, evalProvider, dragPreview, ctx.containerMotion, evalCache)
     }
     SideEffect { motion.ownTransformCanMove = desc.hasBeatChangeBuild || !desc.isAnimatedOnSegment }
     val visibleCtx = if (!ghostCtx.isHiddenSubtree && rawNode.kind in HIDEABLE_CONTAINERS && rawNode.builds.isNotEmpty() &&
@@ -780,6 +771,8 @@ internal fun DocumentNodeItem(
     // What the node draws past its frame (a centred stroke, a line head) stays in the offscreen
     // buffer that a translucent or filtered layer draws into.
     val overflow = remember(settledNode, rawNode) { NodeVisualOverflow.acrossBuilds(rawNode, settledNode) }
+
+    nodeModifier = nodeModifier.nodeMotionBlur(desc, evalCache, LocalLiveMotionBlurMs.current, overflow)
 
     // Apply node-level transform (`offset + motionPath + dragPreview`, `rotation`, `scale`, `opacity`).
     if (desc.settledHasNodeTransform || desc.hasBeatChangeBuild || dragPreview != null) {

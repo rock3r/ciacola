@@ -313,11 +313,13 @@ internal fun rememberMainRenderPipelines(
     }
     // Isolated RenderSession #3: Overview thumbnails each receive their own Still RenderSession.
     val overviewStoryboard = rememberOverviewStoryboard(frozenDoc = committedOverviewDoc, config = stillConfig)
+    // The presenter's small pictures stay sharp, so the show has the graphics card to itself.
+    val presenterConfig = stillConfig.copy(liveMotionBlur = false)
     val presenterCurrentStoryboard = if (presenterVisible && presenterCurrentSession != null) {
-        rememberDocumentStoryboard(session = presenterCurrentSession, config = stillConfig)
+        rememberDocumentStoryboard(session = presenterCurrentSession, config = presenterConfig)
     } else null
     val presenterNextStoryboard = if (presenterVisible && presenterNextSession != null) {
-        rememberDocumentStoryboard(session = presenterNextSession, config = stillConfig)
+        rememberDocumentStoryboard(session = presenterNextSession, config = presenterConfig)
     } else null
 
     // Isolated RenderSession #5 (PDF Export, Still) & #6a/#6b (Video Export measurement vs render pass).

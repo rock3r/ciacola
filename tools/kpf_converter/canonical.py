@@ -12,7 +12,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 TYPED_ORDERS: Dict[str, List[str]] = {
     "DeckDocument": [
         "format", "id", "title", "stage", "themes", "defaultTheme",
-        "fonts", "palettes", "loopPeriodsMs", "slides",
+        "fonts", "palettes", "loopPeriodsMs", "motionBlur", "slides",
     ],
     "StageSize": ["width", "height"],
     "DeckThemeSpec": ["preset", "codeScheme", "customCodeScheme", "colors", "typography", "motion"],

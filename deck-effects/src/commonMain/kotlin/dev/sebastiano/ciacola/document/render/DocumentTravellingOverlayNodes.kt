@@ -177,6 +177,8 @@ internal fun DocumentStaticRootOverlayNode(
 internal fun DocumentTravellingOverlayNode(
     pair: MatchedPair,
     evalProvider: () -> EvaluatedTravellingNode,
+    /** The node some milliseconds before or after now, inside the same transition. */
+    evalNear: (offsetMs: Float) -> EvaluatedTravellingNode,
     fromSlide: SlideSpec,
     transitionSpec: TransitionSpec,
     toSlideTransition: TransitionSpec?,
@@ -215,19 +217,27 @@ internal fun DocumentTravellingOverlayNode(
                 )
     }
     val overflow = remember(pair) { NodeVisualOverflow.of(pair.fromNode, pair.toNode) }
+    val shutterMs = LocalLiveMotionBlurMs.current
+    val smearSource = remember(pair, evalProvider, evalNear, shutterMs, overflow, lookaheadStore, fromSlideId, toSlideId) {
+        if (shutterMs <= 0f || containsLoupe(pair.fromNode) || containsLoupe(pair.toNode)) {
+            null
+        } else {
+            TravelSmearSource(pair.fromNode, pair.toNode, shutterMs / 2, overflow) { offsetMs ->
+                val fromGeo = lookaheadStore?.get(fromSlideId, pair.fromNodeId)
+                val toGeo = lookaheadStore?.get(toSlideId, pair.nodeId)
+                travelPlace(pair, if (offsetMs == 0f) evalProvider() else evalNear(offsetMs), fromGeo, toGeo)
+            }
+        }
+    }
     val overlayTransformMod = Modifier
         .testTag("doc-overlay-node-${pair.nodeId}")
         .trackLookaheadGeometry(lookaheadStore)
+        .travelMotionBlur(smearSource)
         .graphicsLayer {
             val eval = evalProvider()
-            val p = eval.moveProgress.coerceIn(0f, 1f)
             val fromGeo = lookaheadStore?.get(fromSlideId, pair.fromNodeId)
             val toGeo = lookaheadStore?.get(toSlideId, pair.nodeId)
-            val fromT = fromGeo?.decomposed ?: pair.fromTransform
-            val toT = toGeo?.decomposed ?: pair.toTransform
-            val fromPivot = pivotOf(pair.fromNode, fromGeo?.widthPx, fromGeo?.heightPx)
-            val toPivot = pivotOf(pair.toNode, toGeo?.widthPx, toGeo?.heightPx)
-            val t = DecomposedTransform.lerpAboutPivot(fromT, toT, p.toDouble(), fromPivot, toPivot)
+            val t = travelTransform(pair, eval, fromGeo, toGeo)
             transformOrigin = TransformOrigin(0f, 0f)
             translationX = t.tx.toFloat() + eval.pathOffset.x
             translationY = t.ty.toFloat() + eval.pathOffset.y
@@ -583,6 +593,38 @@ internal fun buildTravellingSpecimenTrackProgress(
 
 /** An unmatched mark in the overlay: placed at the stage origin, like on its slide. */
 private val MARK_OVERLAY_TRANSFORM = DecomposedTransform(tx = 0.0, ty = 0.0, rotationDeg = 0.0, scaleX = 1.0, scaleY = 1.0)
+
+/** The transform of a travelling element, without its [EvaluatedTravellingNode.pathOffset]. */
+private fun travelTransform(
+    pair: MatchedPair,
+    eval: EvaluatedTravellingNode,
+    fromGeo: MeasuredEndpointGeometry?,
+    toGeo: MeasuredEndpointGeometry?,
+): DecomposedTransform = DecomposedTransform.lerpAboutPivot(
+    from = fromGeo?.decomposed ?: pair.fromTransform,
+    to = toGeo?.decomposed ?: pair.toTransform,
+    p = eval.moveProgress.coerceIn(0f, 1f).toDouble(),
+    fromPivot = pivotOf(pair.fromNode, fromGeo?.widthPx, fromGeo?.heightPx),
+    toPivot = pivotOf(pair.toNode, toGeo?.widthPx, toGeo?.heightPx),
+)
+
+/** Where a travelling element is, and its size when both slides tell it. */
+private fun travelPlace(
+    pair: MatchedPair,
+    eval: EvaluatedTravellingNode,
+    fromGeo: MeasuredEndpointGeometry?,
+    toGeo: MeasuredEndpointGeometry?,
+): TravelPlace {
+    val p = eval.moveProgress.coerceIn(0f, 1f)
+    fun between(from: Double?, to: Double?): Float? = if (from == null || to == null) null else (from + (to - from) * p).toFloat()
+    return TravelPlace(
+        transform = travelTransform(pair, eval, fromGeo, toGeo),
+        dx = eval.pathOffset.x,
+        dy = eval.pathOffset.y,
+        width = between(fromGeo?.widthPx?.toDouble() ?: pair.fromNode.frame?.w, toGeo?.widthPx?.toDouble() ?: pair.toNode.frame?.w),
+        height = between(fromGeo?.heightPx?.toDouble() ?: pair.fromNode.layoutFrameHeight, toGeo?.heightPx?.toDouble() ?: pair.toNode.layoutFrameHeight),
+    )
+}
 
 /** The point that [node] turns about, in its own coordinates. A size that is not measured yet comes from its frame. */
 private fun pivotOf(node: NodeSpec, widthPx: Int?, heightPx: Int?): Vec2 = Vec2(

@@ -1,4 +1,4 @@
-DeckDocument: format, id, title, stage, themes, defaultTheme, fonts, palettes, loopPeriodsMs, loopConfigs, slides
+DeckDocument: format, id, title, stage, themes, defaultTheme, fonts, palettes, loopPeriodsMs, loopConfigs, motionBlur, slides
 LoopConfigSpec: pauseMs, iterations, start
 StageSize: width, height
 DeckThemeSpec: preset, codeScheme, customCodeScheme, colors, typography, motion

@@ -69,6 +69,18 @@ class DeckVideoMotionBlurTest {
         assertFalse(sharp[sharp.size - 2].contentEquals(blurred[blurred.size - 2]), "and are blurred before the end")
     }
 
+    @Test
+    fun `the motion blur of the deck is in a normal video, and not under the blur of the video`() {
+        val sharp = export(writeDeck())
+        val blurredVideo = export(writeDeck(), "--motion-blur=4")
+        val deckBlur = export(writeDeck(motionBlur = 1.0))
+        val both = export(writeDeck(motionBlur = 1.0), "--motion-blur=4")
+        assertEquals(sharp.size, deckBlur.size)
+        assertTrue(sharp.indices.any { !sharp[it].contentEquals(deckBlur[it]) }, "the card is blurred in a normal video")
+        assertEquals(blurredVideo.size, both.size)
+        for (i in blurredVideo.indices) assertContentEquals(blurredVideo[i], both[i], "frame $i is blurred twice")
+    }
+
     /** The frames that the encoder and the flash check get. */
     private fun export(deck: Path, vararg options: String): List<ByteArray> {
         val frames = ArrayList<ByteArray>()
@@ -103,7 +115,7 @@ class DeckVideoMotionBlurTest {
     }
 
     /** Two slides of two steps. A card moves on the second step, next to a fountain of particles. */
-    private fun writeDeck(): Path {
+    private fun writeDeck(motionBlur: Double? = null): Path {
         val slides = listOf("a", "b").joinToString(",") { id ->
             """
             { "id": "$id", "background": "#000000", "beats": [ { "autoAdvanceMs": 200 }, { "autoAdvanceMs": 200 } ],
@@ -121,6 +133,7 @@ class DeckVideoMotionBlurTest {
         val json = """
             { "format": 1, "id": "blur", "title": "Blur", "defaultTheme": "dark",
               "themes": { "dark": { "preset": "stageDark", "colors": { "background": "#000000", "foreground": "#FFFFFF" } } },
+              ${motionBlur?.let { "\"motionBlur\": $it," }.orEmpty()}
               "slides": [ $slides ] }
         """
         return Files.writeString(folder.resolve("blur.deck.json"), json)

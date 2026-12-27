@@ -16,6 +16,7 @@ import dev.bnorm.storyboard.easel.Animatic
 import dev.bnorm.storyboard.easel.BackwardNavigation
 import dev.bnorm.storyboard.easel.Easel
 import dev.bnorm.storyboard.easel.EaselLog
+import dev.bnorm.storyboard.easel.LocalExportBlursMotion
 import dev.bnorm.storyboard.easel.LocalExportEmittedFrameIndex
 import dev.bnorm.storyboard.easel.LocalExportFps
 import dev.bnorm.storyboard.easel.SceneMode
@@ -295,6 +296,7 @@ class StoryboardVideoExporter(
                     LocalExportEmittedFrameIndex providesComputed clock.readByContent
                 },
                 LocalExportFps provides fps * stepsPerFrame,
+                LocalExportBlursMotion provides (motionBlur != null),
             ) {
                 Easel(a, mode = SceneMode.Preview)
             }

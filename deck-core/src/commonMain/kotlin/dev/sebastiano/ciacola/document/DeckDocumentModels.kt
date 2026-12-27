@@ -29,6 +29,8 @@ data class DeckDocument(
     val palettes: Map<String, SlidePaletteSpec> = emptyMap(),
     val loopPeriodsMs: Map<String, Long> = emptyMap(),
     val loopConfigs: Map<String, LoopConfigSpec> = emptyMap(),
+    /** Blurs what moves: the part of a frame that the shutter is open, up to 1. `null` is off. See [LiveMotionBlur]. */
+    val motionBlur: Double? = null,
     val slides: List<SlideSpec> = emptyList(),
 )
 
