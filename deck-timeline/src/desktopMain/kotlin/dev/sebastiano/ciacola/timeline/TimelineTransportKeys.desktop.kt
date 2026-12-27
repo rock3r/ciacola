@@ -86,9 +86,11 @@ private val TransportBindings: List<ObservedShortcut<TimelineTransportKeys>> = l
     ObservedShortcut(StudioActions.TimelineZoomIn, enabled = { it.master }) { it.zoomIn() },
     ObservedShortcut(StudioActions.TimelineZoomOut, enabled = { it.master }) { it.zoomOut() },
     ObservedShortcut(StudioActions.TimelineFit, enabled = { it.master }) { it.fit() },
-    // An open loop's timeline does not show the selected animation or Build Step.
+    // An open loop's timeline does not show the selected animation or Build Step. Once per press: after a
+    // Build Step goes, the one that takes its place is selected.
     ObservedShortcut(
         StudioActions.TimelineDelete,
+        repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
         enabled = { it.master && it.allowDelete && canDeleteSelectedBuildOrBeat(it.controller) },
     ) { deleteSelectedBuildOrBeat(it.controller) },
 )
