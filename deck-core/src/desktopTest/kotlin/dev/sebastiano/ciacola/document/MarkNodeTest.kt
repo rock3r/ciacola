@@ -131,6 +131,29 @@ class MarkNodeTest {
         assertTrue(MarkGeometry.lines(metrics, 50 until 60).isEmpty())
     }
 
+    /** "abc אבג" on one line of a left-to-right paragraph: the last three letters read from the right, at 70 to 40. */
+    private class MixedMetrics : MarkTextMetrics by FakeMetrics("abc \u05D0\u05D1\u05D2", listOf(0)) {
+        override fun charLeft(offset: Int) = (if (offset < 4) offset else 10 - offset) * 10f
+        override fun charRight(offset: Int) = charLeft(offset) + 10f
+        override fun isRightToLeft(offset: Int) = offset >= 4
+    }
+
+    @Test
+    fun `a mark on a line with two directions leaves out the letters between its ends`() {
+        val pieces = MarkGeometry.lines(MixedMetrics(), 0 until 6)
+        assertEquals(listOf(0f to 40f, 50f to 70f), pieces.map { it.left to it.right }, "the last letter is at 40 to 50")
+        assertEquals(listOf(false, true), pieces.map { it.isRightToLeft })
+        val whole = MarkGeometry.lines(MixedMetrics(), 0 until 7).single()
+        assertEquals(0f to 70f, whole.left to whole.right, "the whole line is one piece")
+    }
+
+    @Test
+    fun `the pen starts at the right end of a right-to-left line`() {
+        val lines = listOf(MarkLine(0f, 100f, 0f, 20f, 16f, isRightToLeft = true))
+        assertEquals(listOf(MarkSpan(0, 75f, 100f)), MarkGeometry.penSpans(lines, 0f, 0.25f), "drawing in")
+        assertEquals(listOf(MarkSpan(0, 0f, 75f)), MarkGeometry.penSpans(lines, 0.25f, 1f), "erasing")
+    }
+
     @Test
     fun `the pen moves at one speed across lines`() {
         val lines = listOf(MarkLine(0f, 300f, 0f, 20f, 16f), MarkLine(0f, 100f, 20f, 40f, 36f))

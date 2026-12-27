@@ -28,6 +28,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.isSpecified
@@ -167,6 +168,8 @@ class LayoutMarkMetrics(private val layout: TextLayoutResult) : MarkTextMetrics 
     override fun charLeft(offset: Int): Float = layout.getBoundingBox(offset).left
     override fun charRight(offset: Int): Float = layout.getBoundingBox(offset).right
     override fun charAt(offset: Int): Char = text[offset]
+    override fun isRightToLeft(offset: Int): Boolean = layout.getBidiRunDirection(offset) == ResolvedTextDirection.Rtl
+    override fun isLineRightToLeft(line: Int): Boolean = layout.getParagraphDirection(layout.getLineStart(line)) == ResolvedTextDirection.Rtl
 
     override fun sizeShare(line: Int, start: Int, end: Int): Float {
         val textSize = layout.layoutInput.style.fontSize

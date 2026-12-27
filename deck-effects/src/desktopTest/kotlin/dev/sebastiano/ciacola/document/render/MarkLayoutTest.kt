@@ -67,6 +67,18 @@ class MarkLayoutTest {
     }
 
     @Test
+    fun `a mark knows the direction of its letters`() {
+        fun direction(text: String, marked: String): Boolean {
+            val at = text.indexOf(marked)
+            return MarkGeometry.lines(LayoutMarkMetrics(layout(text, width = 2000)), at until at + marked.length).single().isRightToLeft
+        }
+        val hebrew = "\u05E9\u05DC\u05D5\u05DD"
+        assertTrue(direction(hebrew, hebrew), "a text in Hebrew")
+        assertTrue(direction("word $hebrew", hebrew), "a Hebrew word in a text in English")
+        assertTrue(!direction("word $hebrew", "word"), "an English word beside it")
+    }
+
+    @Test
     fun `a marked word knows its size on its line`() {
         fun share(textSize: Int, wordSize: Int, marked: String): Float {
             MagicTextV2TestSupport.ensureComposeRegistered()

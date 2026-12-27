@@ -32,9 +32,15 @@ interface MarkTextMetrics {
      * gives the line its height. `1` when the whole line has one size.
      */
     fun sizeShare(line: Int, start: Int, end: Int): Float = 1f
+
+    /** Whether the character at [offset] is part of a run that reads from right to left. */
+    fun isRightToLeft(offset: Int): Boolean = false
+
+    /** Whether the paragraph of [line] reads from right to left. */
+    fun isLineRightToLeft(line: Int): Boolean = false
 }
 
-/** The part of one line that a mark covers, in the text's coordinates. */
+/** A part of one line that a mark covers, in the text's coordinates. The pen covers it in its reading direction. */
 @Immutable
 data class MarkLine(
     val left: Float,
@@ -44,6 +50,7 @@ data class MarkLine(
     val baseline: Float,
     /** How large the marked letters are for this line, see [MarkTextMetrics.sizeShare]. */
     val sizeShare: Float = 1f,
+    val isRightToLeft: Boolean = false,
 ) {
     val width: Float get() = right - left
     val height: Float get() = bottom - top
@@ -60,6 +67,9 @@ object MarkGeometry {
      * first marked character to the right edge of its last one; spaces at the end of a wrapped
      * line are left out, so a highlight never runs past the last word. Lines with nothing but
      * spaces or a line break in the range are skipped.
+     *
+     * In a line that mixes text directions, the marked characters can have others between them. Such a
+     * line has more than one piece, in reading order.
      */
     fun lines(metrics: MarkTextMetrics, range: IntRange): List<MarkLine> {
         val length = metrics.textLength
@@ -75,25 +85,58 @@ object MarkGeometry {
             while (s < e && metrics.charAt(s).isLineSpace()) s++
             while (e > s && metrics.charAt(e - 1).isLineSpace()) e--
             if (s >= e) continue
-            var left = Float.POSITIVE_INFINITY
-            var right = Float.NEGATIVE_INFINITY
-            // The ends are enough for left-to-right text; scanning every character keeps mixed
-            // directions inside the marked run.
-            for (i in s until e) {
-                left = min(left, min(metrics.charLeft(i), metrics.charRight(i)))
-                right = max(right, max(metrics.charLeft(i), metrics.charRight(i)))
+            val share = metrics.sizeShare(line, s, e)
+            for (piece in pieces(metrics, line, s until e)) {
+                out += MarkLine(
+                    piece.left, piece.right, metrics.lineTop(line), metrics.lineBottom(line), metrics.lineBaseline(line), share, piece.isRightToLeft,
+                )
             }
-            if (!(right > left)) continue
-            out += MarkLine(left, right, metrics.lineTop(line), metrics.lineBottom(line), metrics.lineBaseline(line), metrics.sizeShare(line, s, e))
         }
         return out
+    }
+
+    /** Neighbouring marked characters on one line. [first] is the first of them in reading order. */
+    private class Piece(val first: Int, val left: Float, val right: Float, val isRightToLeft: Boolean)
+
+    /** The characters of [marked] on [line], in as many pieces as the unmarked characters between them ask for. */
+    private fun pieces(metrics: MarkTextMetrics, line: Int, marked: IntRange): List<Piece> {
+        val runs = ArrayList<Piece>(1)
+        var start = marked.first
+        while (start <= marked.last) {
+            val rtl = metrics.isRightToLeft(start)
+            var left = Float.POSITIVE_INFINITY
+            var right = Float.NEGATIVE_INFINITY
+            var i = start
+            while (i <= marked.last && metrics.isRightToLeft(i) == rtl) {
+                left = min(left, min(metrics.charLeft(i), metrics.charRight(i)))
+                right = max(right, max(metrics.charLeft(i), metrics.charRight(i)))
+                i++
+            }
+            if (right > left) runs += Piece(start, left, right, rtl)
+            start = i
+        }
+        if (runs.size <= 1) return runs
+        val unmarked = (metrics.lineStart(line) until metrics.lineEnd(line))
+            .filter { it !in marked && !metrics.charAt(it).isLineSpace() }
+            .map { (metrics.charLeft(it) + metrics.charRight(it)) / 2f }
+        val joined = ArrayList<Piece>(runs.size)
+        for (run in runs.sortedBy { it.left }) {
+            val last = joined.lastOrNull()
+            if (last == null || unmarked.any { it > last.right && it < run.left }) {
+                joined += run
+            } else {
+                joined[joined.lastIndex] =
+                    Piece(min(last.first, run.first), last.left, max(last.right, run.right), metrics.isLineRightToLeft(line))
+            }
+        }
+        return joined.sortedBy { it.first }
     }
 
     /**
      * The visible pieces of [lines] when the pen has covered [from]..[to] of their total length
      * (both fractions, 0..1). The pen moves at one speed across all lines, so each line takes a
      * share of the time in proportion to its width, and lines draw one after another in reading
-     * order. `0..1` is the whole mark; an empty list when nothing is visible.
+     * order. A right-to-left line draws from its right end. `0..1` is the whole mark; an empty list when nothing is visible.
      */
     fun penSpans(lines: List<MarkLine>, from: Float, to: Float): List<MarkSpan> {
         val total = lines.sumOf { it.width.toDouble() }.toFloat()
@@ -107,7 +150,7 @@ object MarkGeometry {
             val w = line.width
             val l = (a - cum).coerceIn(0f, w)
             val r = (b - cum).coerceIn(0f, w)
-            if (r > l) out += MarkSpan(index, line.left + l, line.left + r)
+            if (r > l) out += if (line.isRightToLeft) MarkSpan(index, line.right - r, line.right - l) else MarkSpan(index, line.left + l, line.left + r)
             cum += w
         }
         return out
