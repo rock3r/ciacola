@@ -254,6 +254,7 @@ internal fun DocumentZoomPayloadView(
                 LocalInsideZoomThumbnail provides true,
                 LocalIsGhostSubtree provides true,
                 LocalStageInspectionRegistry provides null,
+                LocalStagePickSlide provides null,
                 LocalStageAnchorRegistry provides anchors,
                 LocalOverlayStageAnchorRegistry provides null,
                 LocalMovableSpecimenSlotPool provides null,

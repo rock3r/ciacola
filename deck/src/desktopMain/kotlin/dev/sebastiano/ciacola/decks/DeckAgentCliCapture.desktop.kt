@@ -8,6 +8,7 @@ import dev.sebastiano.ciacola.capture.SheetPart
 import dev.sebastiano.ciacola.capture.SheetTarget
 import dev.sebastiano.ciacola.capture.SlideBeat
 import dev.sebastiano.ciacola.capture.VideoTarget
+import dev.sebastiano.ciacola.capture.parsePickPoint
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
@@ -109,6 +110,7 @@ internal object DeckAgentCliCapture {
         val atMs = flags["at-ms"]?.let { parseList("at-ms", it) }
         val timeMs = flags["time-ms"]?.let { parseList("time-ms", it) }
         val loopMs = flags["loop-ms"]?.let { parseList("loop-ms", it) }
+        val pick = flags["pick"]?.let(::parsePickPoint)
         require(slide != null || timeMs != null) { "Give --slide=<id|number> (with --beat and --at-ms) or --time-ms=<ms,...>" }
         require(slide != null || (beat == null && atMs == null)) { "--beat and --at-ms need --slide" }
 
@@ -118,7 +120,7 @@ internal object DeckAgentCliCapture {
         }
         for (t in timeMs.orEmpty()) positions += FrameTarget(timeMs = t)
         val loops: List<Long?> = loopMs?.map { it.toLong() } ?: listOf(null)
-        return positions.flatMap { p -> loops.map { p.copy(loopMs = it) } }
+        return positions.flatMap { p -> loops.map { p.copy(loopMs = it, pick = pick) } }
     }
 
     /** The contact sheet that `--around` or `--sheet` asks for, or `null` for separate frames. */
@@ -205,7 +207,7 @@ internal object DeckAgentCliCapture {
         return v
     }
 
-    private val FRAME_ONLY_FLAGS = setOf("at-ms", "time-ms", "loop-ms")
+    private val FRAME_ONLY_FLAGS = setOf("at-ms", "time-ms", "loop-ms", "pick")
     private val SHEET_FLAGS = setOf("around", "span-ms", "sheet", "tiles", "tile-width")
     private val VIDEO_ONLY_FLAGS = setOf("from", "to", "from-ms", "to-ms", "loop-duration-ms", "fps")
     private val KNOWN_FLAGS = setOf("deck", "dir", "size", "theme", "out", "slide", "beat") +
@@ -223,6 +225,9 @@ internal object DeckAgentCliCapture {
                                      A beat at rest, or points in the transition into that beat
               --time-ms=<ms,...>     Deck times on the Studio Timeline
               --loop-ms=<ms,...>     Loop clock (time since the slide started) for every moment
+              --pick=<x,y>           Also report what each frame shows at this point: the elements, topmost
+                                     first, and the colour. In stage units, like an element's frame in
+                                     the deck, whatever the --size
             Contact sheet (one PNG with a grid of labelled frames), with --capture-frames:
               --around=<ms> [--span-ms=<ms>]
                                      The deck times around a moment (default span: 1000)

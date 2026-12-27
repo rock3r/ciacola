@@ -592,6 +592,7 @@ val requestedBeatProp = ciacolaArgProp("ciacola.beat")
 val requestedAtMsProp = ciacolaArgProp("ciacola.atMs")
 val requestedTimeMsProp = ciacolaArgProp("ciacola.timeMs")
 val requestedLoopMsProp = ciacolaArgProp("ciacola.loopMs")
+val requestedPickProp = ciacolaArgProp("ciacola.pick")
 val requestedAroundProp = ciacolaArgProp("ciacola.around")
 val requestedSpanMsProp = ciacolaArgProp("ciacola.spanMs")
 val requestedSheetProp = ciacolaArgProp("ciacola.sheet")
@@ -630,7 +631,8 @@ tasks.register<JavaExec>("captureFrames") {
     description =
         "Headlessly renders PNG frames at any moment and prints a JSON summary " +
             "(use -Pciacola.deck=<id|path> with -Pciacola.slide=<id|n> [-Pciacola.beat=<n>] " +
-            "[-Pciacola.atMs=<ms,...>] and/or -Pciacola.timeMs=<ms,...>; [-Pciacola.loopMs=<ms,...>]). " +
+            "[-Pciacola.atMs=<ms,...>] and/or -Pciacola.timeMs=<ms,...>; [-Pciacola.loopMs=<ms,...>] " +
+            "[-Pciacola.pick=<x,y>]). " +
             "For one contact sheet use -Pciacola.around=<ms> [-Pciacola.spanMs=<ms>], or -Pciacola.slide=<id|n> " +
             "[-Pciacola.beat=<n>] -Pciacola.sheet=beat|transition; [-Pciacola.tiles=<n>] [-Pciacola.tileWidth=<px>]."
     group = "verification"
@@ -639,6 +641,7 @@ tasks.register<JavaExec>("captureFrames") {
         requestedAtMsProp.orNull?.let { args("--at-ms=$it") }
         requestedTimeMsProp.orNull?.let { args("--time-ms=$it") }
         requestedLoopMsProp.orNull?.let { args("--loop-ms=$it") }
+        requestedPickProp.orNull?.let { args("--pick=$it") }
         requestedAroundProp.orNull?.let { args("--around=$it") }
         requestedSpanMsProp.orNull?.let { args("--span-ms=$it") }
         requestedSheetProp.orNull?.let { args("--sheet=$it") }

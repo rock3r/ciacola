@@ -5,6 +5,8 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.platform.LocalDensity
 import dev.bnorm.storyboard.layout.decorated.DecorationScope
 import dev.sebastiano.ciacola.document.Fill
@@ -57,6 +59,7 @@ internal fun DocumentLoupeStage(
     modifier: Modifier,
     emergence: () -> GlassLoupeEmergence = { GlassLoupeEmergence.Resting },
     loupeProvider: (() -> LoupePayload)? = null,
+    onLens: ((outline: Path?, coordinates: LayoutCoordinates?) -> Unit)? = null,
     content: @Composable DecorationScope.() -> Unit,
 ) {
     val density = LocalDensity.current
@@ -95,6 +98,7 @@ internal fun DocumentLoupeStage(
             loupeAlignmentProvider = if (loupeProvider != null) ({ parseBoxAlignment(loupeProvider().align ?: "centerEnd") }) else null,
             lensBackgroundColorProvider = lensBgProvider,
             targetMotion = targetMotion,
+            onLens = onLens,
             content = content,
         )
         return
@@ -157,6 +161,7 @@ internal fun DocumentLoupeStage(
         maxZoomProvider = if (loupeProvider != null) ({ loupeProvider().resolvedMaxZoom.toFloat() }) else null,
         lensBackgroundColorProvider = lensBgProvider,
         targetMotion = targetMotion,
+        onLens = onLens,
         content = content,
     )
 }

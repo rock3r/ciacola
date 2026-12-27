@@ -150,6 +150,7 @@ internal object DeckCliCommands {
                 "atMs" to value("at-ms"),
                 "timeMs" to value("time-ms"),
                 "loopMs" to value("loop-ms"),
+                "pick" to value("pick"),
                 "around" to value("around"),
                 "spanMs" to value("span-ms"),
                 "sheet" to value("sheet"),

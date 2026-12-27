@@ -436,6 +436,8 @@ scripts/ciacola-cli capture-frames --deck=foundation --slide=beats --beat=2 --at
 # Deck times, and a loop sampled at 0 ms and 1000 ms after its slide started:
 scripts/ciacola-cli capture-frames --deck=foundation --time-ms=3600,9000
 scripts/ciacola-cli capture-frames --deck=foundation --slide=ambient-loop --loop-ms=0,1000
+# What is at one point of the stage, 120 ms into the transition into beat 2:
+scripts/ciacola-cli capture-frames --deck=foundation --slide=beats --beat=2 --at-ms=120 --pick=600,277
 
 # Capture one contact sheet: a single PNG with a grid of labelled frames.
 # The 800 ms around deck time 3600 ms:
@@ -466,6 +468,42 @@ directory.
 - Deck time follows the Studio Timeline, including its 1.5-second click holds between beats.
 - The loop clock is the time since the slide started. It follows the deck time unless you set
   `--loop-ms`.
+- `--pick=<x,y>` also reports what each frame shows at one point. The point is in stage units, the same
+  units as the `frame` of an element in the deck. The `--size` of the picture does not change it. In the
+  JSON, each file then has a `pick`:
+  - `color` is the colour of the pixel at that point in the rendered frame.
+  - `elements` lists the elements at that point, topmost first. It is empty when only the background is
+    there. Hidden elements, elements with opacity 0 and parts that a clip cuts off are not listed. A
+    container is listed only when it has a fill or a stroke of its own. Where its solid border is, the
+    container comes before its children, because the border is drawn over them. An element whose colours
+    are all transparent is not listed.
+  - `match` says how sure the answer is. `paint` means that the element paints at the point, although an
+    element above it can cover it there. `frame` means that the point is in the frame of the element, and
+    that you must look at the picture to know if the element shows there. Only a rectangle or a container
+    with a plain or gradient fill, the solid border of a container, and a connector without dashes, can be
+    `paint`. All other elements are
+    always `frame`: for example a text, an image, a chart, a table, a mark, an ellipse or an outline.
+  - An element counts as being at the point when its frame, as it is drawn at that moment, covers the
+    point. So the corner next to an ellipse, or the space around the letters of a text, still counts. For
+    a connector, only its line and heads count. Drawing outside the frame does not count, for example the
+    copies of a `repeat`. The whole frame also counts while only a part of the element is drawn: some
+    letters of a text, some pieces of a chart or a table, a part of an outline, or a part of a `trace`,
+    `sparkle` or `shimmer`.
+  - Each element has its `slideId`, its `containers` (the outermost first) and its `opacity`, which
+    includes its containers and the slide transition. For a container, it is the opacity of its fill and
+    stroke, which can differ from that of its children while a build plays by child. `frame` is its place without any transform, once
+    the current step has ended. `drawn` is the box around it at that moment. `transform` is all that is
+    applied to it: how far its centre moved, its scale and its rotation in degrees. After a 3D turn,
+    `transform` has the four drawn `corners` instead of a scale and a rotation.
+  - `builds` lists the builds that play at that moment on the element and its containers. `progress` goes
+    from 0 to 1 over the time of the build, before its curve.
+  - During a slide change, the elements of both slides are listed. In a `fadeThroughColor` transition,
+    `veilOpacity` says how opaque the colour over the slides is. A Magic Move is an error, because it
+    draws the elements of both slides as one.
+  - A loupe is never listed. When its lens is at the point, a `note` says so, because what it magnifies is
+    not checked. The dotted lines and the frame that a loupe draws around its target, and the shadow of a
+    glass lens, have no note.
+  - It does not work with a contact sheet or a video.
 - `--around` and `--sheet` write one contact sheet instead of separate frames. Each tile has a label
   under it with the deck time, the beat and the slide ID. "into beat 2" means that the frame is in
   the transition that leads into beat 2. The sheet shows evenly spaced times.
@@ -482,7 +520,7 @@ directory.
   - In the JSON, the file has a `sheet` with its `width`, `height`, `columns`, `rows` and `tiles`. Each
     tile has a `rect` and a `moment`. The `rect` is `[x, y, w, h]` in pixels, without the label. The
     `moment` holds the slide, beat, deck time and loop time.
-  - `--at-ms`, `--time-ms` and `--loop-ms` do not work with a contact sheet.
+  - `--at-ms`, `--time-ms`, `--loop-ms` and `--pick` do not work with a contact sheet.
 - `capture-request <file.json>` runs a JSON capture request instead, with any mix of frames, contact
   sheets and videos. The format is `CaptureRequest` in `deck/src/desktopMain/kotlin/dev/sebastiano/ciacola/capture/`.
 - `export-video` and `render-slides` are unchanged. Videos need `ffmpeg` on `PATH` or

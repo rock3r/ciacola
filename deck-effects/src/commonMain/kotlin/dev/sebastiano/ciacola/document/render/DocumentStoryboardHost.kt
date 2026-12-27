@@ -892,8 +892,10 @@ private fun DocumentSlideSceneBody(
     // During a Magic Move the stage paints the backgrounds, so its backdrop stays in place.
     val lensBackdrop = if (isActiveMagicMove) LocalGlassLensBackdrop.current else rememberSlideLensBackdrop(slide)
 
+    val pickSlide = rememberStagePickSlide(renderCtx, crossCtx)
     CompositionLocalProvider(
         LocalStageAnchorRegistry provides anchorRegistry,
+        LocalStagePickSlide provides pickSlide,
         LocalSlidePalette provides slidePalette,
         LocalEffectiveBackgroundColor provides (effectiveSolidBg ?: theme.colors.background),
         LocalGlassLensBackdrop provides lensBackdrop,
@@ -902,7 +904,9 @@ private fun DocumentSlideSceneBody(
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("doc-slide-${slide.id}")
-                .then(slideLayerMod),
+                .then(pickSlide?.outerModifier ?: Modifier)
+                .then(slideLayerMod)
+                .then(pickSlide?.innerModifier ?: Modifier),
         ) {
             // Paint slide background inside the slide's own transformed/clipped layer EXCEPT during
             // active magicMove (where the host decorator paints cross-fading backgrounds underneath).

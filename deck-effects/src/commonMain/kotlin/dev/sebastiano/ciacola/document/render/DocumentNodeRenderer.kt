@@ -604,6 +604,7 @@ internal fun DocumentNodeItem(
         recordRefresher = ctx.stageRecordRefresher,
         recordsAnchor = false,
     )
+    val pick = rememberStagePickNode(desc, evalProvider, ctx.parentNodeId, contentExtent)
     val anchorMod = rememberStageAnchorModifier(rawNode.id, settledNode.kind, motion, enabled = !isGhost)
 
     val reviewLabel = settledNode.text?.value?.plainText?.lineSequence()?.firstOrNull()?.take(48)
@@ -754,6 +755,7 @@ internal fun DocumentNodeItem(
 
     nodeModifier = nodeModifier
         .then(stageHooksMod)
+        .then(pick?.placedModifier ?: Modifier)
         // Nearest-sampling loupes redraw bitmaps outside this node's graphics layers, so they need
         // the alpha those layers apply (a loupe's own build drives its lens, not its children).
         .loupeVisibilityAlpha {
@@ -806,6 +808,7 @@ internal fun DocumentNodeItem(
     // which the mark undoes to stay on its text, and outside its build effects, which move the ink.
     val markFrame = if (settledNode.kind == NodeKind.Mark) remember(rawNode.id) { arrayOfNulls<LayoutCoordinates>(1) } else null
     if (markFrame != null) nodeModifier = nodeModifier.onPlaced { markFrame[0] = it }
+    if (pick != null) nodeModifier = nodeModifier.then(pick.transformedModifier)
 
     // Apply Layer-tier build effect state (`eval.layerState`); for `loupe` containers, builds drive
     // the magnifier lens (`loupeProgress`) rather than hiding the wrapped stage children.
@@ -823,6 +826,7 @@ internal fun DocumentNodeItem(
             alpha = ctx.unmatchedAlphaProvider(rawNode.id).coerceIn(0f, 1f)
         }
     }
+    if (pick != null) nodeModifier = nodeModifier.then(pick.drawnModifier)
 
     // Draw the node's `repeat` copies (and repeater preset motion) behind its content. The spec is the
     // one resolved at the settled beat, never the raw node's: a `change` can add a repeat or clear it

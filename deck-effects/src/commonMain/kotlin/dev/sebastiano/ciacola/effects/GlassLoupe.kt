@@ -489,6 +489,8 @@ fun GlassLoupeStage(
     maxZoomProvider: (() -> Float)? = null,
     lensBackgroundColorProvider: (() -> Color)? = null,
     targetMotion: () -> Unit = {},
+    /** Gets the outline of the lens and the coordinates it is in on each draw, or two `null`s when no lens is drawn. */
+    onLens: ((outline: Path?, coordinates: LayoutCoordinates?) -> Unit)? = null,
     content: @Composable DecorationScope.() -> Unit,
 ) {
     val effectiveBg = effectiveBackgroundColor()
@@ -543,6 +545,7 @@ fun GlassLoupeStage(
                 // A layer of its own, so a moving lens does not draw the slide again.
                 .graphicsLayer {},
         ) {
+            onLens?.invoke(null, null)
             val p = progress().coerceIn(0f, 1f)
             if (p <= 0f) return@Canvas
             val fixedAnchor = anchorInStage()?.let { stageToLocal(it, stageCoords, rootHolder) }
@@ -586,6 +589,7 @@ fun GlassLoupeStage(
             val solidBg = if (backdrop == null) effectiveBg else Color.Unspecified
             if (isGlassLensInvisible(geometry.zoom, thickness, activeLensBg, solidBg)) return@Canvas
             val lensPath = geometry.lensPath()
+            onLens?.invoke(lensPath, stageCoords)
             // The lens is recorded into its own layer (lens plus room for the contact shadow) so
             // the glass shader runs on the already-magnified pixels of that region only.
             val margin = GLASS_LENS_SHADOW_MARGIN.toPx()

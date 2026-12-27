@@ -449,6 +449,7 @@ internal fun DocumentLoupeContainer(
             modifier = modifier.fillMaxSize(),
             emergence = { loupeGlassPresentation(evalProvider().contentEffect, ctx.reducedMotion).first },
             loupeProvider = if (desc.hasBeatChangeBuild) ({ evalProvider().resolvedNode.loupe ?: loupe }) else null,
+            onLens = rememberStagePickLens(desc),
         ) {
             val childCtx = ctx.copy(
                 loupeTargets = ctx.loupeTargets + LoupeTarget(this, loupe.target),
