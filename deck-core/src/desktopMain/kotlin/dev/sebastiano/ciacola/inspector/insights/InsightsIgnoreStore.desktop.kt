@@ -25,7 +25,8 @@ const val INSIGHTS_IGNORES_FILE_SUFFIX: String = ".insights-ignores.json"
  * - [ReadOnly]: explicit non-writable sidecar without persistence.
  */
 sealed interface InsightsIgnoreSource {
-    data class File(val file: Path) : InsightsIgnoreSource
+    /** With [isReadOnly], the rules in [file] apply, but nothing changes them. */
+    data class File(val file: Path, val isReadOnly: Boolean = false) : InsightsIgnoreSource
 
     data class Classpath(
         val resourcePath: String,
@@ -387,10 +388,10 @@ class InsightsIgnoreStore(
     private fun readOnlyReasonOrNull(): String? = when (source) {
         is InsightsIgnoreSource.File -> {
             val normalized = source.file.toAbsolutePath().normalize()
-            if (isPathReadOnly(normalized)) {
-                "Insights ignore path is not writable: $normalized"
-            } else {
-                null
+            when {
+                source.isReadOnly -> "Insights ignore source is read-only."
+                isPathReadOnly(normalized) -> "Insights ignore path is not writable: $normalized"
+                else -> null
             }
         }
         is InsightsIgnoreSource.Classpath, InsightsIgnoreSource.ReadOnly ->
@@ -461,10 +462,8 @@ class InsightsIgnoreStore(
     ): InsightsIgnoreWriteResult {
         val fileSource = source as? InsightsIgnoreSource.File
             ?: return InsightsIgnoreWriteResult.ReadOnly("Insights ignore source is read-only.")
+        readOnlyReasonOrNull()?.let { return InsightsIgnoreWriteResult.ReadOnly(it) }
         val normalized = fileSource.file.toAbsolutePath().normalize()
-        if (isPathReadOnly(normalized)) {
-            return InsightsIgnoreWriteResult.ReadOnly("Insights ignore path is not writable: $normalized")
-        }
         if (document.format != CURRENT_INSIGHTS_IGNORE_FORMAT_VERSION) {
             return InsightsIgnoreWriteResult.Rejected(
                 "Unsupported insights ignore format v${document.format}.",
@@ -599,12 +598,13 @@ class InsightsIgnoreStore(
             warn = warn,
         )
 
-        /** Creates a store backed by the sidecar adjacent to [deckFile]. */
+        /** Creates a store backed by the sidecar adjacent to [deckFile]. With [isReadOnly], it only reads that file. */
         fun forDeckFile(
             deckFile: Path,
             warn: (String) -> Unit = System.err::println,
+            isReadOnly: Boolean = false,
         ): InsightsIgnoreStore = InsightsIgnoreStore(
-            sidecarFile = sidecarPathForDeckFile(deckFile),
+            source = InsightsIgnoreSource.File(sidecarPathForDeckFile(deckFile), isReadOnly),
             warn = warn,
         )
 

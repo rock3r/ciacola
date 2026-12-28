@@ -275,13 +275,7 @@ internal fun resolveDeckAssetsRootDir(source: DeckSource, fallbackResourceDir: S
         is DeckSource.Resource -> fallbackResourceDir
     }
 
-internal fun pickDeckFileForCopyThemes(): Path? {
-    val dialog = FileDialog(null as Frame?, "Copy themes from .deck.json", FileDialog.LOAD)
-    dialog.isVisible = true
-    val dir = dialog.directory
-    val file = dialog.file
-    return if (dir != null && file != null) Path.of(dir, file) else null
-}
+internal fun pickDeckFileForCopyThemes(): Path? = pickDeckJsonFile("Copy Themes from Another Deck")
 
 internal fun pickCodeSchemeFile(): Path? {
     val dialog = FileDialog(null as Frame?, "Import IntelliJ or VS Code color scheme", FileDialog.LOAD)

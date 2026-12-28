@@ -25,6 +25,8 @@ import dev.sebastiano.ciacola.document.TextStyleOverride
 import dev.sebastiano.ciacola.document.ThemeMotionDefaults
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
+import dev.sebastiano.ciacola.document.documentErrorMessage
+import dev.sebastiano.ciacola.document.isCiacolaDocument
 import dev.sebastiano.ciacola.document.isLightThemePreset
 import dev.sebastiano.ciacola.document.toCodeSchemeSpec
 import dev.sebastiano.ciacola.document.withType
@@ -709,27 +711,48 @@ class DocumentThemeInspectorController(
     }
 
     /**
-     * Reads and validates an external `<other>.deck.json` file at [deckPath], copying its themes
-     * into the active deck in a single undoable transaction.
+     * Reads and validates the `.ciacola` document or `<other>.deck.json` file at [deckPath], copying its
+     * themes into the active deck in a single undoable transaction.
      */
     fun copyThemesFromDeckFile(
         deckPath: Path,
         includePalettes: Boolean = false,
         replaceExisting: Boolean = false,
     ): Result<Int> {
+        if (isCiacolaDocument(deckPath)) {
+            return try {
+                ThemeSourceDocument.open(deckPath).use { source ->
+                    copyThemesFromDeckText(source.deckText, deckPath, includePalettes, replaceExisting) { source.assetsDir }
+                }
+            } catch (err: IOException) {
+                lastCopyStatus = documentErrorMessage(deckPath, err)
+                Result.failure(err)
+            }
+        }
         val raw = runCatching { Files.readString(deckPath, StandardCharsets.UTF_8) }
             .getOrElse { err ->
                 lastCopyStatus = "Failed to read ${deckPath.fileName}: ${err.message}"
                 return Result.failure(err)
             }
-        return when (val decoded = DeckDocumentCodec.decode(raw)) {
+        return copyThemesFromDeckText(raw, deckPath, includePalettes, replaceExisting) { document ->
+            existingDeckAssetsFolder(deckPath, document.id) ?: deckPath.toAbsolutePath().normalize().parent
+        }
+    }
+
+    private fun copyThemesFromDeckText(
+        text: String,
+        deckPath: Path,
+        includePalettes: Boolean,
+        replaceExisting: Boolean,
+        sourceDirOf: (DeckDocument) -> Path?,
+    ): Result<Int> =
+        when (val decoded = DeckDocumentCodec.decode(text)) {
             is DeckDecodeResult.Success -> {
                 val copied = copyThemesFromDocument(
                     sourceDocument = decoded.document,
                     includePalettes = includePalettes,
                     replaceExisting = replaceExisting,
-                    sourceDir = existingDeckAssetsFolder(deckPath, decoded.document.id)
-                        ?: deckPath.toAbsolutePath().normalize().parent,
+                    sourceDir = sourceDirOf(decoded.document),
                 )
                 if (copied) Result.success(decoded.document.themes.size)
                 else Result.failure(IllegalStateException(lastCopyStatus ?: "No themes copied."))
@@ -744,7 +767,6 @@ class DocumentThemeInspectorController(
                 Result.failure(IllegalStateException(lastCopyStatus))
             }
         }
-    }
 
     private fun mutateActiveTheme(
         label: String,

@@ -22,6 +22,7 @@ import dev.sebastiano.ciacola.document.HistoryActionNames
 import dev.sebastiano.ciacola.document.SlidePaletteSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextStyleOverride
+import dev.sebastiano.ciacola.document.packDeck
 import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
 import dev.sebastiano.ciacola.document.render.documentFontFile
 import dev.sebastiano.ciacola.document.render.resolveDeckTheme
@@ -278,6 +279,53 @@ class ThemeEditingTest {
         assertEquals("acme", mine.resolve("d.assets/fonts/acme/Acme.ttf").readText())
         assertTrue(Files.exists(mine.resolve("d.assets/fonts/acme/OFL.txt")))
         assertEquals(emptyList(), fontIssues(store.document))
+    }
+
+    /** Packs a deck with an embedded font into a `.ciacola` document, and deletes the files that it was made from. */
+    private fun writeSourceDocument(): Path {
+        writeAcme("theirs", "other", "acme")
+        val deck = source("Acme", fonts = listOf(acme))
+        val deckFile = root.resolve("theirs/other.deck.json")
+        deckFile.writeText(CanonicalJson.print(deck))
+        val document = root.resolve("Other talk.ciacola")
+        packDeck(deckFile, Files.readAllBytes(deckFile), deck, document)
+        root.resolve("theirs").toFile().deleteRecursively()
+        return document
+    }
+
+    @Test
+    fun `themes and their fonts are copied from a document`() {
+        val document = writeSourceDocument()
+        val mine = root.resolve("mine").createDirectories()
+        val store = store(deck().copy(fonts = BundledFontCatalog.Inter))
+        val controller = DocumentThemeInspectorController(store).apply { deckDir = { mine } }
+
+        assertTrue(controller.copyThemesFromDeckFile(document, includePalettes = true).isSuccess, controller.lastCopyStatus)
+        assertEquals(setOf("dark", "light"), store.document.themes.keys)
+        assertEquals(BundledFontCatalog.Inter + acme, store.document.fonts)
+        assertEquals("acme", mine.resolve("d.assets/fonts/acme/Acme.ttf").readText())
+        assertTrue(Files.exists(mine.resolve("d.assets/fonts/acme/OFL.txt")))
+        assertEquals(emptyList(), fontIssues(store.document))
+    }
+
+    @Test
+    fun `a damaged document is named in plain words and changes nothing`() {
+        val bytes = Files.readAllBytes(writeSourceDocument())
+        val damaged = Files.write(root.resolve("Broken.ciacola"), bytes.copyOf(bytes.size / 2))
+        val store = store(deck())
+        val controller = DocumentThemeInspectorController(store)
+        assertTrue(controller.copyThemesFromDeckFile(damaged).isFailure)
+        assertEquals("Broken.ciacola is damaged or incomplete. Use another copy of it.", controller.lastCopyStatus)
+        assertEquals(deck(), store.document)
+    }
+
+    @Test
+    fun `the fonts of a document leave no temporary files`() {
+        val folder = ThemeSourceDocument.open(writeSourceDocument()).use { source ->
+            assertEquals("acme", source.assetsDir.resolve("fonts/acme/Acme.ttf").readText())
+            source.assetsDir.parent
+        }
+        assertFalse(Files.exists(folder))
     }
 
     @Test

@@ -376,7 +376,7 @@ fun isCiacolaDocument(file: Path): Boolean =
     file.fileName?.toString()?.endsWith(CiacolaDocumentFormat.EXTENSION, ignoreCase = true) == true
 
 /** The message for the user when [error] stopped work on [document]. It never has content of the deck. */
-internal fun documentErrorMessage(document: Path, error: Throwable): String = when {
+fun documentErrorMessage(document: Path, error: Throwable): String = when {
     error is CiacolaDocumentException && error.reason != Reason.MissingFiles -> error.message
     error is NoSuchFileException -> "${document.fileName} does not exist at ${document.parent}."
     // The second one is how a stream says that it may not create a file. Its message has a temporary name.
