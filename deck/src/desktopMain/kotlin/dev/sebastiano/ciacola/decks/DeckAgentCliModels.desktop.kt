@@ -349,8 +349,11 @@ internal fun printAgentCliUsage(out: PrintStream) {
         Exit codes for --verify-rewrite:
           0 = pass (meaning preserved), 1 = fail (meaning drifted or error), 2 = abstain (uncertain)
 
-        Review modes read .storyboard/decks/<deckId>/review-comments.json, the queue the deck
-        writes on Queue. --review-wait blocks until a comment arrives, prints it and records it
+        Review modes read review-comments.json in the review folder of the deck file, the queue the
+        deck writes on Queue. The folder is .storyboard/decks/<deckId>/, or
+        .storyboard/decks/<deckId>@<hash>/ for a copy with the same id. An id means the deck in the
+        decks folder: for a copy, give its file.
+        --review-wait blocks until a comment arrives, prints it and records it
         taken in review-agent-taken.json, exiting 3 on timeout so the caller can run it again;
         --review-export prints and returns;
         --review-resolve writes a verdict back, which the running deck picks up within 250ms;

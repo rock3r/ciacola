@@ -57,6 +57,7 @@ import dev.sebastiano.ciacola.studio.DebugFrameTimeRecorderEffect
 import dev.sebastiano.ciacola.studio.DeckSessionNavigationEffect
 import dev.sebastiano.ciacola.studio.DeckSwitchProbeEffect
 import dev.sebastiano.ciacola.studio.chosenDeckEntry
+import dev.sebastiano.ciacola.studio.reviewDirForDeckFile
 import dev.sebastiano.ciacola.studio.showDeckOpenFailed
 import dev.sebastiano.ciacola.studio.StageAutoAdvanceEffect
 import dev.sebastiano.ciacola.studio.studioCommandBindings
@@ -119,7 +120,6 @@ import dev.sebastiano.ciacola.studio.warmup.rememberPresentationWarmUp
 import dev.sebastiano.ciacola.studio.resolveDeckAssetsRootDir
 import dev.sebastiano.ciacola.studio.resolveDeckFontsDir
 import dev.sebastiano.ciacola.studio.sessionKeyFor
-import dev.sebastiano.ciacola.studio.storyboardDirForDeck
 import dev.sebastiano.ciacola.theme.DeckThemePreset
 import dev.sebastiano.ciacola.theme.ReducedMotionMode
 import dev.sebastiano.ciacola.theme.parseReducedMotionEnv
@@ -281,11 +281,11 @@ private fun ApplicationScope.CiacolaStudioApplication(
         AllDocumentDecks.resolveSpecimensForDeck(activeDeck.id)
     }
 
-    val deckStoryboardDir = remember(rootStoryboardDir, activeDeck.id) {
-        storyboardDirForDeck(rootStoryboardDir, activeDeck.id)
-    }
     val resolvedDeckFilePath: String? = remember(deckSource, workspaceRoot) {
         resolveDeckFilePath(deckSource, workspaceRoot)
+    }
+    val deckStoryboardDir = remember(rootStoryboardDir, activeDeck.id, resolvedDeckFilePath) {
+        reviewDirForDeckFile(rootStoryboardDir, activeDeck.id, resolvedDeckFilePath?.let { java.nio.file.Path.of(it) })
     }
     val reviewStore = remember(deckStoryboardDir, workspaceRoot) {
         ReviewCommentStore(deckStoryboardDir, workspaceRoot, defaultDeckId = activeDeck.id, defaultDeckFilePath = resolvedDeckFilePath)

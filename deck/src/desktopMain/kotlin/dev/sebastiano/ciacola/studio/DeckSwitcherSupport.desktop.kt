@@ -106,6 +106,8 @@ fun studioSessionStore(
 /**
  * Resolves the `.storyboard` storage directory for [deckId] (used strictly for slide review
  * comments; never stores authored deck content or overrides).
+ *
+ * Several files can have the same id. For the comments of a deck, use [reviewDirForDeckFile].
  */
 fun storyboardDirForDeck(rootStoryboardDir: Path, deckId: String): Path {
     if (deckId == DeckCatalog.FOUNDATION_ID) {

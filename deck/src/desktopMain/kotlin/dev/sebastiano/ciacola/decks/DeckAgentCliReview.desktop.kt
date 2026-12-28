@@ -1,12 +1,17 @@
 package dev.sebastiano.ciacola.decks
 
 import dev.bnorm.storyboard.easel.resolveDefaultStoryboardDir
+import dev.bnorm.storyboard.easel.resolveStoryboardWorkspaceRoot
 import dev.sebastiano.ciacola.DeckCatalog
 import dev.sebastiano.ciacola.DeckEntry
+import dev.sebastiano.ciacola.declaredDeckId
+import dev.sebastiano.ciacola.document.StudioSessionState
 import dev.sebastiano.ciacola.forExternalFile
+import dev.sebastiano.ciacola.isSameFile
+import dev.sebastiano.ciacola.resolveDeckFilePath
 import dev.sebastiano.ciacola.review.ReviewCommentStatus
 import dev.sebastiano.ciacola.review.ReviewQueueFile
-import dev.sebastiano.ciacola.studio.storyboardDirForDeck
+import dev.sebastiano.ciacola.studio.reviewDirForDeckFile
 import dev.sebastiano.ciacola.studio.studioSessionStore
 import java.nio.file.Files
 import java.nio.file.Path
@@ -46,17 +51,14 @@ internal fun parseReviewTimeout(raw: String): Long {
 /**
  * The deck id behind a `--deck` argument, which the usage text allows to be an id or a path.
  *
- * `storyboardDirForDeck` sanitizes whatever it is given into a single directory name, so handing
- * it `/Talks/as-ide-talk.deck.json` yields a directory no running deck ever writes to: the agent
- * then waits on an empty queue for ever and nobody is told why. The app names that deck's
- * directory after the file's stem, so the stem is what the agent must ask for too.
+ * The app names a review folder after the id, so a path used as an id yields a directory no running
+ * deck ever writes to: the agent then waits on an empty queue for ever and nobody is told why.
  */
 internal fun reviewDeckIdFor(deckArg: String): String {
     val trimmed = deckArg.trim()
-    val looksLikeAPath = trimmed.endsWith(".json") || trimmed.contains('/') || trimmed.contains('\\')
     // The other commands also find a deck by its file's stem, and the app names the queue after the
     // id inside that file, so a stem must become that id here too.
-    if (!looksLikeAPath) return DeckCatalog.byIdOrNull(trimmed)?.id ?: trimmed
+    if (!looksLikeAPath(trimmed)) return DeckCatalog.byIdOrNull(trimmed)?.id ?: trimmed
     val file = Path.of(trimmed).toAbsolutePath().normalize()
     // The id the app writes its queue under is the one declared inside the file, which need not
     // match the file's name: DeckEntry.forExternalFile reads conference-keynote.deck.json as
@@ -69,14 +71,49 @@ internal fun reviewDeckIdFor(deckArg: String): String {
         ?: error("Cannot work out a deck id from --deck='$deckArg'")
 }
 
+private fun looksLikeAPath(deckArg: String): Boolean =
+    deckArg.endsWith(".json") || deckArg.contains('/') || deckArg.contains('\\')
+
 /**
- * `.storyboard/decks/<deckId>/` for the deck whose review queue the agent is reading.
+ * The review folder of the deck [deckArg], the same one that Studio uses for that file (see
+ * [reviewDirForDeckFile]).
  *
  * [storyboardDirArg] is the `.storyboard` root, not the directory holding `*.deck.json` files —
- * those are two different things and `--dir` means the latter.
+ * those are two different things and `--dir` means the latter. With [createFolder] false, the
+ * command leaves no folder behind for a deck without comments.
  */
-internal fun reviewDirFor(storyboardDirArg: String?, deckId: String): Path =
-    storyboardDirForDeck(storyboardRootFor(storyboardDirArg), reviewDeckIdFor(deckId))
+internal fun reviewDirFor(storyboardDirArg: String?, deckArg: String, createFolder: Boolean = false): Path {
+    val root = storyboardRootFor(storyboardDirArg)
+    val session = studioSessionStore(root).load()
+    val (id, file) = reviewDeckFor(deckArg.trim(), session)
+    return reviewDirForDeckFile(root, id, file, createFolder)
+}
+
+/** The id and the file of [deckArg]. The file is null for a deck that has none, or when nothing says where it is. */
+private fun reviewDeckFor(deckArg: String, session: StudioSessionState): Pair<String, Path?> {
+    val openFile = session.activeDeckFile?.takeIf { it.isNotBlank() }?.let { runCatching { Path.of(it) }.getOrNull() }
+    if (looksLikeAPath(deckArg)) {
+        val file = Path.of(deckArg).toAbsolutePath().normalize()
+        // Studio opens a file that gives no id, for example a damaged one, under the id it remembers.
+        val rememberedId = session.activeDeckId.takeIf { openFile != null && isSameFile(openFile, file) }
+        return (declaredDeckId(file) ?: rememberedId ?: reviewDeckIdFor(deckArg)) to file
+    }
+    // An id means the deck in the decks folder, as in the other commands, and only then the file that
+    // Studio has open from somewhere else.
+    val listed = DeckCatalog.byIdOrNull(deckArg)
+    if (listed == null) return deckArg to openFile?.takeIf { session.activeDeckId == deckArg }
+    val source = resolveDeckSource(listed, resolveDefaultDecksDirectory()?.toString())
+    val file = resolveDeckFilePath(source, resolveStoryboardWorkspaceRoot())?.let { Path.of(it) }
+    val isOtherFileOpen = openFile != null && session.activeDeckId == listed.id && Files.isRegularFile(openFile) &&
+        (file == null || !isSameFile(file, openFile))
+    if (isOtherFileOpen) {
+        System.err.println(
+            "Note: '$deckArg' is the deck in the decks folder. The deck that Studio opened last has the same id. " +
+                "For its comments, use --deck=$openFile",
+        )
+    }
+    return listed.id to file
+}
 
 private fun storyboardRootFor(storyboardDirArg: String?): Path =
     storyboardDirArg?.takeIf { it.isNotEmpty() }
@@ -126,7 +163,8 @@ private fun reportMissingDeck(storyboardDirArg: String?, deckArg: String, review
 }
 
 internal fun runReviewWaitMode(storyboardDirArg: String?, deckId: String, timeoutMillis: Long): Int {
-    val dir = reviewDirFor(storyboardDirArg, deckId)
+    // The folder must be claimed before the wait: a copy that is opened later must not move the queue.
+    val dir = reviewDirFor(storyboardDirArg, deckId, createFolder = true)
     if (reportMissingDeck(storyboardDirArg, deckId, dir)) return 1
     return guardQueue {
         DeckReviewCli.runWait(
