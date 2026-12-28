@@ -17,9 +17,11 @@ import androidx.compose.ui.platform.FrameRecomposer
 import androidx.compose.ui.scene.CanvasLayersComposeScene
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.sp
+import dev.sebastiano.ciacola.document.TableChange
 import dev.sebastiano.ciacola.document.TablePayload
 import dev.sebastiano.ciacola.effects.v2.BuildEffects
 import dev.sebastiano.ciacola.effects.v2.EffectBuildKind
@@ -39,7 +41,7 @@ import org.jetbrains.skia.Surface
 /**
  * Frame-time budget for `table` nodes at 1920x1080 (#166): a full-stage 12x6 table under a layer
  * build (its alpha and scale change every frame, as `dissolve` or `zoom` drive them), a `by: cell`
- * build (every cell evaluates its own effect layer each frame), and the worst
+ * build (every cell evaluates its own effect layer each frame), a `change` build, and the worst
  * case, the whole table recomposed and laid out again every frame with new cell text. Runs on the
  * host's GPU backend against the 60 fps budget when a hardware GPU is present, and on the CPU raster
  * backend as a software reference, like `ChartFrameBudgetBenchmarkTest`.
@@ -105,6 +107,19 @@ class TableFrameBudgetBenchmarkTest {
                     }
                 }
                 TableGrid(payload, look, Modifier.fillMaxSize(), layer)
+            },
+            // A `change` build: another text size, a new row and column, and other text in most cells.
+            "change build" to { frame ->
+                val share = remember { mutableFloatStateOf(0f) }
+                SideEffect { share.floatValue = (frame + 1f) / (FRAMES + 1f) }
+                val measurer = rememberTextMeasurer(cacheSize = 0)
+                val scene = remember {
+                    val from = table(0).copy(textSize = 28.0)
+                    val to = table(1).let { t -> t.copy(rows = t.rows.map { it + "New" } + listOf(List(7) { "Added $it" }), textSize = 34.0) }
+                    val toLook = look.copy(text = look.text.copy(fontSize = 34.sp), headerText = look.headerText.copy(fontSize = 34.sp))
+                    TableChangeScene(TableChange(from, to, null, null), look, toLook, measurer)
+                }
+                TableChangeGrid(scene, { share.floatValue }, Modifier.fillMaxSize())
             },
         )
         val report = StringBuilder("\n=== table frame budget (1920x1080, 12x6 cells) ===\n")

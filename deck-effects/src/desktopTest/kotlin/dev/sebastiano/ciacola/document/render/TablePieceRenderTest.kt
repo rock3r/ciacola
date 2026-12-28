@@ -112,11 +112,11 @@ class TablePieceRenderTest {
     }
 
     @Test
-    fun `a change shows its new cells from the moment it starts, not when the step settles`() {
+    fun `a change fades its new fill in while it plays`() {
         // No header rows at first, so nothing is filled; the change makes every row a header row.
         harness("""{ "kind": "change", "beat": 1, "durationMs": 1000, "set": { "table": { "headerRows": 3 } } }""", beats = 2, headerRows = 0).use { h ->
             assertLevels(listOf(none, none, none), h.jumpAndSettle(Storyboard.Index(0, 0)).rows(), "no fill before the change")
-            assertLevels(listOf(full, full, full), h.seekSegment(h.valueStateIndex(0, 0), 0.5f).rows(), "the new cells while the change plays")
+            assertLevels(listOf(part, part, part), h.seekSegment(h.valueStateIndex(0, 0), 0.5f).rows(), "the new fill comes in while the change plays")
             assertLevels(listOf(full, full, full), h.jumpAndSettle(Storyboard.Index(0, 1)).rows(), "the new cells at rest")
         }
     }

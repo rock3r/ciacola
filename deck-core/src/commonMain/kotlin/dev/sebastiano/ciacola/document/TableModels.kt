@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.document
 import androidx.compose.runtime.Immutable
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 /**
  * A grid of text cells, drawn inside the node's frame with equal row heights. [rows] holds the
@@ -34,6 +35,8 @@ data class TablePayload(
     val bandFill: String? = null,
     /** Colour of the rules between rows and after the headers; the theme's `border` when omitted. */
     val lineColor: String? = null,
+    /** Set only while a `change` build animates the table. The renderer sets it; it is not part of the document. */
+    @Transient val blend: TableBlend? = null,
 ) {
     /** The number of columns: the length of the widest row. */
     val columnCount: Int get() = rows.maxOfOrNull { it.size } ?: 0
