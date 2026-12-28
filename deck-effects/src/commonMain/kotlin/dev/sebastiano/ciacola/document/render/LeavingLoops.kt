@@ -109,11 +109,12 @@ internal fun Modifier.leavingLoopEffects(
     if (usesRepeater(rawNode) || node.repeat != null) {
         modifier = modifier.documentRepeat(node.repeat, ctx.colorResolver) { loop().layerState.repeat }
     }
-    val hasContentEffect = LocalLeavingChildDeliveries.current != null ||
-        rawNode.builds.any { it.beat == restingBeat && isContentTierBuild(it) }
-    if (hasContentEffect) {
-        modifier = modifier.applyDocumentContentEffect(
-            effectProvider = { loop().contentEffect },
+    val inContainerLoop = LocalLeavingChildDeliveries.current != null
+    val hasOwnContentEffect = rawNode.builds.any { it.beat == restingBeat && isContentTierBuild(it) }
+    if (inContainerLoop || hasOwnContentEffect) {
+        modifier = modifier.documentContentEffects(
+            evalProvider = loop,
+            stacksEffects = inContainerLoop && hasOwnContentEffect,
             reducedMotion = ctx.reducedMotion,
             ink = remember { ContentEffectInk() },
             overflow = overflow,

@@ -836,12 +836,7 @@ internal fun DocumentNodeItem(
     // A loupe never gets one here: its builds move only the lens (DocumentLoupeContainer).
     if (desc.canHaveContentEffect) {
         val contentInk = remember { ContentEffectInk() }
-        nodeModifier = nodeModifier.applyDocumentContentEffect(
-            effectProvider = { evalProvider().contentEffect },
-            reducedMotion = ctx.reducedMotion,
-            ink = contentInk,
-            overflow = overflow,
-        )
+        nodeModifier = nodeModifier.documentContentEffects(evalProvider, desc.stacksContentEffects, ctx.reducedMotion, contentInk, overflow)
     }
 
     // Dispatch payload by NodeKind; ghost subtrees isolate CompositionLocals so nested

@@ -70,6 +70,8 @@ data class EvaluatedNodeFrame(
     val layerState: LayerState,
     val pathTrim: PathTrimState?,
     val contentEffect: ContentEffectInvocation?,
+    /** What the container's `by: child` build adds around [contentEffect] when the node plays its own effect too. */
+    val containerContentEffect: ContentEffectInvocation?,
     val textState: DocumentTextRenderState?,
     val childDeliveries: Map<String, ChildDeliveryOverride>,
     val motionPathDelta: Offset,
@@ -190,6 +192,7 @@ object DocumentMotionEvaluator {
         // 1. Visibility & resting state outside an active Enter/Exit build.
         var baseLayer = inheritedDelivery?.layerState ?: LayerState.Identity
         var contentEffect: ContentEffectInvocation? = inheritedDelivery?.contentEffect
+        var containerContentEffect: ContentEffectInvocation? = null
         var pathTrim: PathTrimState? = null
         val childDeliveries = LinkedHashMap<String, ChildDeliveryOverride>()
         var textBuildState: DocumentTextRenderState.Build? = null
@@ -395,6 +398,7 @@ object DocumentMotionEvaluator {
             val contentPick = BuildSlotPick<ContentEffectInvocation>(buildClock.t)
             val childPicks = BuildSlotPicks<String, ChildDeliveryOverride>(buildClock.t)
             val surfacePick = BuildSlotPick<Float>(buildClock.t)
+            val layerSize = resolvedNode.authoredSize()
             // The mode that the loupe's stage is composed with: a change of it shows when the beat has ended.
             val drawsGlass = { loupe: NodeSpec -> resolveNodeAtBeat(loupe, if (isRestingOnSlide) toBeat else fromBeat).loupe?.isGlass == true }
             for ((bIdx, build) in activeBuildsWithIndex + heldBuilds) {
@@ -418,7 +422,7 @@ object DocumentMotionEvaluator {
                             colorResolver = colorResolver,
                             reducedMotion = reducedMotion,
                             drawsGlass = drawsGlass,
-                            onLayerState = { baseLayer = combineLayerStates(baseLayer, it) },
+                            onLayerState = { baseLayer = combineLayerStates(baseLayer, it, layerSize) },
                             onPathTrim = { pathPick.offer(it, track) },
                             onContentEffect = { contentPick.offer(it, track) },
                             onTextBuild = { textPick.offer(it, track) },
@@ -445,7 +449,7 @@ object DocumentMotionEvaluator {
                             colorResolver = colorResolver,
                             reducedMotion = reducedMotion,
                             drawsGlass = drawsGlass,
-                            onLayerState = { baseLayer = combineLayerStates(baseLayer, it) },
+                            onLayerState = { baseLayer = combineLayerStates(baseLayer, it, layerSize) },
                             onPathTrim = { pathPick.offer(it, track) },
                             onContentEffect = { contentPick.offer(it, track) },
                             onTextBuild = { textPick.offer(it, track) },
@@ -471,7 +475,7 @@ object DocumentMotionEvaluator {
                             colorResolver = colorResolver,
                             reducedMotion = reducedMotion,
                             drawsGlass = drawsGlass,
-                            onLayerState = { baseLayer = combineLayerStates(baseLayer, it) },
+                            onLayerState = { baseLayer = combineLayerStates(baseLayer, it, layerSize) },
                             onPathTrim = { pathPick.offer(it, track) },
                             onContentEffect = { contentPick.offer(it, track) },
                             onTextBuild = { textPick.offer(it, track) },
@@ -484,7 +488,10 @@ object DocumentMotionEvaluator {
             }
             textBuildState = textPick.value
             pathPick.value?.let { pathTrim = it }
-            contentPick.value?.let { contentEffect = it }
+            contentPick.value?.let {
+                containerContentEffect = contentEffect
+                contentEffect = it
+            }
             childPicks.forEach { childId, override -> childDeliveries[childId] = override }
             // A morph draws the text in place of its build by pieces, so the surface is whole too.
             if (textMorphState == null) surfacePick.value?.let { surfaceAlpha = it }
@@ -539,6 +546,7 @@ object DocumentMotionEvaluator {
             layerState = baseLayer,
             pathTrim = pathTrim,
             contentEffect = contentEffect,
+            containerContentEffect = containerContentEffect,
             textState = textState,
             childDeliveries = childDeliveries,
             motionPathDelta = motionPathDelta,
@@ -860,7 +868,9 @@ object DocumentMotionEvaluator {
         onChildDelivery: (String, ChildDeliveryOverride) -> Unit,
         onSurfaceAlpha: (Float) -> Unit,
     ) {
-        if (track == null) return
+        // With reduced motion all builds of a step start together, and an emphasis, which stays at rest, must
+        // not take the place of an enter or an exit.
+        if (track == null || (reducedMotion && kind == EffectBuildKind.Emphasis)) return
         val args = buildEffectArgs(rawArgs, direction, colorResolver, channels).withThemeTint(effectId, colorResolver)
         val curveV2 = curve?.toCurveV2()
         val startMs = track.startMs
@@ -1038,26 +1048,8 @@ object DocumentMotionEvaluator {
         return plan.tracks.firstOrNull { it.nodeId == nodeId && it.kind == kind && it.buildIndex == buildIndex }
     }
 
-    /** Multiplies/composes two [LayerState]s cleanly (used for parent `by: child` + node build). */
-    fun combineLayerStates(a: LayerState, b: LayerState): LayerState {
-        if (a.isIdentity) return b
-        if (b.isIdentity) return a
-        return LayerState(
-            alpha = (a.alpha * b.alpha).coerceIn(0f, 1f),
-            translationX = a.translationX + b.translationX,
-            translationY = a.translationY + b.translationY,
-            scaleX = a.scaleX * b.scaleX,
-            scaleY = a.scaleY * b.scaleY,
-            rotationZ = a.rotationZ + b.rotationZ,
-            // The pivot belongs to whichever state transforms around it.
-            transformOrigin = if (b.scaleX != 1f || b.scaleY != 1f || b.rotationZ != 0f || b.perspective != null) b.transformOrigin else a.transformOrigin,
-            blurRadiusPx = a.blurRadiusPx + b.blurRadiusPx,
-            colorMatrix = b.colorMatrix ?: a.colorMatrix,
-            clip = a.clip and b.clip,
-            perspective = b.perspective ?: a.perspective, distortion = b.distortion ?: a.distortion,
-            repeat = b.repeat ?: a.repeat,
-        )
-    }
+    /** The state of a node that [a] (its container's `by: child` build) and [b] (its own build) both move (see [combineBuildLayers]). */
+    fun combineLayerStates(a: LayerState, b: LayerState, nodeSize: Size = Size.Zero): LayerState = combineBuildLayers(a, b, nodeSize)
 
     /** Interpolates all animatable properties between [from] and [to] at eased progress [t]. */
     fun interpolateNodeProperties(
