@@ -115,7 +115,8 @@ fun buildDocumentSpeakerNotes(document: DeckDocument): DeckSpeakerNotes {
         }
         scenes[sceneIdx] = SceneSpeakerNotes(
             sceneIndex = sceneIdx,
-            title = slide.title?.takeIf { it.isNotBlank() } ?: slide.id,
+            // Left empty without a title: the speaker then reads "Slide N", never the slide's id.
+            title = slide.title.orEmpty(),
             slideNotes = beatNotes[0].orEmpty(),
             beatNotes = beatNotes,
         )

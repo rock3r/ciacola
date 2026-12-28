@@ -479,7 +479,7 @@ internal fun rememberMainPresenterWindow(
                 elementController.inlineEditingNodeId != null ||
                 reviewStageCoordinator.pendingSelection != null ||
                 reviewStageCoordinator.selectedPinCommentId != null ||
-                presenterWindowProvider()?.controller?.isEditingNotes == true
+                presenterWindowProvider()?.controller?.notesEditorTakesKeys == true
         },
         onRestoreStageFocus = { runCatching { reviewStageCoordinator.stageFocusRequester.requestFocus() }.isSuccess },
         commandBindings = remember(studioWorkspace) { Modifier.presenterWindowCommandBindings(studioWorkspace) },

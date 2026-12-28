@@ -183,7 +183,10 @@ private val DashboardBindings: List<ObservedShortcut<PresenterDashboardKeys>> = 
     ObservedShortcut(StudioActions.PresenterTimerReset, enabled = { it.free }) { it.controller.timer.reset() },
     ObservedShortcut(
         StudioActions.EditNotes,
-        enabled = { it.free && it.controller.canEditNotes && !it.controller.isExternalTextInputActive },
+        // Never while the editor is open: beginning again would drop the draft.
+        enabled = {
+            it.free && it.controller.canEditNotes && !it.controller.isEditingNotes && !it.controller.isExternalTextInputActive
+        },
     ) { it.controller.beginEditingNotes() },
     ObservedShortcut(StudioActions.JumpToSlide, enabled = { true }) {
         it.controller.openJumpDialog(JumpDialogHost.Presenter)

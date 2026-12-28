@@ -48,7 +48,8 @@ internal fun <T> rememberLatestProvider(provider: () -> T): () -> T {
 
 /**
  * Whether a text field, the inline text editor, the review composer or an open review pin, the
- * quick slide jump or the Presenter's notes editor holds the keyboard. Studio's keys yield to it.
+ * quick slide jump or the Presenter's notes editor holds the keyboard. Studio's keys yield to it. The
+ * notes editor counts only while the Presenter window has focus: an open one leaves the Story window's keys on.
  */
 internal fun isStudioTextInputActive(
     textInputTracker: AuthoringTextInputFocusTracker,
@@ -62,7 +63,7 @@ internal fun isStudioTextInputActive(
         reviewStageCoordinator.pendingSelection != null ||
         reviewStageCoordinator.selectedPinCommentId != null ||
         presenter?.jumpDialogOpen == true ||
-        presenter?.isEditingNotes == true
+        presenter?.notesEditorTakesKeys == true
 
 /**
  * Every Studio key of the Story window: Studio's commands, the stage keys and the presenter's stage
