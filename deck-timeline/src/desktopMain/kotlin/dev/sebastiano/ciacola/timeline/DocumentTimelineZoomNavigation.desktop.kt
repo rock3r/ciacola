@@ -70,10 +70,14 @@ internal object ZoomNavigationEdits {
         return if (slideLabel != null) "$name → $slideLabel" else name
     }
 
-    /** Top-level zoom nodes on [slide] (reprises resolved). */
-    fun zoomNodes(doc: DeckDocument, slide: SlideSpec): List<NodeSpec> {
+    /**
+     * Top-level zoom nodes on [slide] (reprises resolved), as they are when the slide leaves: a change
+     * build can give one another target. For a zoom out, which arrives at the slide, pass [arriving].
+     */
+    fun zoomNodes(doc: DeckDocument, slide: SlideSpec, arriving: Boolean = false): List<NodeSpec> {
         val resolved = ZoomNavigation.resolveReprise(slide, doc.slides.associateBy { it.id })
-        return resolved.nodes.filter { it.zoom != null }
+        val nodes = resolved.nodes.filter { it.zoom != null }
+        return if (arriving) nodes else nodes.map { ZoomNavigation.whenLeaving(resolved, it) }.filter { it.zoom != null }
     }
 
     /**
@@ -272,7 +276,7 @@ internal fun ZoomTransitionControls(
     val doc = controller.store.document
     val outward = transition.direction?.trim().equals("out", ignoreCase = true)
     val hub = doc.slides.firstOrNull { it.id == (if (outward) toSlideId else fromSlideId) } ?: return
-    val nodes = ZoomNavigationEdits.zoomNodes(doc, hub)
+    val nodes = ZoomNavigationEdits.zoomNodes(doc, hub, arriving = outward)
     InspectorRow("Through", labelStyle = studioLabelStyle()) {
         InspectorMenuComboBox(
             labelContent = { Text(transition.via?.let(TimelineDisplayNames::humanizeId) ?: "Choose a zoom node", style = studioLabelStyle()) },

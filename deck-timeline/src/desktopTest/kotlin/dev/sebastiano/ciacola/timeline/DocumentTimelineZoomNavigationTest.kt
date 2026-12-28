@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.timeline
 
 import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentCodec
@@ -24,6 +25,8 @@ import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.document.UnmatchedMotion
 import dev.sebastiano.ciacola.document.ZoomPayload
 import dev.sebastiano.ciacola.ui.CiacolaContextMenuEntry
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -77,6 +80,28 @@ class DocumentTimelineZoomNavigationTest {
 
         store.undo()
         assertEquals(deck().slides, store.document.slides)
+    }
+
+    /** The author picks the target on the hub's last build step, so the pick is a change build. */
+    @Test
+    fun `return to hub follows the target picked on the last build step`() {
+        val retarget = Build.Change(beat = 1, set = buildJsonObject { put("zoom", buildJsonObject { put("target", "b") }) })
+        val hub = SlideSpec(
+            id = "hub",
+            beats = listOf(BeatSpec(), BeatSpec()),
+            nodes = listOf(zoomNode("card", "a", 100.0).copy(builds = listOf(retarget)), zoomNode("toC", "c", 1000.0)),
+            transition = TransitionSpec(type = TransitionType.Zoom, via = "card"),
+        )
+        val doc = deck().copy(slides = listOf(hub, SlideSpec(id = "b"), SlideSpec(id = "c"), SlideSpec(id = "a")))
+        assertEquals(listOf("Card → Slide 2", "To c → Slide 3"), ZoomNavigationEdits.zoomNodes(doc, hub).map { ZoomNavigationEdits.zoomNodeLabel(doc, it) })
+        val arriving = ZoomNavigationEdits.zoomNodes(doc, hub, arriving = true)
+        assertEquals("Card → Slide 4", ZoomNavigationEdits.zoomNodeLabel(doc, arriving.first()), "a zoom out arrives on the first build step")
+
+        val returning = ZoomNavigationEdits.setReturnToHub(doc, "hub", on = true)
+        assertEquals(listOf("hub", "b", "hub-return", "c", "a"), returning.slides.map { it.id })
+        assertEquals(TransitionSpec(type = TransitionType.Zoom, direction = "out", via = "card"), returning.slides[1].transition)
+        assertTrue(ZoomNavigationEdits.returnsToHub(returning, "hub"))
+        assertEquals(doc, ZoomNavigationEdits.setReturnToHub(returning, "hub", on = false))
     }
 
     @Test

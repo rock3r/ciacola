@@ -133,6 +133,30 @@ class ZoomNavigationTest {
         assertEquals(null, ZoomNavigation.departureLine(byId.getValue("advanced"), null, d.slides))
     }
 
+    /** The author picks the target on the hub's last build step, so the pick is a change build. */
+    @Test
+    fun `a target picked on the last build step is the one the zoom goes to`() {
+        val retarget = Build.Change(beat = 1, set = buildJsonObject { put("zoom", buildJsonObject { put("target", "basics") }) })
+        val d = hubDeck().let { d ->
+            d.copy(
+                slides = d.slides.map { s ->
+                    if (s.id != "hub") return@map s.copy(title = s.id)
+                    s.copy(nodes = s.nodes.map { if (it.id == "toBasics") it.copy(zoom = ZoomPayload(target = "advanced"), builds = listOf(retarget)) else it })
+                },
+            )
+        }
+        val (hub, basics) = d.slides
+        assertEquals("Zooms into basics", ZoomNavigation.departureLine(hub, basics, d.slides))
+        val codes = DeckDocumentCodec.validate(d).map { it.code }
+        assertTrue(codes.none { it.startsWith("ZOOM_") }, "$codes")
+        // A change on the last step to a slide that does not play next is still reported.
+        val wrong = retarget.copy(set = buildJsonObject { put("zoom", buildJsonObject { put("target", "advanced") }) })
+        val away = hubDeck().let { h ->
+            h.copy(slides = h.slides.map { s -> s.copy(nodes = s.nodes.map { if (it.id == "toBasics") it.copy(builds = listOf(wrong)) else it }) })
+        }
+        assertTrue("ZOOM_TARGET_MISMATCH" in DeckDocumentCodec.validate(away).map { it.code })
+    }
+
     @Test
     fun `an untitled hub is named by its place and never by its id`() {
         val d = hubDeck()

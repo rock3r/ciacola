@@ -123,11 +123,12 @@ internal object ZoomNavigationValidation {
             }
             if (!outward) {
                 zoomedHubs += document.slides.firstOrNull { it.id == slide.id }?.reprise ?: slide.id
-                if (next != null && next.id != via.zoom!!.target) {
+                val target = ZoomNavigation.whenLeaving(slide, via).zoom?.target
+                if (next != null && target != null && next.id != target) {
                     issues += lintWarning(
                         "ZOOM_TARGET_MISMATCH",
                         "$addr/via",
-                        "Zooms through '${via.id}' (target '${via.zoom.target}') but the next slide is '${next.id}'.",
+                        "Zooms through '${via.id}' (target '$target') but the next slide is '${next.id}'.",
                     )
                 }
             }
