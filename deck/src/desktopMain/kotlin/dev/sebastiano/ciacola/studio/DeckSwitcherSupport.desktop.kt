@@ -482,6 +482,20 @@ internal fun openDeckIndex(entries: List<DeckEntry>, open: DeckEntry): Int =
         ?: entries.indexOfFirst { it.id == open.id }
 
 /**
+ * [entries] with the [open] deck in it. The open deck takes the place of an entry with its id only when
+ * one of the two has no file path: that entry is the same deck, from the catalog. An entry with another
+ * path is another file, for example the open deck's file after a rename, so it stays and the user can
+ * choose it. The open deck then goes at the end.
+ */
+internal fun withOpenDeck(entries: List<DeckEntry>, open: DeckEntry): List<DeckEntry> {
+    if (entries.any { isSameDeckTarget(it, open) }) return entries
+    val sameDeck = entries.indexOfFirst {
+        it.id == open.id && (it.externalFilePath == null || open.externalFilePath == null)
+    }
+    return if (sameDeck < 0) entries + open else entries.toMutableList().also { it[sameDeck] = open }
+}
+
+/**
  * App Bar deck switcher (the title and a chevron) allowing instant switching across [entries] (defaulting to
  * [DeckCatalog.entries]) plus an `Open .deck.json…` item that loads an external deck file.
  *
@@ -503,15 +517,7 @@ fun DeckSwitcherDropdown(
     var liveEntries by remember(entries) { mutableStateOf(entries) }
     val focusManager = LocalFocusManager.current
     val shortcutHint = remember(liveEntries) { deckSwitchShortcutHint(liveEntries.size) }
-    val listedEntries = remember(liveEntries, activeDeck) {
-        if (liveEntries.any { it.id == activeDeck.id && it.externalFilePath == activeDeck.externalFilePath }) {
-            liveEntries
-        } else if (liveEntries.any { it.id == activeDeck.id }) {
-            liveEntries.map { if (it.id == activeDeck.id) activeDeck else it }
-        } else {
-            liveEntries + activeDeck
-        }
-    }
+    val listedEntries = remember(liveEntries, activeDeck) { withOpenDeck(liveEntries, activeDeck) }
 
     fun closePopup() {
         expanded = false
@@ -582,10 +588,8 @@ fun DeckSwitcherDropdown(
                 val openIndex = openDeckIndex(listedEntries, activeDeck)
                 listedEntries.forEachIndexed { index, entry ->
                     val isSelected = index == openIndex
-                    val boundIndex = liveEntries.indexOfFirst {
-                        it.id == entry.id && it.externalFilePath == entry.externalFilePath
-                    }.takeIf { it in 0 until 9 }
-                        ?: liveEntries.indexOfFirst { it.id == entry.id }.takeIf { it in 0 until 9 }
+                    // An open deck added at the end is not in the list that the shortcuts count.
+                    val boundIndex = index.takeIf { it < liveEntries.size && it < 9 }
                     selectableItem(
                         selected = isSelected,
                         keybinding = boundIndex?.let { deckShortcutText(it) }?.let { setOf(it) },

@@ -24,7 +24,7 @@ const val CURRENT_INSIGHTS_TREND_FORMAT_VERSION: Int = 1
 /** Directory under `CiacolaAppPaths.dataDir` holding per-deck Insights trend snapshots. */
 const val INSIGHTS_HISTORY_DIR_NAME: String = "insights-history"
 
-/** Snapshots kept per deck; older ones are pruned on every write. */
+/** Snapshots kept per deck; older ones are pruned on every write, except the newest of each kind of check. */
 const val DEFAULT_INSIGHTS_TREND_RETENTION: Int = 30
 
 /** One open finding as recorded in a snapshot: enough to diff runs and count by category. */
@@ -160,7 +160,9 @@ object InsightsTrend {
 
 /**
  * Per-deck snapshot history under `CiacolaAppPaths.dataDir/insights-history/<deckId>/`, one JSON
- * file per check, keeping the newest [retention] files.
+ * file per check, keeping the newest [retention] files. The newest snapshot of each kind of check
+ * (origin, level and themes) also stays, so many runs of one kind never remove the only snapshot
+ * that the next check of another kind compares with.
  */
 class InsightsTrendStore(
     private val rootDir: Path,
@@ -203,7 +205,7 @@ class InsightsTrendStore(
         }
 
     /**
-     * Writes [snapshot] (atomically), prunes the deck's history to [retention] files and returns
+     * Writes [snapshot] (atomically), prunes the deck's history (see [InsightsTrendStore]) and returns
      * the delta against the previous comparable snapshot, or `null` for the first one.
      */
     fun record(snapshot: InsightsTrendSnapshot): InsightsTrendDelta? = synchronized(lock) {
@@ -231,9 +233,16 @@ class InsightsTrendStore(
         // Two decks can share a folder: ids in a non-Latin script all become underscores. The other
         // deck's history does not count here, and it is not deleted.
         val files = snapshotFiles(deckId).takeIf { it.size > retention }.orEmpty()
-            .filter { file -> read(file).let { it == null || it.deckId == deckId } }
+            .map { file -> file to read(file) }
+            .filter { (_, snapshot) -> snapshot == null || snapshot.deckId == deckId }
         if (files.size <= retention) return
-        files.take(files.size - retention).forEach { runCatching { Files.deleteIfExists(it) } }
+        // Oldest first, so the last file of each kind of check wins.
+        val newestOfEachKind = files
+            .mapNotNull { (file, snapshot) -> snapshot?.let { Triple(it.origin, it.level, it.themes) to file } }
+            .toMap().values.toSet()
+        files.take(files.size - retention).map { it.first }
+            .filter { it !in newestOfEachKind }
+            .forEach { runCatching { Files.deleteIfExists(it) } }
     }
 
     /** Snapshot files, oldest first (names start with a zero-padded timestamp). */

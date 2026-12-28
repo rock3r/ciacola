@@ -16,7 +16,8 @@ import kotlinx.coroutines.launch
  * [request] is called while the user edits the provider, endpoint, or API key. It waits
  * [debounceMs] for the edits to settle, cancels any older request, and ignores results that
  * arrive for a configuration that is no longer current. When listing fails, [models] stays empty
- * and no error is shown: the Model field stays a plain text field.
+ * and no error is shown: the Model field stays a plain text field. The next [request] then tries
+ * again, for example when the settings open after the user started a local server.
  */
 @Stable
 class InsightsModelCatalog(
@@ -41,7 +42,7 @@ class InsightsModelCatalog(
 
     /**
      * Lists models for [config] after the debounce delay. A repeated call for the same provider,
-     * endpoint, and key does nothing unless [force] is `true`.
+     * endpoint, and key does nothing unless [force] is `true` or the last listing failed.
      */
     fun request(config: InsightsConfig, force: Boolean = false) {
         val normalized = config.normalized()
@@ -74,7 +75,7 @@ class InsightsModelCatalog(
                 }
                 synchronized(lock) {
                     if (currentKey != key) return@launch
-                    if (fetched != null) cache[key] = fetched
+                    if (fetched != null) cache[key] = fetched else currentKey = null
                     models = fetched.orEmpty()
                 }
             }
