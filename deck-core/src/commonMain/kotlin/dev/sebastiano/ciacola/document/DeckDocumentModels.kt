@@ -499,6 +499,10 @@ data class ShapePayload(
     val stroke: StrokeSpec? = null,
     val cornerRadius: Double? = null,
     val heads: LineHeads? = null,
+    /**
+     * Set only while an animation changes a line. The renderer sets it; it is not part of the document.
+     */
+    @Transient val lineRun: LineRun? = null,
 )
 
 @Immutable

@@ -1,5 +1,8 @@
 package dev.sebastiano.ciacola.document
 
+import androidx.compose.runtime.Immutable
+import kotlin.math.max
+
 /**
  * A line shape has no area, so only its stroke draws it. A fill on a line draws nothing.
  *
@@ -11,6 +14,34 @@ package dev.sebastiano.ciacola.document
 object LineShapeDefaults {
     /** The stroke a line or a connector draws with when it has none: the accent colour, 4 px wide. */
     val STROKE: StrokeSpec = StrokeSpec(color = "accent", width = 4.0)
+}
+
+/** Where a line starts and ends in its frame, as shares of the width and the height of the frame. */
+@Immutable
+data class LineRun(val startX: Float, val startY: Float, val endX: Float, val endY: Float) {
+    /** The line that is [share] of the way from this one to [other]. */
+    fun blendedTo(other: LineRun, share: Float): LineRun = LineRun(
+        startX = startX + (other.startX - startX) * share,
+        startY = startY + (other.startY - startY) * share,
+        endX = endX + (other.endX - endX) * share,
+        endY = endY + (other.endY - endY) * share,
+    )
+
+    companion object {
+        private val Horizontal = LineRun(0f, 0.5f, 1f, 0.5f)
+        private val Vertical = LineRun(0.5f, 0f, 0.5f, 1f)
+        private val Diagonal = LineRun(0f, 0f, 1f, 1f)
+
+        /** The line at rest in a frame of [width] by [height], see [LineShapeDefaults]. */
+        fun inFrame(width: Float, height: Float, strokeWidth: Float): LineRun {
+            val threshold = max(4f, strokeWidth * 2f)
+            return when {
+                height <= threshold -> Horizontal
+                width <= threshold -> Vertical
+                else -> Diagonal
+            }
+        }
+    }
 }
 
 /**

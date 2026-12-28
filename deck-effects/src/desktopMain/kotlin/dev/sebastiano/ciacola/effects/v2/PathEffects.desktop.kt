@@ -17,6 +17,7 @@ import dev.sebastiano.ciacola.document.HeadStyle
 import dev.sebastiano.ciacola.document.LineHeads
 import dev.sebastiano.ciacola.document.render.buildDashPathEffect
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.tan
 import org.jetbrains.skia.Path as SkiaPath
@@ -108,6 +109,8 @@ internal fun trimLineDrawPathWithStrokeInset(
     val activeSpans = ArrayList<ActiveSpan>(orientedContours.size)
     var firstTip: PathTipPoseV2? = null
     var lastTip: PathTipPoseV2? = null
+    // The end that grows. On a contour that is drawn backwards, it is the one nearer to the start of the path.
+    var advancingTip: PathTipPoseV2? = null
 
     var cursor = 0f
     for (contour in orientedContours) {
@@ -119,20 +122,25 @@ internal fun trimLineDrawPathWithStrokeInset(
         val overlapEnd = minOf(globalEnd, contourEnd)
         if (overlapEnd - overlapStart <= 1e-5f) continue
 
-        val localStart = (overlapStart - contourStart).coerceIn(0f, contour.length)
-        val localEnd = (overlapEnd - contourStart).coerceIn(localStart, contour.length)
+        val drawnFrom = (overlapStart - contourStart).coerceIn(0f, contour.length)
+        val drawnTo = (overlapEnd - contourStart).coerceIn(drawnFrom, contour.length)
+        // Along the path as the author wrote it, so the dashes and the heads are where they are at rest.
+        val localStart = if (contour.isReversed) contour.length - drawnTo else drawnFrom
+        val localEnd = if (contour.isReversed) contour.length - drawnFrom else drawnTo
         activeSpans += ActiveSpan(contour, localStart, localEnd)
 
         SkiaPathMeasure(contour.path, false).use { measurer ->
-            if (firstTip == null) {
+            if (firstTip == null || contour.isReversed) {
                 val p0 = measurer.getPosition(localStart)
                 val t0 = measurer.getTangent(minOf(contour.length, localStart + 0.25f))
                 if (p0 != null && t0 != null) {
-                    firstTip = PathTipPoseV2(
+                    val tip = PathTipPoseV2(
                         position = Offset(p0.x, p0.y),
                         // Backward growth tip points opposite to path parameterization.
                         tangent = Offset(-t0.x, -t0.y),
                     )
+                    if (firstTip == null) firstTip = tip
+                    if (contour.isReversed) advancingTip = tip
                 }
             }
             val p1 = measurer.getPosition(localEnd)
@@ -142,6 +150,7 @@ internal fun trimLineDrawPathWithStrokeInset(
                     position = Offset(p1.x, p1.y),
                     tangent = Offset(t1.x, t1.y),
                 )
+                if (!contour.isReversed) advancingTip = lastTip
             }
         }
     }
@@ -186,7 +195,7 @@ internal fun trimLineDrawPathWithStrokeInset(
             LineDrawDirection.StartToEnd,
             LineDrawDirection.Clockwise,
             LineDrawDirection.CounterClockwise,
-            -> lastTip?.let { add(it) }
+            -> advancingTip?.let { add(it) }
         }
     }
 
@@ -377,9 +386,14 @@ private fun HeadStyle.toPathArrowHeadStyle(): ArrowHeadStyle = when (this) {
     HeadStyle.None -> ArrowHeadStyle.None
 }
 
+/** The area of a contour per px of its length below which it counts as a straight line. */
+private const val STRAIGHT_LINE_TOLERANCE_PX = 0.01
+
+/** One contour of a path. An [isReversed] one is drawn from its end to its start. */
 private data class OrientedContour(
     val path: SkiaPath,
     val length: Float,
+    val isReversed: Boolean,
 )
 
 private fun extractOrientedContours(
@@ -397,22 +411,20 @@ private fun extractOrientedContours(
 
             val shouldReverse = if (needsOrientation) {
                 val signedArea = estimateContourSignedArea(measurer, len)
-                // In Y-down coordinates, positive shoelace sum corresponds to clockwise winding.
-                if (wantClockwise) signedArea < 0.0 else signedArea > 0.0
+                // In Y-down coordinates, positive shoelace sum corresponds to clockwise winding. A straight
+                // line turns neither way, and its sum is only a rounding error: it is drawn from its start.
+                val turn = if (abs(signedArea) <= len * STRAIGHT_LINE_TOLERANCE_PX) 0.0 else signedArea
+                if (wantClockwise) turn < 0.0 else turn > 0.0
             } else {
                 false
             }
 
-            val contourPath = if (shouldReverse) {
-                buildReversedContour(measurer, len, measurer.isClosed)
-            } else {
-                val builder = PathBuilder()
-                measurer.getSegment(0f, len, builder, true)
-                builder.detach()
-            }
+            val builder = PathBuilder()
+            measurer.getSegment(0f, len, builder, true)
+            val contourPath = builder.detach()
             val measuredLen = SkiaPathMeasure(contourPath, false).use { it.length }
             if (measuredLen > 1e-5f) {
-                contours += OrientedContour(contourPath, measuredLen)
+                contours += OrientedContour(contourPath, measuredLen, shouldReverse)
             }
         } while (measurer.nextContour())
     }
@@ -435,30 +447,6 @@ private fun estimateContourSignedArea(measurer: SkiaPathMeasure, length: Float):
         sum += a.x.toDouble() * b.y.toDouble() - b.x.toDouble() * a.y.toDouble()
     }
     return sum * 0.5
-}
-
-private fun buildReversedContour(
-    measurer: SkiaPathMeasure,
-    length: Float,
-    isClosed: Boolean,
-): SkiaPath {
-    val steps = ceil((length / 2f).toDouble()).toInt().coerceIn(32, 1024)
-    val builder = PathBuilder()
-    var started = false
-    for (i in steps downTo 0) {
-        val d = length * i.toFloat() / steps.toFloat()
-        val p = measurer.getPosition(d) ?: continue
-        if (!started) {
-            builder.moveTo(p.x, p.y)
-            started = true
-        } else {
-            builder.lineTo(p.x, p.y)
-        }
-    }
-    if (isClosed && started) {
-        builder.closePath()
-    }
-    return builder.detach()
 }
 
 internal fun DrawScope.drawArrowHeadTip(
