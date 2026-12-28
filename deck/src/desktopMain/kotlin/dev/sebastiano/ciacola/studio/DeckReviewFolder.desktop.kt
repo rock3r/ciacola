@@ -8,7 +8,6 @@ import dev.sebastiano.ciacola.declaredDeckId
 import dev.sebastiano.ciacola.decks.DeckSource
 import dev.sebastiano.ciacola.decks.resolveDefaultDecksDirectory
 import dev.sebastiano.ciacola.document.documentOfWorkingFile
-import dev.sebastiano.ciacola.document.isCiacolaDocument
 import dev.sebastiano.ciacola.isSameFile
 import dev.sebastiano.ciacola.resolveDeckFilePath
 import dev.sebastiano.ciacola.review.ReviewQueueFile
@@ -222,8 +221,8 @@ internal class DeckReviewFolders(
         val disk = diskOf(owner)
         if (disk != null && Files.notExists(disk)) return true
         if (Files.notExists(owner)) return false
-        // Looking into a document takes time, and Studio asks on the UI thread. Yes is also the answer in doubt.
-        if (isCiacolaDocument(owner)) return true
+        // This also looks into a document. Studio asks on the UI thread, but only while the deck file has no folder yet,
+        // and the answer is kept until the owner changes.
         val id = declaredDeckId(owner) ?: return true
         return sanitizeDeckId(id).equals(safeId, ignoreCase = true)
     }

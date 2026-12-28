@@ -1,7 +1,10 @@
 package dev.sebastiano.ciacola.studio
 
+import dev.sebastiano.ciacola.declaredDeckId
 import dev.sebastiano.ciacola.decks.reviewDirFor
 import dev.sebastiano.ciacola.review.ReviewQueueFile
+import dev.sebastiano.ciacola.welcome.NewDeckChoice
+import dev.sebastiano.ciacola.welcome.createNewDeck
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.Callable
@@ -16,6 +19,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /** Each deck file has its own review comments, also when a copy of it has the same id. */
@@ -109,6 +113,29 @@ class DeckReviewFolderTest {
 
         assertEquals(idFolder, studio(renamed))
         assertEquals(idFolder, command(renamed))
+    }
+
+    @Test
+    fun `a renamed document keeps its comments when a new document takes its old name`() {
+        fun newDocument() = createNewDeck(
+            NewDeckChoice(talks, "Keynote"),
+            dataDir = root.resolve("data"),
+            recoveryRootDir = root.resolve("recovery"),
+        )
+        val first = newDocument()
+        val id = assertNotNull(declaredDeckId(first))
+        val folder = studio(first, id)
+        val comments = writeComments(folder, first)
+        val renamed = Files.move(first, talks.resolve("Keynote final.ciacola"))
+        val second = newDocument()
+        assertEquals(first, second)
+        val secondId = assertNotNull(declaredDeckId(second))
+        assertNotEquals(id, secondId)
+
+        assertEquals(folder, studio(renamed, id))
+        assertEquals(folder, command(renamed))
+        assertEquals(comments, commentsIn(folder))
+        assertNotEquals(folder, studio(second, secondId))
     }
 
     @Test

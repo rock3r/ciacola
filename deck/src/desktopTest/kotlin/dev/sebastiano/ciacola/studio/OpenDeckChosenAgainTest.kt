@@ -263,6 +263,14 @@ class OpenDeckChosenAgainTest {
     }
 
     @Test
+    fun aCopyWithItsOwnTitleDoesNotShowTheTitleOfTheFolderDeckWithItsId() {
+        writeDeck("talk")
+        val copy = assertNotNull(externalDeckEntryFor(writeOutside("talk"), catalog()))
+        assertEquals("talk", copy.id)
+        assertEquals(OUTSIDE_TITLE, copy.title)
+    }
+
+    @Test
     fun aCatalogDeckReplacesTheRememberedFile() {
         val folderFile = writeDeck("talk")
         rememberOpened(writeOutside("talk"))
