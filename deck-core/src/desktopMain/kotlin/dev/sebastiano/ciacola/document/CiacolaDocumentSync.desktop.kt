@@ -91,6 +91,9 @@ class CiacolaDocumentSync internal constructor(
     private var lastFailureMs = 0L
     private var missingSinceMs: Long? = null
 
+    /** The conflict is only there because of an edit that was not in the unpacked files, such as a drag. */
+    private var isHeldForUnsavedEdit = false
+
     override val deckFile: Path = copy.deckFile
 
     /** The folder of the full copies that [keepMine], [takeTheirs] and [saveRecoveryCopy] make. */
@@ -123,6 +126,7 @@ class CiacolaDocumentSync internal constructor(
 
     private fun checkOnce() {
         val hasEdits = noteLocalEdits()
+        checkAgainAfterCancelledEdit()
         checkDocument()
         if (!hasEdits || hasUnsavedEdits()) return
         val now = clock.monotonicTimeMillis()
@@ -155,6 +159,14 @@ class CiacolaDocumentSync internal constructor(
         }
         if (sync == SyncState.Saved) updateSync(SyncState.Dirty)
         return true
+    }
+
+    /** When the user cancels the drag that held a changed document, there is nothing to choose any more. */
+    private fun checkAgainAfterCancelledEdit() {
+        // An edit that is saved reaches the unpacked file first, so the second read always sees it.
+        if (!isHeldForUnsavedEdit || hasUnsavedEdits()) return
+        isHeldForUnsavedEdit = false
+        if (sync is SyncState.Conflict && !copy.hasLocalEdits()) lastStat = null
     }
 
     /** Looks for a change of the document that something else made. [force] reads it also when size and time are the same. */
@@ -200,17 +212,20 @@ class CiacolaDocumentSync internal constructor(
         updateSync(SyncState.WriteFailed(WriteFailure.FileMissing(folderMissing = document.parent?.let(Files::isDirectory) == false)))
     }
 
-    private fun setConflict(hash: String, reason: String) = updateSync(
-        SyncState.Conflict(
-            ConflictInfo(
-                kind = ConflictKind.Unwritten,
-                targetPath = document.toString(),
-                theirsPath = document.toString(),
-                theirsHash = hash,
-                reason = reason,
+    private fun setConflict(hash: String, reason: String) {
+        isHeldForUnsavedEdit = !copy.hasLocalEdits() && hasUnsavedEdits()
+        updateSync(
+            SyncState.Conflict(
+                ConflictInfo(
+                    kind = ConflictKind.Unwritten,
+                    targetPath = document.toString(),
+                    theirsPath = document.toString(),
+                    theirsHash = hash,
+                    reason = reason,
+                ),
             ),
-        ),
-    )
+        )
+    }
 
     private fun reload(hash: String) {
         try {
