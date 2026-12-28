@@ -11,7 +11,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
 import org.junit.Rule
 
-/** "Set agent…" in the Story window, with the Review window already open behind it. */
+/** "Set agent…" and the HUD's "Open panel" in the Story window, with the Review window already open behind it. */
 class SetAgentReviewWindowSpectreTest {
 
     @get:Rule
@@ -35,6 +35,32 @@ class SetAgentReviewWindowSpectreTest {
                 automator.waitUntil(description = "Conversation ID field focused", timeout = 10.seconds) {
                     automator.findOneByTestTag("ciacola-review-panel-conv-id-input")?.isFocused == true
                 }
+            }
+        }
+
+    @Test
+    fun `Open panel brings an open Review window to the front with the keyboard`(): Unit =
+        runSpectreTest(timeout = 120.seconds) {
+            // Without a conversation, the button opens the agent settings instead.
+            System.setProperty("ciacola.conversationId", "qa-conversation")
+            try {
+                with(qa.launchStudio(worker = "open-panel-front")) {
+                    settle()
+                    assertTrue(reviewStore.effectiveConversationId().isNotBlank())
+                    automator.click(automator.waitForNode(tag = "ciacola-app-bar-mode-review", timeout = 10.seconds))
+                    automator.waitForNode(tag = "ciacola-review-mode-hud", timeout = 5.seconds)
+                    val panel = openReviewPanel()
+                    // Away from the button at the top of the stage: a click on the panel itself would focus it too.
+                    onUi { panel.setLocation(window.x + 40, window.y + window.height / 2) }
+                    settle()
+                    focusStory(panel)
+                    val button = automator.waitForNode(tag = "ciacola-review-mode-open-panel", timeout = 5.seconds)
+                    assertTrue(button.boundsOnScreen.maxY < panel.y, "the panel does not cover the button")
+                    automator.click(button)
+                    awaitKeyboard(panel)
+                }
+            } finally {
+                System.clearProperty("ciacola.conversationId")
             }
         }
 

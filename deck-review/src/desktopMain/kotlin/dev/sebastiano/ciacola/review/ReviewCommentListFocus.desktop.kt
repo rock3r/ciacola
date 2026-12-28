@@ -79,6 +79,7 @@ internal fun OpenCardMenuOnRequest(id: String, menuRequest: MutableState<String?
 internal fun reviewCardMenuEntries(
     item: SlideReviewComment,
     slideNumber: Int,
+    canGoToSlide: Boolean,
     actions: PinActions,
     onJumpToSlide: () -> Unit,
     onCopyPrompt: () -> Unit,
@@ -91,7 +92,12 @@ internal fun reviewCardMenuEntries(
                 actions.primary?.let { action ->
                     CiacolaContextMenuEntry.Action(action.label, testTag = "$tag-${action.name}-${item.id}") { perform(action) }
                 },
-                CiacolaContextMenuEntry.Action("Go to slide $slideNumber", testTag = "$tag-jump-${item.id}", onClick = onJumpToSlide),
+                CiacolaContextMenuEntry.Action(
+                    "Go to slide $slideNumber",
+                    enabled = canGoToSlide,
+                    testTag = "$tag-jump-${item.id}",
+                    onClick = onJumpToSlide,
+                ),
                 CiacolaContextMenuEntry.Action("Copy prompt for agent", testTag = "$tag-copy-${item.id}", onClick = onCopyPrompt),
             ),
             actions.overflow.map { action ->

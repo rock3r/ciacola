@@ -518,6 +518,7 @@ internal fun ReviewSidecarPanel(windowController: SlideReviewWindow) {
                             item = item,
                             slideNumber = windowController.slideNumberOf(item),
                             stepNumber = windowController.stepNumberOf(item),
+                            canGoToSlide = windowController.canGoTo(item),
                             speedSearch = speedSearch,
                             searchMatchStyle = searchMatchStyle,
                             itemModifier = Modifier.rovingFocusItem(isCurrent, ring, cornerRadius = InspectorTokens.Corner),
@@ -576,6 +577,7 @@ private fun ReviewCommentRowCard(
     item: SlideReviewComment,
     slideNumber: Int,
     stepNumber: Int,
+    canGoToSlide: Boolean,
     speedSearch: SpeedSearchState,
     searchMatchStyle: SearchMatchStyle,
     itemModifier: Modifier,
@@ -625,7 +627,7 @@ private fun ReviewCommentRowCard(
     // right-click or on Shift+F10 while the card is the current one.
     val menuState = remember(item.id) { ContextMenuState() }
     OpenCardMenuOnRequest(item.id, menuRequest, menuState)
-    val menuEntries = reviewCardMenuEntries(item, slideNumber, actions, onJumpToSlide, onCopyPrompt, perform)
+    val menuEntries = reviewCardMenuEntries(item, slideNumber, canGoToSlide, actions, onJumpToSlide, onCopyPrompt, perform)
 
     CiacolaContextMenuArea(state = menuState, entries = menuEntries) {
         Row(
@@ -824,9 +826,18 @@ private fun ReviewCommentRowCard(
                         IconActionButton(
                             key = AllIconsKeys.General.Locate,
                             contentDescription = "Go to slide $slideNumber",
+                            enabled = canGoToSlide,
                             onClick = onJumpToSlide,
                             modifier = Modifier.focusProperties { canFocus = false }.testTag("ciacola-review-jump-${item.id}").clipDisabledFilter(),
-                            tooltip = { Text("Go to slide $slideNumber, build $stepNumber") },
+                            tooltip = {
+                                Text(
+                                    if (canGoToSlide) {
+                                        "Go to slide $slideNumber, build $stepNumber"
+                                    } else {
+                                        "The deck does not show this comment's slide now"
+                                    },
+                                )
+                            },
                         )
                         CopyPromptForAgentButton(
                             testTag = "ciacola-review-copy-prompt-${item.id}",
