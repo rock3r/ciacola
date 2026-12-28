@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.capture
 
+import androidx.compose.ui.unit.IntSize
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.sqrt
@@ -55,8 +56,8 @@ data class SheetTarget(
     /** Width of one tile in pixels. The height follows the shape of the frame. */
     val tileWidth: Int = DEFAULT_TILE_WIDTH,
 ) {
-    /** What is wrong with this target for frames of [frameWidth] x [frameHeight], or `null`. */
-    internal fun problem(frameWidth: Int, frameHeight: Int): String? = when {
+    /** What is wrong with this target for frames of size [frame], or `null`. Without [frame] the size is not checked. */
+    internal fun problem(frame: IntSize?): String? = when {
         (aroundMs != null) == (slide != null) -> "Give each contact sheet either a slide or a deck time, not both or neither"
         aroundMs != null && (beat != null || part != null) -> "A contact sheet around a deck time takes no slide, beat or part"
         slide != null && spanMs != null -> "The span of a contact sheet only works around a deck time"
@@ -66,8 +67,9 @@ data class SheetTarget(
         tiles !in 2..MAX_TILES -> "A contact sheet takes 2 to $MAX_TILES tiles, got $tiles"
         tileWidth !in MIN_TILE_WIDTH..MAX_TILE_WIDTH ->
             "The tiles of a contact sheet must be $MIN_TILE_WIDTH to $MAX_TILE_WIDTH pixels wide, got $tileWidth"
-        frameWidth <= 0 || frameHeight <= 0 -> "Size must be positive, got ${frameWidth}x$frameHeight"
-        else -> SheetLayout(tiles, tileWidth, frameWidth, frameHeight).let { layout ->
+        frame == null -> null
+        frame.width <= 0 || frame.height <= 0 -> "Size must be positive, got ${frame.width}x${frame.height}"
+        else -> SheetLayout(tiles, tileWidth, frame.width, frame.height).let { layout ->
             "The contact sheet would be too large (${layout.width}x${layout.height} pixels). Use fewer or narrower tiles"
                 .takeIf { layout.width * layout.height > MAX_SHEET_PIXELS }
         }

@@ -97,8 +97,8 @@ internal object DeckAgentCliCapture {
         val base = CaptureRequest(
             deck = deck,
             decksDir = dir,
-            width = size?.width ?: 1280,
-            height = size?.height ?: 720,
+            width = size?.width,
+            height = size?.height,
             theme = flags["theme"]?.takeIf { it.isNotEmpty() },
             outDir = flags["out"]?.takeIf { it.isNotEmpty() },
         )
@@ -110,7 +110,7 @@ internal object DeckAgentCliCapture {
             return base.copy(strips = listOf(strip))
         }
         val sheet = sheetTarget(flags) ?: return base.copy(frames = frameTargets(flags))
-        sheet.problem(base.width, base.height)?.let { throw IllegalArgumentException(it) }
+        sheet.problem(size)?.let { throw IllegalArgumentException(it) }
         return base.copy(sheets = listOf(sheet))
     }
 
@@ -289,7 +289,7 @@ internal object DeckAgentCliCapture {
                                      Hold a beat and play its loops
               --fps=<n>              Frame rate (default: 30)
             Common:
-              --size=<WxH> (default 1280x720)  --theme=<name>  --out=<dir> (default: a new temp dir)
+              --size=<WxH> (default: the shape of the stage, inside 1280x720)  --theme=<name>  --out=<dir> (default: a new temp dir)
 
             Prints a JSON summary with the absolute path of every file written.
             """.trimIndent(),

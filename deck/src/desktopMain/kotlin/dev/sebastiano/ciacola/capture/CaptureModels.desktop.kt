@@ -1,5 +1,7 @@
 package dev.sebastiano.ciacola.capture
 
+import androidx.compose.ui.unit.IntSize
+import dev.sebastiano.ciacola.document.StageSize
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -19,8 +21,9 @@ data class CaptureRequest(
     val frames: List<FrameTarget> = emptyList(),
     val videos: List<VideoTarget> = emptyList(),
     val sheets: List<SheetTarget> = emptyList(),
-    val width: Int = 1280,
-    val height: Int = 720,
+    /** Size of a frame. Without both, frames take the shape of the deck's stage, inside 1280x720. */
+    val width: Int? = null,
+    val height: Int? = null,
     /** Theme name. `null` uses the deck's active theme. */
     val theme: String? = null,
     /** Output directory. `null` writes into a fresh temporary directory. */
@@ -28,7 +31,12 @@ data class CaptureRequest(
     /** Also look for loops that jump when they start again. */
     val loopSeams: LoopSeamTarget? = null,
     val strips: List<StripTarget> = emptyList(),
-)
+) {
+    /** The size this request gives, or `null` when it depends on the deck. */
+    internal val givenSize: IntSize? get() = if (width == null && height == null) null else IntSize(width ?: 1280, height ?: 720)
+
+    internal fun frameSize(stage: StageSize): IntSize = givenSize ?: defaultPictureSize(stage)
+}
 
 /**
  * One still frame.
