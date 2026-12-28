@@ -42,7 +42,7 @@ object TravellingChildPairing {
                 val key = toKeyOf(toChild)
                 val fromChild = fromByKey[key] ?: continue
                 val keyOwner = firstFromIdByKey[key] ?: fromChild.id
-                if (fromChild.id != keyOwner || fromChild.id in usedFromIds || !canPair(fromChild, toChild)) continue
+                if (fromChild.id != keyOwner || fromChild.id in usedFromIds || !CrossSlideGeometry.canPair(fromChild, toChild)) continue
                 usedFromIds += fromChild.id
                 fromIds[toChild.id] = fromChild.id
                 visit(fromChild, toChild)
@@ -51,8 +51,4 @@ object TravellingChildPairing {
         visit(from, to)
         return fromIds
     }
-
-    /** Code that differs between the slides does not pair, so it cross-fades like code directly on the slide. */
-    private fun canPair(from: NodeSpec, to: NodeSpec): Boolean =
-        CrossSlideGeometry.canPair(from, to) && (from.kind != NodeKind.Code || from.code == to.code)
 }

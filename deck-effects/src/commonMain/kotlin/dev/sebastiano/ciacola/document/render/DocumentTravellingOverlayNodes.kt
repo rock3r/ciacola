@@ -17,7 +17,6 @@ import dev.sebastiano.ciacola.document.MatchedPair
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
-import dev.sebastiano.ciacola.document.SegmentPlan
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SpecimenDeclaration
 import dev.sebastiano.ciacola.document.TextPayload
@@ -429,20 +428,17 @@ internal fun DocumentTravellingOverlayNode(
                 },
             )
         }
-        NodeKind.Code -> {
-            WarpCodeAdapter(
-                rawNode = pair.toNode,
-                resolvedNode = baseNode,
-                slide = ctx.slide,
-                frameTransition = null,
-                segmentPlan = SegmentPlan.Empty,
-                theme = ctx.theme,
-                colorResolver = ctx.colorResolver,
-                reducedMotion = ctx.reducedMotion,
-                modifier = overlayTransformMod,
-                fontResolverHandle = ctx.fontResolverHandle,
-            )
-        }
+        NodeKind.Code -> TravellingCode(
+            fromNode = pair.fromNode,
+            rawFromNode = pair.rawFromNode,
+            toNode = baseNode,
+            rawToNode = pair.rawToNode,
+            fromSlide = fromSlide,
+            ctx = ctx,
+            moveProgress = remember(evalProvider) { { evalProvider().moveProgress } },
+            resolvedNode = remember(evalProvider) { { evalProvider().resolvedNode } },
+            modifier = overlayTransformMod,
+        )
         NodeKind.Stack -> {
             val resolvedNodeProvider = remember(evalProvider) { { evalProvider().resolvedNode } }
             val moveProgressProvider = remember(evalProvider) { { evalProvider().moveProgress } }

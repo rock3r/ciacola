@@ -174,11 +174,7 @@ fun WarpCodeAdapter(
     }
 
     val payload = resolvedNode.code ?: return
-    val diffList: List<DiffContents> = remember(codeTimeline.states, codeTimeline.languagesByState) {
-        val blocks = codeTimeline.states.map(::BasicCode)
-        val languages = codeTimeline.languagesByState
-        if (blocks.size == 1) buildDiffList(blocks + blocks, languages + languages) else buildDiffList(blocks, languages)
-    }
+    val diffList: List<DiffContents> = remember(codeTimeline.states, codeTimeline.languagesByState) { codeTimeline.diffList() }
 
     // Determine fixed reserved outer box in pixels when explicit frame dimensions exist.
     val fixedWidthPx: Int? = resolvedNode.frame?.w?.roundToInt()?.coerceAtLeast(1)
@@ -306,11 +302,8 @@ fun WarpCodeAdapter(
     // stay, so those go from one to the other.
     val fromTokenByKey = remember(diffList, fromIdx) { collectKeyTokenMap(diffList[fromIdx]) }
 
-    fun lineAlphaFor(stateIdx: Int, rowIdx: Int): Float {
-        val hl = codeTimeline.highlightsByState.getOrNull(stateIdx)
-        if (hl.isNullOrEmpty()) return 1f
-        return if (rowIdx in hl) 1f else 0.35f
-    }
+    fun lineAlphaFor(stateIdx: Int, rowIdx: Int): Float =
+        codeLineAlpha(codeTimeline.highlightsByState.getOrNull(stateIdx).orEmpty(), rowIdx)
 
     // Outer fixed reserved layout box: reports exact `w x h` when declared so Row/Column
     // siblings never shift during code morphs; inner card surface animates at (0, 0) clipped to box.
@@ -625,6 +618,12 @@ internal data class CodeStateTimeline(
     val languagesByState: List<WarpLanguage>,
     val beatToStateIndex: IntArray,
 ) {
+    /** The rows and tokens of each state. */
+    fun diffList(): List<DiffContents> {
+        val blocks = states.map(::BasicCode)
+        return if (blocks.size == 1) buildDiffList(blocks + blocks, languagesByState + languagesByState) else buildDiffList(blocks, languagesByState)
+    }
+
     /** The state that shows [payload], or the closest one: its code matters most, then its language. */
     fun stateIndexOf(payload: CodePayload): Int {
         val language = resolveWarpLanguage(payload.language)
@@ -640,10 +639,13 @@ internal data class CodeStateTimeline(
 }
 
 /** The highlighted lines that the code has. Any other number would dim every line and highlight none. */
-private fun CodePayload.existingHighlightLines(): Set<Int> {
+internal fun CodePayload.existingHighlightLines(): Set<Int> {
     val lastLine = value.lineSequence().count() - 1
     return highlightLines.filterTo(mutableSetOf()) { it in 0..lastLine }
 }
+
+/** The opacity of line [row]: the other lines are dimmed when some are highlighted. */
+internal fun codeLineAlpha(highlights: Set<Int>, row: Int): Float = if (highlights.isEmpty() || row in highlights) 1f else 0.35f
 
 internal fun buildCodeStateTimeline(rawNode: NodeSpec, beatCount: Int): CodeStateTimeline {
     val states = ArrayList<String>(beatCount)
@@ -762,7 +764,7 @@ internal fun computeFittedCodeStyle(
     innerMaxWidthPx: Int,
     textMeasurer: androidx.compose.ui.text.TextMeasurer,
 ): TextStyle {
-    if (fit != "shrinkToWidth" || innerMaxWidthPx == Int.MAX_VALUE) return baseStyle
+    if (fit != SHRINK_TO_WIDTH || innerMaxWidthPx == Int.MAX_VALUE) return baseStyle
     fun measureMaxRow(style: TextStyle): Int {
         var widest = 0
         for (diff in diffList) {
@@ -795,6 +797,9 @@ internal fun computeFittedCodeStyle(
     }
     return styleAt(scale)
 }
+
+/** The fit that makes the text of code smaller until its longest line fits. */
+internal const val SHRINK_TO_WIDTH = "shrinkToWidth"
 
 /** Code with the `shrinkToWidth` fit never gets smaller than this part of its size. */
 private const val MIN_FITTED_CODE_SCALE = 0.6f

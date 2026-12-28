@@ -757,8 +757,8 @@ class DocumentCrossSlideAndTransitionsTest {
             ),
         )
 
-        // Verify pure match result: sheared and codeCard are NOT matched; traveller, clippedChild,
-        // unsized-wrap, surfaced-pill, and flowChild ARE matched (flowChild via Lookahead).
+        // Verify pure match result: sheared is NOT matched; traveller, clippedChild,
+        // unsized-wrap, surfaced-pill, codeCard, and flowChild ARE matched (flowChild via Lookahead).
         val matchResult = CrossSlideGeometry.matchCrossSlidePairs(doc.slides[0], doc.slides[1], doc.stage)
         val matchedIds = matchResult.pairs.map { it.nodeId }.toSet()
         assertTrue("traveller" in matchedIds)
@@ -768,7 +768,7 @@ class DocumentCrossSlideAndTransitionsTest {
         assertTrue("flowChild" in matchedIds, "Flow-layout child must now match via Lookahead Magic Move")
         assertFalse(matchResult.pairs.first { it.nodeId == "flowChild" }.isDocumentDetermined)
         assertTrue("shearedNode" !in matchedIds, "Sheared node must fall back to cross-fade")
-        assertTrue("codeCard" !in matchedIds, "Code node must cross-fade across slides")
+        assertTrue("codeCard" in matchedIds, "Code node must travel across slides")
         assertFalse(matchResult.lintIssues.any { it.code == "CROSS_SLIDE_FLOW_ANCESTOR" })
         assertTrue(matchResult.lintIssues.any { it.code == "CROSS_SLIDE_SHEARED_TRANSFORM" })
 

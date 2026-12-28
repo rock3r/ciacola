@@ -403,9 +403,9 @@ object CrossSlideGeometry {
                         val addr = "${fromSlide.id}->${toSlide.id}/$id"
                         val fromSizeOk = satisfiesSpecimenSizeRule(fromNode, fromEntry.parentNode, beat = fromBeat, isStartEndpoint = false)
                         when {
-                            // Code and connector nodes stay on the scene cross-fade path;
-                            // connectors resolve live moving endpoint anchors from the shared anchor registry.
-                            fromKind == NodeKind.Code || fromKind == NodeKind.Connector -> Unit
+                            // Connectors stay on the scene cross-fade path: they resolve live moving
+                            // endpoint anchors from the shared anchor registry.
+                            fromKind == NodeKind.Connector -> Unit
 
                             // Specimens and containers holding specimens require deterministic sizes at each endpoint.
                             !fromSizeOk ||
