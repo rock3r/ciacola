@@ -1,10 +1,14 @@
 package dev.sebastiano.ciacola.inspector.element
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.v2.runComposeUiTest
@@ -106,6 +110,32 @@ class StageSmartGuidesOverlayTest {
         overlay.performMouseInput { release() }
         waitForIdle()
         assertEquals(100.0, frameOf(store, "a").x)
+    }
+
+    @Test
+    fun guidesOnTheEdgesOfTheSlideAreDrawnInsideIt() = runComposeUiTest {
+        val edges = SmartGuides(
+            alignment = listOf(
+                AlignmentGuide(GuideAxis.X, position = 0f, spanStart = 0f, spanEnd = 540f, kind = AlignmentGuideKind.SlideEdge),
+                AlignmentGuide(GuideAxis.X, position = 960f, spanStart = 0f, spanEnd = 540f, kind = AlignmentGuideKind.SlideEdge),
+                AlignmentGuide(GuideAxis.Y, position = 0f, spanStart = 0f, spanEnd = 960f, kind = AlignmentGuideKind.SlideEdge),
+                AlignmentGuide(GuideAxis.Y, position = 540f, spanStart = 0f, spanEnd = 960f, kind = AlignmentGuideKind.SlideEdge),
+            ),
+        )
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(480.dp, 270.dp).background(Color.White)) {
+                    StageSmartGuidesLayer(edges, stageScale = density.density * 0.5f, guideColor = Color.Red, halo = Color.White)
+                }
+            }
+        }
+        val pixels = onNodeWithTag("ciacola-doc-stage-snap-guides", useUnmergedTree = true).captureToImage().toPixelMap()
+        val (midX, midY) = pixels.width / 2 to pixels.height / 2
+        assertEquals(
+            List(4) { Color.Red },
+            listOf(pixels[0, midY], pixels[pixels.width - 1, midY], pixels[midX, 0], pixels[midX, pixels.height - 1]),
+            "left, right, top and bottom",
+        )
     }
 
     @Test

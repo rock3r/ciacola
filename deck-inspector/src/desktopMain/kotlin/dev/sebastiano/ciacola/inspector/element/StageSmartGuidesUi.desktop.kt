@@ -266,15 +266,19 @@ internal fun StageSmartGuidesLayer(guides: SmartGuides, stageScale: Float, guide
 private fun DrawScope.guideLine(from: Offset, to: Offset, color: Color, halo: Color, width: Float, effect: PathEffect? = null) {
     // Centre axis-aligned lines on a pixel so a 1px guide stays crisp instead of smearing over two pixels.
     val (start, end) = when {
-        from.x == to.x -> pixelCentre(from.x).let { Offset(it, from.y) to Offset(it, to.y) }
-        from.y == to.y -> pixelCentre(from.y).let { Offset(from.x, it) to Offset(to.x, it) }
+        from.x == to.x -> pixelCentre(from.x, size.width).let { Offset(it, from.y) to Offset(it, to.y) }
+        from.y == to.y -> pixelCentre(from.y, size.height).let { Offset(from.x, it) to Offset(to.x, it) }
         else -> from to to
     }
     drawLine(halo, start, end, strokeWidth = width * 3f)
     drawLine(color, start, end, strokeWidth = width, pathEffect = effect)
 }
 
-private fun pixelCentre(value: Float): Float = floor(value) + 0.5f
+/** The centre of the pixel that starts at [value]. On the far [edge] of the slide it is the last pixel inside. */
+private fun pixelCentre(value: Float, edge: Float): Float {
+    val pixel = floor(value)
+    return (if (pixel == edge) pixel - 1f else pixel) + 0.5f
+}
 
 /** A measured segment along [axis] from [from] to [to] at cross coordinate [cross] (stage units), with end ticks. */
 private fun DrawScope.measuredLine(

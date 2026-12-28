@@ -65,7 +65,7 @@ class ReviewCommentSpeedSearchTest {
         createdAt = createdAt,
     )
 
-    private fun ComposeUiTest.showPanel() {
+    private fun ComposeUiTest.showPanel(chartNote: String = "Fix the chart colours") {
         val dir = Files.createTempDirectory("ciacola-review-speed-search-")
         val store = reviewStores.track(
             ReviewCommentStore(
@@ -78,7 +78,7 @@ class ReviewCommentSpeedSearchTest {
         )
         runBlocking {
             store.submitComment(comment("rc-headline", "Make the headline bigger", "2026-12-01T10:00:00Z", scene = 0), dispatchImmediate = false)
-            store.submitComment(comment("rc-chart", "Fix the chart colours", "2026-12-01T10:00:01Z", scene = 1), dispatchImmediate = false)
+            store.submitComment(comment("rc-chart", chartNote, "2026-12-01T10:00:01Z", scene = 1), dispatchImmediate = false)
             store.submitComment(comment("rc-footer", "Align the footer", "2026-12-01T10:00:02Z", scene = 2), dispatchImmediate = false)
         }
         setContent {
@@ -154,6 +154,16 @@ class ReviewCommentSpeedSearchTest {
             card(id).assertExists()
             assertTrue(!noteHasHighlight(id), "no highlight once the search is cleared")
         }
+    }
+
+    @Test
+    fun `a search without accents finds and highlights a note with them`() = runComposeUiTest {
+        showPanel(chartNote = "Perché è rosso?")
+        focusListByClick()
+        press(Key.P.keyCode, Key.E.keyCode, Key.R.keyCode, Key.C.keyCode, Key.H.keyCode, Key.E.keyCode)
+        card("rc-chart").assertExists()
+        card("rc-footer").assertDoesNotExist()
+        assertTrue(noteHasHighlight("rc-chart"))
     }
 
     @Test

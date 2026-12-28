@@ -101,6 +101,17 @@ class SectionZoomOutSlideEditsTest {
     }
 
     @Test
+    fun `the copy of a hub or a return slide zooms into the section and the original does not`() {
+        for ((id, section) in listOf("hub" to "a1", "back" to "b1")) {
+            val before = deck()
+            val (after, copy) = DeckSlideEdits.duplicateSlide(before, id)
+            assertNull(after.transitionOf(id), "$id leads to its copy, not into $section")
+            assertEquals(before.transitionOf(id), after.transitionOf(copy))
+            assertEquals(emptyList(), after.zoomIssues().filter { it.code == "ZOOM_TARGET_MISMATCH" })
+        }
+    }
+
+    @Test
     fun `after deleting the last slide the one before zooms out`() {
         val (after, report) = DeckSlideEdits.deleteSlide(deck(intoA3 = magicMove), "a3")
         after.assertZoomsOut("a2")
