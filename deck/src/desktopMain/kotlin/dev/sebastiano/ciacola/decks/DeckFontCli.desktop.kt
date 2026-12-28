@@ -459,8 +459,14 @@ internal object DeckFontCli {
             ?: throw IllegalArgumentException(
                 "Deck '${resolved.entry.id}' is packaged read-only. Pass the path of its .deck.json file, or --dir=<folder>.",
             )
-        val document = (resolved.decodeResult as? DeckDecodeResult.Success)?.document
-            ?: throw IllegalArgumentException("The deck does not load; run :deck:lintDeck for details.")
+        val document = when (val decoded = resolved.decodeResult) {
+            is DeckDecodeResult.Success -> decoded.document
+            is DeckDecodeResult.ReadOnlyNewerFormat -> throw IllegalArgumentException(decoded.message)
+            is DeckDecodeResult.Failure -> {
+                printDeckErrors(source, decoded.errors, err)
+                return 1
+            }
+        }
 
         val theme = if (options.applyTheme) {
             options.theme?.let { DeckAgentCli.resolveValidatedTheme(document, it) }

@@ -106,13 +106,16 @@ internal fun DocumentTimelineController.updateTransitionDirectionImpl(
     }
 }
 
+/** The longest transition the Duration field sets. A bar drag can set a longer one. */
+internal const val MAX_TRANSITION_FIELD_MS: Int = 10_000
+
 internal fun DocumentTimelineController.updateTransitionDurationImpl(
     fromSlideId: String,
     durationMs: Int,
     useActiveGesture: Boolean,
 ): Boolean = applyDocumentMutation("Update transition duration", useActiveGesture) { doc ->
     DocumentTimelineMutationSupport.updateSlideTransition(doc, activeThemeName, fromSlideId) { tr ->
-        tr.copy(durationMs = durationMs.coerceIn(0, 10_000))
+        tr.copy(durationMs = durationMs.coerceIn(0, MAX_TRANSITION_FIELD_MS))
     }
 }
 

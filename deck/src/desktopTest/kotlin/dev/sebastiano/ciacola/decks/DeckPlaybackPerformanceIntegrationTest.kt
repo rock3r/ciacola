@@ -10,6 +10,7 @@ import androidx.compose.ui.test.v2.runComposeUiTest
 import dev.bnorm.storyboard.easel.Easel
 import dev.bnorm.storyboard.easel.rememberAnimatic
 import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
@@ -18,8 +19,10 @@ import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RenderSession
+import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SpecimenPayload
+import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.ZoomPayload
 import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
 import dev.sebastiano.ciacola.document.render.rememberDocumentStoryboard
@@ -48,6 +51,7 @@ import kotlin.io.path.deleteRecursively
 import kotlin.io.path.writeText
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
@@ -551,5 +555,43 @@ class DeckPlaybackPerformanceIntegrationTest {
         assertTrue(detailCompositions > 0, "The thumbnail must draw its target, which is outside the range")
         val drops = result.issues.filter { it.code == PlaybackInsightRules.FRAME_BUDGET_DROP }
         assertEquals(listOf("back" to 0), drops.map { it.slideId to it.beatIndex })
+    }
+
+    @Test
+    fun aSlideThatPlaybackDoesNotReachHasItsNumberInTheDeck() {
+        val long = Build.Enter(beat = 1, effect = "dissolve", durationMs = 60_000)
+        val frame = FrameSpec(x = 128.0, y = 200.0, w = 480.0, h = 270.0)
+        val doc = DeckDocument(
+            id = "long-build",
+            title = "Long Build",
+            defaultTheme = "dark",
+            themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark")),
+            slides = listOf(
+                SlideSpec(id = "hidden", skipped = true),
+                SlideSpec(id = "one"),
+                SlideSpec(id = "two"),
+                SlideSpec(
+                    id = "three",
+                    beats = listOf(BeatSpec(), BeatSpec()),
+                    nodes = listOf(NodeSpec(id = "text", frame = frame, text = TextPayload(value = RichTextValue.Plain("Slow")), builds = listOf(long))),
+                ),
+            ),
+        )
+        val entry = dev.sebastiano.ciacola.DeckEntry(id = doc.id, title = doc.title)
+        val failure = assertFailsWith<IllegalStateException> {
+            DeckPlaybackPerformanceCli.profileDeckPlayback(
+                entry = entry,
+                source = DeckSource.Resource(entry.resourcePath, entry.assetsResourceDir),
+                document = doc,
+                themeName = "dark",
+                slideIndices0Based = listOf(2, 3), // What --slides=2-3 selects.
+                decksDir = null,
+                ignoreStore = null,
+                targetFps = 240,
+                widthPx = 320,
+                heightPx = 180,
+            )
+        }
+        assertTrue("did not reach slide 3 beat 1" in failure.message.orEmpty(), failure.message)
     }
 }

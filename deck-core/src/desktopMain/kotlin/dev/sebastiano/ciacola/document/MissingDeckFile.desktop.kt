@@ -46,14 +46,13 @@ internal class MissingDeckFile(
     }
 
     /**
-     * Makes the sync folder and its lock again when they went away with the deck's folder. The new folder
+     * Makes the sync folder, its lock and its quarantine folder again when they went away. A new folder
      * can have a lock that another Studio holds. Returns why Studio cannot save in this folder, or `null`
      * when it can.
      */
     fun restoreSyncFolder(): WriteFailure? {
-        if (dirLock.isHeld()) return null
         return try {
-            dirLock.release() // The lock is on the file that went away.
+            if (!dirLock.isHeld()) dirLock.release() // The lock is on the file that went away.
             if (dirLock.ensureDirectoriesAndAcquire()) null else WriteFailure.BeforeExchange("Another Studio has this deck open.")
         } catch (e: IOException) {
             WriteFailure.BeforeExchange("Could not create the sync folder: ${e.message}")

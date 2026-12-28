@@ -77,8 +77,8 @@ class DeckFileSync(
     /** Hash of the disk version the author last chose to replace. While [diskHash] equals it, that save is still to do. */
     private var chosenToReplaceHash: String? = null
 
-    /** Whether the deck is read-only only because the open file changed to a newer format. */
-    private var readOnlyForNewerFormat = false
+    /** The state to go back to when the open file, which changed to a newer format, is in a known format again. */
+    private var syncBeforeNewerFormat: SyncState? = null
 
     private val dismissedNames: MutableSet<String> = LinkedHashSet()
     private val resolvedConflictNames: MutableSet<String> = LinkedHashSet()
@@ -995,7 +995,7 @@ class DeckFileSync(
             store.reconcileSyncState(clearWriteFailed = true)
         }
 
-        if (currentHash == diskHash && !isUnusable && !readOnlyForNewerFormat) {
+        if (currentHash == diskHash && !isUnusable && syncBeforeNewerFormat == null) {
             if (wasMissing) finishChosenReplaceLocked()
             return
         }
@@ -1029,14 +1029,14 @@ class DeckFileSync(
             }
 
             is DeckDecodeResult.ReadOnlyNewerFormat -> {
-                if (!store.isReadOnly) readOnlyForNewerFormat = true
+                if (syncBeforeNewerFormat == null) syncBeforeNewerFormat = store.sync as? SyncState.ReadOnly ?: SyncState.Dirty
                 store.setSyncState(SyncState.ReadOnly(decoded.message))
             }
 
             is DeckDecodeResult.Success -> {
-                if (readOnlyForNewerFormat) {
-                    readOnlyForNewerFormat = false
-                    store.setSyncState(SyncState.Dirty) // Writable again; the code below settles the state.
+                syncBeforeNewerFormat?.let {
+                    syncBeforeNewerFormat = null
+                    store.setSyncState(it) // When it is writable again, the code below settles the state.
                 }
                 if (currentHash == diskHash) {
                     store.reconcileSyncState(clearWriteFailed = true, clearExternalInvalid = true)

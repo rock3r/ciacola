@@ -395,7 +395,8 @@ internal object DeckPlaybackPerformanceCli {
                     // Advancing past an unfinished segment would attribute later frames to the wrong
                     // beats and return a silently incomplete report, so fail like the video exporter.
                     check(advanceJob.isCompleted) {
-                        "Playback profiling did not reach slide ${targetIndex.sceneIndex + 1} beat " +
+                        val slideNumber = nonSkippedSlides.indexOfFirst { it.id == targetSlide.id } + 1
+                        "Playback profiling did not reach slide $slideNumber beat " +
                             "${targetIndex.frameIndex} within $MAX_SEGMENT_FRAMES frames"
                     }
                 } finally {
