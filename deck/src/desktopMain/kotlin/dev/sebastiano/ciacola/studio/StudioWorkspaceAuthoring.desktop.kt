@@ -125,7 +125,8 @@ internal fun StudioWorkspaceController.insertImageFromPickerImpl(
                     assetsDir = assetsDir,
                 )
             }
-            if (store !== targetStore || store.document.id != deckId) return@launch
+            // An agent can change the id of the open deck meanwhile. It stays the same deck, with the same image folder.
+            if (store !== targetStore) return@launch
             if (outcome.errorMessage != null) {
                 imageImportError = outcome.errorMessage
             } else if (outcome.relativeSrc != null) {
