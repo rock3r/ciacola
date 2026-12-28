@@ -356,7 +356,8 @@ internal fun DocumentTrackRowItem(
                             ) { id -> liveRows.rows.rowIdShowing(id) }
                             if (group == null) controller.selectTrack(b.trackId, b.id)
                             controller.onPointerSelection?.invoke()
-                            gestureOpen = drags && controller.beginGesture(
+                            gestureOpen = drags && controller.beginBarDrag(
+                                b.trackId,
                                 group?.label() ?: if (dragMode == 1) "Move ${r.label}" else "Resize ${r.label}",
                             )
 
@@ -655,7 +656,7 @@ internal fun TextFragmentSubRows(
 
                                     latestOnDragCursorChange(PointerIcon.Hand)
                                     controller.selectedFragmentAddress = s.address
-                                    gestureOpen = controller.beginGesture("Drag text fragment")
+                                    gestureOpen = controller.beginBarDrag(trackId, "Drag text fragment")
 
                                     fun applyAt(pointerX: Float) {
                                         val targetLeftPx = pointerX - grabOffsetFromLeftPx

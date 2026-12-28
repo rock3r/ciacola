@@ -172,7 +172,7 @@ internal fun TextMorphPhaseLanes(
                                 started = abs(startX - down.position.x) >= dragSlopPx
                             }
                             select()
-                            if (!controller.beginGesture("Adjust text morph ${phase.name.lowercase()} phase")) return@awaitEachGesture
+                            if (!controller.beginBarDrag(trackId, "Adjust text morph ${phase.name.lowercase()} phase")) return@awaitEachGesture
 
                             /** Writes the phase timing for the pointer at [x]; `false` when the track is gone. */
                             fun applyAt(x: Float): Boolean {
