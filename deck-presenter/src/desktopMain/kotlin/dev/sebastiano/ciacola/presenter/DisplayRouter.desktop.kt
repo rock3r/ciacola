@@ -86,6 +86,10 @@ internal data class DisplayTransitionTimings(
     val restoreMinDelayMs: Int = 600,
     /** How many polls in a row the window must stand still before the restore acts or checks. */
     val restoreStablePolls: Int = 5,
+    /** macOS ignores a request to leave full screen this long after a request to enter it (the entry animates). */
+    val enterAnimationMs: Long = 1_000L,
+    /** When a show ended during that time, how long after its end the window is looked at once more. */
+    val exitRetryAfterMs: Long = 1_500L,
 )
 
 private class ComposeDisplayWindowTarget(
@@ -198,8 +202,10 @@ class AwtDisplayRouter internal constructor(
 
     private data class ActiveExitState(
         val sourceBounds: Rectangle,
-        val startedAtMs: Long,
+        var startedAtMs: Long,
         var postExitSettleDeadlineMs: Long? = null,
+        /** The window was still going full screen, so macOS may have ignored the exit. */
+        var mayBeIgnored: Boolean = false,
     )
 
     /**
@@ -224,13 +230,20 @@ class AwtDisplayRouter internal constructor(
     private class StoryRestore(
         val bounds: Rectangle?,
         val maximizeOn: Rectangle?,
-        val startedAtMs: Long,
+        var startedAtMs: Long,
         var moved: Boolean = false,
-    )
+    ) {
+        /** The show ended while the window was still going full screen, so macOS may have ignored the exit. */
+        var exitMayBeIgnored: Boolean = false
+    }
 
     // Accessed only on the EDT via scheduler.runOnEdt / Swing Timer callbacks.
     private val pendingTransitions = mutableMapOf<Any, PendingTransition>()
     private val activeExits = mutableMapOf<Any, ActiveExitState>()
+
+    // The last exit that ending a show asked for. macOS still reports the window as full screen while
+    // it runs, so a show that starts again must wait for it.
+    private var lastShowExit: Pair<Any, ActiveExitState>? = null
 
     // The Story window's place from before presenting took it full screen, restored by
     // exitStoryFullscreen. Leaving full screen alone can leave the window at the screen's size.
@@ -241,6 +254,8 @@ class AwtDisplayRouter internal constructor(
     // shows only once it leaves that full screen, to go to the screen of the show.
     private var storyWithUnknownPlace: Any? = null
     private var lastFullscreenRequestMs: Long? = null
+    private var lastFullscreenExitMs: Long? = null
+    private val entryChecks = mutableMapOf<Any, ScheduledHandle>()
 
     override fun screens(): List<DisplayScreenInfo> = screensProvider()
 
@@ -256,6 +271,9 @@ class AwtDisplayRouter internal constructor(
                 resolvedStory.placement,
             )
             rememberStoryPlace(resolvedStory)
+            // The end of the show before this one can still be putting the window back. The saved place stays.
+            boundsRestore?.cancel()
+            boundsRestore = null
             moveAndFullscreen(resolvedStory, targetBounds)
         }
         return true
@@ -362,14 +380,36 @@ class AwtDisplayRouter internal constructor(
             )
             pendingTransitions.remove(storyWin.key)?.cancel()
             activeExits.remove(storyWin.key)
+            entryChecks.remove(storyWin.key)?.cancel()
             storyWithUnknownPlace = null
-            if (storyWin.placement == WindowPlacement.Fullscreen) storyWin.placement = WindowPlacement.Floating
+            leaveFullscreen(storyWin)
             // Kept until a restore completes, so presenting again mid-restore cannot replace it with
             // the transitional, screen-sized bounds.
             val place = storyPlaceBeforeFullscreen[storyWin.key] ?: return@runOnEdt
-            restoreAfterExit(storyWin, planRestore(storyWin, place))
+            val restore = planRestore(storyWin, place)
+            restore.exitMayBeIgnored = canExitBeIgnored()
+            restoreAfterExit(storyWin, restore)
         }
         return true
+    }
+
+    /** Whether a window can still be going full screen. macOS ignores a request to leave until that ends. */
+    private fun canExitBeIgnored(): Boolean {
+        val requestedAt = lastFullscreenRequestMs ?: return false
+        return isMacOs && clockMillis() - requestedAt < timings.enterAnimationMs
+    }
+
+    /** Asks a full screen Story window to leave full screen, and remembers when. */
+    private fun leaveFullscreen(window: DisplayWindowTarget) {
+        if (window.placement != WindowPlacement.Fullscreen) return
+        val source = screenForWindow(window, screensProvider())?.bounds ?: window.bounds
+        lastShowExit = window.key to ActiveExitState(
+            sourceBounds = Rectangle(source),
+            startedAtMs = clockMillis(),
+            mayBeIgnored = canExitBeIgnored(),
+        )
+        lastFullscreenExitMs = clockMillis()
+        window.placement = WindowPlacement.Floating
     }
 
     /** Where [window] goes back to: the screen it was on before presenting may be gone (unplugged) or smaller now. */
@@ -470,6 +510,24 @@ class AwtDisplayRouter internal constructor(
     private fun enterFullscreen(window: DisplayWindowTarget) {
         lastFullscreenRequestMs = clockMillis()
         window.placement = WindowPlacement.Fullscreen
+        val exitedAt = lastFullscreenExitMs ?: return
+        if (isMacOs && clockMillis() - exitedAt < timings.exitTimeoutMs) checkEntry(window, attemptsLeft = 2)
+    }
+
+    /**
+     * macOS ignores a request to go full screen while it still animates the exit before it, and it can report
+     * the window as floating before that animation ends. So this looks again after a while, and asks again.
+     */
+    private fun checkEntry(window: DisplayWindowTarget, attemptsLeft: Int) {
+        entryChecks.remove(window.key)?.cancel()
+        entryChecks[window.key] = scheduler.scheduleOnce(timings.enterAnimationMs.toInt()) {
+            entryChecks.remove(window.key)
+            if (!isWindowAlive(window) || window.placement == WindowPlacement.Fullscreen) return@scheduleOnce
+            CiacolaLoggers.Present.info("Slides window did not go full screen; asking again")
+            lastFullscreenRequestMs = clockMillis()
+            window.placement = WindowPlacement.Fullscreen
+            if (attemptsLeft > 1) checkEntry(window, attemptsLeft - 1)
+        }
     }
 
     /**
@@ -508,7 +566,18 @@ class AwtDisplayRouter internal constructor(
                 restoreAfterExit(window, restore, seen, still)
                 return@scheduleOnce
             }
-            if (restoreStep(window, restore, seen.first, seen.second)) {
+            if (restore.exitMayBeIgnored && elapsed >= timings.exitRetryAfterMs) {
+                restore.exitMayBeIgnored = false
+                if (seen.first == WindowPlacement.Fullscreen) {
+                    CiacolaLoggers.Present.info("Slides window is still full screen after the show; leaving again")
+                    leaveFullscreen(window)
+                    restore.startedAtMs = clockMillis()
+                    restoreAfterExit(window, restore)
+                    return@scheduleOnce
+                }
+            }
+            // The window can still report its old place while it goes full screen, so that is not the end yet.
+            if (restoreStep(window, restore, seen.first, seen.second) && !restore.exitMayBeIgnored) {
                 storyPlaceBeforeFullscreen.remove(window.key)
                 return@scheduleOnce
             }
@@ -575,10 +644,19 @@ class AwtDisplayRouter internal constructor(
 
     private fun moveWindowToBounds(window: DisplayWindowTarget, targetBounds: Rectangle, fullscreen: Boolean) {
         pendingTransitions.remove(window.key)?.cancel()
+        entryChecks.remove(window.key)?.cancel()
 
         if (!isWindowAlive(window)) {
             activeExits.remove(window.key)
             return
+        }
+
+        lastShowExit?.let { (key, exit) ->
+            if (key != window.key) return@let
+            lastShowExit = null
+            val running = window.placement == WindowPlacement.Fullscreen &&
+                clockMillis() - exit.startedAtMs < timings.exitTimeoutMs
+            if (running) activeExits.putIfAbsent(key, exit)
         }
 
         val existingExit = activeExits[window.key]
@@ -600,6 +678,7 @@ class AwtDisplayRouter internal constructor(
                     activeExits[window.key] = ActiveExitState(
                         sourceBounds = Rectangle(oldDisplayBounds),
                         startedAtMs = clockMillis(),
+                        mayBeIgnored = canExitBeIgnored(),
                     )
                 }
                 window.placement = WindowPlacement.Floating
@@ -700,7 +779,22 @@ class AwtDisplayRouter internal constructor(
             }
 
             val elapsedMs = (clockMillis() - exitState.startedAtMs).coerceAtLeast(0L)
-            if (elapsedMs >= timings.exitTimeoutMs) {
+            if (exitState.mayBeIgnored && elapsedMs >= timings.exitRetryAfterMs) {
+                exitState.mayBeIgnored = false
+                if (window.placement == WindowPlacement.Fullscreen) {
+                    if (transition.targetFullscreen && isBoundsFillingDisplay(window.bounds, transition.targetBounds)) {
+                        // The window never left the screen where it must be full screen now.
+                        activeExits.remove(window.key)
+                        cleanupWindow(window.key, transition)
+                        return@scheduleOnce
+                    }
+                    CiacolaLoggers.Present.info("The window is still full screen; asking it to leave again")
+                    exitState.startedAtMs = clockMillis()
+                    lastFullscreenExitMs = clockMillis()
+                    window.placement = WindowPlacement.Floating
+                }
+            }
+            if (clockMillis() - exitState.startedAtMs >= timings.exitTimeoutMs) {
                 activeExits.remove(window.key)
                 if (window.placement == WindowPlacement.Fullscreen) {
                     cleanupWindow(window.key, transition)
