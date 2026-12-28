@@ -287,8 +287,16 @@ class PresenterController(
     /** The edited slide when the author began to type, to find the note's step again. See [editedStepNow]. */
     private var editingNoteSlide: SlideSpec? = null
 
-    /** Fallback draft for non-UI callers; the live editor registers [activeDraftProvider] instead. */
-    private var editingNoteDraft: String = ""
+    /** The text a new editor starts with, and the draft while no editor shows it (see [activeDraftProvider]). */
+    internal var editingNoteDraft: String = ""
+        private set
+
+    /**
+     * `true` after the deck refused to save the draft while the editor was closing: during a drag in Studio,
+     * or in a deck that became read-only. The draft is kept until [saveRefusedNotes] can save it.
+     */
+    var hasRefusedNotes: Boolean by mutableStateOf(false)
+        private set
 
     /**
      * Reads the live editor text synchronously (registered by the notes editor while composed), so
@@ -514,6 +522,10 @@ class PresenterController(
 
     /** Starts inline editing of the current slide/beat's notes. Returns `false` when unavailable. */
     fun beginEditingNotes(): Boolean {
+        if (hasRefusedNotes) {
+            reopenRefusedNotes()
+            return true
+        }
         if (onSaveSpeakerNote == null || notesEditingBlockedProvider()) return false
         val target = currentNoteTarget() ?: return false
         val stored = storedNote(target)
@@ -560,6 +572,7 @@ class PresenterController(
         editingNoteInitial = null
         editingNoteSlide = null
         editingNoteDraft = ""
+        hasRefusedNotes = false
     }
 
     /** Discards the inline notes draft (explicit `Esc` / `Cancel`). */
@@ -571,30 +584,51 @@ class PresenterController(
      * Closes an open inline editor, writing the draft back to the note it was opened on when it
      * changed and that note still exists in the same deck. Unchanged drafts add no history entry,
      * and a draft is never written into a different deck or a slide/build that disappeared.
-     * Returns `true` when an open editor was closed.
+     * When the deck refuses the save, the editor stays open with its draft (see [hasRefusedNotes]).
+     * Returns `true` when the draft is done with and its editor is closed.
      */
     fun commitEditingNotesIfDirty(): Boolean {
-        if (!isEditingNotes) return false
+        if (!isEditingNotes && !hasRefusedNotes) return false
         val note = currentEditingDraft().normalizedNote()
         val target = if (note != editingNoteInitial) editedNoteNow() else null
+        if (target != null && onSaveSpeakerNote?.invoke(target.slideId, target.beatIndex, note) != true) {
+            hasRefusedNotes = true
+            return false
+        }
         clearEditingState()
-        if (target != null) onSaveSpeakerNote?.invoke(target.slideId, target.beatIndex, note)
         return true
+    }
+
+    /** Saves the draft that the deck refused before, and closes its editor. Call it when the deck takes edits again. */
+    fun saveRefusedNotes() {
+        if (hasRefusedNotes) commitEditingNotesIfDirty()
+    }
+
+    /** The Presenter window closed while the deck refuses the draft [text]: keeps it for [reopenRefusedNotes]. */
+    internal fun keepRefusedNotesWithoutEditor(text: String) {
+        editingNoteDraft = text
+        isEditingNotes = false
+    }
+
+    /** The Presenter window opened again: shows the draft that the deck still refuses. */
+    internal fun reopenRefusedNotes() {
+        if (!hasRefusedNotes || isEditingNotes) return
+        editingSessionId++
+        isEditingNotes = true
     }
 
     /**
      * Saves a changed draft and closes its editor, as [commitEditingNotesIfDirty] does. An editor whose
      * text is unchanged stays open: it follows the note (see [followStoredNote]). Call it before an edit
      * that can renumber the Build Steps, because the draft knows its note by the step's number.
-     * The editor also stays open when the deck refuses the save, for example during a drag.
+     * The editor also stays open when the deck refuses the save, for example during a drag or in a read-only deck.
      * Returns `true` when an editor was closed.
      */
     fun commitChangedEditingNotes(): Boolean {
         val note = currentEditingDraft().normalizedNote()
-        if (!isEditingNotes || note == editingNoteInitial) return false
+        if ((!isEditingNotes && !hasRefusedNotes) || note == editingNoteInitial) return false
         val target = editedNoteNow()
-        val save = onSaveSpeakerNote
-        if (target != null && save != null && !save(target.slideId, target.beatIndex, note)) return false
+        if (target != null && onSaveSpeakerNote?.invoke(target.slideId, target.beatIndex, note) != true) return false
         clearEditingState()
         return true
     }
@@ -640,19 +674,18 @@ class PresenterController(
     /**
      * Saves [text] (blank clears the note) to the target captured by [beginEditingNotes]. Text that was
      * not changed is not written: the note can have changed elsewhere since the editor opened.
-     * The editor stays open, and this returns `false`, when the text cannot be saved: the deck refuses it,
-     * or the note's Build Step is gone.
+     * The editor stays open, and this returns `false`, when the text cannot be saved: the deck refuses it
+     * or is read-only, or the note's Build Step is gone.
      */
     fun commitEditingNotes(text: String): Boolean {
-        val save = onSaveSpeakerNote
-        if (editingNoteTarget == null || save == null) {
+        if (editingNoteTarget == null) {
             clearEditingState()
             return false
         }
         val note = text.normalizedNote()
         if (note != editingNoteInitial) {
             val target = editedNoteNow() ?: return false
-            if (!save(target.slideId, target.beatIndex, note)) return false
+            if (onSaveSpeakerNote?.invoke(target.slideId, target.beatIndex, note) != true) return false
         }
         clearEditingState()
         return true

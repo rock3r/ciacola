@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -27,12 +28,45 @@ import androidx.compose.runtime.staticCompositionLocalOf
  * `⇧⌘Z` / `Ctrl+Shift+Z` in the field do. Undo calls [revertTyping]: a focused field with typed text
  * puts its text back, and the document is not stepped. Redo calls [flushAll] first, so the typed text
  * is saved before the redo, as leaving the field would save it.
+ *
+ * The deck can refuse a save while the field goes away: during a drag, or when the deck became read-only.
+ * The field then hands its text over with [keepRefused]. It is saved when the deck takes edits again
+ * ([saveRefused]), and the field takes it back when it is shown again before that ([takeBackRefused]).
  */
 @Stable
 class PendingTextEdits {
     private class Entry(val flush: () -> Unit, val revert: () -> Boolean)
 
+    private class Refused(val place: Any, val text: String, val save: () -> Boolean)
+
     private val entries = LinkedHashSet<Entry>()
+    private val refused = mutableStateListOf<Refused>()
+
+    /** Whether text of a field that is gone waits for the deck to take edits again. */
+    val hasRefused: Boolean
+        get() = refused.isNotEmpty()
+
+    /** Keeps [text], which the deck refused, for the field at [place]. [save] saves it and returns whether that is done with. */
+    fun keepRefused(place: Any, text: String, save: () -> Boolean) {
+        takeBackRefused(place)
+        refused += Refused(place, text, save)
+    }
+
+    /** The text kept for the field at [place], or `null`. */
+    fun refusedText(place: Any): String? = refused.firstOrNull { it.place == place }?.text
+
+    /** The field at [place] shows its text again and saves it itself. */
+    fun takeBackRefused(place: Any) {
+        refused.removeAll { it.place == place }
+    }
+
+    /** Saves the text kept with [keepRefused]. What the deck still refuses is kept. */
+    fun saveRefused() {
+        for (edit in refused.toList()) if (edit.save()) refused.remove(edit)
+    }
+
+    /** Forgets the text kept for a deck that is not open any more. */
+    fun dropRefused() = refused.clear()
 
     /**
      * Whether a leave (quitting, closing the window, switching or opening a deck) is in progress.
@@ -60,8 +94,9 @@ class PendingTextEdits {
         return { entries -= entry }
     }
 
-    /** Saves every registered field's pending text now, in registration order. */
+    /** Saves the text kept with [keepRefused] and every registered field's pending text now, in registration order. */
     fun flushAll() {
+        saveRefused()
         for (entry in entries.toList()) entry.flush()
     }
 

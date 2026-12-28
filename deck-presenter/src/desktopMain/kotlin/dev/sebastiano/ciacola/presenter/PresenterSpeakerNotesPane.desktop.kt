@@ -75,12 +75,14 @@ import org.jetbrains.jewel.foundation.shortcut.shortcut
  * `Add Notes` action, and slides with notes get an `Edit` action. While editing, every key types
  * into the notes field (navigation and curtain shortcuts are suspended); `⌘↵` saves, `Esc` cancels.
  * Navigating away (either window), switching decks, or closing the Presenter window auto-commits a
- * changed draft to the build it was opened on.
+ * changed draft to the build it was opened on. While the deck refuses that save, the editor stays open with the
+ * draft, or opens again with it when the window does.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun PresenterSpeakerNotesPane(
     controller: PresenterController,
+    editorFocus: FocusRequester,
     onEditorClosed: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -105,6 +107,7 @@ internal fun PresenterSpeakerNotesPane(
     ) {
         controller.commitOrCancelEditingNotesIfTargetMoved()
     }
+    LaunchedEffect(controller) { controller.reopenRefusedNotes() }
     // However the editor closed (save, cancel, navigation auto-commit), hand focus back to the dashboard.
     var wasEditing by remember { mutableStateOf(controller.isEditingNotes) }
     LaunchedEffect(controller.isEditingNotes) {
@@ -196,6 +199,7 @@ internal fun PresenterSpeakerNotesPane(
             when {
                 controller.isEditingNotes -> SpeakerNotesEditor(
                     controller = controller,
+                    focusRequester = editorFocus,
                 )
 
                 !resolved.hasNotes -> EmptyNotesState(controller, resolved)
@@ -334,14 +338,14 @@ internal const val SPEAKER_NOTES_MEASURE_EM = 32f
 @Composable
 private fun SpeakerNotesEditor(
     controller: PresenterController,
+    focusRequester: FocusRequester,
 ) {
     val target = controller.editingNoteTarget
     val session = controller.editingSessionId
-    // Keyed per editing session so reopening the same target always starts from the stored note. Not by
-    // target: the number of the note's step can change while the author types.
+    // Keyed per editing session so reopening the same target always starts from the stored note, or from the
+    // draft that the deck refused. Not by target: the number of the note's step can change while the author types.
     val initial = remember(session) { controller.storedNote(target) }
-    val state = key(session) { rememberTextFieldState(initialText = initial) }
-    val focusRequester = remember { FocusRequester() }
+    val state = key(session) { rememberTextFieldState(initialText = controller.editingNoteDraft) }
     LaunchedEffect(session) {
         runCatching { focusRequester.requestFocus() }
     }
@@ -357,7 +361,8 @@ private fun SpeakerNotesEditor(
             // Leaving composition while still editing (Presenter window closed) auto-commits.
             // Explicit Esc/Cancel clear isEditingNotes first, so they never reach this path.
             if (controller.isEditingNotes && controller.editingSessionId == session) {
-                controller.commitEditingNotesIfDirty()
+                val closed = controller.commitEditingNotesIfDirty()
+                if (!closed) controller.keepRefusedNotesWithoutEditor(state.text.toString())
             }
             controller.activeDraftProvider = null
         }
@@ -409,8 +414,10 @@ private fun SpeakerNotesEditor(
             )
         }
         // Adding build notes on top of slide-wide context: keep that context visible while typing.
+        // While the deck refuses the draft, the stage can be on another slide.
         val context = controller.resolvedCurrentNotes()
-        if ((target?.beatIndex ?: 0) > 0 && context.slideNotes.isNotBlank() && context.slideNotes != initial) {
+        val onItsSlide = controller.currentNoteTarget()?.slideId == target?.slideId
+        if (onItsSlide && (target?.beatIndex ?: 0) > 0 && context.slideNotes.isNotBlank() && context.slideNotes != initial) {
             Column(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
                 modifier = Modifier.testTag("ciacola-presenter-notes-editor-context"),
@@ -435,7 +442,11 @@ private fun SpeakerNotesEditor(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val saveShortcut = StudioKeymap.Default.shortcutText(StudioActions.SaveEdit)
-            InfoText("$saveShortcut to save · ${StudioKeymap.Default.shortcutText(StudioActions.Cancel)} to cancel")
+            if (controller.isNotesReadOnly) {
+                InfoText("This deck's notes are read-only.")
+            } else {
+                InfoText("$saveShortcut to save · ${StudioKeymap.Default.shortcutText(StudioActions.Cancel)} to cancel")
+            }
             Spacer(Modifier.weight(1f))
             Tooltip(tooltip = { ShortcutTooltipContent("Discard changes", StudioKeymap.Default.shortcutText(StudioActions.Cancel)) }) {
                 OutlinedButton(

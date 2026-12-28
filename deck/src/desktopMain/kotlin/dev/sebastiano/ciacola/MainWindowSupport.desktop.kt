@@ -101,6 +101,7 @@ import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import dev.sebastiano.ciacola.ui.CiacolaJewelWindow
 import dev.sebastiano.ciacola.ui.LocalAuthoringTextInputTracker
 import dev.sebastiano.ciacola.ui.LocalPendingTextEdits
+import dev.sebastiano.ciacola.ui.PendingTextEdits
 import dev.sebastiano.ciacola.ui.shortcut.LocalStudioKeyPresses
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioCommandGate
@@ -492,7 +493,26 @@ internal fun rememberMainPresenterWindow(
         val unregister = studioWorkspace.pendingTextEdits.register(flush = { controller.commitChangedEditingNotes() })
         onDispose { unregister() }
     }
+    SaveRefusedNotesEffect(store, studioWorkspace.pendingTextEdits, window.controller)
     return window
+}
+
+/**
+ * Saves the speaker notes that [store] refused, as soon as it takes edits again: after the drag that was open,
+ * or when a read-only deck can be edited again. It tries once for each change of the deck, not in a loop.
+ */
+@Composable
+internal fun SaveRefusedNotesEffect(store: DeckDocumentStore, typing: PendingTextEdits, presenter: PresenterController?) {
+    DisposableEffect(store, typing) { onDispose { typing.dropRefused() } }
+    if (!typing.hasRefused && presenter?.hasRefusedNotes != true) return
+    // The presenter gets its document and its save callback with the frame that this effect follows.
+    val document = store.document
+    val takesEdits = !store.isReadOnly && !store.hasOpenTransaction && presenter?.isNotesReadOnly != true
+    LaunchedEffect(store, document, takesEdits) {
+        if (!takesEdits) return@LaunchedEffect
+        typing.saveRefused()
+        presenter?.saveRefusedNotes()
+    }
 }
 
 @Composable

@@ -28,6 +28,7 @@ import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.presenter.stepOfNote
 import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.LineFeedsOnly
+import dev.sebastiano.ciacola.ui.LocalPendingTextEdits
 import dev.sebastiano.ciacola.ui.RegisterPendingTextEdit
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.multiLineTextFieldTabKeys
@@ -71,9 +72,18 @@ class SpeakerNotesDraft(
     private var pending: String? = null
     private var job: Job? = null
 
+    /** The typed text that is waiting to be saved, or `null`. */
+    val pendingText: String?
+        get() = pending
+
     /** Whether typed text is waiting to be saved. */
     val hasPending: Boolean
         get() = pending != null
+
+    /** Takes over [text] that the deck refused before. It waits for [flush] or for more typing. */
+    fun restore(text: String) {
+        pending = text
+    }
 
     /** Records [text] and restarts the debounce; the save runs when typing pauses. */
     fun onEdited(text: String) {
@@ -165,6 +175,9 @@ internal fun StudioSpeakerNotesPanel(
     }
 }
 
+/** Where a notes field writes, to give back text that the deck refused (see `PendingTextEdits.keepRefused`). */
+private data class NotesPlace(val store: DeckDocumentStore, val slideId: String, val beatIndex: Int)
+
 @Composable
 private fun SpeakerNotesField(
     store: DeckDocumentStore,
@@ -179,11 +192,14 @@ private fun SpeakerNotesField(
     val scope = rememberCoroutineScope()
     val step = remember { TypedNoteStep(slideId, beatIndex) { latestStore } }
     val draft = remember { SpeakerNotesDraft(slideId, beatIndex, scope) { _, _, text -> step.save(text) } }
-    val state = remember { TextFieldState(documentNotes) }
+    val typing = LocalPendingTextEdits.current
+    val place = remember { NotesPlace(store, slideId, beatIndex) }
+    val refusedBefore = remember { typing?.refusedText(place) }
+    val state = remember { TextFieldState(refusedBefore ?: documentNotes) }
     var focused by remember { mutableStateOf(false) }
 
     // The last text the collector below handled. Newer text is typing that is not in [draft] yet.
-    val handledText = remember { arrayOf(documentNotes) }
+    val handledText = remember { arrayOf(refusedBefore ?: documentNotes) }
 
     // Follow the document (undo, redo, the Presenter's editor) unless the author is typing here. While
     // the field has focus, a save that only dropped trailing spaces leaves the text and caret alone.
@@ -206,8 +222,24 @@ private fun SpeakerNotesField(
             if (focused) draft.onTextChanged(text, saved = step.savedNote())
         }
     }
-    // Moving to another slide or beat disposes this field (it is keyed by location), which saves.
-    DisposableEffect(draft) { onDispose { draft.flush() } }
+    // Moving to another slide or beat disposes this field (it is keyed by location), which saves. When the
+    // deck refuses that (a drag is open, or the deck became read-only), the text is kept until it does not.
+    DisposableEffect(draft) {
+        if (refusedBefore != null) {
+            draft.restore(refusedBefore)
+            typing?.takeBackRefused(place)
+        }
+        onDispose {
+            val text = draft.pendingText
+            if (!draft.flush() && text != null && !step.isGone) typing?.keepRefused(place, text) { step.isGone || step.save(text) }
+        }
+    }
+    // The deck refused the text of this open field, and now it takes edits again.
+    LaunchedEffect(draft) {
+        snapshotFlow { !latestStore.isReadOnly && !latestStore.hasOpenTransaction }.collect { takesEdits ->
+            if (takesEdits) draft.flush()
+        }
+    }
     // Quitting, switching decks and starting Present do not wait for the pause: they flush it.
     // While Studio is leaving the deck the notes are read-only: the draft was already flushed.
     // Undo from the App Bar or a menu while typing here drops the text not saved yet, as `⌘Z` in the field does.
@@ -271,6 +303,10 @@ private class TypedNoteStep(private val slideId: String, private val beatIndex: 
         step = beatIndex
         notes = notesNow()
     }
+
+    /** Whether the deck does not have the step any more. */
+    val isGone: Boolean
+        get() = stepOfNote(notes, step, notesNow()) == null
 
     fun savedNote(): String = stepOfNote(notes, step, notesNow())?.let { latestDocumentNotes(store(), slideId, it) }.orEmpty()
 

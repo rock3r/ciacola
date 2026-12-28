@@ -29,6 +29,8 @@ import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.SyncState
+import dev.sebastiano.ciacola.SaveRefusedNotesEffect
 import dev.sebastiano.ciacola.decks.AllDocumentDecks
 import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
@@ -417,6 +419,77 @@ class StudioSpeakerNotesPanelTest {
         assertEquals("Hello, slide one", store.notes("s1", 0))
         assertEquals(null, store.notes("s2", 0), "Nothing lands on the slide moved to")
         onNodeWithTag(SpeakerNotesPanelTags.FIELD, useUnmergedTree = true).assertTextEquals("")
+    }
+
+    /** Types in the notes of slide `s1` and does not wait for the pause. The panel and the effect are wired as in the app. */
+    private fun ComposeUiTest.typeOnSlideOne(store: DeckDocumentStore, workspace: StudioWorkspaceController, slide: () -> String) {
+        mainClock.autoAdvance = false
+        setContent {
+            SaveRefusedNotesEffect(store, workspace.pendingTextEdits, presenter = null)
+            CompositionLocalProvider(
+                LocalAuthoringTextInputTracker provides AuthoringTextInputFocusTracker(),
+                LocalPendingTextEdits provides workspace.pendingTextEdits,
+            ) {
+                CiacolaJewelTheme(isDark = true) {
+                    Column(Modifier.size(360.dp, 400.dp)) { StudioSpeakerNotesPanel(store = store, slideId = slide(), beatIndex = 0) }
+                }
+            }
+        }
+        frames()
+        val field = onNodeWithTag(SpeakerNotesPanelTags.FIELD, useUnmergedTree = true)
+        field.performClick()
+        frames()
+        field.performTextReplacement("Hello, slide one")
+        frames()
+        assertEquals("Hello", store.notes("s1", 0), "The debounce has not run yet")
+    }
+
+    private fun ComposeUiTest.frames() {
+        repeat(3) { mainClock.advanceTimeByFrame() }
+        waitForIdle()
+    }
+
+    @Test
+    fun movingToAnotherSlideDuringADragSavesTheNotesWhenTheDragEnds() = runComposeUiTest {
+        val store = store()
+        val (workspace, elementController) = workspaceFor(store)
+        var slide by mutableStateOf("s1")
+        typeOnSlideOne(store, workspace) { slide }
+
+        // A slider in the inspector is held.
+        runOnIdle { assertTrue(elementController.beginGesture("Adjust opacity")) }
+        runOnIdle { slide = "s2" }
+        frames()
+        assertEquals("Hello", store.notes("s1", 0), "The deck refuses the notes during the drag")
+
+        runOnIdle { elementController.commitGesture() }
+        frames()
+        assertEquals("Hello, slide one", store.notes("s1", 0))
+        assertEquals(null, store.notes("s2", 0))
+        assertEquals(listOf("Edit speaker notes"), store.undoHistoryLabels())
+    }
+
+    @Test
+    fun notesTypedBeforeTheDeckBecameReadOnlyComeBackAndAreSavedWhenItCanBeEdited() = runComposeUiTest {
+        val store = store()
+        val (workspace, _) = workspaceFor(store)
+        var slide by mutableStateOf("s1")
+        typeOnSlideOne(store, workspace) { slide }
+
+        // As the file sync does when the deck file gets a newer format.
+        runOnIdle { store.setSyncState(SyncState.ReadOnly("Newer format")) }
+        frames()
+        runOnIdle { slide = "s2" }
+        frames()
+        onNodeWithTag(SpeakerNotesPanelTags.FIELD, useUnmergedTree = true).assertTextEquals("")
+        runOnIdle { slide = "s1" }
+        frames()
+        onNodeWithTag(SpeakerNotesPanelTags.FIELD, useUnmergedTree = true).assertTextEquals("Hello, slide one")
+        assertEquals("Hello", store.notes("s1", 0), "The deck is still read-only")
+
+        runOnIdle { store.setSyncState(SyncState.Saved) }
+        frames()
+        assertEquals("Hello, slide one", store.notes("s1", 0))
     }
 
     @Test
