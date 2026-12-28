@@ -80,7 +80,9 @@ fun EaselOverlayScope.OverlayNavigation(
                 tooltip = "Next Build Step (→)",
                 icon = EaselIcons.ArrowForward,
                 tint = pillForeground,
-                enabled = animatic.targetIndex < indices.last(),
+                // Parked by a seek at the start of the last transition, the last step has not shown yet,
+                // though targetIndex already names it.
+                enabled = (if (animatic.restedAtBoundaryBySeek) animatic.currentIndex else animatic.targetIndex) < indices.last(),
                 onClick = {
                     coroutineScope.launch {
                         animatic.advance(AdvanceDirection.Forward)

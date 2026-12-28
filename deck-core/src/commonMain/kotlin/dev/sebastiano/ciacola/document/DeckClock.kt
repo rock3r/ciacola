@@ -535,6 +535,10 @@ class AutoAdvanceController(
     val hasPendingAdvance: Boolean
         get() = pendingJob?.isActive == true
 
+    /** `true` while an advance has not fired yet, also while [isHeld] keeps its time from running. */
+    val isWaiting: Boolean
+        get() = pendingAdvanceMs != null
+
     private var pendingJob: Job? = null
 
     /** The wait of the advance that has not fired yet, also while [isHeld] keeps it from running. */
