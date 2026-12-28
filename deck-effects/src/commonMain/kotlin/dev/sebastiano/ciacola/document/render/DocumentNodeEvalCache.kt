@@ -40,6 +40,8 @@ internal data class StructuralNodeDescriptor(
     val settledHasNodeTransform: Boolean,
     /** An enter or exit by pieces plays on this segment, so the node's surface fades with them. */
     val surfaceFollowsPieces: Boolean = false,
+    /** The node's own content effect can play together with one from its container (see [documentContentEffects]). */
+    val stacksContentEffects: Boolean = false,
 )
 
 internal fun isContentTierBuild(build: Build): Boolean {
@@ -137,10 +139,10 @@ internal fun rememberStructuralNodeDescriptors(
 
             // The builds of a loupe move only its lens, so no effect plays on the node or on its children.
             val isLoupe = rawChild.kind == NodeKind.Loupe
-            val canHaveContentEffect = !isLoupe && ((!beatCtx.isRestingOnSlide && activeBeat != null &&
+            val hasOwnContentEffect = !isLoupe && ((!beatCtx.isRestingOnSlide && activeBeat != null &&
                 rawChild.builds.any { it.beat == activeBeat && isContentTierBuild(it) }) ||
-                (hasRestingLoop && rawChild.builds.any { it is Build.Emphasis && it.beat == settledBeat && it.repeat == BuildRepeat.Loop && isContentTierBuild(it) }) ||
-                parentCanDeliverChildren)
+                (hasRestingLoop && rawChild.builds.any { it is Build.Emphasis && it.beat == settledBeat && it.repeat == BuildRepeat.Loop && isContentTierBuild(it) }))
+            val canHaveContentEffect = hasOwnContentEffect || (!isLoupe && parentCanDeliverChildren)
 
             val canDrawPath = rawChild.kind == NodeKind.Shape || rawChild.kind == NodeKind.Connector || rawChild.kind == NodeKind.Mark ||
                 settledNode.kind == NodeKind.Shape || settledNode.kind == NodeKind.Connector
@@ -179,6 +181,7 @@ internal fun rememberStructuralNodeDescriptors(
                 settledMaxWidthPx = resolveStackChildMaxWidthPx(settledNode, stageWidthPx),
                 settledHasNodeTransform = settledHasNodeTransform,
                 surfaceFollowsPieces = surfaceFollowsPieces,
+                stacksContentEffects = hasOwnContentEffect && parentCanDeliverChildren,
             )
         }
     }

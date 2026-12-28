@@ -87,7 +87,8 @@ internal fun layerVisibility(layer: LayerState, w: Double, h: Double): Double {
     }
     val tiltX = layer.rotationX + (layer.perspective?.rotationX ?: 0f)
     val tiltY = layer.rotationY + (layer.perspective?.rotationY ?: 0f)
-    val facing = abs(cos(tiltX * PI / 180.0) * cos(tiltY * PI / 180.0))
+    var facing = abs(cos(tiltX * PI / 180.0) * cos(tiltY * PI / 180.0))
+    layer.perspective?.outer?.let { facing *= abs(cos(it.rotationX * PI / 180.0) * cos(it.rotationY * PI / 180.0)) }
     val area = abs(layer.scaleX.toDouble() * layer.scaleY.toDouble()) * facing
     return share * sqrt(area).clampShare()
 }

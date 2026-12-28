@@ -210,8 +210,13 @@ private fun buildSkiaImageFilter(state: LayerState, originPx: Int): ImageFilter?
         )
     }
     val base = colorFilter ?: blur
-    val distortion = state.distortion ?: return base
-    return LiquidDistortionFilter.make(distortion, -originPx.toFloat(), -originPx.toFloat(), base) ?: base
+    var filter = base
+    var distortion = state.distortion
+    while (distortion != null) {
+        filter = LiquidDistortionFilter.make(distortion, -originPx.toFloat(), -originPx.toFloat(), filter) ?: filter
+        distortion = distortion.outer
+    }
+    return filter
 }
 
 /**

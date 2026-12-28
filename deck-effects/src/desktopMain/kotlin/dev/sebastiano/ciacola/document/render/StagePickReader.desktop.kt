@@ -375,6 +375,7 @@ private class StagePickSlideReader(private val slide: StagePickSlide, private va
             if (part.kind != NodeKind.Loupe) {
                 alpha *= if (!eval.isOnStage || eval.isEffectivelyHidden) 0f else eval.layerState.alpha.coerceIn(0f, 1f)
                 eval.contentEffect?.let { alpha *= opacityUnder(it) }
+                eval.containerContentEffect?.let { alpha *= opacityUnder(it) }
             }
         }
         return alpha

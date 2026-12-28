@@ -441,6 +441,8 @@ data class LiquidDistortion(
     val wavelengthPx: Float,
     val phase: Float,
     val seed: Int,
+    /** A second ripple over the result of this one: that of the container, when a container and its child both ripple. */
+    val outer: LiquidDistortion? = null,
 )
 
 /**
@@ -462,6 +464,11 @@ data class Perspective3D(
     val distance: Float,
     val originX: Float = 0f,
     val originY: Float = 0f,
+    /**
+     * A second placement around this one, with the same pivot: that of the container, when a container
+     * and its child both turn. It turns the flat picture that this one gives.
+     */
+    val outer: Perspective3D? = null,
 ) {
     /**
      * How squarely the layer faces the viewer, given its in-plane translation: 1 facing it, 0
@@ -490,7 +497,7 @@ data class Perspective3D(
         val d = p.d
         val ox = originX.toDouble()
         val oy = originY.toDouble()
-        return floatArrayOf(
+        val own = floatArrayOf(
             (p.r00 - ox * p.r20 / d).toFloat(),
             (p.r01 - ox * p.r21 / d).toFloat(),
             (p.tx - ox * p.tz / d).toFloat(),
@@ -501,6 +508,12 @@ data class Perspective3D(
             (-p.r21 / d).toFloat(),
             (1.0 - p.tz / d).toFloat(),
         )
+        val around = outer?.homography(0f, 0f) ?: return own
+        return FloatArray(9) { i ->
+            val row = i / 3 * 3
+            val column = i % 3
+            around[row] * own[column] + around[row + 1] * own[column + 3] + around[row + 2] * own[column + 6]
+        }
     }
 
     /** Rotation R = Ry · Rx (y down the screen, z towards the viewer) and the pivot's 3D position. */

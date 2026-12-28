@@ -304,6 +304,7 @@ actual fun Modifier.applyDocumentContentEffect(
     reducedMotion: Boolean,
     ink: ContentEffectInk?,
     overflow: NodeVisualOverflow,
+    measuresInk: Boolean,
 ): Modifier = this.applyContentEffectDynamic(
     effectIdProvider = { effectProvider()?.effectId },
     kindProvider = { effectProvider()?.kind ?: EffectBuildKind.Enter },
@@ -312,7 +313,7 @@ actual fun Modifier.applyDocumentContentEffect(
     reducedMotion = reducedMotion,
     inkProvider = { ink?.fractions },
     overflow = overflow,
-).let { if (ink != null) it.contentEffectInkProbe(ink, active = { effectProvider() != null }) else it }
+).let { if (ink != null && measuresInk) it.contentEffectInkProbe(ink, active = { effectProvider() != null }) else it }
 
 @Composable
 actual fun DocumentShapePayloadView(
