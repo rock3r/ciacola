@@ -80,6 +80,20 @@ fun diff(
     // Global pass: unique non-blank anchors + bidirectional neighborhood widening.
     matchAndWidenRange(0, previous.size, 0, current.size)
 
+    // The start and the end of both snippets are anchors too, as in the paper. Without them, code in which
+    // every word repeats, such as two equal lines, has no unique token and nothing in it would match.
+    fun matchIfEqual(pIdx: Int, cIdx: Int): Boolean {
+        val isOpen = pIdx in previous.indices && cIdx in current.indices &&
+            statesP[pIdx] == State.Empty && statesC[cIdx] == State.Empty
+        if (!isOpen || previous[pIdx].content != current[cIdx].content) return false
+        matchTokens(pIdx, cIdx)
+        return true
+    }
+    var fromStart = 0
+    while (matchIfEqual(fromStart, fromStart)) fromStart++
+    var fromEnd = 1
+    while (matchIfEqual(previous.size - fromEnd, current.size - fromEnd)) fromEnd++
+
     // Local pass inside each monotonic gap between already-matched anchors so repeated identifiers
     // or delimiters (e.g. `s` or `(`) inside an enclosed parameter/argument list still pair cleanly.
     var prevAnchorP = -1
