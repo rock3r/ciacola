@@ -36,6 +36,20 @@ class LiveMarkdownLineBreaksTest {
     }
 
     @Test
+    fun `the first line under an empty list marker is its text, or code from four columns further in`() {
+        fun item(source: String): MarkdownListItem = when (val list = parseMarkdownDocument(source).single()) {
+            is MarkdownBlock.BulletList -> list.items.single()
+            is MarkdownBlock.OrderedList -> list.items.single()
+            else -> error("Not a list: $list")
+        }
+        for ((marker, column) in listOf("- " to "  ", "1. " to "   ")) {
+            val code = MarkdownBlock.CodeBlock(language = "", code = "*literal*\nmore")
+            assertEquals(MarkdownListItem(emptyList(), listOf(code)), item("$marker\n$column    *literal*\n$column    more"), marker)
+            assertEquals(MarkdownListItem(listOf(Plain("one two")), emptyList()), item("$marker\n${column}one\n$column    two"), marker)
+        }
+    }
+
+    @Test
     fun `a line that looks like a link definition stays in indented code`() {
         for (indent in listOf("    ", "\t")) {
             val code = parseMarkdownDocument("${indent}first\n$indent[x]: y").single()

@@ -541,7 +541,10 @@ private fun parseMarkdownBlocks(
                     val nextIndent = leadingColumnIndent(next)
                     if (nextIndent > baseIndent) {
                         val stripped = stripLeadingColumns(next, minOf(nextIndent, childStripCols))
+                        // Indented code cannot interrupt a text, but it can be the first block of an empty item.
+                        val hasText = primaryLines.any { it.isNotBlank() }
                         val continuesText = childLines.isEmpty() &&
+                            (hasText || leadingColumnIndent(stripped) < 4) &&
                             !startsOtherBlock(marker.content, following = null) &&
                             !startsOtherBlock(stripped, lines.getOrNull(i + 1))
                         if (continuesText) primaryLines += next else childLines += stripped
