@@ -137,6 +137,7 @@ private const val LOCK_RETRY_MS = 50L
 /** Makes the unpacked files ready, and returns the state to start with. [SyncState.Saved] means no local edits. */
 private fun prepare(copy: CiacolaWorkingCopy, document: Path): SyncState {
     val stored = copy.loadState()
+    if (stored != null && !stored.replacing) copy.gatherAssets()
     if (stored == null || stored.replacing || !copy.hasLocalEdits()) {
         val isCurrent = stored != null && !stored.replacing && stored.sha256 == sha256OfFile(document)
         if (!isCurrent) copy.readDocument().use { copy.install(it, expectedFingerprint = null) }

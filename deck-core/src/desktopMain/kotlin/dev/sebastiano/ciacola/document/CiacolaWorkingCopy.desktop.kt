@@ -1,5 +1,7 @@
 package dev.sebastiano.ciacola.document
 
+import dev.sebastiano.ciacola.core.logging.CiacolaLoggers
+import dev.sebastiano.ciacola.core.paths.deckAssetsFolderOfFile
 import dev.sebastiano.ciacola.document.CiacolaDocumentException.Reason
 import dev.sebastiano.ciacola.inspector.insights.INSIGHTS_IGNORES_FILE_SUFFIX
 import java.io.FileNotFoundException
@@ -13,6 +15,7 @@ import java.nio.file.AccessDeniedException
 import java.nio.file.FileSystemException
 import java.nio.file.FileVisitResult
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.NoSuchFileException
 import java.nio.file.Path
 import java.nio.file.SimpleFileVisitor
@@ -173,6 +176,71 @@ internal class CiacolaWorkingCopy(
     fun fingerprint(): String = fingerprintOf(filesIn(deckFolder, stem = state?.deckFile?.removeSuffix(DECK_FILE_SUFFIX)))
 
     fun hasLocalEdits(): Boolean = state?.let { it.notWrittenBack || it.fingerprint != fingerprint() } == true
+
+    /**
+     * Moves the images and fonts from every other assets folder into the one that is named after the deck file. That
+     * is the only one that Studio uses for a document. The others come from an older version of Studio, or from an
+     * agent that named the folder after a new deck id.
+     *
+     * A file never replaces another one: when the name is taken, it stays where it is. The deck uses the same files as
+     * before, so this is no edit. Call it before Studio opens the deck file.
+     */
+    fun gatherAssets() {
+        val before = state ?: return
+        val target = deckAssetsFolderOfFile(deckFile)
+        val others = unpackedAssetsFolders(deckFile).filter { it != target }
+        if (others.isEmpty()) return
+        val hadEdits = hasLocalEdits()
+        val deckId = runCatching { deckIdIn(Files.readAllBytes(deckFile), before.deckFile) }.getOrNull()
+        // A document cannot hold two names such as `Logo.png` and `logo.png`.
+        val taken = filesIn(target, stem = null, withHidden = true).keys.mapTo(HashSet(), ::clashKey)
+        var changed = 0
+        try {
+            for (folder in others) changed += replaceLinksWithFiles(folder)
+        } catch (e: IOException) {
+            // Moving the other files could break the links that are left. A write back finds all of them here too.
+            CiacolaLoggers.Deck.warn("Could not replace a link in the assets of {}: {}", deckFile, e::class.simpleName)
+            return
+        }
+        // The stage shows the files of the folder with the deck id, so these go first.
+        for (folder in others.sortedByDescending { it.fileName.toString() == "$deckId$ASSETS_FOLDER_SUFFIX" }) {
+            for ((name, file) in filesIn(folder, stem = null, withHidden = true)) {
+                if (!taken.add(clashKey(name))) continue
+                try {
+                    val destination = target.resolve(name)
+                    Files.createDirectories(destination.parent)
+                    Files.move(file, destination)
+                    changed++
+                    deleteEmptyFolders(file.parent)
+                } catch (e: IOException) {
+                    // It stays where it is. A write back finds it there too.
+                    CiacolaLoggers.Deck.warn("Could not move a file of {} to {}: {}", folder, target, e::class.simpleName)
+                }
+            }
+        }
+        if (changed > 0 && !hadEdits) saveState(before.copy(fingerprint = fingerprint()))
+    }
+
+    /**
+     * Replaces each link in [assets] to another file in [assets] with a copy of that file, and returns how many. A
+     * link can hold the full path of its target, so it would point to nothing once the target is in another folder.
+     */
+    private fun replaceLinksWithFiles(assets: Path): Int {
+        val root = assets.toRealPath()
+        val links = filesIn(assets, stem = null, withHidden = true).values.filter { file ->
+            Files.isSymbolicLink(file) && Files.isRegularFile(file) && file.toRealPath().startsWith(root)
+        }
+        for (link in links) {
+            val temporary = folder.resolve("link-${UUID.randomUUID()}.tmp")
+            try {
+                Files.copy(link, temporary)
+                Files.move(temporary, link, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } finally {
+                Files.deleteIfExists(temporary)
+            }
+        }
+        return links.size
+    }
 
     /**
      * Unpacks a copy of the document into a new folder. It works on a copy, so the hash always belongs to the
@@ -405,6 +473,22 @@ fun existingDeckBrief(deckFile: Path, deckId: String): Path? {
         // macOS makes files such as `._talk.brief.md` beside another one.
         .filter { it.fileName.toString().run { endsWith(BRIEF_FILE_SUFFIX) && !startsWith("._") } && Files.isRegularFile(it) }
         .maxByOrNull { Files.getLastModifiedTime(it) }
+}
+
+/**
+ * All assets folders beside the unpacked [deckFile] of a document, the newest one first. They are all of one deck,
+ * also when their names have an older deck id. Empty for a deck file of its own, because the folders beside it can
+ * belong to other decks.
+ */
+internal fun unpackedAssetsFolders(deckFile: Path): List<Path> {
+    val file = deckFile.toAbsolutePath().normalize()
+    if (stateFileOf(file) == null) return emptyList()
+    return Files.list(file.parent).use { files -> files.toList() }
+        .filter { folder ->
+            val name = folder.fileName.toString()
+            name.endsWith(ASSETS_FOLDER_SUFFIX) && !name.startsWith(".") && Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS)
+        }
+        .sortedByDescending { Files.getLastModifiedTime(it) }
 }
 
 /** Whether [file] has the file name of a `.ciacola` document. */

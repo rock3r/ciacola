@@ -33,6 +33,7 @@ sealed interface DeckSource {
     data class File(
         /** The deck file that Studio edits. For a deck from a [document], it is the unpacked file. */
         val file: Path,
+        /** The folder of the images and fonts. In an open deck session it stays the same, and it may not exist yet. */
         val assetsDir: Path?,
         /** The `.ciacola` document that the deck comes from, or `null` for a deck file of its own. */
         val document: Path? = null,
