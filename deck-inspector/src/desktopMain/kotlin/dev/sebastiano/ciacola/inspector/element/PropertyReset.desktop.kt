@@ -50,7 +50,7 @@ internal fun DocumentElementInspectorController.resetValues(label: String, keyPa
         val reset = when {
             !isPatchCompatible(node, keyPath.take(1)) -> node
             at.allBuilds -> JsonMergePatch.applyToAllBeats(node, JsonMergePatch.nestedPatch(keyPath, JsonNull), anchorBeats)
-            else -> resetOnBuild(node, at.beat, keyPath, anchorBeats)
+            else -> withLaterFills(node, resetOnBuild(node, at.beat, keyPath, anchorBeats), at.beat)
         }
         if (ofCodeSurface) withoutEmptyCodeSurface(node, reset, onlyBeat ?: 0, keyPath, anchorBeats) else reset
     }
