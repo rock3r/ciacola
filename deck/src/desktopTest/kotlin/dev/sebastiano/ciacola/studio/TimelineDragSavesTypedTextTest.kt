@@ -25,17 +25,21 @@ import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.MorphBy
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.Phases
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextMorphSpec
 import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.document.Timing
 import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorUi
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
+import dev.sebastiano.ciacola.timeline.DocumentTimelineMotionInspector
 import dev.sebastiano.ciacola.timeline.DocumentTimelineStudioPanel
 import dev.sebastiano.ciacola.timeline.DocumentTimelineTrackRef
+import dev.sebastiano.ciacola.timeline.selectAllTracks
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import dev.sebastiano.ciacola.ui.LocalPendingTextEdits
 import dev.sebastiano.ciacola.ui.shortcut.rememberStudioShortcutHost
@@ -44,6 +48,7 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 
 /**
  * A drag in the timeline while an inspector field holds typed text. With the timeline in its own
@@ -94,8 +99,8 @@ class TimelineDragSavesTypedTextTest {
     private fun StudioWorkspaceController.onlyTrackId(): String =
         timelineController.snapshot.trackRefsByTrackId.entries.single { it.value is DocumentTimelineTrackRef.SlideBuildTrack }.key
 
-    /** Shows the inspector and the timeline at [step], and types 321 in the X field without confirming it. */
-    private fun ComposeUiTest.typeX(ws: StudioWorkspaceController, step: Int, onlyThisStep: Boolean = false) {
+    /** Shows the inspectors and the timeline at [step]. */
+    private fun ComposeUiTest.show(ws: StudioWorkspaceController, step: Int) {
         ws.timelineController.updatePresentedLocation("s1", 0, step)
         ws.elementController.selectLocation("s1", step)
         ws.elementController.selectNode("title")
@@ -103,10 +108,11 @@ class TimelineDragSavesTypedTextTest {
             CompositionLocalProvider(LocalPendingTextEdits provides ws.pendingTextEdits) {
                 StudioWorkspaceSyncEffects(ws, activeSlideId = "s1", activeBeatIndex = step)
                 CiacolaJewelTheme(isDark = true) {
-                    Column(Modifier.then(rememberStudioShortcutHost().resolverRootModifier).size(1_000.dp, 1_000.dp)) {
+                    Column(Modifier.then(rememberStudioShortcutHost().resolverRootModifier).size(1_000.dp, 1_500.dp)) {
                         Box(Modifier.size(380.dp, 400.dp)) {
                             DocumentElementInspectorUi(controller = ws.elementController, onCopyText = { true })
                         }
+                        Box(Modifier.size(380.dp, 600.dp)) { DocumentTimelineMotionInspector(controller = ws.timelineController) }
                         // A layer of its own keeps its own focus, as the timeline's own window does.
                         Popup(alignment = Alignment.BottomStart) {
                             Box(Modifier.size(1_000.dp, 500.dp)) {
@@ -118,11 +124,14 @@ class TimelineDragSavesTypedTextTest {
             }
         }
         waitForIdle()
-        if (onlyThisStep) runOnUiThread { ws.elementController.editAllBuilds = false }
+    }
+
+    /** Types [text] in the field [tag] without confirming it. */
+    private fun ComposeUiTest.type(ws: StudioWorkspaceController, tag: String, text: String) {
         val before = ws.title
-        val field = onNodeWithTag("ciacola-scrub-input-ciacola-doc-frame-x", useUnmergedTree = true)
+        val field = onNodeWithTag("ciacola-scrub-input-$tag", useUnmergedTree = true)
         field.performClick()
-        field.performTextReplacement("321")
+        field.performTextReplacement(text)
         waitForIdle()
         assertEquals(before, ws.title, "the typed value is not confirmed yet")
     }
@@ -147,7 +156,8 @@ class TimelineDragSavesTypedTextTest {
             val ws = workspace(morph)
             val track = ws.onlyTrackId()
             ws.timelineController.toggleExpandTextTrack(track)
-            typeX(ws, step = 0)
+            show(ws, step = 0)
+            type(ws, X_FIELD, "321")
 
             drag(handle(track))
 
@@ -166,12 +176,86 @@ class TimelineDragSavesTypedTextTest {
         val move = Build.Change(beat = 2, set = buildJsonObject { putJsonObject("frame") { put("x", 300) } }, durationMs = 400)
         val pulse = Build.Emphasis(beat = 2, effect = "pulse", durationMs = 300)
         val ws = workspace(move, pulse)
-        typeX(ws, step = 1, onlyThisStep = true)
+        show(ws, step = 1)
+        runOnUiThread { ws.elementController.editAllBuilds = false }
+        type(ws, X_FIELD, "321")
 
         drag("ciacola-doc-track-resize-doc:s1:b2:title:1")
 
         assertEquals(listOf("Change" to 1, "Change" to 2, "Emphasis" to 2), ws.title.builds.map { it::class.simpleName to it.beat })
         assertEquals(listOf<Build>(move, pulse), ws.title.builds.drop(1), "neither animation of step 2 changes")
         assertEquals(1, ws.store.undoHistoryLabels().size, "only the typed value is a step: ${ws.store.undoHistoryLabels()}")
+    }
+
+    /** A drag of [handle] after [typed] ms is typed in [field], which showed [before] ms for each bar that [read] reads. */
+    private class TimingDrag(
+        val name: String,
+        val builds: List<Build>,
+        val field: String,
+        val before: List<Int>,
+        val typed: Int,
+        val handle: String,
+        val select: DocumentTimelineController.() -> Unit = { selectTrack("$TRACK:0") },
+        val read: (SlideSpec) -> List<Int?>,
+    )
+
+    private fun timingsAfter(case: TimingDrag, type: Boolean): List<Int> {
+        var timings = emptyList<Int?>()
+        runComposeUiTest {
+            val ws = workspace(*case.builds.toTypedArray())
+            show(ws, step = 1)
+            runOnUiThread { ws.timelineController.apply(case.select) }
+            waitForIdle()
+            if (type) type(ws, case.field, case.typed.toString())
+            drag(case.handle)
+            timings = case.read(ws.store.document.slides.single())
+        }
+        return timings.map { assertNotNull(it, "${case.name}: the drag sets a time") }
+    }
+
+    /** The drag adds the pointer's travel to the time just typed, as much as it adds to the old time when nothing is typed. */
+    @Test
+    fun aDragStartsFromTheTimeJustTyped() {
+        val pulse = Build.Emphasis(beat = 1, effect = "pulse", durationMs = 500)
+        val move = Build.Change(beat = 1, set = buildJsonObject { putJsonObject("frame") { put("x", 300) } }, durationMs = 400)
+        val phased = morph.copy(morph = TextMorphSpec(by = MorphBy.Word, phases = Phases(enter = Timing(delayMs = 200, durationMs = 300))))
+        val expandWords: DocumentTimelineController.() -> Unit = {
+            selectTrack("$TRACK:0")
+            toggleExpandTextTrack("$TRACK:0")
+        }
+        val enterDelay = "text-morph-phase-enter-delay"
+        val cases = listOf(
+            TimingDrag("length of one bar", listOf(pulse), "track-duration", listOf(500), 1_000, "ciacola-doc-track-resize-$TRACK:0") { s ->
+                s.builds.map { it.durationMs }
+            },
+            TimingDrag("start of one bar", listOf(move), "track-delay", listOf(0), 400, "ciacola-doc-track-bar-$TRACK:0") { s ->
+                // The drag keeps the bar's own delay and puts the rest on the build step.
+                s.builds.map { (it.delayMs ?: 0) + (s.beats[1].stagger?.manual?.get("title") ?: 0) }
+            },
+            TimingDrag(
+                "length of two bars", listOf(pulse, pulse.copy(durationMs = 300)), "multi-duration", listOf(500, 300), 1_000,
+                "ciacola-doc-track-resize-$TRACK:0", select = { selectAllTracks(listOf("$TRACK:0", "$TRACK:1")) },
+            ) { s -> s.builds.map { it.durationMs } },
+            TimingDrag("start of a phase", listOf(phased), enterDelay, listOf(200), 700, "ciacola-timeline-phase-bar-$TRACK:0-enter") { s ->
+                listOf((s.builds.single() as Build.Change).morph?.phases?.enter?.delayMs)
+            },
+            TimingDrag("start of a word", listOf(phased), enterDelay, listOf(200), 700, "ciacola-timeline-fragment-tick-again#0", expandWords) { s ->
+                listOf((s.builds.single() as Build.Change).morph?.stagger?.manual?.values?.single())
+            },
+        )
+        for (case in cases) {
+            val untyped = timingsAfter(case, type = false)
+            val typed = timingsAfter(case, type = true)
+            untyped.zip(case.before).forEachIndexed { i, (dragged, before) ->
+                assertEquals((case.typed + dragged - before).toDouble(), typed[i].toDouble(), 1.0, "${case.name} ($i): $before becomes $dragged when nothing is typed")
+            }
+        }
+    }
+
+    private val SlideSpec.builds: List<Build> get() = nodes.single().builds
+
+    private companion object {
+        const val X_FIELD = "ciacola-doc-frame-x"
+        const val TRACK = "doc:s1:b1:title"
     }
 }

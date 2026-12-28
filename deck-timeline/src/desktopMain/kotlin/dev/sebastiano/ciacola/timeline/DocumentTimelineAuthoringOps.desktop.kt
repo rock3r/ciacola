@@ -352,15 +352,19 @@ internal fun DocumentTimelineController.saveTypingBeforeBuildEdits(places: List<
 }
 
 /**
- * Opens the gesture of a pointer drag on a bar of [trackId], after it saves text typed elsewhere: the
- * store refuses that text while the gesture is open. A track id holds the index of its animation. So the drag
- * does not start when the saved text moved that index, for the bar or for another selected one.
+ * Saves text typed elsewhere before a pointer drag on a bar of [trackId]: the store refuses that text
+ * while a gesture is open. The text can be a timing of the bar, so the drag reads the timings it starts
+ * from after this call. A track id holds the index of its animation. So `false`, for a drag that must
+ * not start, when the saved text moved that index, for the bar or for another selected one.
  */
-internal fun DocumentTimelineController.beginBarDrag(trackId: String, label: String): Boolean {
-    val places = (selectedTrackIds + trackId).toSet().mapNotNull { id ->
+internal fun DocumentTimelineController.saveTypingBeforeBarDrag(trackId: String): Boolean {
+    val ids = if (hasMultiRowSelection) (selectedTrackIds + trackId).distinct() else listOf(trackId)
+    val places = ids.mapNotNull { id ->
         (snapshot.trackRefsByTrackId[id] as? DocumentTimelineTrackRef.SlideBuildTrack)?.let { BuildPlace(it.slideId, it.nodeId, it.buildIndex) }
     }
-    return saveTypingBeforeBuildEdits(places) == places && beginGesture(label)
+    val unmoved = saveTypingBeforeBuildEdits(places) == places
+    refreshSnapshot()
+    return unmoved
 }
 
 /**

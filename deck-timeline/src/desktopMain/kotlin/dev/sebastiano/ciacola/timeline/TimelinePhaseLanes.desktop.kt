@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.SlotPhase
+import dev.sebastiano.ciacola.document.Timing
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import org.jetbrains.jewel.ui.component.Text
@@ -45,6 +46,12 @@ internal val DOC_PHASE_ROW_BAR_HEIGHT_DP = 14.dp
 
 private val PHASE_LANE_HEIGHT_DP = 10.dp
 private val PHASE_LANE_GAP_DP = 1.dp
+
+private fun ResolvedPhaseTimings.timingOf(phase: SlotPhase): Timing = when (phase) {
+    SlotPhase.Exit -> exit
+    SlotPhase.Move -> move
+    SlotPhase.Enter -> enter
+}
 
 /** Whether [ref] is a text morph whose Exit, Move and Enter bars the timeline row shows. */
 internal fun isTextMorphPhaseHost(ref: DocumentTimelineTrackRef?): Boolean = when (ref) {
@@ -122,11 +129,7 @@ internal fun TextMorphPhaseLanes(
                 Spacer(Modifier.height(PHASE_LANE_HEIGHT_DP))
                 continue
             }
-            val timing = when (phase) {
-                SlotPhase.Exit -> phases.exit
-                SlotPhase.Move -> phases.move
-                SlotPhase.Enter -> phases.enter
-            }
+            val timing = phases.timingOf(phase)
             val delayMs = timing.delayMs ?: 0
             val durationMs = effectiveTimingDurationMs(timing)
             val resizable = timing.curve !is Curve.Spring
@@ -150,8 +153,6 @@ internal fun TextMorphPhaseLanes(
                             if (down.position.x !in (left - 3f)..(right + 3f)) return@awaitEachGesture
                             down.consume()
                             val resize = latestResizable && down.position.x >= right - handlePx
-                            val baseDelay = latestDelayMs
-                            val baseDuration = latestDurationMs
 
                             fun select() {
                                 controller.selectTrack(trackId)
@@ -172,7 +173,11 @@ internal fun TextMorphPhaseLanes(
                                 started = abs(startX - down.position.x) >= dragSlopPx
                             }
                             select()
-                            if (!controller.beginBarDrag(trackId, "Adjust text morph ${phase.name.lowercase()} phase")) return@awaitEachGesture
+                            if (!controller.saveTypingBeforeBarDrag(trackId)) return@awaitEachGesture
+                            val base = lanes?.second?.timingOf(phase) ?: return@awaitEachGesture
+                            val baseDelay = base.delayMs ?: 0
+                            val baseDuration = effectiveTimingDurationMs(base)
+                            if (!controller.beginGesture("Adjust text morph ${phase.name.lowercase()} phase")) return@awaitEachGesture
 
                             /** Writes the phase timing for the pointer at [x]; `false` when the track is gone. */
                             fun applyAt(x: Float): Boolean {
