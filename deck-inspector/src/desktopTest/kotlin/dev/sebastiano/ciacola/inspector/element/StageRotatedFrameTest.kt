@@ -228,6 +228,31 @@ class StageRotatedFrameTest {
     }
 
     @Test
+    fun `a turned line without a height follows the pointer across it at the scale of its y axis`() =
+        assertFollowsAcross(Rect(400f, 300f, 800f, 300f), across = Offset(0f, 60f), width = 400.0, height = 60.0)
+
+    @Test
+    fun `a turned line without a width follows the pointer across it at the scale of its x axis`() =
+        assertFollowsAcross(Rect(600f, 100f, 600f, 500f), across = Offset(60f, 0f), width = 30.0, height = 400.0)
+
+    /** Drags the corners of [line], drawn at twice its width and at its own height, by [across] on screen. */
+    private fun assertFollowsAcross(line: Rect, across: Offset, width: Double, height: Double) {
+        val forward = forwardOf(node(30.0, scale = ScaleValue.NonUniform(2.0, 1.0)))
+        for ((handle, fixed) in listOf(StageResizeHandle.SE to 0f, StageResizeHandle.NW to 1f)) {
+            val what = handle.name
+            val delta = turn(if (handle == StageResizeHandle.SE) across else across * -1f, Offset.Zero, 30.0)
+            val next = assertNotNull(computeTurnedResizedFrame(handle, line, forward, delta), what)
+            assertEquals(width, next.w!!, 0.01, what)
+            assertEquals(height, next.h!!, 0.01, what)
+            val box = Rect(Offset(next.x!!.toFloat(), next.y!!.toFloat()), Size(next.w!!.toFloat(), next.h!!.toFloat()))
+            val start = assertNotNull(forward(line))
+            val after = assertNotNull(forward(box))
+            assertNear(start.pointAt(fixed, fixed), after.pointAt(fixed, fixed), "$what: the opposite corner stays", tolerance = 0.05f)
+            assertNear(start.pointAt(1f - fixed, 1f - fixed) + delta, after.pointAt(1f - fixed, 1f - fixed), "$what: this corner follows", tolerance = 0.05f)
+        }
+    }
+
+    @Test
     fun `the angle tooltip sits beside the pointer and flips at the stage edges`() {
         val size = Size(40f, 20f)
         val stage = Size(1000f, 600f)

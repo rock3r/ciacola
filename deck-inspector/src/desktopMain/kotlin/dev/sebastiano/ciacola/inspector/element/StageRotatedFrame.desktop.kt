@@ -206,10 +206,12 @@ internal fun computeTurnedResizedFrame(
     val w0 = startLayout.width.toDouble()
     val h0 = startLayout.height.toDouble()
     if (w0 <= 0.0 && h0 <= 0.0) return null
-    // Drawn length per layout unit along each local axis: the node's scale and its ancestors'. The side
-    // that a flat line does not have takes the scale of the other one.
-    val perUnitX = if (w0 > 0.0) start.width / w0 else start.height / h0
-    val perUnitY = if (h0 > 0.0) start.height / h0 else perUnitX
+    // Drawn length per layout unit along each local axis: the node's scale and its ancestors'. It is measured
+    // on a box with both sides, because a flat line has one without a length.
+    val full = Rect(startLayout.topLeft, Size(startLayout.width.coerceAtLeast(1f), startLayout.height.coerceAtLeast(1f)))
+    val drawn = forward(full) ?: return null
+    val perUnitX = drawn.width.toDouble() / full.width
+    val perUnitY = drawn.height.toDouble() / full.height
     if (perUnitX <= 1e-9 || perUnitY <= 1e-9) return null
     val localDx = deltaStage.dot(start.axisX) / perUnitX
     val localDy = deltaStage.dot(start.axisY) / perUnitY
