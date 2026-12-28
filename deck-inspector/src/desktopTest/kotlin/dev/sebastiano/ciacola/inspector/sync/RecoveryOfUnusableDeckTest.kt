@@ -18,6 +18,7 @@ import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.NativeAtomicFileOps
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SyncState
+import dev.sebastiano.ciacola.document.SyncStep
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import java.io.IOException
 import java.nio.file.Files
@@ -154,6 +155,40 @@ class RecoveryOfUnusableDeckTest {
 
             assertIs<SyncState.WriteFailed>(store.sync)
             assertEquals("{ damaged", Files.readString(deckFile))
+            assertNull(controller.statusNotice)
+        } finally {
+            controller.close()
+            sync.close()
+        }
+    }
+
+    @Test
+    fun anOverwriteThatEndsInAConflictIsNotReportedAsDone() = runBlocking {
+        var otherApp: (() -> Unit)? = null
+        Files.writeString(deckFile, deckText("Original"))
+        val sync = DeckFileSync(
+            deckFile,
+            recovery,
+            store,
+            stepHook = { step ->
+                if (step == SyncStep.WriteBeforeCheck) {
+                    otherApp?.invoke()
+                    otherApp = null
+                }
+            },
+        )
+        val controller = DocumentSyncController(store, sync, ownerContext = Dispatchers.Unconfined)
+        try {
+            assertEquals(DeckLoadState.Loaded, sync.open())
+            Files.writeString(deckFile, "{ damaged")
+            assertIs<SyncState.ExternalInvalid>(sync.pollExternalChangesNow())
+
+            // Another app saves the deck after Studio copied the damaged bytes, and before it writes.
+            otherApp = { Files.writeString(deckFile, deckText("Theirs")) }
+            controller.overwriteExternalInvalid()
+
+            assertIs<SyncState.Conflict>(store.sync)
+            assertEquals(deckText("Theirs"), Files.readString(deckFile))
             assertNull(controller.statusNotice)
         } finally {
             controller.close()

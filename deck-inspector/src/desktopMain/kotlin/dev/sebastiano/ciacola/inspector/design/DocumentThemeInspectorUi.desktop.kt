@@ -467,7 +467,7 @@ private fun HexField(
             .semantics {
                 // The row's visible label names the field for assistive technology.
                 contentDescription = accessibleName
-                if (invalid) this.error("Enter a colour as #RRGGBB or #AARRGGBB")
+                if (invalid) this.error("Enter a color as #RRGGBB or #AARRGGBB")
             }
             .trackAuthoringTextInputFocus()
             .testTag(tag),

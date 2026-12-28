@@ -121,8 +121,8 @@ object TextGlyphPresetDeclarations {
                         severity = IssueSeverity.LintError,
                         code = "AURORA_FILL_COLORS_INVALID",
                         address = "$address/args/colors",
-                        message = "'colors' needs 2 or 3 comma-separated hex colours or theme tokens" +
-                            (if (bad.isNotEmpty()) "; not a colour: ${bad.joinToString { "'$it'" }}" else "") + ".",
+                        message = "'colors' needs 2 or 3 comma-separated hex colors or theme tokens" +
+                            (if (bad.isNotEmpty()) "; not a color: ${bad.joinToString { "'$it'" }}" else "") + ".",
                     )
                 }
             }

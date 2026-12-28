@@ -127,9 +127,9 @@ internal object DeckPhysicsValidation {
             if (e.collisions.orEmpty().any { it < 0 }) issues += loadError("PHYSICS_BAD_RANGE", addr, "Collision numbers start at 0.")
             e.opacity?.let { fraction(it, "onCollision.opacity", addr, issues) }
             e.fadeMs?.let { if (it < 0) issues += loadError("PHYSICS_BAD_RANGE", addr, "onCollision.fadeMs must be >= 0, got $it.") }
-            if (e.colors?.isEmpty() == true) issues += loadError("PARTICLES_BAD_COLOR", addr, "onCollision.colors needs at least one colour.")
+            if (e.colors?.isEmpty() == true) issues += loadError("PARTICLES_BAD_COLOR", addr, "onCollision.colors needs at least one color.")
             if ((listOfNotNull(e.color, e.thenColor) + e.colors.orEmpty()).any { it.isBlank() }) {
-                issues += loadError("PARTICLES_BAD_COLOR", addr, "Collision colours must not be blank.")
+                issues += loadError("PARTICLES_BAD_COLOR", addr, "Collision colors must not be blank.")
             }
             if (e.thenColor != null && e.fadeMs == null) {
                 issues += lintWarning("PHYSICS_THEN_COLOR_IGNORED", addr, "'thenColor' is what a change fades to, so it needs 'fadeMs'.")

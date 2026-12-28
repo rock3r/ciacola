@@ -54,9 +54,16 @@ internal object DeckMagicMovePairsCli {
             System.err.println("Error: ${err.message ?: "Failed to open deck"}")
             return 1
         }
-        val doc = (resolved.decodeResult as? DeckDecodeResult.Success)?.document ?: run {
-            System.err.println("Error: the deck does not load; run :deck:lintDeck for details.")
-            return 1
+        val doc = when (val decoded = resolved.decodeResult) {
+            is DeckDecodeResult.Success -> decoded.document
+            is DeckDecodeResult.ReadOnlyNewerFormat -> {
+                System.err.println("Error: ${decoded.message}")
+                return 1
+            }
+            is DeckDecodeResult.Failure -> {
+                printDeckErrors(resolved.source, decoded.errors)
+                return 1
+            }
         }
         printPairs(doc, out)
         return 0

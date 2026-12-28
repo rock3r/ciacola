@@ -57,6 +57,7 @@ import dev.sebastiano.ciacola.ui.InspectorRow
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.ParamRowEditor
 import dev.sebastiano.ciacola.ui.ParamSpecRows
+import dev.sebastiano.ciacola.ui.numericParamFormat
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -126,11 +127,12 @@ internal fun BuildEffectInspectorSection(controller: DocumentTimelineController,
             }
             val args = decl?.let { BuildEffectEdits.editableArgs(it, build) }.orEmpty()
             if (args.isNotEmpty()) {
+                val labels = args.associate { it.name to (numericParamFormat(it)?.label ?: it.label) }
                 Column(modifier = Modifier.fillMaxWidth().testTag("ciacola-track-effect-args")) {
                     ParamSpecRows(
                         specs = args,
                         values = BuildEffectEdits.displayArgsOf(build),
-                        editor = remember(controller, ref) { BuildArgEditor(controller, ref) },
+                        editor = remember(controller, ref, labels) { BuildArgEditor(controller, ref, labels) },
                         tagPrefix = "effect-arg",
                         resetKey = controller.editedTimings.of(ref),
                         textInputModifier = Modifier.studioTextInputFocus(),
@@ -559,15 +561,20 @@ private fun inheritedOffsetMs(ref: DocumentTimelineTrackRef.SlideBuildTrack?, bu
 
 private val STARTS = listOf(BuildStart.OnClick, BuildStart.WithPrevious, BuildStart.AfterPrevious)
 
-/** Writes a build's effect arguments for [ParamSpecRows]; a scrub of a numeric field is one undo step. */
+/**
+ * Writes a build's effect arguments for [ParamSpecRows]; a scrub of a numeric field is one undo step.
+ * [labels] has the name that each argument's row shows, for the undo label.
+ */
 private class BuildArgEditor(
     private val controller: DocumentTimelineController,
     private val ref: DocumentTimelineTrackRef.SlideBuildTrack,
+    private val labels: Map<String, String>,
 ) : ParamRowEditor {
     private val edited = controller.editedTimings.of(ref)
 
     private fun set(name: String, value: JsonElement?, inGesture: Boolean = false) = controller.editTiming(edited) { now ->
-        controller.applyDocumentMutation(if (value == null) "Reset $name" else "Set $name", inGesture) { doc ->
+        val label = labels.getValue(name).replaceFirstChar { it.lowercaseChar() }
+        controller.applyDocumentMutation(if (value == null) "Reset $label" else "Set $label", inGesture) { doc ->
             DocumentTimelineAxisEdits.updateBuild(doc, now.slideId, now.nodeId, now.buildIndex) { BuildEffectEdits.withArg(it, name, value) }
         }
     }

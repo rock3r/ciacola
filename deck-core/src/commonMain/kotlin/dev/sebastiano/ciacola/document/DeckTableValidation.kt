@@ -90,7 +90,7 @@ internal object DeckTableValidation {
             "lineColor" to table.lineColor,
         )) {
             if (value != null && !isColor(value.trim())) {
-                issues += warning("TABLE_BAD_COLOR", "$address/$field", "'$value' is not a colour: use #RRGGBB, #AARRGGBB or a theme token.")
+                issues += warning("TABLE_BAD_COLOR", "$address/$field", "'$value' is not a color: use #RRGGBB, #AARRGGBB or a theme token.")
             }
         }
         checkRowHeight(table, frameHeight, address, issues)

@@ -82,6 +82,7 @@ class TransitionPaneTest {
         onNodeWithTag("ciacola-transition-color", useUnmergedTree = true).assertExists()
         runOnIdle { controller.updateTransitionColor("a", "accent") }
         assertEquals("accent", controller.store.document.slides[0].transition?.color)
+        assertEquals("Change transition color", controller.store.undoLabel, "undo spells it as the Color row does")
         runOnIdle { controller.updateTransitionColor("a", null) }
         assertEquals(null, controller.store.document.slides[0].transition?.color, "Black clears it back to the default")
     }

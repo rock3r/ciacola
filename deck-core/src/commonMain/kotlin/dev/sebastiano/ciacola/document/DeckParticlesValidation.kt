@@ -195,7 +195,7 @@ internal object DeckParticlesValidation {
         checkFraction(e.speedVariance, "speedVariance", addr, issues)
         checkFraction(e.sizeVariance, "sizeVariance", addr, issues)
         for (color in e.colors) {
-            if (color.isBlank()) issues += loadError("PARTICLES_BAD_COLOR", addr, "Emitter colours must not be blank.")
+            if (color.isBlank()) issues += loadError("PARTICLES_BAD_COLOR", addr, "Emitter colors must not be blank.")
         }
     }
 
@@ -216,9 +216,9 @@ internal object DeckParticlesValidation {
             issues += loadError("PARTICLES_UNKNOWN_BLEND", addr, "Unknown blend '${look.blend}'; expected one of ${ParticleBlendModes.ALL}.")
         }
         look.color?.let { stops ->
-            if (stops.isEmpty()) issues += loadError("PARTICLES_BAD_COLOR", addr, "Colour over life needs at least one stop.")
+            if (stops.isEmpty()) issues += loadError("PARTICLES_BAD_COLOR", addr, "Color over life needs at least one stop.")
             for (stop in stops) {
-                if (stop.at !in 0.0..1.0) issues += loadError("PARTICLES_BAD_RANGE", addr, "Colour stop 'at' must be in 0..1, got ${stop.at}.")
+                if (stop.at !in 0.0..1.0) issues += loadError("PARTICLES_BAD_RANGE", addr, "Color stop 'at' must be in 0..1, got ${stop.at}.")
             }
         }
     }
