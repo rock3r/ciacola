@@ -55,6 +55,7 @@ class OpenFileRequestsTest {
 
     /** The decks that Studio was asked to open, the way Open… asks. */
     private val opened = mutableListOf<DeckEntry>()
+    private lateinit var fileCommands: DeckFileCommands
     private val workspace = createLoadedTestDeckStore().let { store ->
         StudioWorkspaceController(
             store = store,
@@ -103,7 +104,7 @@ class OpenFileRequestsTest {
 
     @Composable
     private fun StudioPart(host: StudioAppHost) {
-        studioDeckFileCommands(
+        fileCommands = studioDeckFileCommands(
             host, workspace, rememberCoroutineScope(), openFile = { null }, openDeck = { opened += it }, closeDeck = {},
         )
     }
@@ -281,6 +282,43 @@ class OpenFileRequestsTest {
         disk.runAll()
         waitForIdle()
         assertEquals("talk", opened.single().id)
+    }
+
+    private fun recent(file: Path) = RecentDeckItem(RecentDeck(file.toString(), title = file.fileName.toString()))
+
+    @Test
+    fun aRecentDeckOnASlowDiskDoesNotReplaceTheOneChosenAfterIt() = runComposeUiTest {
+        val disk = StalledDispatcher()
+        val slow = recent(deck("Slow"))
+        val talk = recent(deck("Talk"))
+        showStudio(host(io = disk))
+        runOnIdle { fileCommands.onOpenRecent(slow) }
+        await { disk.isWaiting }
+        disk.answers = true
+        runOnIdle { fileCommands.onOpenRecent(talk) }
+        await { opened.isNotEmpty() }
+
+        // The first disk answers after all.
+        disk.runAll()
+        waitForIdle()
+        assertEquals(listOf("talk"), opened.map { it.id })
+    }
+
+    @Test
+    fun aRecentDeckOnASlowDiskDoesNotReplaceAFileFromTheSystem() = runComposeUiTest {
+        val disk = StalledDispatcher()
+        val slow = recent(deck("Slow"))
+        val talk = deck("Talk")
+        showStudio(host(io = disk))
+        runOnIdle { fileCommands.onOpenRecent(slow) }
+        await { disk.isWaiting }
+        disk.answers = true
+        requests.submit(listOf(talk))
+        await { opened.isNotEmpty() }
+
+        disk.runAll()
+        waitForIdle()
+        assertEquals(listOf("talk"), opened.map { it.id })
     }
 
     /** The application waits for its own effects when it quits. */

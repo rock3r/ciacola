@@ -190,7 +190,7 @@ fun pickDeckJsonFile(title: String = "Open Deck"): Path? {
 
 /**
  * Builds a [DeckEntry] for a `.ciacola` document or an external `<id>.deck.json` file via [DeckEntry.Companion.forExternalFile],
- * preserving curated catalog titles when the stem matches a built-in deck while binding
+ * preserving curated catalog titles when the id matches a built-in deck while binding
  * [DeckEntry.externalFilePath] to [file] so `resolveDeckSource` opens the chosen file directly.
  * [rememberedId] is the id to use when the file gives none. It reads the file, so call it off the UI thread.
  */
@@ -202,7 +202,8 @@ fun externalDeckEntryFor(
     val name = file.fileName?.toString() ?: return null
     if (deckFileStem(name).isNullOrBlank()) return null
     val external = DeckEntry.forExternalFile(file, rememberedId)
-    val catalogMatch = catalog.firstOrNull { it.id == external.id }
+    // A copy of the author's own deck has the same id and can have another title, so only a built-in deck gives its title.
+    val catalogMatch = catalog.firstOrNull { it.id == external.id && !it.isExternalFile }
     return if (catalogMatch != null && Files.isRegularFile(file)) {
         external.copy(title = catalogMatch.title, specimens = catalogMatch.specimens)
     } else {

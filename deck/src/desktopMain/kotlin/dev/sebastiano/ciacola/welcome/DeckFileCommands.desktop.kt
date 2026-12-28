@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.window.MenuBarScope
 import androidx.compose.ui.window.MenuScope
@@ -19,6 +20,7 @@ import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import java.nio.file.Path
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.JewelAction
@@ -36,7 +38,8 @@ class DeckFileCommands(
 /**
  * The File commands of Studio. A new or recent deck is first created or read off the UI thread. Then
  * [openDeck] opens it the way that choosing a deck in the deck list does, so the open deck is saved.
- * The files that the system asks the app to open take the same way.
+ * The files that the system asks the app to open take the same way. When the user chooses another deck
+ * while a slow disk still reads the first one, only the newer choice opens.
  */
 @Composable
 internal fun studioDeckFileCommands(
@@ -50,9 +53,14 @@ internal fun studioDeckFileCommands(
     LaunchedEffect(host) { host.recentDecks.refresh() }
     // Reading the file can take a while. The deck then opens with what Studio has open by that time.
     val latestOpenDeck by rememberUpdatedState(openDeck)
-    OpenRequestedFilesInStudio(host, workspace, openDeck)
+    val latest = remember(scope) { LatestDeckChoice() }
+    OpenRequestedFilesInStudio(host, workspace) { entry ->
+        latest.job?.cancel()
+        latestOpenDeck(entry)
+    }
     fun open(describe: (Throwable) -> String, entry: suspend () -> DeckEntry) {
-        scope.launch {
+        latest.job?.cancel()
+        latest.job = scope.launch {
             try {
                 latestOpenDeck(entry())
             } catch (c: CancellationException) {
@@ -74,6 +82,11 @@ internal fun studioDeckFileCommands(
         onClearRecentDecks = { host.recentDecks.clear() },
         onCloseDeck = closeDeck,
     )
+}
+
+/** The new or recent deck that the user chose last in Studio, while it is created or read. Only the UI thread uses it. */
+private class LatestDeckChoice {
+    var job: Job? = null
 }
 
 /** File ▸ Open Recent. [run] runs a command the way the window's other menu items do. */
