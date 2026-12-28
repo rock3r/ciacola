@@ -20,6 +20,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import dev.sebastiano.ciacola.core.logging.CiacolaLoggers
 import java.awt.KeyboardFocusManager
+import java.awt.event.KeyEvent as AwtKeyEvent
 import java.beans.PropertyChangeListener
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
@@ -58,6 +59,7 @@ class StudioKeyPresses(private val clock: () -> Long = System::currentTimeMillis
     private class Press(val key: Key, var lastActivityMillis: Long, var heldModifiers: Int) {
         var quietMillis = FIRST_REPEAT_QUIET_MILLIS
         var spent = false
+        var ranOnce = false
         var ignoredRepeats = 0
 
         fun hasEndedAt(millis: Long) = millis - lastActivityMillis >= quietMillis
@@ -79,6 +81,28 @@ class StudioKeyPresses(private val clock: () -> Long = System::currentTimeMillis
         if (current.spent) return
         current.spent = true
         logger.debug("{} acted; ignoring its repeats until it is released", current.key)
+    }
+
+    /**
+     * Notes that the current press ran a command that runs once per press. The shortcut host holds back
+     * its repeats in the window, and [isRepeatForMenuBar] holds them back in the menu bar.
+     */
+    fun markRanOnce() {
+        press?.ranOnce = true
+    }
+
+    /**
+     * Whether [event], a key-down that reached the menu bar, belongs to a press that already did its
+     * work. The menu bar gets a key that no window content took, also one that came while nothing in the
+     * window had the focus, as in the moment after the focused content went away.
+     */
+    fun isRepeatForMenuBar(event: AwtKeyEvent): Boolean {
+        val key = Key(event.keyCode, event.keyLocation)
+        // The window's content saw this same event first, unless nothing in it had the focus.
+        if (press?.key != key || press?.lastActivityMillis != event.`when`) {
+            onKeyDown(key, event.`when`, modifierBits(event))
+        }
+        return press?.let { it.spent || it.ranOnce } == true
     }
 
     /** Sees each key event of a window before its shortcuts do. Returns whether to consume it. */
@@ -207,6 +231,12 @@ private fun modifierBit(key: Key): Int = when (key) {
     Key.MetaLeft, Key.MetaRight -> META
     else -> 0
 }
+
+private fun modifierBits(event: AwtKeyEvent): Int =
+    (if (event.isControlDown) CTRL else 0) or
+        (if (event.isShiftDown) SHIFT else 0) or
+        (if (event.isAltDown) ALT else 0) or
+        (if (event.isMetaDown) META else 0)
 
 private fun modifierBits(event: KeyEvent): Int =
     (if (event.isCtrlPressed) CTRL else 0) or

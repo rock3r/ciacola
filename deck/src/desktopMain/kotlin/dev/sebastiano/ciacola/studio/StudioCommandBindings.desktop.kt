@@ -142,3 +142,11 @@ private val CommandBindings: List<ObservedShortcut<StudioWorkspaceController>> =
 ) + StudioActions.SwitchToDeck.mapIndexed { index, action ->
     command(action) { it.onSelectDeckByIndex?.invoke(index) }
 }
+
+/**
+ * The commands that run once per key press, however long the key is held. Fullscreen has no key binding:
+ * only the menu bar takes its key.
+ */
+internal val OncePerPressCommands: Set<JewelAction> = (CommandBindings + AuthoringBindings)
+    .filter { it.repeatPolicy == ShortcutRepeatPolicy.OnceUntilRelease }
+    .mapTo(mutableSetOf(StudioActions.Fullscreen)) { it.action }

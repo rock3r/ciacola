@@ -85,7 +85,7 @@ fun Modifier.studioStageBindings(
  * needs from the workspace in its own node, so a state change updates only the bindings that read
  * it, and never recomposes the Story window. Equal inputs keep the nodes as they are.
  */
-private data class StageKeys(
+internal data class StageKeys(
     val workspace: StudioWorkspaceController,
     val allowStageAuthoringShortcuts: Boolean,
     val onStepSlide: ((delta: Int) -> Unit)?,
@@ -204,7 +204,7 @@ private fun arrange(
 private val StageKeys.hasSelection: Boolean get() = element.selectedNodeIds.isNotEmpty()
 private val StageKeys.writable: Boolean get() = !workspace.store.isReadOnly
 
-private val AuthoringBindings: List<ObservedShortcut<StageKeys>> = listOf(
+internal val AuthoringBindings: List<ObservedShortcut<StageKeys>> = listOf(
     // Once per press: the editor takes the keyboard, and a held Enter must not commit or reopen it.
     ObservedShortcut(
         StudioActions.EditText,

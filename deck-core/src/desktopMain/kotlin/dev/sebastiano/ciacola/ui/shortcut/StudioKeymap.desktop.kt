@@ -796,12 +796,15 @@ class StudioCommandGate(
     /** The route that asks to run a command. It names the dropped route in the log. */
     enum class Origin { Keyboard, Menu }
 
+    /** The key event that AWT dispatches now, or null, as during a mouse click on a menu item. */
+    val currentKeyEvent: KeyEvent? get() = currentEvent() as? KeyEvent
+
     private var keyEvent: KeyEvent? = null
     private val actionsRunInKeyEvent = mutableSetOf<JewelActionId>()
 
     /** Runs [block] for [action] from [origin] unless the current key event already ran [action]; returns whether it ran. */
     fun run(action: JewelActionId, origin: Origin, block: () -> Unit): Boolean {
-        val event = currentEvent() as? KeyEvent
+        val event = currentKeyEvent
         if (event != null) {
             if (event !== keyEvent) {
                 keyEvent = event
