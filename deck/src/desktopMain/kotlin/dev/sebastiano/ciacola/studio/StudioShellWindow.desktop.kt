@@ -129,11 +129,11 @@ class StudioShellWindow(
 
     override val decorator: ContentDecorator = ContentDecorator { content ->
         StudioShell(
-            workspace = workspace,
-            appBar = appBar,
-            themeSheet = themeSheet,
-            insightsSheet = insightsSheet,
-            issuesDock = issuesDock,
+            workspace = this.workspace,
+            appBar = this.appBar,
+            themeSheet = this.themeSheet,
+            insightsSheet = this.insightsSheet,
+            issuesDock = this.issuesDock,
             warmUp = warmUp,
             content = content,
         )
