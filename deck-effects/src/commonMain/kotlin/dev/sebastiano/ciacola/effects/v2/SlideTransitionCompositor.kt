@@ -841,7 +841,32 @@ private fun fullStageShift(direction: EffectDirection8, stageSize: Size): Offset
 }
 
 /**
- * Applies a [SlideLayerComposition]'s transform, alpha, and clip (`Wipe`/`Iris`) to a slide box.
+ * How far the slide that leaves reaches under the slide that arrives, in stage pixels. Two of them
+ * also cover the shared pixel where the stage is shown at half its size.
+ */
+private const val SHARED_EDGE_OVERLAP_PX: Float = 2f
+
+/**
+ * The layer to draw the outgoing slide with. In a `push` or a `cube` the two slides share an edge.
+ * Between whole pixels each slide covers only a part of the pixels on that edge, so what is behind the
+ * stage would show through as a thin line. The outgoing slide is below, so it goes on a little under
+ * the incoming one.
+ */
+internal fun SlideTransitionComposition.outgoingLayerToDraw(transition: SlideTransitionV2): LayerState {
+    val layer = slideA.layer
+    if (transition !is SlideTransitionV2.Push && transition !is SlideTransitionV2.Cube) return layer
+    if (layer.translationX == 0f && layer.translationY == 0f) return layer
+    return layer.copy(
+        translationX = layer.translationX.closerToZero(SHARED_EDGE_OVERLAP_PX),
+        translationY = layer.translationY.closerToZero(SHARED_EDGE_OVERLAP_PX),
+    )
+}
+
+private fun Float.closerToZero(by: Float): Float = if (this > 0f) (this - by).coerceAtLeast(0f) else (this + by).coerceAtMost(0f)
+
+/**
+ * Applies a [SlideLayerComposition]'s transform, alpha, and clip (`Wipe`/`Iris`) to a slide box. A slide
+ * that is moved, turned or scaled is cut at its own edges, as the stage cuts it at rest.
  */
 fun Modifier.slideLayerTransform(layer: LayerState): Modifier =
     if (layer.isIdentity) this else slideLayerTransform { layer }
@@ -880,6 +905,8 @@ fun Modifier.slideLayerTransform(layer: () -> LayerState): Modifier = this
         rotationX = state.rotationX
         rotationY = state.rotationY
         cameraDistance = if (state.cameraDistance > 0f) state.cameraDistance else DefaultCameraDistance
+        // At rest the stage does this, and a second clip would make the edge of a scaled stage softer.
+        clip = !state.isIdentity
         compositingStrategy = if (clampedAlpha < 1f || state.clip != EffectClip.None) {
             CompositingStrategy.Offscreen
         } else {
