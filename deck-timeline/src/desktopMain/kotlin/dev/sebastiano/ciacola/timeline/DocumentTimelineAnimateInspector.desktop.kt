@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.timeline
 
+import dev.sebastiano.ciacola.ui.LocalPendingTextEdits
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.clipDisabledFilter
@@ -963,6 +964,7 @@ private fun LoopRepeatRow(controller: DocumentTimelineController, ref: DocumentT
     // The count Count returns to: the last one set here, else the loop's own, else 2.
     var lastCount by remember(ref.loopId) { mutableStateOf(ref.defaultIterations?.takeIf { it >= 2 } ?: 2) }
     SideEffect { if (iterations != null && iterations >= 2) lastCount = iterations }
+    val typing = LocalPendingTextEdits.current
     InspectorRow("Repeat", labelStyle = studioLabelStyle()) {
         // The options take the room the count field leaves, so the field keeps its slot at any width.
         // When the segments do not fit that room whole, they become a dropdown instead of clipping.
@@ -971,6 +973,7 @@ private fun LoopRepeatRow(controller: DocumentTimelineController, ref: DocumentT
             selected = mode,
             label = { it.label },
             onSelect = { option ->
+                typing?.flushAll() // The click takes no focus. A typed count saved later would replace this choice.
                 val next = when (option) {
                     LoopRepeatMode.Once -> 1
                     LoopRepeatMode.Count -> lastCount
@@ -992,7 +995,10 @@ private fun LoopRepeatRow(controller: DocumentTimelineController, ref: DocumentT
             suffix = "×",
             tag = "loop-repeat-count",
             enabled = mode == LoopRepeatMode.Count,
-            onValueChange = { v, inGesture -> controller.setLoopIterations(ref.loopId, v, useActiveGesture = inGesture) },
+            onValueChange = { v, inGesture ->
+                lastCount = v // Here too: a click on Once or Forever can replace this count before it is composed.
+                controller.setLoopIterations(ref.loopId, v, useActiveGesture = inGesture)
+            },
             onBeginGesture = { controller.beginGesture("Adjust loop repeat ${ref.label}") },
             onCommitGesture = { controller.commitActiveGesture() },
             modifier = Modifier.width(MIN_FIELD_WIDTH),

@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.timeline
 
 import dev.sebastiano.ciacola.document.DataDelivery
+import dev.sebastiano.ciacola.ui.LocalPendingTextEdits
 import dev.sebastiano.ciacola.ui.rememberNumberScrubLink
 import dev.sebastiano.ciacola.ui.numberScrubLabel
 import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
@@ -508,6 +509,7 @@ private fun ParticipatingNodeManualDelaysSection(
 ) {
     val colors = JewelTheme.globalColors
     val segmentedStyle = rememberInspectorRowSegmentedStyle()
+    val typing = LocalPendingTextEdits.current
     InspectorSection(title = "Elements · ${nodeIds.size}", testTag = "ciacola-animate-section-participants") {
         Row(
             modifier = Modifier.fillMaxWidth().testTag("ciacola-stagger-delay-header"),
@@ -547,7 +549,11 @@ private fun ParticipatingNodeManualDelaysSection(
                     description = { "${it.label} start, ${displayName(nodeId)}" },
                     onSelect = { chosen ->
                         when (chosen) {
-                            ParticipantDelayMode.Auto -> onResetManual(nodeId)
+                            ParticipantDelayMode.Auto -> {
+                                // The click takes no focus. A typed start saved later would make the row manual again.
+                                typing?.flushAll()
+                                onResetManual(nodeId)
+                            }
                             // Pins the start where the rule puts it now; the field edits it from there.
                             ParticipantDelayMode.Manual -> onSetManual(nodeId, plannedMs)
                         }

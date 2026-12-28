@@ -294,11 +294,12 @@ private fun MenuScope.ViewItems(
     ToggleItem(
         workspace,
         StudioActions.DeckTheme,
-        workspace.themeSheetOpen,
+        // Present shows Deck Theme and Issues as side windows, so the check mark covers both forms.
+        workspace.isDesignEditorVisible,
         withShortcut,
         workspace::toggleDesignSystemEditor,
     )
-    ToggleItem(workspace, StudioActions.Issues, workspace.issuesDockOpen, withShortcut, workspace::toggleDeckLinter)
+    ToggleItem(workspace, StudioActions.Issues, workspace.isLinterVisible, withShortcut, workspace::toggleDeckLinter)
     ToggleItem(workspace, StudioActions.Overview, workspace.overviewOpen, withShortcut, workspace::toggleOverview)
     Separator()
     WindowToggleItem(workspace, StudioActions.PresenterView, workspace.isPresenterOpenProvider, withShortcut, workspace.onTogglePresenter)

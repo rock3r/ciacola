@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.platform.testTag
 import dev.sebastiano.ciacola.ui.InspectorTokens
 import dev.sebastiano.ciacola.ui.InspectorTooltip
+import dev.sebastiano.ciacola.ui.LocalPendingTextEdits
 import dev.sebastiano.ciacola.ui.clipDisabledFilter
 import org.jetbrains.jewel.ui.component.IconActionButton
 import org.jetbrains.jewel.ui.component.SelectableIconActionButton
@@ -67,6 +68,9 @@ private val DisabledIconFilter: ColorFilter = ColorFilter.colorMatrix(
  * [selected] is set (one of a set of exclusive options), with a [InspectorTooltip] naming the action.
  * The button is not a focus stop of its own: its toolbar is one roving focus group, so pass the
  * group's `rovingFocusItem` modifier in [modifier].
+ *
+ * A click leaves the focus where it is, for example in a field with a typed value. So it saves that
+ * value before [onClick]: saved later, it would undo what the button did.
  */
 @Composable
 internal fun InspectorToolbarIconButton(
@@ -78,6 +82,11 @@ internal fun InspectorToolbarIconButton(
     modifier: Modifier = Modifier,
     selected: Boolean? = null,
 ) {
+    val typing = LocalPendingTextEdits.current
+    val saveTypingThenClick = {
+        typing?.flushAll()
+        onClick()
+    }
     val buttonModifier = modifier.size(InspectorTokens.RowHeight).testTag(tag)
     val colorFilter = if (enabled) null else DisabledIconFilter
     InspectorTooltip(tooltip) {
@@ -85,7 +94,7 @@ internal fun InspectorToolbarIconButton(
             IconActionButton(
                 key = key,
                 contentDescription = tooltip,
-                onClick = onClick,
+                onClick = saveTypingThenClick,
                 modifier = buttonModifier.clipDisabledFilter(),
                 enabled = enabled,
                 focusable = false,
@@ -96,7 +105,7 @@ internal fun InspectorToolbarIconButton(
                 key = key,
                 contentDescription = tooltip,
                 selected = selected,
-                onClick = onClick,
+                onClick = saveTypingThenClick,
                 modifier = buttonModifier.clipDisabledFilter(),
                 enabled = enabled,
                 focusable = false,
