@@ -64,6 +64,7 @@ import dev.sebastiano.ciacola.effects.recordGlassLensBackdrop
 import dev.sebastiano.ciacola.effects.v2.SlideTransitionComposition
 import dev.sebastiano.ciacola.effects.v2.SlideTransitionV2
 import dev.sebastiano.ciacola.effects.v2.composeSlideTransition
+import dev.sebastiano.ciacola.effects.v2.outgoingLayerToDraw
 import dev.sebastiano.ciacola.effects.v2.slideLayerTransform
 import dev.sebastiano.ciacola.inspector.LocalEffectiveBackgroundColor
 import dev.sebastiano.ciacola.inspector.LocalStageRootCoordinates
@@ -791,7 +792,7 @@ private fun DocumentSlideSceneBody(
         crossCtx == null -> Modifier
         isActiveMagicMove -> Modifier // Per-node Exit/Enter tracks handle unmatched fade; matched nodes move in overlay.
         isOutgoingA -> Modifier.slideMotionBlur(crossCtx, clockProvider, stageSize, outgoing = true, blurMs).slideLayerTransform {
-            crossCtx.evaluateComposition(clockProvider(), stageSize).slideA.layer
+            crossCtx.evaluateComposition(clockProvider(), stageSize).outgoingLayerToDraw(crossCtx.transitionV2)
         }
         isIncomingB -> Modifier.slideMotionBlur(crossCtx, clockProvider, stageSize, outgoing = false, blurMs).slideLayerTransform {
             crossCtx.evaluateComposition(clockProvider(), stageSize).slideB.layer
