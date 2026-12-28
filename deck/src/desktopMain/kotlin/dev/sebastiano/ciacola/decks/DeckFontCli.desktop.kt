@@ -111,6 +111,10 @@ internal object DeckFontCli {
     )
 
     fun run(args: Array<String>, out: PrintStream = System.out, err: PrintStream = System.err): Int {
+        if (asksForHelp(args)) {
+            printAgentCliUsage(out)
+            return 0
+        }
         val options = try {
             parse(args)
         } catch (error: IllegalArgumentException) {
@@ -138,7 +142,9 @@ internal object DeckFontCli {
 
     /** The error [run] would report for [args] before it does any work, or null. */
     fun argumentError(args: Array<String>): String? =
-        runCatching { parse(args) }.exceptionOrNull()?.let { it.message ?: it::class.simpleName }
+        if (asksForHelp(args)) null else runCatching { parse(args) }.exceptionOrNull()?.let { it.message ?: it::class.simpleName }
+
+    private fun asksForHelp(args: Array<String>): Boolean = "--help" in args || "-h" in args
 
     /**
      * Parses [args]. Throws [IllegalArgumentException] with a message for the author when a flag

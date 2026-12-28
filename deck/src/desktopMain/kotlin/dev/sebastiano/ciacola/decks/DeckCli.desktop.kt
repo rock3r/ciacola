@@ -200,6 +200,10 @@ object DeckCli {
         val args = mutableListOf<String>()
         when (command.name) {
             "capture-request" -> {
+                // Help needs no request file.
+                if ("--help" in rest || "-h" in rest) {
+                    return Invocation(DeckCliTool.Agent, listOf(DeckAgentCliCapture.REQUEST_PREFIX, "--help"))
+                }
                 val file = rest.firstOrNull { !it.startsWith("--") }
                 args += rest.filter { it != file }
                 if (file != null) args += "${DeckAgentCliCapture.REQUEST_PREFIX}$file"
@@ -268,6 +272,9 @@ object DeckCli {
         val requestFile = properties["ciacola.request"]
         if (command.name.startsWith("capture-") && requestFile != null) {
             args += "${DeckAgentCliCapture.REQUEST_PREFIX}$requestFile"
+            command.properties.keys.map { "ciacola.$it" }.filter { it in properties }.forEach { key ->
+                warnings += "ciacola-cli: a request file carries everything, so -P$key does nothing; ignoring it."
+            }
             return Invocation(command.tool, args + passThrough, systemProperties, warnings)
         }
         if (command.name == "review-resolve") {

@@ -367,6 +367,9 @@ internal class CapturePlanner(
             )
         } else {
             val fromMs = v.fromMs ?: timeline.timeMsFor(sceneIndexOf(v.from!!.slide), v.from.beat)
+            if (fromMs >= timeline.totalDurationMs) {
+                throw CaptureException("$fromMs ms is not before the end of the deck (${timeline.totalDurationMs} ms)")
+            }
             val toMs = (v.toMs ?: timeline.timeMsFor(sceneIndexOf(v.to!!.slide), v.to.beat))
                 .coerceAtMost(timeline.totalDurationMs)
             if (fromMs < 0 || toMs <= fromMs) {

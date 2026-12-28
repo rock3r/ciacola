@@ -900,13 +900,6 @@ object DeckAgentCli {
         val size = options.size ?: defaultPictureSize(rawDoc.stage)
 
         val (mp4Path, spansTsvPath) = defaultVideoOutPaths(rawDoc.id, options.outArg)
-        if (!options.checkOnly) {
-            videoOutProblem(mp4Path, spansTsvPath, options.outArg)?.let { problem ->
-                System.err.println("Error: Cannot write the video: $problem")
-                return 1
-            }
-            Files.createDirectories(mp4Path.parent)
-        }
 
         val themeName = if (options.theme != null) {
             runCatching { resolveValidatedTheme(prepared.document, options.theme) }.getOrElse { err ->
@@ -915,6 +908,13 @@ object DeckAgentCli {
             }
         } else {
             DocumentThemeResolver.resolveActiveThemeName(prepared.document)
+        }
+        if (!options.checkOnly) {
+            videoOutProblem(mp4Path, spansTsvPath, options.outArg)?.let { problem ->
+                System.err.println("Error: Cannot write the video: $problem")
+                return 1
+            }
+            Files.createDirectories(mp4Path.parent)
         }
         val storyboard = buildHeadlessStoryboard(
             entry = resolved.entry,

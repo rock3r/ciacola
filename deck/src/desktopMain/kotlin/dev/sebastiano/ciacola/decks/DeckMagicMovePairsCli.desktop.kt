@@ -28,6 +28,7 @@ internal object DeckMagicMovePairsCli {
 
     /** The error [run] reports for [args] before it does any work, or null. */
     internal fun argumentError(args: Array<String>): String? {
+        if (asksForHelp(args)) return null
         val unknown = args.firstOrNull { it != FLAG && !it.startsWith("--deck=") && !it.startsWith("--dir=") }
         return when {
             unknown != null -> "Unknown flag: $unknown. $FLAG takes --deck=<id|path> and --dir=<decks folder>"
@@ -36,7 +37,14 @@ internal object DeckMagicMovePairsCli {
         }
     }
 
+    private fun asksForHelp(args: Array<String>): Boolean = "--help" in args || "-h" in args
+
     fun run(args: Array<String>, out: PrintStream = System.out): Int {
+        if (asksForHelp(args)) {
+            out.println("Usage: DeckAgentCli $FLAG --deck=<id|path> [--dir=<decks folder>]")
+            out.println("Prints the elements that travel in each Magic Move of the deck. It prints ids only.")
+            return 0
+        }
         argumentError(args)?.let { problem ->
             System.err.println("Error: $problem")
             return 1
