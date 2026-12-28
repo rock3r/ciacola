@@ -17,6 +17,10 @@ internal fun SlideReviewWindow.stageIndexOf(comment: SlideReviewComment): Storyb
     return Storyboard.Index(sceneIndex, comment.frameIndex.coerceAtMost(lastFrame ?: comment.frameIndex))
 }
 
+/** Whether the open deck shows the slide of [comment], so "Go to slide" has somewhere to go. */
+internal fun SlideReviewWindow.canGoTo(comment: SlideReviewComment): Boolean =
+    stageIndexOf(comment)?.let { it in animatic.storyboard.indices } == true
+
 /** The slide number to show for [comment]: the current one, or the original when its slide is gone. */
 internal fun SlideReviewWindow.slideNumberOf(comment: SlideReviewComment): Int =
     (sceneIndexOf(comment) ?: comment.sceneIndex) + 1

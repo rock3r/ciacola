@@ -15,6 +15,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.remember
@@ -117,6 +118,11 @@ class SlideReviewWindow(
     fun openForAgentConfiguration() {
         highlightAgentConfigBanner = true
         agentConfigRequests++
+        openPanel()
+    }
+
+    /** Shows the panel, and brings it to the front when it is already open behind another window. */
+    fun openPanel() {
         visible = true
         // Never over the slide while an audience sees it.
         if (!stageCoordinator.isAudiencePresentingProvider()) panelWindow?.takeKeyboard()
@@ -186,7 +192,9 @@ class SlideReviewWindow(
     override fun Content() {
         val isDark = currentPresetProvider() == DeckThemePreset.StageDark
         CiacolaJewelTheme(isDark = isDark) {
-            ReviewSidecarPanel(windowController = this)
+            // Each deck has its own controller. Without the key, the panel would show the next deck the
+            // Conversation ID and the search typed for this one.
+            key(this) { ReviewSidecarPanel(windowController = this) }
         }
     }
 }
@@ -497,7 +505,7 @@ private fun ReviewOuterWindowOverlay(
                     onToggleTimeline = windowController.onToggleTimeline,
                     onOpenReviewPanel = {
                         if (agentConfigured || !pushAvailable) {
-                            windowController.visible = true
+                            windowController.openPanel()
                         } else {
                             windowController.openForAgentConfiguration()
                         }
@@ -523,7 +531,7 @@ private fun ReviewOuterWindowOverlay(
                         // no push command the panel's red "not configured" banner is an
                         // error about a feature that is not on offer.
                         if (agentConfigured || !pushAvailable) {
-                            windowController.visible = true
+                            windowController.openPanel()
                         } else {
                             windowController.openForAgentConfiguration()
                         }

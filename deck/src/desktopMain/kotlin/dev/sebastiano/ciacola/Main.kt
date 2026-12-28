@@ -917,7 +917,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
                     commands = studioCommands,
                     insightsScope = appScope,
                     reviewStore = reviewStore,
-                    onOpenReviewPanel = { reviewWindowRef.current?.visible = true },
+                    onOpenReviewPanel = { reviewWindowRef.current?.openPanel() },
                     hotReloadStatus = if (StudioHotReload.isActive) {
                         { HotReloadStatusIndicator(StudioHotReload.supervisor.status) }
                     } else null,
