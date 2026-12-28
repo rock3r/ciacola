@@ -36,6 +36,10 @@ kotlin {
             implementation(libs.compose.hotReload.runtimeApi)
             implementation(libs.kotlinx.serialization.json)
         }
+        getByName("desktopMain").dependencies {
+            // Gives the app Dispatchers.Main. Compose Desktop does not bring it.
+            runtimeOnly(libs.kotlinx.coroutines.swing)
+        }
         getByName("desktopTest").dependencies {
             @OptIn(org.jetbrains.compose.ExperimentalComposeLibrary::class)
             implementation(compose.uiTest)
@@ -69,6 +73,12 @@ tasks.named<Test>("desktopTest") {
         }
     }
     exclude("**/*SpectreTest.class")
+    // The class path of the app itself: the one of the tests also holds what only the test libraries bring.
+    val appClassPath = configurations.named("desktopRuntimeClasspath")
+    inputs.files(appClassPath).withPropertyName("appClassPath").withNormalizer(ClasspathNormalizer::class)
+    jvmArgumentProviders.add(
+        CommandLineArgumentProvider { listOf("-Dciacola.test.appClassPath=${appClassPath.get().asPath}") },
+    )
     // The tests read these files from the source tree, so a change to one of them alone must run the tests again.
     val root = rootProject.layout.projectDirectory
     inputs.files(root.file("docs/USER-GUIDE.md"))
