@@ -276,8 +276,8 @@ class MagicMoveUnmatchedTimingTest {
     }
 
     @Test
-    fun `the segment waits for code that changes inside a moving container`() {
-        fun slide(id: String, code: String, t: TransitionSpec? = null) = SlideSpec(
+    fun `the segment waits for new code inside a moving container, not for code that changes`() {
+        fun slide(id: String, code: String, t: TransitionSpec? = null, codeId: String = "code") = SlideSpec(
             id = id,
             beats = listOf(BeatSpec()),
             transition = t,
@@ -286,15 +286,16 @@ class MagicMoveUnmatchedTimingTest {
                     id = "group",
                     frame = FrameSpec(0.0, 0.0, 400.0, 300.0),
                     stack = ContainerPayload(
-                        children = listOf(NodeSpec(id = "code", frame = FrameSpec(0.0, 0.0, 200.0, 100.0), code = CodePayload(value = code))),
+                        children = listOf(NodeSpec(id = codeId, frame = FrameSpec(0.0, 0.0, 200.0, 100.0), code = CodePayload(value = code))),
                     ),
                 ),
             ),
         )
         val late = transition.copy(phases = Phases(enter = Timing(delayMs = 900, durationMs = 400)))
-        fun segmentMs(toCode: String) =
-            plan(DeckDocument(id = "code", slides = listOf(slide("s64", "a", late), slide("s65", toCode)))).segmentMs
+        fun segmentMs(toCode: String, toId: String = "code") =
+            plan(DeckDocument(id = "code", slides = listOf(slide("s64", "a", late), slide("s65", toCode, codeId = toId)))).segmentMs
         assertEquals(740, segmentMs("a"), "the same code travels with the container")
-        assertEquals(1300, segmentMs("b"), "new code fades in on the enter phase")
+        assertEquals(740, segmentMs("b"), "code that changes travels with it too")
+        assertEquals(1300, segmentMs("b", toId = "other"), "another code element fades in on the enter phase")
     }
 }

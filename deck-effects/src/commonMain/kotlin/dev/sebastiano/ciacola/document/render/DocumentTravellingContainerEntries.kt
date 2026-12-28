@@ -21,7 +21,6 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.PaddingSpec
 import dev.sebastiano.ciacola.document.PieceSchedule
 import dev.sebastiano.ciacola.document.RichTextValue
-import dev.sebastiano.ciacola.document.SegmentPlan
 import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextMorphSpec
@@ -592,19 +591,16 @@ internal fun RenderTravellingChildEntry(
                         restDirections = { ctx.magicMoveRestDirections?.of(entry.toNode, isFromSide = false) },
                     )
                 }
-                NodeKind.Code -> WarpCodeAdapter(
-                    rawNode = entry.toNode,
-                    resolvedNode = settledNode,
-                    slide = ctx.slide,
-                    frameTransition = null,
-                    segmentPlan = SegmentPlan.Empty,
-                    theme = ctx.theme,
-                    colorResolver = ctx.colorResolver,
-                    reducedMotion = ctx.reducedMotion,
+                NodeKind.Code -> TravellingCode(
+                    fromNode = entry.fromNode,
+                    rawFromNode = entry.rawFromNode,
+                    toNode = settledNode,
+                    rawToNode = entry.rawToNode,
+                    fromSlide = fromSlide,
+                    ctx = ctx,
+                    moveProgress = moveProgressProvider,
+                    resolvedNode = resolvedNodeProvider,
                     modifier = childMod,
-                    fontResolverHandle = ctx.fontResolverHandle,
-                    // The code itself is the same on both slides. The card differs when its colours come from another palette.
-                    resolvedNodeProvider = if (entry.fromNode.code != entry.toNode.code) resolvedNodeProvider else null,
                 )
                 NodeKind.Specimen -> {
                     val payload = settledNode.specimen!!

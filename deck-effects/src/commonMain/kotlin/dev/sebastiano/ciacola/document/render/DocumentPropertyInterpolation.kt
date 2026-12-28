@@ -618,7 +618,7 @@ private val NodeSpec.storesSurfaceSize: Boolean
  * The surface between [a] on the element [from] and [b] on the element [to]. A padding that only one
  * side has goes from or to 0. Code does not use the padding of the result: see [CodePaddingBlend].
  */
-private fun interpolateSurface(
+internal fun interpolateSurface(
     a: SurfaceSpec?,
     b: SurfaceSpec?,
     from: NodeSpec,

@@ -67,7 +67,7 @@ Verified in source (see `docs/` and the modules named):
   speaker notes, themes, nodes, builds, transitions.
 - Magic Move: nodes pair by `id` or an explicit `match` key; frame, colour, shape, corner
   radius, rotation, scale and text properties morph; unmatched nodes fade (or use a build
-  effect). Code and connector nodes do not travel.
+  effect). Code travels too, and changes token by token. Connectors do not travel.
 - Text morphs (MagicText v2): word, character, line or paragraph granularity; kept pieces
   move, others enter or exit; one canvas, no per-token composables.
 - Code morphs (Warp, Heckel diff): removed tokens fade out, kept tokens slide, added tokens
