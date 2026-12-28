@@ -292,7 +292,7 @@ class StageInspectionRegistry {
         val c = coordinatesProviders[elementId]?.invoke()?.takeIf { it.isAttached }
         val root = stageRootProviders[elementId]?.invoke()?.takeIf { it.isAttached }
         if (c != null && root != null) {
-            runCatching { root.localBoundingBoxOf(c, clipBounds = false) }.getOrNull()?.let { return it }
+            runCatching { root.layoutBoundsOf(c) }.getOrNull()?.let { return it }
         }
         return recordedBounds[elementId]
     }

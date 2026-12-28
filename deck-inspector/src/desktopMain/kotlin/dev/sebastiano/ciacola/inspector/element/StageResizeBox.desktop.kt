@@ -50,6 +50,27 @@ internal fun DocumentElementInspectorController.measuredResizeBox(nodeId: String
 }
 
 /**
+ * Where a point goes when the union box [start] of several elements becomes [next]. Flat lines at the same height
+ * have a union without a height. It cannot grow, so nothing changes along that side.
+ */
+internal class UnionResize(private val start: Rect, private val next: Rect) {
+    private val isFlatX = start.width < FLAT_SIDE
+    private val isFlatY = start.height < FLAT_SIDE
+
+    val sx: Double = if (isFlatX) 1.0 else next.width.toDouble() / start.width
+    val sy: Double = if (isFlatY) 1.0 else next.height.toDouble() / start.height
+
+    fun x(x: Float): Double = if (isFlatX) x.toDouble() else next.left + (x - start.left) * sx
+
+    fun y(y: Float): Double = if (isFlatY) y.toDouble() else next.top + (y - start.top) * sy
+
+    private companion object {
+        /** A line turned by 90° is not exactly flat after its transform. */
+        const val FLAT_SIDE = 0.01f
+    }
+}
+
+/**
  * One resize of a multi-selection. It keeps what every node of [startRects] (layout boxes) looked
  * like at the start: create it before the first change of the gesture.
  */
@@ -139,12 +160,11 @@ internal class StageGroupResize(private val controller: DocumentElementInspector
         }
         // Drawn turned: the node's own sides are not the sides of the union. Each side grows by what
         // the union does along it, and the centre keeps its place in the union.
-        val sx = nextUnion.width.toDouble() / startUnion.width
-        val sy = nextUnion.height.toDouble() / startUnion.height
+        val union = UnionResize(startUnion, nextUnion)
         fun resized(side: Float, x: Double, y: Double): Float {
             val drawnPerUnit = hypot(x, y)
             if (drawnPerUnit < 1e-9) return side
-            return (side * hypot(x * sx, y * sy) / drawnPerUnit).coerceAtLeast(minOf(16.0 / drawnPerUnit, side.toDouble())).toFloat()
+            return (side * hypot(x * union.sx, y * union.sy) / drawnPerUnit).coerceAtLeast(minOf(16.0 / drawnPerUnit, side.toDouble())).toFloat()
         }
         val width = resized(layout.width, m.a, m.b)
         val sized = if (item.placesTextBox) {
@@ -152,10 +172,7 @@ internal class StageGroupResize(private val controller: DocumentElementInspector
         } else {
             Rect(layout.left, layout.top, layout.left + width, layout.top + resized(layout.height, m.c, m.d))
         }
-        val centre = Offset(
-            (nextUnion.left + (item.startDrawn.center.x - startUnion.left) * sx).toFloat(),
-            (nextUnion.top + (item.startDrawn.center.y - startUnion.top) * sy).toFloat(),
-        )
+        val centre = Offset(union.x(item.startDrawn.center.x).toFloat(), union.y(item.startDrawn.center.y).toFloat())
         return sized.translate(ContainerSpace(box.layers).toFrame(centre - box.drawnBounds(sized).center))
     }
 

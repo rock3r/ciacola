@@ -94,6 +94,23 @@ class StageSmartGuideEngineTest {
         assertTrue(result.guides.alignment.none { it.axis == GuideAxis.X })
     }
 
+    /** A box without a width and a height was not laid out: it is at the slide's corner, not where it draws. */
+    @Test
+    fun aFlatLineIsATargetAndMatchesNoSize() {
+        val flat = SmartGuideCandidate("flat", Rect(400f, 300f, 800f, 300f))
+        val empty = SmartGuideCandidate("empty", Rect.Zero)
+        val targets = StageSmartGuideEngine.targetsFrom(listOf(flat, empty), excludedIds = emptySet())
+        assertEquals(listOf(flat.bounds), targets)
+
+        val moved = StageSmartGuideEngine.move(space(*targets.toTypedArray()), Rect(1000f, 600f, 1200f, 800f), Offset(0f, -297f), 1f)
+        assertEquals(300f, moved.bounds.top, 0.01f)
+        assertTrue(moved.guides.alignment.any { it.axis == GuideAxis.Y && it.position == 300f })
+
+        val edges = ResizeEdges(left = false, top = false, right = true, bottom = true)
+        val guides = StageSmartGuideEngine.resizeGuides(space(*targets.toTypedArray()), Rect(1000f, 700f, 1200f, 700f), edges)
+        assertTrue(guides.sizeMatches.isEmpty(), "two flat lines have no height to match")
+    }
+
     @Test
     fun multiSelectionSnapsByItsCombinedBounds() {
         val union = StageArrangeMath.unionBounds(listOf(Rect(600f, 100f, 650f, 150f), Rect(700f, 300f, 760f, 350f)))!!

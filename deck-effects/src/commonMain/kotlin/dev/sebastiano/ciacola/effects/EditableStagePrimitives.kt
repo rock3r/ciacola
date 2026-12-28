@@ -54,6 +54,7 @@ import dev.sebastiano.ciacola.inspector.StageElementMetadata
 import dev.sebastiano.ciacola.inspector.StageInspectionRegistry
 import dev.sebastiano.ciacola.inspector.StageNodeSnapshot
 import dev.sebastiano.ciacola.inspector.StageRootCoordinatesHolder
+import dev.sebastiano.ciacola.inspector.layoutBoundsOf
 import dev.sebastiano.ciacola.review.reviewTarget
 import dev.sebastiano.ciacola.theme.LocalDeckTheme
 
@@ -87,7 +88,7 @@ internal fun resolveStageBounds(
     val c = coords?.takeIf { it.isAttached } ?: return null
     if (rootHolder != null) {
         val stageRoot = rootHolder.coordinates?.takeIf { it.isAttached } ?: return null
-        return runCatching { stageRoot.localBoundingBoxOf(c, clipBounds = false) }.getOrNull()
+        return runCatching { stageRoot.layoutBoundsOf(c) }.getOrNull()
     }
     return runCatching { c.boundsInRoot() }.getOrNull()
 }

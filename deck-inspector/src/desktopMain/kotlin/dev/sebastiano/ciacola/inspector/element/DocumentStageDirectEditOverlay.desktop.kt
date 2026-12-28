@@ -319,12 +319,12 @@ fun DocumentStageDirectEditOverlay(
     // Stage units to window pixels, for sizes that must not shrink with the stage (hit slack, snapping).
     fun windowPxPerStageUnit(): Float = latestSafeScale * chromeScale.windowPxPerOverlayPx
 
-    // Selection chrome and hit testing: at least 16 window px per side, so tiny nodes stay grabbable.
+    // Selection chrome and hit testing: at least 16 window px per side around its middle, so tiny nodes stay grabbable.
     fun nodeStageRect(n: NodeSpec, scale: Float = windowPxPerStageUnit()): Rect? {
         val bounds = nodeDrawnBounds(n) ?: return null
-        val bw = bounds.width.coerceAtLeast(16f / scale)
-        val bh = bounds.height.coerceAtLeast(16f / scale)
-        return Rect(bounds.left, bounds.top, bounds.left + bw, bounds.top + bh)
+        val growX = (LEAST_CHROME_PX / scale - bounds.width).coerceAtLeast(0f) / 2f
+        val growY = (LEAST_CHROME_PX / scale - bounds.height).coerceAtLeast(0f) / 2f
+        return Rect(bounds.left - growX, bounds.top - growY, bounds.right + growX, bounds.bottom + growY)
     }
 
     // The turned frame of a node that draws turned (null when it draws level), for [layoutOverride] or its own layout.
@@ -406,10 +406,11 @@ fun DocumentStageDirectEditOverlay(
             .withIndex()
             .mapNotNull { (idx, n) ->
                 if (n.interactive != null) return@mapNotNull null
-                val r = nodeStageRect(n) ?: return@mapNotNull null
+                val quad = nodeTurnedQuad(n)
+                val r = quad?.atLeast(LEAST_CHROME_PX / windowPxPerStageUnit())?.bounds ?: nodeStageRect(n) ?: return@mapNotNull null
                 if (!r.contains(stagePt)) return@mapNotNull null
                 // A turned node takes the pointer inside its turned frame (8 px of slack), not in the corners of its bounds.
-                if (nodeTurnedQuad(n)?.contains(stagePt, marginStage = 8f / windowPxPerStageUnit()) == false) return@mapNotNull null
+                if (quad?.contains(stagePt, marginStage = 8f / windowPxPerStageUnit()) == false) return@mapNotNull null
                 if (!pressTakes(n, stagePt)) return@mapNotNull null
                 Triple(n, r.width * r.height, idx)
             }
@@ -821,6 +822,9 @@ internal fun stageDragPreviewOffset(dxStage: Double, dyStage: Double, stageScale
 /** Test-tag key of the union resize handles (`ciacola-stage-resize-handle-selection-NW`, …). */
 internal const val MULTI_SELECTION_HANDLE_KEY = "selection"
 
+/** The least width and height of the clickable area and of the outline of an element, in window pixels. */
+private const val LEAST_CHROME_PX = 16f
+
 internal fun Rect.scaled(scale: Float): Rect = Rect(left * scale, top * scale, right * scale, bottom * scale)
 
 @Composable
@@ -922,7 +926,7 @@ private fun StageSelectionChrome(
     val singleNode = single?.let { id -> resolvedNodes.firstOrNull { it.id == id } }
     val singleTurned = if (singleNode != null && singleRect != null) {
         layoutRects[singleNode.id]?.let { layout ->
-            turnedQuad(singleNode, layout)?.let { quad -> StageTurnedFrame(quad, layout) { r -> turnedQuad(singleNode, r) } }
+            turnedQuad(singleNode, layout)?.let { quad -> StageTurnedFrame(quad.atLeast(LEAST_CHROME_PX / safeScale), layout) { r -> turnedQuad(singleNode, r) } }
         }
     } else {
         null
@@ -989,7 +993,7 @@ private fun StageSelectionChrome(
             rotateState = rotateState,
             // Without the least size of a thin element: a line at the edge would drift away from the side that stays put.
             drawnFrame = StageArrangeMath.unionBounds(resolvedNodes.filter { it.id in resizableIds }.mapNotNull(drawnFrame))
-                ?.takeIf { it.width > 0f && it.height > 0f },
+                ?.takeIf { it.width > 0f || it.height > 0f },
         )
     }
 

@@ -19,22 +19,23 @@ import kotlin.math.roundToInt
  * The frame of a turned node as it draws: its local box mapped to the stage. [origin] is where the
  * box's top-left corner lands, and [ux] and [uy] are its top and left edges as vectors. As in
  * Keynote, the selection outline and the handles of a turned node follow this frame, not the
- * axis-aligned box around it.
+ * axis-aligned box around it. [axisX] and [axisY] are the unit vectors along the box's local axes. A flat line
+ * has an edge without a length, so they are given apart from the edges.
  */
 @Immutable
-internal data class StageQuad(val origin: Offset, val ux: Offset, val uy: Offset) {
+internal data class StageQuad(
+    val origin: Offset,
+    val ux: Offset,
+    val uy: Offset,
+    val axisX: Offset = ux.unitOr(Offset(1f, 0f)),
+    val axisY: Offset = uy.unitOr(Offset(0f, 1f)),
+) {
     val width: Float get() = ux.getDistance()
     val height: Float get() = uy.getDistance()
     val center: Offset get() = origin + ux / 2f + uy / 2f
 
-    /** The unit vector along the box's local x axis. */
-    val axisX: Offset get() = ux.unitOr(Offset(1f, 0f))
-
-    /** The unit vector along the box's local y axis. */
-    val axisY: Offset get() = uy.unitOr(Offset(0f, 1f))
-
     /** The angle of the top edge in degrees. The y axis points down, so clockwise is positive. */
-    val angleDegrees: Double get() = atan2(ux.y.toDouble(), ux.x.toDouble()) * 180.0 / PI
+    val angleDegrees: Double get() = atan2(axisX.y.toDouble(), axisX.x.toDouble()) * 180.0 / PI
 
     /** The point at the normalised local position ([nx], [ny]): (0, 0) is the top-left corner. */
     fun pointAt(nx: Float, ny: Float): Offset = origin + ux * nx + uy * ny
@@ -50,9 +51,18 @@ internal data class StageQuad(val origin: Offset, val ux: Offset, val uy: Offset
         }
 
     /** The same frame with every length multiplied by [scale] (stage units to overlay px). */
-    fun scaled(scale: Float): StageQuad = StageQuad(origin * scale, ux * scale, uy * scale)
+    fun scaled(scale: Float): StageQuad = copy(origin = origin * scale, ux = ux * scale, uy = uy * scale)
 
     fun translate(dx: Float, dy: Float): StageQuad = copy(origin = origin + Offset(dx, dy))
+
+    /** This box with both sides at least [least] long. A shorter side grows by the same amount at both ends. */
+    fun atLeast(least: Float): StageQuad {
+        if (width >= least && height >= least) return this
+        val w = width.coerceAtLeast(least)
+        val h = height.coerceAtLeast(least)
+        val start = origin - axisX * ((w - width) / 2f) - axisY * ((h - height) / 2f)
+        return copy(origin = start, ux = axisX * w, uy = axisY * h)
+    }
 
     /**
      * Whether [point] is inside the frame, or within [marginStage] of it along its own axes (its
@@ -61,7 +71,7 @@ internal data class StageQuad(val origin: Offset, val ux: Offset, val uy: Offset
     fun contains(point: Offset, marginStage: Float = 0f): Boolean {
         val w = width
         val h = height
-        if (w <= 0f || h <= 0f) return false
+        if (w <= 0f && h <= 0f) return false
         val d = point - origin
         val u = d.dot(axisX)
         val v = d.dot(axisY)
@@ -86,20 +96,20 @@ private fun Offset.unitOr(fallback: Offset): Offset {
  * sheared box (a turned child of a non-uniformly scaled parent), whose frame is no rectangle.
  */
 internal fun turnedStageQuadOf(m: Affine2D, width: Float, height: Float): StageQuad? {
-    if (width <= 0f || height <= 0f) return null
+    if (width <= 0f && height <= 0f) return null
     val o = m.mapPoint(0.0, 0.0)
     val origin = Offset(o.x.toFloat(), o.y.toFloat())
-    val ux = Offset((m.a * width).toFloat(), (m.b * width).toFloat())
-    val uy = Offset((m.c * height).toFloat(), (m.d * height).toFloat())
-    val lx = ux.getDistance()
-    val ly = uy.getDistance()
+    val x = Offset(m.a.toFloat(), m.b.toFloat())
+    val y = Offset(m.c.toFloat(), m.d.toFloat())
+    val lx = x.getDistance()
+    val ly = y.getDistance()
     if (lx < 1e-6f || ly < 1e-6f) return null
     // A turn shows as a coupled axis, or as both axes reversed (a half turn).
     val turned = abs(m.b) > 1e-6 * abs(m.a).coerceAtLeast(1e-6) || abs(m.c) > 1e-6 * abs(m.d).coerceAtLeast(1e-6) ||
         (m.a < 0.0 && m.d < 0.0)
     if (!turned) return null
-    if (abs(ux.dot(uy)) > 1e-3f * lx * ly) return null
-    return StageQuad(origin, ux, uy)
+    if (abs(x.dot(y)) > 1e-3f * lx * ly) return null
+    return StageQuad(origin, ux = x * width, uy = y * height, axisX = x / lx, axisY = y / ly)
 }
 
 /** -1, 0 or 1: the side of the frame [this] handle sits on along the local x axis. */
@@ -195,10 +205,13 @@ internal fun computeTurnedResizedFrame(
     val start = forward(startLayout) ?: return null
     val w0 = startLayout.width.toDouble()
     val h0 = startLayout.height.toDouble()
-    if (w0 <= 0.0 || h0 <= 0.0) return null
-    // Drawn length per layout unit along each local axis: the node's scale and its ancestors'.
-    val perUnitX = start.width / w0
-    val perUnitY = start.height / h0
+    if (w0 <= 0.0 && h0 <= 0.0) return null
+    // Drawn length per layout unit along each local axis: the node's scale and its ancestors'. It is measured
+    // on a box with both sides, because a flat line has one without a length.
+    val full = Rect(startLayout.topLeft, Size(startLayout.width.coerceAtLeast(1f), startLayout.height.coerceAtLeast(1f)))
+    val drawn = forward(full) ?: return null
+    val perUnitX = drawn.width.toDouble() / full.width
+    val perUnitY = drawn.height.toDouble() / full.height
     if (perUnitX <= 1e-9 || perUnitY <= 1e-9) return null
     val localDx = deltaStage.dot(start.axisX) / perUnitX
     val localDy = deltaStage.dot(start.axisY) / perUnitY
@@ -215,7 +228,7 @@ internal fun computeTurnedResizedFrame(
     val nextW = local.w ?: w0
     val nextH = local.h ?: heightForWidth?.invoke(nextW) ?: h0
     // Where the new box's top-left corner must land: the same point of the old turned frame.
-    val target = start.pointAt(((local.x ?: 0.0) / w0).toFloat(), ((local.y ?: 0.0) / h0).toFloat())
+    val target = start.origin + start.axisX * ((local.x ?: 0.0) * perUnitX).toFloat() + start.axisY * ((local.y ?: 0.0) * perUnitY).toFloat()
     // The turned frame's corner moves linearly with the frame's position: solve for the position.
     val base = Rect(startLayout.left, startLayout.top, startLayout.left + nextW.toFloat(), startLayout.top + nextH.toFloat())
     val step = maxOf(startLayout.width, startLayout.height, 1f)
