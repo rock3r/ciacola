@@ -7,8 +7,7 @@ import androidx.compose.ui.unit.IntSize
 import dev.bnorm.storyboard.ContentDecorator
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
-import dev.bnorm.storyboard.easel.Easel
-import dev.bnorm.storyboard.easel.SceneMode
+import dev.bnorm.storyboard.easel.export.CenteredEasel
 import dev.bnorm.storyboard.easel.export.ExportStatus
 import dev.bnorm.storyboard.easel.export.OffscreenSceneFailure
 import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
@@ -766,7 +765,7 @@ object DeckAgentCli {
                 scopeRef = rememberCoroutineScope()
                 val animatic = rememberAnimatic(initialIndex = initialIndex, storyboard = { storyboard })
                 animaticRef = animatic
-                Easel(animatic, mode = SceneMode.Preview)
+                CenteredEasel(animatic)
             }
 
             val info = ImageInfo(size.width, size.height, ColorType.RGBA_8888, ColorAlphaType.UNPREMUL)

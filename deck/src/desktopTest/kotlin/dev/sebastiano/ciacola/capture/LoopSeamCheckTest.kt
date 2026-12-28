@@ -78,11 +78,12 @@ class LoopSeamCheckTest {
     private fun check(
         vararg slides: SlideSpec,
         target: LoopSeamTarget = LoopSeamTarget(),
+        height: Int = 360,
         inspect: (CaptureResult) -> Unit = {},
     ): LoopSeamReport = withDeck(DeckDocument(id = "loops", slides = slides.toList())) { dir, deck ->
         val result = CaptureService().capture(
             CaptureRequest(
-                deck = deck, decksDir = dir.toString(), width = 640, height = 360, outDir = dir.resolve("out").toString(), loopSeams = target,
+                deck = deck, decksDir = dir.toString(), width = 640, height = height, outDir = dir.resolve("out").toString(), loopSeams = target,
             ),
         )
         inspect(result)
@@ -111,6 +112,14 @@ class LoopSeamCheckTest {
         assertEquals(200.0, jump.place.h, 60.0)
         assertTrue(jump.place.w > 400.0, "Covers both places of the element: ${jump.place}")
         assertTrue(jump.strengthPercent > 50.0, "$jump")
+    }
+
+    @Test
+    fun `a jump keeps its place on the slide in a picture of another shape`() {
+        val place = check(slide("one", box("mover", oneWay)), height = 640).jumps.single().place
+        assertEquals(200.0, place.x, 40.0)
+        assertEquals(200.0, place.y, 40.0)
+        assertEquals(200.0, place.h, 60.0)
     }
 
     @Test

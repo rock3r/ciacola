@@ -10,10 +10,9 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
-import dev.bnorm.storyboard.easel.Easel
 import dev.bnorm.storyboard.easel.LocalExportEmittedFrameIndex
 import dev.bnorm.storyboard.easel.LocalExportFps
-import dev.bnorm.storyboard.easel.SceneMode
+import dev.bnorm.storyboard.easel.export.CenteredEasel
 import dev.bnorm.storyboard.easel.export.OffscreenSceneFailure
 import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
 import dev.bnorm.storyboard.easel.rememberAnimatic
@@ -79,7 +78,7 @@ internal class CaptureRenderer(
                     LocalExportFps provides 1_000,
                     LocalStagePicker provides picker,
                 ) {
-                    Easel(a, mode = SceneMode.Preview)
+                    CenteredEasel(a)
                 }
             }
             created.render(nextNanos()).close()

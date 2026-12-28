@@ -588,7 +588,7 @@ directory.
   sheets, motion strips, videos and one loop check. The format is `CaptureRequest` in `deck/src/desktopMain/kotlin/dev/sebastiano/ciacola/capture/`.
 - Without `--size`, pictures and videos of `render-slides`, `export-video` and the capture commands take the
   shape of the deck's stage, inside 1280x720: 1280x720 for 16:9, 960x720 for 4:3. Another `--size` is used as
-  given. Where the shape differs from the stage, the rest of the picture stays empty.
+  given. Where the shape differs from the stage, the slide is in the middle and the rest of the picture is black.
 - Videos need `ffmpeg` on `PATH` or in Homebrew's folder. When it is there but does not work, the error says so.
 
 #### Quick flashes in a video

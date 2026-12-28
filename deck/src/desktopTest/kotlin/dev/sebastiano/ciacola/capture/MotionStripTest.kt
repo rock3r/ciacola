@@ -59,13 +59,18 @@ class MotionStripTest {
     }
 
     /** Runs `capture-frames` with [flags] on [document], at a quarter of the stage so that pixels and stage units differ. */
-    private fun <T> capture(document: DeckDocument, vararg flags: String, inspect: (CaptureResult) -> T): T {
+    private fun <T> capture(
+        document: DeckDocument,
+        vararg flags: String,
+        size: String = "480x270",
+        inspect: (CaptureResult) -> T,
+    ): T {
         val dir = Files.createTempDirectory("ciacola-strip-")
         try {
             val deck = dir.resolve("strip.deck.json")
             Files.writeString(deck, CanonicalJson.print(document))
             val request = DeckAgentCliCapture.parseRequest(
-                arrayOf("--capture-frames", "--deck=$deck", "--dir=$dir", "--out=${dir.resolve("out")}", "--size=480x270", *flags),
+                arrayOf("--capture-frames", "--deck=$deck", "--dir=$dir", "--out=${dir.resolve("out")}", "--size=$size", *flags),
             )
             return inspect(CaptureService().capture(request))
         } finally {
@@ -119,6 +124,14 @@ class MotionStripTest {
     fun `a linear move draws a straight edge along a horizontal line`() {
         capture(movingBox("x", 1_100), "--slide=move", "--beat=1", "--sheet=transition", "--strip=0,200,1920,200") { result ->
             assertEquals("strip-01-move-b1-transition.png", Path.of(result.files.single().path).fileName.toString())
+            checkLinearMove(result, columns = 480, stageLength = 1_920.0, travel = 1_000.0)
+        }
+    }
+
+    @Test
+    fun `a picture of another shape gives the same strip`() {
+        val flags = arrayOf("--slide=move", "--beat=1", "--sheet=transition", "--strip=0,200,1920,200")
+        capture(movingBox("x", 1_100), *flags, size = "480x480") { result ->
             checkLinearMove(result, columns = 480, stageLength = 1_920.0, travel = 1_000.0)
         }
     }

@@ -199,6 +199,39 @@ class StoryboardVideoExporterTest {
         }
     }
 
+    @Test
+    fun aVideoOfAnotherShapeShowsTheSlideInTheMiddle() = runTest {
+        val dir = Files.createTempDirectory("video-export-shape")
+        try {
+            val red = Storyboard.build(title = "Red", format = smallFormat) {
+                scene(frames = listOf(0)) { Box(Modifier.fillMaxSize().background(Color.Red)) }
+            }
+            var picture = ByteArray(0)
+            val sink = object : VideoFrameSink {
+                override suspend fun writeFrame(rgbaBytes: ByteArray) {
+                    picture = rgbaBytes.copyOf()
+                }
+
+                override suspend fun finish() = Unit
+
+                override fun abort() = Unit
+            }
+            StoryboardVideoExporter(
+                ffmpegChecker = { true },
+                sinkFactory = { _, _, _, _ -> sink },
+                outputSize = IntSize(160, 160),
+            ).exportAsMp4(red, dir.resolve("out.mp4"))
+
+            // The slide is 90 high, from 35 to 125.
+            val column = listOf(0, 34, 35, 124, 125, 159).map { y -> picture.toList().subList((y * 160 + 80) * 4, (y * 160 + 80) * 4 + 4) }
+            val black = listOf<Byte>(0, 0, 0, -1)
+            val slide = listOf<Byte>(-1, 0, 0, -1)
+            assertEquals(listOf(black, black, slide, slide, black, black), column)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     /** A deck with one animation from beat 0 to beat 1, timed by [spec]. */
     private fun deckAnimating(spec: FiniteAnimationSpec<Dp>) = Storyboard.build(title = "OneAnimation", format = smallFormat) {
         scene(frames = listOf(0, 1)) {
