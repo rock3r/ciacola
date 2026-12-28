@@ -12,7 +12,6 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.painter.Painter
-import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
 import dev.sebastiano.ciacola.animation.AnimationBudget
@@ -20,6 +19,7 @@ import dev.sebastiano.ciacola.animation.AnimationFrame
 import dev.sebastiano.ciacola.animation.AnimationInfo
 import dev.sebastiano.ciacola.animation.AnimationTooLargeException
 import dev.sebastiano.ciacola.animation.decodeAnimatedFrames
+import dev.sebastiano.ciacola.animation.decodeStillImage
 import dev.sebastiano.ciacola.animation.probeAnimation as probeAnimationBytes
 import dev.sebastiano.ciacola.animation.reachesItsEnd
 import java.io.File
@@ -27,7 +27,6 @@ import java.util.Collections
 import java.util.Optional
 import org.jetbrains.skia.Codec
 import org.jetbrains.skia.Data
-import org.jetbrains.skia.Image as SkiaImage
 import org.jetbrains.skia.Paint as SkiaPaint
 import org.jetbrains.skia.Rect as SkiaRect
 import org.jetbrains.skia.svg.SVGDOM
@@ -389,9 +388,7 @@ internal object DocumentAssetLoader {
         return null
     }
 
-    private fun decodeRasterBitmap(bytes: ByteArray): ImageBitmap? = runCatching {
-        SkiaImage.makeFromEncoded(bytes).use { img -> img.toComposeImageBitmap() }
-    }.getOrNull()
+    private fun decodeRasterBitmap(bytes: ByteArray): ImageBitmap? = runCatching { decodeStillImage(bytes) }.getOrNull()
 
     /** False for an image that is cut short: the decoders take what there is of it. */
     private fun isWhole(clean: String, bytes: ByteArray): Boolean = clean.endsWith(".svg", ignoreCase = true) ||

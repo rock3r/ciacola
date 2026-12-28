@@ -8,7 +8,6 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.toComposeImageBitmap
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -16,7 +15,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runInterruptible
-import org.jetbrains.skia.Image
 
 /** A full-canvas snapshot, followed by its display duration in milliseconds. */
 typealias AnimationFrame = Pair<ImageBitmap, Int>
@@ -88,7 +86,7 @@ suspend fun loadImage(bytes: ByteArray, budget: AnimationBudget = AnimationBudge
             DecodedImage(frames.first().first, frames)
         } else {
             if (Thread.interrupted()) throw InterruptedException("Image decoding cancelled")
-            val first = Image.makeFromEncoded(bytes).use { it.toComposeImageBitmap() }
+            val first = decodeStillImage(bytes)
             DecodedImage(first, note = note)
         }
     }
