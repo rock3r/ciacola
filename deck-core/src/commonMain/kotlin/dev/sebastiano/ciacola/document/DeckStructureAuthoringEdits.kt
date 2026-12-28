@@ -622,13 +622,13 @@ internal object DeckStructureAuthoringEdits {
         return ids
     }
 
-    private fun nextUniqueId(basePrefix: String, usedIds: Set<String>): String =
+    internal fun nextUniqueId(basePrefix: String, usedIds: Set<String>): String =
         generateSequence(1) { it + 1 }
             .map { "$basePrefix-$it" }
             .first { it !in usedIds }
 
     /** The ids of all elements in [document]. A new element that takes none of them pairs with nothing in Magic Move. */
-    private fun allNodeIds(document: DeckDocument): Set<String> = document.slides.flatMapTo(HashSet()) { collectAllNodeIds(it.nodes) }
+    internal fun allNodeIds(document: DeckDocument): Set<String> = document.slides.flatMapTo(HashSet()) { collectAllNodeIds(it.nodes) }
 
     /** Which copies keep the id and the `match` key of their original, and so pair with the same elements in Magic Move. */
     private sealed interface CopyIdentity {
