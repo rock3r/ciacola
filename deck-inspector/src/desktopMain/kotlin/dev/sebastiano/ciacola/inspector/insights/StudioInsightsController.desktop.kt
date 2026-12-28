@@ -271,6 +271,8 @@ class StudioInsightsController(
             testJob?.cancel()
             testJob = null
             cancelCopyCheck()
+            // A running critique holds the old settings: it would go on sending slides to the old backend.
+            visualCritique?.cancel()
             testConnectionState = InsightsTestConnectionState.Idle
             copyInsightsError = null
             evaluatorHolder?.clearSessionCalibrationCache()

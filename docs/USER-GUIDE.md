@@ -23,7 +23,7 @@ Studio saves what it remembers in `session.json` in the app config folder. It co
 - the width of the inspector, the height of the Speaker Notes in it, and the sections that you collapsed;
 - the size of the notes text in the presenter view;
 - the screens that you choose for the slides and for the presenter view;
-- whether presenting starts with a warm-up, and where its notice sits.
+- whether Studio warms up the presentation in the background (`View ▸ Warm Up Presentation in Background`), and where its notice sits.
 
 The size and the position of the main window, and of tool windows such as the Timeline window, are in files of their own. Studio does not remember which tools were open, whether you hid the inspector, which inspector tab you used, or the height of the Timeline.
 

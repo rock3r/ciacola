@@ -96,6 +96,15 @@ class PresentationWarmUpKeysTest {
     }
 
     @Test
+    fun `editing speaker notes changes no key, because notes are not drawn`() {
+        val edited = document.copy(
+            slides = document.slides.map { slide -> slide.copy(beats = slide.beats.map { it.copy(notes = "Say hello") }) },
+        )
+        assertNotEquals(document, edited)
+        assertEquals(keys(document), keys(edited))
+    }
+
+    @Test
     fun `points stop before the next point once a hold starts, and go on from there`() = runBlocking {
         val seeks = mutableListOf<Float>()
         var frames = 0
