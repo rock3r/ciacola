@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.decks
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -21,6 +22,8 @@ import dev.sebastiano.ciacola.document.deckSpecimens
 import dev.sebastiano.ciacola.effects.DottedLeaderRow
 import dev.sebastiano.ciacola.planMesh
 import dev.sebastiano.ciacola.theme.DeckTheme
+import dev.sebastiano.ciacola.theme.LocalDeckTheme
+import dev.sebastiano.ciacola.theme.SlidePalette
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -122,16 +125,19 @@ fun buildFoundationSpecimens(): DeckSpecimenRegistry = deckSpecimens {
                 fontSize = trailingSizeSp().sp,
                 lineHeight = trailingLineHeightSp().sp,
             )
-            ProvideSurfaceBackground(surfaceBg) {
-                DottedLeaderRow(
-                    leading = leading(),
-                    trailing = trailing(),
-                    trailingStyle = trailingStyle,
-                    highlightProgress = { highlight().coerceIn(0f, 1f) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .let { if (purpose == RenderPurpose.Present) it.stageHitRegion() else it },
-                )
+            // The row reads its colours from the theme, so a slide palette has to be in it.
+            CompositionLocalProvider(LocalDeckTheme provides theme.withInksOf(palette)) {
+                ProvideSurfaceBackground(surfaceBg) {
+                    DottedLeaderRow(
+                        leading = leading(),
+                        trailing = trailing(),
+                        trailingStyle = trailingStyle,
+                        highlightProgress = { highlight().coerceIn(0f, 1f) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .let { if (purpose == RenderPurpose.Present) it.stageHitRegion() else it },
+                    )
+                }
             }
         }
     }
@@ -140,6 +146,15 @@ fun buildFoundationSpecimens(): DeckSpecimenRegistry = deckSpecimens {
 /** Cached current [DeckSpecimenRegistry] for `foundation.deck.json` (refreshed on hot reload). */
 val foundationSpecimens: DeckSpecimenRegistry
     get() = AllDocumentDecks.foundation.specimens
+
+/** This theme with the text and accent colours that [palette] sets for its slide. */
+private fun DeckTheme.withInksOf(palette: SlidePalette?): DeckTheme = if (palette == null) this else copy(
+    colors = colors.copy(
+        foreground = palette.ink ?: colors.foreground,
+        muted = palette.mutedInk ?: colors.muted,
+        accent = palette.accent ?: colors.accent,
+    ),
+)
 
 private fun scaledMeshPoints(
     phaseRadians: Float,

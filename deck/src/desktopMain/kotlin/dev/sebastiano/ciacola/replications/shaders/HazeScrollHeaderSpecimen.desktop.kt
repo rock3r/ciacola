@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -150,6 +151,18 @@ private val GrapeClusterSpecs: List<GrapeSpec> = listOf(
     GrapeSpec(0.16f, 0.76f, 0.060f),
 )
 
+/** The auto scroll and the end of the feed that show now, for the drag handler. */
+private class HazeScrollRange {
+    var autoPx = 0f
+    var maxPx = 0f
+
+    /** The drag offset after a scroll of [deltaPx], with the feed kept between its two ends. */
+    fun scrolled(offsetPx: Float, deltaPx: Float): Float {
+        val shown = (autoPx + offsetPx).coerceIn(0f, maxPx)
+        return (shown + deltaPx).coerceIn(0f, maxPx) - autoPx
+    }
+}
+
 /**
  * Specimen #3 (`shaders.hazeScrollHeader`, `periodMs = 8_000`, S07):
  * Live Compose scrollable card list passing behind a frosted-glass sticky top header using real
@@ -168,6 +181,7 @@ fun HazeScrollHeaderSpecimen(
         contentShaderName = "content",
     )
     var dragScrollOffsetPx by remember { mutableFloatStateOf(0f) }
+    val scrollRange = remember { HazeScrollRange() }
 
     val interactiveModifier = if (isInteractive) {
         modifier
@@ -175,7 +189,8 @@ fun HazeScrollHeaderSpecimen(
             .pointerInput(Unit) {
                 detectVerticalDragGestures { change, dragAmount ->
                     change.consume()
-                    dragScrollOffsetPx -= dragAmount
+                    // From the place that shows, so a drag back from an end moves the feed at once.
+                    dragScrollOffsetPx = scrollRange.scrolled(dragScrollOffsetPx, -dragAmount)
                 }
             }
     } else {
@@ -208,6 +223,10 @@ fun HazeScrollHeaderSpecimen(
         // Smooth reversible scroll travel across cards 0..3 -> Header: 1 -> cards 4..5
         val autoFraction = (0.5f - 0.5f * cos(phase)).coerceIn(0f, 1f)
         val autoScrollPx = autoFraction * (maxScrollPx * 0.88f)
+        SideEffect {
+            scrollRange.autoPx = autoScrollPx
+            scrollRange.maxPx = maxScrollPx
+        }
         val resolvedScrollPx = if (isInteractive) {
             (autoScrollPx + dragScrollOffsetPx).coerceIn(0f, maxScrollPx)
         } else {
