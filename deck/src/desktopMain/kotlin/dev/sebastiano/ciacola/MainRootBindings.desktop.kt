@@ -164,14 +164,19 @@ internal fun isSameDeckTarget(a: DeckEntry, b: DeckEntry): Boolean =
  * with a path. An open, writable deck holds the lock on its file. Opening that file a second time
  * would find the lock taken by this same app, and show the deck read-only. When the open deck did not
  * load or is read-only, the answer is false for another entry, so the user can try its file again.
+ *
+ * Open… gives an equal entry when the open deck has a path of its own. So with [fromFilePicker], the
+ * answer is false for that entry too. Without it, the user chose the open deck in the deck list.
  */
 internal fun opensActiveDeck(
     target: DeckEntry,
     open: ActiveDeckSession,
     decksDirProperty: String? = System.getProperty(DECKS_DIR_SYSTEM_PROPERTY),
+    fromFilePicker: Boolean = false,
 ): Boolean {
-    if (isSameDeckTarget(target, open.entry)) return true
-    if (open.store.load != DeckLoadState.Loaded || open.store.isReadOnly) return false
+    val canTryAgain = open.store.load != DeckLoadState.Loaded || open.store.isReadOnly
+    if (isSameDeckTarget(target, open.entry)) return !(fromFilePicker && canTryAgain)
+    if (canTryAgain) return false
     val openFile = (open.source as? DeckSource.File)?.file ?: return false
     val targetFile = (resolveDeckSource(target, decksDirProperty) as? DeckSource.File)?.file ?: return false
     return isSameFile(openFile, targetFile)
@@ -206,16 +211,18 @@ internal fun listChosenDeck(
 
 /**
  * Keeps the open deck when the user chooses it again, and returns true. A switch to another deck that
- * is still loading then stops: its token gets old, and [stopSwitch] cancels it.
+ * is still loading then stops: its token gets old, and [stopSwitch] cancels it. [fromFilePicker] says
+ * that the choice came from Open…, which tries a read-only deck again (see [opensActiveDeck]).
  */
 internal fun keepOpenDeck(
     target: DeckEntry,
     sessions: StudioDeckSessionHolder,
     isSwitching: Boolean,
     decksDirProperty: String?,
+    fromFilePicker: Boolean = false,
     stopSwitch: () -> Unit,
 ): Boolean {
-    if (!opensActiveDeck(target, sessions.active, decksDirProperty)) return false
+    if (!opensActiveDeck(target, sessions.active, decksDirProperty, fromFilePicker)) return false
     if (isSwitching) {
         sessions.nextSwitchToken()
         stopSwitch()

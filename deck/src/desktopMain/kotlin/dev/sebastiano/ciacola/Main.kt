@@ -549,18 +549,19 @@ private fun ApplicationScope.CiacolaStudioApplication(
     SideEffect { studioWorkspace.pendingTextEdits.leavingProvider = leavingDeck }
     SideEffect { launch.safeExit.prepareToLeave = { prepareToLeaveDeck(studioWorkspace, elementController, presenterWindowHolder?.controller) } }
 
-    fun keepActiveDeck(target: DeckEntry, decksDirOverride: String?): Boolean = keepOpenDeck(
+    fun keepActiveDeck(target: DeckEntry, decksDirOverride: String?, fromFilePicker: Boolean): Boolean = keepOpenDeck(
         target = target,
         sessions = sessions,
         isSwitching = switchingToDeckId != null,
         decksDirProperty = decksDirOverride ?: System.getProperty(DECKS_DIR_SYSTEM_PROPERTY),
+        fromFilePicker = fromFilePicker,
     ) {
         switchJob?.cancel()
         switchingToDeckId = null
     }
 
-    fun performSwitchToDeck(target: DeckEntry, decksDirOverride: String? = null) {
-        if (keepActiveDeck(target, decksDirOverride)) return
+    fun performSwitchToDeck(target: DeckEntry, decksDirOverride: String? = null, fromFilePicker: Boolean = false) {
+        if (keepActiveDeck(target, decksDirOverride, fromFilePicker)) return
         if (target.id == switchingToDeckId && target.externalFilePath == null) return
         switchJob?.cancel()
         val token = sessions.nextSwitchToken()
@@ -583,7 +584,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
                 if (!sessions.isLatestSwitchToken(token)) return@launch
                 prepareToLeaveDeck(studioWorkspace, elementController, presenterWindowHolder?.controller)
                 if (!flushOutgoingBeforeSwap(syncController, outgoingRevision, outgoingDirty)) {
-                    pendingCloseAction = { performSwitchToDeck(target, decksDirOverride) }
+                    pendingCloseAction = { performSwitchToDeck(target, decksDirOverride, fromFilePicker) }
                     return@launch
                 }
                 if (!sessions.isLatestSwitchToken(token)) return@launch
@@ -608,14 +609,14 @@ private fun ApplicationScope.CiacolaStudioApplication(
         }
     }
 
-    fun requestSwitchToDeck(target: DeckEntry, decksDirOverride: String? = null) {
-        if (keepActiveDeck(target, decksDirOverride)) return
+    fun requestSwitchToDeck(target: DeckEntry, decksDirOverride: String? = null, fromFilePicker: Boolean = false) {
+        if (keepActiveDeck(target, decksDirOverride, fromFilePicker)) return
         if (target.id == switchingToDeckId && target.externalFilePath == null) return
         // Cancel uncommitted gestures and commit an open speaker-notes draft BEFORE flushing/closing.
         prepareToLeaveDeck(studioWorkspace, elementController, presenterWindowHolder?.controller)
         val sync = syncController
         if (sync != null) {
-            val action = { performSwitchToDeck(target, decksDirOverride) }
+            val action = { performSwitchToDeck(target, decksDirOverride, fromFilePicker) }
             pendingCloseAction = action
             closingDeckTransition = true
             appScope.launch {
@@ -629,15 +630,16 @@ private fun ApplicationScope.CiacolaStudioApplication(
                 }
             }
         } else {
-            performSwitchToDeck(target, decksDirOverride)
+            performSwitchToDeck(target, decksDirOverride, fromFilePicker)
         }
     }
 
     fun requestOpenDeckFile() {
         val file = pickDeckJsonFile() ?: return
         val entry = studioWorkspace.chosenDeckEntry(file) ?: return
-        if (keepActiveDeck(entry, decksDirOverride = null)) return
-        requestSwitchToDeck(listChosenDeck(entry, activeSession.entry, discoveredCatalogEntries, sessionOpenedExternalDecks))
+        if (keepActiveDeck(entry, decksDirOverride = null, fromFilePicker = true)) return
+        val listed = listChosenDeck(entry, activeSession.entry, discoveredCatalogEntries, sessionOpenedExternalDecks)
+        requestSwitchToDeck(listed, fromFilePicker = true)
     }
     BindNoUsableDeck(studioWorkspace.deckFallback, activeSession, ::requestOpenDeckFile, { requestSwitchToDeck(it) }) {
         if (deckSwitchCount > 0) persistActiveDeck(rootStoryboardDir, it, discoveredCatalogEntries)

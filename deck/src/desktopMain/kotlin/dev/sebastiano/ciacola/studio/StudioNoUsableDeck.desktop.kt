@@ -299,10 +299,13 @@ private fun UnusableFileContent(
                     for (line in noUsableDeckErrorLines(state.errors)) {
                         Text(line, modifier = Modifier.testTag(NoUsableDeckTestTags.ERROR_LINE))
                     }
-                    Text(
-                        "Fix the file and save it. Studio opens it again by itself.",
-                        color = JewelTheme.globalColors.text.info,
-                    )
+                    // Without file sync (a file that cannot be written), nothing watches the file.
+                    if (sync != null || file != null) {
+                        Text(
+                            if (sync != null) FIX_FILE_WATCHED_TEXT else FIX_FILE_NOT_WATCHED_TEXT,
+                            color = JewelTheme.globalColors.text.info,
+                        )
+                    }
                 }
                 is StudioNoUsableDeck.NewerFormat -> Text(state.message)
                 StudioNoUsableDeck.NoSlides -> Unit
@@ -353,3 +356,6 @@ private fun noUsableDeckErrorLocation(issue: DocumentIssue): String = when {
 }
 
 private const val MAX_ERROR_LINES = 5
+
+internal const val FIX_FILE_WATCHED_TEXT = "Fix the file and save it. Studio opens it again by itself."
+internal const val FIX_FILE_NOT_WATCHED_TEXT = "Fix the file and save it. Then choose Open Deck… to open it again."
