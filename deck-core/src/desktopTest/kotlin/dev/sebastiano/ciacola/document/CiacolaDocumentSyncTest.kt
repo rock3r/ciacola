@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.document
 
 import java.io.IOException
 import java.nio.file.Files
+import java.nio.file.InvalidPathException
 import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -28,6 +29,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assume.assumeTrue
+import org.junit.AssumptionViolatedException
 
 /** Edits of the unpacked deck go back into the `.ciacola` document, and no version is ever lost. */
 @OptIn(ExperimentalPathApi::class)
@@ -545,6 +547,21 @@ class CiacolaDocumentSyncTest {
         deck.editAndWait("Edited")
         deck.waitForWriteBack()
         assertEquals("Edited", titleIn())
+    }
+
+    @Test
+    fun `a long name with an emoji where it is cut still opens`() {
+        val name = "a".repeat(59) + "\uD83D\uDE00 talk.ciacola"
+        val target = try {
+            document.resolveSibling(name)
+        } catch (e: InvalidPathException) {
+            throw AssumptionViolatedException("this system cannot have an emoji in a file name", e)
+        }
+        writeDocument("Talk")
+        Files.move(document, target)
+
+        val opened = openCiacolaDocument(target, dataDir, recovery, hasUnsavedEdits = { false }, options)
+        assertIs<CiacolaDocumentOpening.Editable>(opened).sync.close()
     }
 
     @Test

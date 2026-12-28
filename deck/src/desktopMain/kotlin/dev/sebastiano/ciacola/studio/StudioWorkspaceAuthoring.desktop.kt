@@ -689,11 +689,15 @@ internal fun importImageAssetWithResult(
             root != targetRoot && other != srcAbs && Files.isRegularFile(other)
         }
 
+        // `Logo.png` and `logo.png` are two files on Linux, but a `.ciacola` document cannot hold both.
+        val namesInTarget = Files.list(targetRoot).use { files -> files.map { it.fileName.toString() }.toList() }
+        fun differsOnlyByCase(name: String): Boolean = namesInTarget.any { it != name && it.equals(name, ignoreCase = true) }
+
         var name = "$stem$ext"
         var suffix = 2
         while (true) {
             existingCopy(name)?.let { return ImageImportOutcome(relativeSrc = it) }
-            if (!wouldHideAnotherFile(name) && copyToNewFile(srcAbs, targetRoot.resolve(name))) break
+            if (!wouldHideAnotherFile(name) && !differsOnlyByCase(name) && copyToNewFile(srcAbs, targetRoot.resolve(name))) break
             name = "$stem-$suffix$ext"
             suffix++
         }

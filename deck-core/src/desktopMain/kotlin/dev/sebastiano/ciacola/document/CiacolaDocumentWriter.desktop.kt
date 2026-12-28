@@ -88,7 +88,8 @@ class CiacolaDocumentWriter(
         checkTarget(destination, overwrite)
         checkContent(destination.fileName.toString(), manifest, entries)
 
-        val temporary = destination.resolveSibling(".${destination.fileName}.${UUID.randomUUID()}.tmp")
+        // Without the name of the document: a long one would get too long for the disk.
+        val temporary = destination.resolveSibling(".${UUID.randomUUID()}.tmp")
         var keepsTemporary = false
         try {
             val sha256 = writeZip(temporary, destination.fileName.toString(), manifest, entries)

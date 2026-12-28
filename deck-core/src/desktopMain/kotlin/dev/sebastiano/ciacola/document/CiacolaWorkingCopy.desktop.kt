@@ -352,6 +352,8 @@ internal fun realDocumentPath(document: Path): Path {
 internal fun workingCopyFolder(dataDir: Path, document: Path): Path {
     val hash = SyncFilesHelper.sha256Hex(document.toString().toByteArray(StandardCharsets.UTF_8)).take(NAME_HASH_LENGTH)
     val name = document.fileName.toString().removeSuffix(CiacolaDocumentFormat.EXTENSION).take(MAX_NAME_LENGTH)
+        // Half of an emoji is not valid in a path.
+        .let { if (it.lastOrNull()?.isHighSurrogate() == true) it.dropLast(1) else it }
     return dataDir.resolve("documents").resolve("$name-$hash")
 }
 
