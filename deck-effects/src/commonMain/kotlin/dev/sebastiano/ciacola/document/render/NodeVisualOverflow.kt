@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.LayerOutsets
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.CrossSlideGeometry
 import dev.sebastiano.ciacola.document.HeadStyle
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.LineHeads
@@ -15,6 +16,8 @@ import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.StrokeSpec
 import dev.sebastiano.ciacola.document.SurfaceSpec
 import dev.sebastiano.ciacola.document.effectiveStroke
+import dev.sebastiano.ciacola.document.explicitPosition
+import dev.sebastiano.ciacola.document.layoutFrameHeight
 import dev.sebastiano.ciacola.effects.connectorBendOverflowPx
 import dev.sebastiano.ciacola.effects.deckHeadLengthPx
 import kotlin.math.ceil
@@ -26,8 +29,9 @@ import kotlinx.serialization.json.JsonObject
  *
  * A graphics layer draws into an offscreen buffer the size of the node frame when it has an alpha
  * below 1 or a render effect. Everything past the frame is lost in that buffer: the outer half of a
- * centred stroke, a miter corner, a line head. Every layer that a build or an opacity can promote to
- * an offscreen buffer passes this overflow to [applyTo], so the buffer grows by [px] on each side.
+ * centred stroke, a miter corner, a line head, the corner of a turned element in a group. Every layer
+ * that a build or an opacity can promote to an offscreen buffer passes this overflow to [applyTo], so
+ * the buffer grows by [px] on each side.
  * The overflow does not change how the node draws at full opacity: an opaque layer draws straight
  * to its parent, without an offscreen buffer.
  *
@@ -84,8 +88,9 @@ class NodeVisualOverflow internal constructor(val px: Float) {
 
         /**
          * The overflow of the widest state [rawNode] can draw: as authored, as [settledNode], and after
-         * each `change` build that sets a stroke, on it or on a node inside it. While a change plays, the
-         * settled node is still the one before it, but the stroke is already growing to the one after it.
+         * each `change` build that sets a stroke, or moves an element in a group, on it or on a node
+         * inside it. While a change plays, the settled node is still the one before it, but the stroke
+         * is already growing to the one after it.
          */
         internal fun acrossBuilds(rawNode: NodeSpec, settledNode: NodeSpec): NodeVisualOverflow =
             fromRawPx(max(max(nodeOverflowPx(rawNode), nodeOverflowPx(settledNode)), changedOverflowPx(rawNode)))
@@ -104,9 +109,16 @@ private const val SQRT2 = 1.4142135f
 /** Compose's default stroke miter limit, in half stroke widths. */
 private const val MITER_LIMIT = 4f
 
+/** The keys of a `change` patch that move an element or change its size. */
+private val PLACE_KEYS = setOf("frame", "offset", "rotation", "scale", "origin")
+
+/** A reach below this is a rounding error of a turned box that ends exactly on the edge. */
+private const val MIN_REACH_PX = 0.01
+
 /**
  * Raw overflow of [node] and its descendants, in drawing pixels. A child's overflow is counted as
- * if the child touched its parent's edge, so the result is safe for any layout.
+ * if the child touched its parent's edge, so the result is safe for any layout. A child that is itself
+ * partly outside its container, for example because it is turned, adds that part ([childReachPx]).
  */
 internal fun nodeOverflowPx(node: NodeSpec): Float {
     var raw = 0f
@@ -125,27 +137,68 @@ internal fun nodeOverflowPx(node: NodeSpec): Float {
         raw = max(raw, bend + strokeOverflowPx(stroke, minStrokePx = 1f, geometry = null, heads = heads))
     }
     for (child in node.children) {
-        raw = max(raw, nodeOverflowPx(child))
+        val childOverflow = nodeOverflowPx(child)
+        raw = max(raw, max(childOverflow, childReachPx(node, child, childOverflow)))
     }
     return raw
 }
 
-/** Raw overflow of [node] and its descendants after each of their `change` builds that sets a stroke. */
+/**
+ * How far [child], with [childOverflow] around it, reaches past the frame of its container [parent]. Its
+ * place, turn and scale count. A group keeps its size when the author turns or moves an element in it.
+ *
+ * A row, a column or an `align` places a child without a position, so only its own turn, scale and offset
+ * count. A size that only layout knows is at most the room that is left in the container.
+ */
+private fun childReachPx(parent: NodeSpec, child: NodeSpec, childOverflow: Float): Float {
+    val container = parent.stack ?: parent.row ?: parent.column ?: return 0f
+    // A connector and a mark follow other elements, and a loupe fills its container.
+    if (container.clip || child.connector != null || child.mark != null || child.loupe != null) return 0f
+    val padding = combinePadding(container.padding, container.surface?.padding)
+    val position = if (parent.stack != null) child.frame.explicitPosition else null
+    val x = if (position != null) padding.left + position.x else 0.0
+    val y = if (position != null) padding.top + position.y else 0.0
+    val parentW = parent.frame?.w
+    val parentH = parent.layoutFrameHeight
+    val w = child.frame?.w ?: ((parentW ?: 0.0) - x).coerceAtLeast(0.0)
+    val h = child.layoutFrameHeight ?: ((parentH ?: 0.0) - y).coerceAtLeast(0.0)
+    val right = parentW.takeIf { position != null } ?: (x + w)
+    val bottom = parentH.takeIf { position != null } ?: (y + h)
+
+    val transform = CrossSlideGeometry.nodeLocalTransform(child, x, y, w, h)
+    val o = childOverflow.toDouble()
+    var reach = 0.0
+    for (cornerX in doubleArrayOf(-o, w + o)) for (cornerY in doubleArrayOf(-o, h + o)) {
+        val corner = transform.mapPoint(cornerX, cornerY)
+        reach = maxOf(reach, maxOf(-corner.x, corner.x - right), maxOf(-corner.y, corner.y - bottom))
+    }
+    return if (reach < MIN_REACH_PX) 0f else reach.toFloat()
+}
+
+/** Raw overflow of [node] and its descendants after each of their `change` builds that sets a stroke or a place. */
 private fun changedOverflowPx(node: NodeSpec): Float {
     var raw = 0f
     for ((index, build) in node.builds.withIndex()) {
-        if (build !is Build.Change || !build.set.setsStroke()) continue
+        if (build !is Build.Change || !build.set.canReachFurther(node)) continue
         // A patch that does not decode is reported by the deck lint.
         val after = runCatching { JsonMergePatch.resolveNodeAfterBuild(node, index) }.getOrNull() ?: continue
         raw = max(raw, nodeOverflowPx(after))
     }
-    for (child in node.children) raw = max(raw, changedOverflowPx(child))
+    for (child in node.children) {
+        raw = max(raw, changedOverflowPx(child))
+        for ((index, build) in child.builds.withIndex()) {
+            if (build !is Build.Change || PLACE_KEYS.none { it in build.set }) continue
+            val after = runCatching { JsonMergePatch.resolveNodeAfterBuild(child, index) }.getOrNull() ?: continue
+            raw = max(raw, childReachPx(node, after, nodeOverflowPx(after)))
+        }
+    }
     return raw
 }
 
-/** Whether a `change` patch can make the node draw further past its frame. */
-private fun JsonObject.setsStroke(): Boolean =
-    "shape" in this || "connector" in this || values.any { it is JsonObject && "surface" in it }
+/** Whether a `change` patch can make [node] draw further past its frame. A smaller container leaves its children outside. */
+private fun JsonObject.canReachFurther(node: NodeSpec): Boolean =
+    "shape" in this || "connector" in this || values.any { it is JsonObject && "surface" in it } ||
+        ("frame" in this && node.children.isNotEmpty())
 
 /** The heads this shape draws. A closed shape keeps its heads, but only a line or a path has ends to draw them on. */
 internal val ShapePayload.drawnHeads: LineHeads?
