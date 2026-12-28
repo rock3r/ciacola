@@ -75,4 +75,6 @@ data class DocumentLintReport(
     val stats: DocumentDeckLintStats,
     /** From a check of one slide: the static findings on every slide (see [staticIssuesOnSlides]). */
     val staticIssuesOnSlides: List<DocumentLintIssue> = emptyList(),
+    /** The Insights that the author has hidden. They are not in [issues]. */
+    val hiddenInsights: List<DocumentLintIssue> = emptyList(),
 )

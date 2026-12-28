@@ -18,6 +18,7 @@ import dev.sebastiano.ciacola.inspector.insights.SystemOneQuestion
 import dev.sebastiano.ciacola.inspector.insights.SystemOneRequest
 import dev.sebastiano.ciacola.inspector.insights.SystemOneResponse
 import dev.sebastiano.ciacola.inspector.insights.Verdict
+import dev.sebastiano.ciacola.inspector.lint.StructuralInsightRules
 import dev.sebastiano.ciacola.inspector.visual.SlideStillRenderSession
 import dev.sebastiano.ciacola.inspector.visual.SlideStillRendererFactory
 import dev.sebastiano.ciacola.inspector.visual.critique.VisualCritiqueBatteryLoader
@@ -225,6 +226,72 @@ class DeckVisualCritiqueCliTest {
             }
             assertNotEquals(0, missingExit)
             assertTrue("STYLE_GUIDE_ERROR" in missingOut, missingOut)
+        } finally {
+            DeckInsightsCli.evaluatorFactory = prevCopyFactory
+            DeckVisualCritiqueCli.resetForTests()
+            if (prevHome == null) System.clearProperty(CiacolaAppPaths.HOME_DIR_PROPERTY) else System.setProperty(CiacolaAppPaths.HOME_DIR_PROPERTY, prevHome)
+            tmp.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `a visual insight that repeats a hidden insight is left out`() {
+        val tmp = Files.createTempDirectory("ciacola-cli-visual-hidden-")
+        val prevHome = System.getProperty(CiacolaAppPaths.HOME_DIR_PROPERTY)
+        val prevCopyFactory = DeckInsightsCli.evaluatorFactory
+        try {
+            val deckFile = tmp.resolve("visual-cli.deck.json")
+            val manyWords = List(80) { "word" }.joinToString(" ")
+            val fullSlide = """"w": 1600 }, "text": { "value": "$manyWords", "color": "foreground", "size": 40 }"""
+            Files.writeString(
+                deckFile,
+                deckJson.replace(""""w": 900 }, "text": { "value": "Then optimize", "color": "foreground", "size": 64 }""", fullSlide),
+            )
+            assertTrue(manyWords in Files.readString(deckFile))
+            System.setProperty(CiacolaAppPaths.HOME_DIR_PROPERTY, tmp.resolve("home").toString())
+            InsightsConfigStore(CiacolaAppPaths.current()).save(
+                InsightsConfig(
+                    provider = InsightsProviderKind.Local,
+                    endpoint = "http://127.0.0.1:11434/v1/systemone",
+                    model = "clef-test",
+                    samples = 1,
+                ),
+            )
+            DeckInsightsCli.evaluatorFactory = { p ->
+                SystemOneInsightsEvaluator(client = CleanCopyClient(), verdictCache = InsightsVerdictCache(p), logger = InsightsLogger(p))
+            }
+            DeckVisualCritiqueCli.evaluatorFactory = { p ->
+                VisualCritiqueEvaluator(
+                    client = ScriptedVisualClient(setOf(VisualCritiqueCheckIds.FOCAL_POINT to "s1", VisualCritiqueCheckIds.FOCAL_POINT to "s2")),
+                    fixtureStills = VisualFixtureStillSource { b, _ -> b.referencedSlideIds.associateWith { it.toByteArray() } },
+                    verdictCache = InsightsVerdictCache(p),
+                    logger = InsightsLogger(p),
+                )
+            }
+            DeckVisualCritiqueCli.rendererFactoryOverride = IdRenderer()
+
+            fun findings(vararg more: String): Set<Pair<String, String>> {
+                val (exit, out) = captureStdout {
+                    DeckAgentCli.runCli(arrayOf("--lint", "--deck=$deckFile", "--insights=all", "--visual-critique", "--json", *more))
+                }
+                assertEquals(0, exit, out)
+                return Json.parseToJsonElement(out).jsonObject["issues"]!!.jsonArray.map { it.jsonObject }
+                    .map { it["slideId"]!!.jsonPrimitive.content to it["code"]!!.jsonPrimitive.content }
+                    .filter { (_, code) -> code == StructuralInsightRules.STAGE_DENSITY || code == VisualCritiqueCheckIds.FOCAL_POINT }
+                    .toSet()
+            }
+
+            val focalPoint = "s1" to VisualCritiqueCheckIds.FOCAL_POINT
+            assertEquals(setOf(focalPoint, "s2" to StructuralInsightRules.STAGE_DENSITY), findings())
+
+            val (hideExit, hideOut) = captureStdout {
+                DeckAgentCli.runCli(
+                    arrayOf("--insights-ignore-add", "--deck=$deckFile", "--rule=${StructuralInsightRules.STAGE_DENSITY}", "--slide=s2"),
+                )
+            }
+            assertEquals(0, hideExit, hideOut)
+            assertEquals(setOf(focalPoint), findings())
+            assertEquals(emptySet(), findings("--slides=2"), "a check of that slide alone")
         } finally {
             DeckInsightsCli.evaluatorFactory = prevCopyFactory
             DeckVisualCritiqueCli.resetForTests()

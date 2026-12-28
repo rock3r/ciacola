@@ -16,11 +16,13 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
 import dev.sebastiano.ciacola.inspector.lint.DocumentLintSource
+import dev.sebastiano.ciacola.inspector.lint.StructuralInsightRules
 import dev.sebastiano.ciacola.inspector.visual.SlideStillCaptureCoordinator
 import dev.sebastiano.ciacola.inspector.visual.SlideStillRenderSession
 import dev.sebastiano.ciacola.inspector.visual.SlideStillRendererFactory
 import dev.sebastiano.ciacola.inspector.visual.VisualCaptureStore
 import dev.sebastiano.ciacola.inspector.visual.critique.VisualCritiqueBatteryLoader
+import dev.sebastiano.ciacola.inspector.visual.critique.VisualCritiqueCheckIds
 import dev.sebastiano.ciacola.inspector.visual.critique.VisualCritiqueEvaluator
 import dev.sebastiano.ciacola.inspector.visual.critique.VisualFixtureStillSource
 import java.nio.file.Files
@@ -260,6 +262,42 @@ class StudioVisualCritiqueControllerTest {
                 assertEquals(all - 1, finishedCount())
                 assertEquals(all - 1, shown())
 
+                visual.close()
+                insights.close()
+                lint.close()
+            }
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    /** The critique repeats a problem in other words, and Hide means that the author does not want to read it. */
+    @Test
+    fun `a finding that repeats a hidden Insight is left out`() {
+        val root = Files.createTempDirectory("visual-critique-hidden")
+        try {
+            runBlocking {
+                val (lint, insights, visual) = controllers(root, CompletableDeferred(Unit), RecordingRenderer(), deckHasProblems = true)
+                lint.ignoreStore = InsightsIgnoreStore(root.resolve("deck.insights-ignores.json"), warn = {})
+                assertTrue(
+                    lint.store.edit("Fill slide a") { deck ->
+                        val full = deck.slides.first().nodes.map { node ->
+                            node.copy(text = node.text!!.copy(value = RichTextValue.Plain(List(80) { "word" }.joinToString(" "))))
+                        }
+                        deck.copy(slides = listOf(deck.slides.first().copy(nodes = full)) + deck.slides.drop(1))
+                    },
+                )
+                lint.startFullDeckAudit(this).join()
+                val density = lint.issues.single { it.code == StructuralInsightRules.STAGE_DENSITY }
+                assertIs<InsightsIgnoreUpdateResult.Updated>(lint.hideInsight(density))
+
+                visual.start(this)
+                withTimeout(30_000) { while (visual.isRunning) delay(10) }
+                assertIs<VisualCritiqueRunState.Completed>(visual.state)
+                assertEquals(
+                    setOf("b", "c"),
+                    lint.allIssues.filter { it.code == VisualCritiqueCheckIds.FOCAL_POINT }.map { it.slideId }.toSet(),
+                )
                 visual.close()
                 insights.close()
                 lint.close()

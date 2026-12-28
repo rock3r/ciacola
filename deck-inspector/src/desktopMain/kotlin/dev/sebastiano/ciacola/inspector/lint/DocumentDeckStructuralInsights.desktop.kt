@@ -186,7 +186,9 @@ internal object DocumentDeckStructuralInsights {
 
         evaluateCarditis(slide, slideIndex, laidOut, restingBeat, stageRect, issues)
         evaluateDecorativeEyebrow(document, slide, slideIndex, themeSpec, laidOut, restingBeat, issues)
-        evaluateHierarchyAndDensity(document, slide, slideIndex, themeSpec, laidOut, restingBeat, stageRect, issues)
+        // A group that zooms or moves like a camera can leave some of its text off the slide.
+        val onSlide = laidOut.filter { it.drawnBounds().overlaps(stageRect) }
+        evaluateHierarchyAndDensity(document, slide, slideIndex, themeSpec, onSlide, restingBeat, stageRect, issues)
         evaluateThemeTokenBypass(document, slide, slideIndex, themeName, themeSpec, laidOut, restingBeat, stageRect, issues)
         evaluateEmojiAsIcon(slide, slideIndex, themeSpec, laidOut, restingBeat, issues)
         evaluateAnimationSpam(document, slide, slideIndex, themeName, laidOut, restingBeat, stageRect, issues)
@@ -268,7 +270,7 @@ internal object DocumentDeckStructuralInsights {
         return align.lowercase() !in setOf("center", "end", "right")
     }
 
-    /** The text's box after its left padding, with the node's own scale applied around its origin. */
+    /** The text's box after its left padding, as the stage draws it: with its own scale and its containers' transforms. */
     private fun textContentBoundsOnStage(entry: LaidOutNode): Rect {
         val bounds = entry.bounds
         val node = entry.node
@@ -277,12 +279,13 @@ internal object DocumentDeckStructuralInsights {
         val pivotX = bounds.left + bounds.width * (node.origin?.x ?: 0.5).toFloat()
         val pivotY = bounds.top + bounds.height * (node.origin?.y ?: 0.5).toFloat()
         val contentLeft = bounds.left + (node.text?.surface?.padding?.left ?: 0.0).toFloat()
-        return Rect(
+        val inContainer = Rect(
             left = pivotX + (contentLeft - pivotX) * scaleX,
             top = pivotY + (bounds.top - pivotY) * scaleY,
             right = pivotX + (bounds.right - pivotX) * scaleX,
             bottom = pivotY + (bounds.bottom - pivotY) * scaleY,
         )
+        return entry.containers.drawnBounds(inContainer)
     }
 
     /**

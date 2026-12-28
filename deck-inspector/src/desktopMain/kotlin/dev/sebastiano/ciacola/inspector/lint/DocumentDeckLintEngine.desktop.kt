@@ -262,12 +262,12 @@ class DocumentDeckLintEngine(
             }
         }
 
-        val resolvedIgnoreStore = ignoreStore
-            ?: DocumentDeckStructuralInsights.resolveDefaultIgnoreStore(document.id, deckDir, assetsDir)
+        val resolvedIgnoreStore = ignoreStore ?: DocumentDeckStructuralInsights.resolveDefaultIgnoreStore(document.id, deckDir, assetsDir)
         val filtered = DocumentDeckStructuralInsights.applyIgnores(allIssues.values.toList(), resolvedIgnoreStore)
         val elapsedMs = (System.nanoTime() - startNs) / 1_000_000.0
         return DocumentLintReport(
             issues = sortIssues(filtered),
+            hiddenInsights = allIssues.values - filtered.toSet(),
             stats = DocumentDeckLintStats(
                 slidesAudited = 1,
                 beatsAudited = slide.beats.size.coerceAtLeast(1),
@@ -458,12 +458,12 @@ class DocumentDeckLintEngine(
         if (tailSliceMs > 0.0) slices.record(tailSliceMs)
         val totalMs = (System.nanoTime() - totalStartNs) / 1_000_000.0
 
-        val resolvedIgnoreStore = ignoreStore
-            ?: DocumentDeckStructuralInsights.resolveDefaultIgnoreStore(document.id, deckDir, assetsDir)
+        val resolvedIgnoreStore = ignoreStore ?: DocumentDeckStructuralInsights.resolveDefaultIgnoreStore(document.id, deckDir, assetsDir)
         val filtered = DocumentDeckStructuralInsights.applyIgnores(allIssues.values.toList(), resolvedIgnoreStore)
 
         return DocumentLintReport(
             issues = sortIssues(filtered),
+            hiddenInsights = allIssues.values - filtered.toSet(),
             stats = DocumentDeckLintStats(
                 slidesAudited = document.slides.count { !it.skipped },
                 beatsAudited = beatsAudited,

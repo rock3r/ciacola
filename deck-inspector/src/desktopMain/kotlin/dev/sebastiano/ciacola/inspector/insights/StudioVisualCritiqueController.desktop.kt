@@ -112,7 +112,8 @@ class StudioVisualCritiqueController(
         val (doc, _) = lintController.store.committedSnapshot()
         val themeName = themeNameProvider()?.takeIf { it.isNotBlank() && it in doc.themes }
             ?: DocumentThemeResolver.resolveActiveThemeName(doc)
-        val mechanical = lintController.issues.filter { it.source != DocumentLintSource.VisualInsight }
+        // Hidden findings count too: the author does not want to read the same problem in other words.
+        val mechanical = lintController.allIssues.filter { it.source != DocumentLintSource.VisualInsight }
         val deckFile = deckFileProvider()
         val styleGuide = insights.styleGuides.selected
         state = VisualCritiqueRunState.Capturing(0, 0)
