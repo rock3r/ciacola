@@ -192,6 +192,25 @@ class CiacolaDocumentSessionTest {
     }
 
     @Test
+    fun `a cancelled drag lets the changed document load`() = runComposeUiTest {
+        writeDocument("Old", picture = "mine")
+        val session = open()
+        val sync = assertNotNull(session.documentSync)
+        val picture = assertNotNull(assertIs<DeckSource.File>(session.source).assetsDir).resolve("a.png")
+        setContent { ActiveDeckFileSyncEffect(session.fileSync, sync) }
+        val drag = assertNotNull(session.store.begin("Move"))
+        drag.update { it.copy(title = "Mine") }
+        writeDocument("Theirs", picture = "theirs")
+        waitUntil(timeoutMillis = 30_000L) { sync.sync is SyncState.Conflict }
+        assertEquals("mine", Files.readString(picture))
+
+        drag.cancel()
+        waitUntil(timeoutMillis = 30_000L) { session.store.document.title == "Theirs" && sync.sync == SyncState.Saved }
+        assertEquals("theirs", Files.readString(picture))
+        assertEquals("Theirs", titleIn())
+    }
+
+    @Test
     fun `a changed document holds the close until the user keeps the Studio version`() {
         writeDocument("Old")
         val session = open()
