@@ -151,6 +151,32 @@ class StudioNoUsableDeckTest {
     }
 
     @Test
+    fun aBrokenFileThatStudioDoesNotWatchSaysToOpenItAgain() = runComposeUiTest {
+        val dir = Files.createTempDirectory("ciacola-no-usable-deck")
+        val file = dir.resolve("broken.deck.json").also { Files.writeString(it, TRUNCATED_JSON) }
+        assertTrue(file.toFile().setWritable(false))
+        try {
+            val entry = DeckEntry(id = "broken", title = "Broken Deck", externalFilePath = file.toString())
+            val session = openInitialDeckSession(entry, dir.resolve("recovery"), decksDirProperty = null)
+            assertNull(session.fileSync, "a file that cannot be written has no file sync")
+            setContent {
+                val workspace = rememberWorkspace(session.store)
+                workspace.deckFallback.currentDeck = entry
+                workspace.deckFallback.currentFile = file
+                CiacolaJewelTheme(isDark = true) {
+                    Box(Modifier.size(1000.dp, 700.dp)) { ShellWithFakeChrome(workspace) }
+                }
+            }
+            waitForIdle()
+            onNodeWithTag(NoUsableDeckTestTags.ERROR_PANEL).assertExists()
+            onNodeWithText("Fix the file and save it. Studio opens it again by itself.").assertDoesNotExist()
+            onNodeWithText("Fix the file and save it. Then choose Open Deck… to open it again.").assertExists()
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
     fun emptyDeckOffersAddSlideAsOneUndoStep() = runComposeUiTest {
         val store = emptyDeckStore()
         lateinit var workspace: StudioWorkspaceController

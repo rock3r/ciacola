@@ -102,6 +102,35 @@ class OpenDeckChosenAgainTest {
     }
 
     @Test
+    fun openTriesAReadOnlyDeckWithItsOwnPathAgain() {
+        writeDeck("first")
+        val outside = writeOutside("guest")
+        val inFolder = writeDeck("custom")
+        for (file in listOf(outside, inFolder)) {
+            val discovered = catalog()
+            val chosen = assertNotNull(externalDeckEntryFor(file))
+            val holdsTheLock = open(chosen)
+            val holder = StudioDeckSessionHolder(open(chosen))
+            assertTrue(holder.active.store.isReadOnly, "the first session holds the lock")
+            assertNotNull(holdsTheLock.fileSync).close()
+
+            fun keep(entry: DeckEntry, fromFilePicker: Boolean) =
+                keepOpenDeck(entry, holder, isSwitching = false, decksDir.toString(), fromFilePicker) {}
+
+            val again = assertNotNull(externalDeckEntryFor(file))
+            assertTrue(keep(again, fromFilePicker = false), "its row in the deck list does nothing: $file")
+            assertFalse(keep(again, fromFilePicker = true), "Open… tries the file again: $file")
+            val toOpen = listChosenDeck(again, holder.active.entry, discovered, mutableListOf(), decksDir.toString())
+            assertFalse(keep(toOpen, fromFilePicker = true), "also with the entry from the deck list: $file")
+
+            val reopened = open(toOpen)
+            assertFalse(reopened.store.isReadOnly, "the lock is free now: $file")
+            holder.switchTo(reopened)
+            assertTrue(keep(again, fromFilePicker = true), "a writable deck is not opened a second time: $file")
+        }
+    }
+
+    @Test
     fun choosingTheOpenDeckStopsTheSwitchThatIsLoading() {
         writeDeck("first")
         writeDeck("second")
