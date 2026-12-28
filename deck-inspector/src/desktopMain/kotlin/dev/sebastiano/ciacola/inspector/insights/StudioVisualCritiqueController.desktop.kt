@@ -76,10 +76,20 @@ class StudioVisualCritiqueController(
     var state: VisualCritiqueRunState by mutableStateOf(VisualCritiqueRunState.Idle)
         private set
 
+    /** Guards [evaluatorHolder] and the change of [closed]: runs ask for the evaluator on the background dispatcher. */
+    private val evaluatorLock = Any()
     private var evaluatorHolder: VisualCritiqueEvaluator? = null
+
+    /**
+     * The one evaluator of this controller, made when a run first needs it. A cancelled run can still get
+     * here after [close]. It then stops, because nothing would close an evaluator made for it.
+     */
     private val evaluator: VisualCritiqueEvaluator
-        get() = evaluatorHolder
-            ?: evaluatorFactory(insights.appPaths, insights.credentialResolver).also { evaluatorHolder = it }
+        get() = synchronized(evaluatorLock) {
+            if (closed) throw CancellationException("The visual critique is closed")
+            evaluatorHolder
+                ?: evaluatorFactory(insights.appPaths, insights.credentialResolver).also { evaluatorHolder = it }
+        }
 
     private var job: Job? = null
     private var runId = 0L
@@ -230,11 +240,13 @@ class StudioVisualCritiqueController(
     }
 
     override fun close() {
-        closed = true
         runId++
         job?.cancel()
         job = null
-        evaluatorHolder?.close()
-        evaluatorHolder = null
+        val open = synchronized(evaluatorLock) {
+            closed = true
+            evaluatorHolder.also { evaluatorHolder = null }
+        }
+        open?.close()
     }
 }
