@@ -726,6 +726,23 @@ scripts/ciacola-cli font-embed --deck=talk --display=Fraunces --body="Source Ser
   `-Pciacola.exclude`, `-Pciacola.families`, `-Pciacola.applyTheme=true`, `-Pciacola.theme`,
   `-Pciacola.deck` and `-Pciacola.json=true`.
 
+#### One file for a whole deck
+
+`pack` puts a deck with its images, fonts and side files into one `.ciacola` document. `unpack` writes
+them back as separate files. Studio cannot open a `.ciacola` document yet, so unpack it first.
+
+```shell
+scripts/ciacola-cli pack --deck=talk --out="$HOME/Desktop/talk.ciacola"
+scripts/ciacola-cli unpack --deck="$HOME/Desktop/talk.ciacola" --out="$HOME/Desktop/talk"
+```
+
+- Without `--out`, `pack` writes next to the deck file, and `unpack` writes into a new folder next to the
+  document.
+- Both commands stop when a file already exists. `--overwrite` replaces files with the same name.
+- `pack` stops and names the images and fonts that it cannot find. `--allow-missing` packs without them.
+- The Gradle tasks are `:deck:packDeck` and `:deck:unpackDeck`, with `-Pciacola.deck`, `-Pciacola.out`,
+  `-Pciacola.overwrite=true` and, for `packDeck`, `-Pciacola.allowMissing=true`.
+
 ---
 
 ## 7. Importing from Apple Keynote (`.kpf`)

@@ -98,6 +98,40 @@ Four canonical document decks ship in `DeckCatalog` (`264` slides, `516` beats, 
 | `jewel-talk-2024` | 75 | 139 | 49 | Full replication of *Jewel Talk* with live interactive Jewel Swing vs Compose theme showcases, Swing Bridge demos, and custom component specimens |
 | `not-just-plain-text-2024` | 136 | 260 | 2 | Full replication of *Not Just Plain Text* with `MagicText v2` character/word/line morphs, `keyboard` builds, `trace`/`sparkle`/`shimmer` SkSL content effects, and live rich-text/Markdown specimens |
 
+### One-file deck (`.ciacola`)
+
+A `.ciacola` document is one file that holds a whole deck. Use it to move or share a deck. Keep the
+separate files (`<deckId>.deck.json` and `<deckId>.assets/`) for Git. The commands `pack` and `unpack`
+change one form into the other. Studio cannot open a `.ciacola` document yet.
+
+The document is a zip file with another extension:
+
+| Entry | Content |
+|---|---|
+| `mimetype` | `application/vnd.ciacola.deck+zip`. It is first and not compressed, so other tools can recognise the file |
+| `manifest.json` | `container` (the version of this layout), `deck` (the entry with the deck JSON) and `writtenBy` (the app version, when it is known) |
+| `deck.json` | The deck JSON, with the same bytes as `<deckId>.deck.json` |
+| `assets/…` | The files of `<deckId>.assets/`, without `fonts/` |
+| `fonts/…` | The files of `<deckId>.assets/fonts/` |
+| `insights-ignores.json` | `<deckId>.insights-ignores.json`, when there is one |
+| `brief.md` | `<deckId>.brief.md`, when there is one |
+
+- **Local state stays out.** Review comments, sync files, recovery copies and hidden files are never in
+  the document. Style guides belong to the app and not to a deck, so they are not in it either.
+- **Versions.** `container` is not the `format` number of the deck JSON. This app reads version 1. It does
+  not open a document with a newer version, and it never writes to one. Raise the version only when an
+  older app would read the new layout wrongly. A new entry or a new manifest field needs no new version.
+- **Unknown content is kept.** `CiacolaDocumentWriter.update` keeps the entries and the manifest fields that
+  it does not know. `unpack` puts them in `<deckId>.extras/`, and `pack` reads them from there.
+- **Safety.** The reader refuses names that could leave the folder, links, and two names that could be one
+  file on disk. It reads at most 10,000 entries and 4,000,000,000 unpacked bytes. It counts the bytes while
+  it reads and compares each checksum.
+- **Writing.** The writer makes a temporary file in the same folder and then replaces the document in one
+  step. The same content and the same app version give the same bytes. Images, video, sound and `.woff`
+  fonts are stored without compression, because they are already compressed.
+
+The code is in `CiacolaDocument*.desktop.kt` in `:deck-core`.
+
 ### Source resolution, file sync, and isolated `RenderSession`s
 
 - **`DeckSource.File` vs `DeckSource.Resource`:** When `-Dciacola.decks.dir` points to a writable
