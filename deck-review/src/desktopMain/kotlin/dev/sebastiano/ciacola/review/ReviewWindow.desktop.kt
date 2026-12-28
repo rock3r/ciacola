@@ -545,7 +545,12 @@ private fun ReviewOuterWindowOverlay(
                     deckId = windowController.deckIdProvider(),
                     deckFilePath = windowController.deckFilePathProvider(),
                     slideId = pendingSlideId,
-                    onDismiss = { _ -> dismissComposerPreservingDraft() },
+                    // The click outside that closes the composer may have opened a pin first: the pin then stays.
+                    onDismiss = { _ ->
+                        if (coordinator.pendingSelection != null || coordinator.selectedPinCommentId == null) {
+                            dismissComposerPreservingDraft()
+                        }
+                    },
                     onSubmit = { comment, dispatchImmediate, pngBytes ->
                         rebuildRestoredSelection = null
                         lastSeenPending = null
@@ -597,7 +602,10 @@ private fun ReviewOuterWindowOverlay(
                         scope.launch { store.releaseClaim(activePinComment.id) }
                         coordinator.dismissActivePopups()
                     },
-                    onClose = { _ -> coordinator.dismissActivePopups() },
+                    // The click outside that closes this popup may have opened another pin first: that one stays.
+                    onClose = { _ ->
+                        if (coordinator.selectedPinCommentId == activePinComment.id) coordinator.dismissActivePopups()
+                    },
                     onDelete = {
                         store.deleteComment(activePinComment.id)
                         coordinator.selectedPinCommentId = null

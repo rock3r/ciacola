@@ -720,13 +720,16 @@ private fun ReviewStageLayer(
     }
 
     // When a popup (composer or pin) closes, give the keyboard back to the stage so ←/→ and Esc
-    // keep working without clicking the slide first.
+    // keep working without clicking the slide first. A text field keeps it: the click that closed the
+    // popup may have been on that field.
     val popupOpen = coordinator.reviewPopupOpen
     var popupWasOpen by remember { mutableStateOf(false) }
     LaunchedEffect(popupOpen) {
         if (!popupOpen && popupWasOpen) {
             withFrameNanos { }
-            runCatching { coordinator.stageFocusRequester.requestFocus() }
+            if (!coordinator.isExternalTextInputActiveProvider()) {
+                runCatching { coordinator.stageFocusRequester.requestFocus() }
+            }
         }
         popupWasOpen = popupOpen
     }
