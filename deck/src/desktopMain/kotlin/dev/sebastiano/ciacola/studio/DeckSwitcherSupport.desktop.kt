@@ -712,11 +712,13 @@ class DeckMenuWindow(
         val current = activeDeckProvider()
         val menuEntries = entriesProvider?.invoke() ?: entries
         val openIndex = openDeckIndex(menuEntries, current)
+        // Like Studio's bindings of the same keys: they yield to typing and to a specimen that holds the keyboard.
+        val withShortcut = !isTextInputActiveProvider() && keyboardController?.isCaptured != true
         menuEntries.forEachIndexed { index, entry ->
             RadioButtonItem(
                 text = entry.title,
                 selected = index == openIndex,
-                shortcut = StudioActions.SwitchToDeck.getOrNull(index)?.let(StudioKeymap.Default::keyShortcut),
+                shortcut = StudioActions.SwitchToDeck.getOrNull(index)?.takeIf { withShortcut }?.let(StudioKeymap.Default::keyShortcut),
                 onClick = { onSelectDeck(entry) },
             )
         }
