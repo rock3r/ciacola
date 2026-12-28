@@ -37,11 +37,12 @@ class CliInputMessagesTest {
     }
 
     @Test
-    fun `renders and exports name the deck that does not load`() {
+    fun `renders, exports and magic move pairs name the deck that does not load`() {
         val deck = latin1("latin.deck.json", deckJson("Perché"))
         for (args in listOf(
             arrayOf("--render-slides", "--deck=$deck", "--out=${folder.resolve("stills")}"),
             arrayOf("--export-video", "--deck=$deck", "--out=${folder.resolve("deck.mp4")}"),
+            arrayOf("--magic-move-pairs", "--deck=$deck"),
         )) {
             val error = run(*args, exitCode = 1).error
             assertTrue("$deck" in error && "UTF-8" in error, error)
