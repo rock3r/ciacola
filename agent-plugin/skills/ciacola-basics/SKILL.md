@@ -53,6 +53,9 @@ not wait for the command and does not show its output:
 - **Studio named a file** (in a prompt that the user pasted): edit exactly that file. For a `.ciacola`
   document, this is the unpacked deck that Studio has open. Studio writes the document itself. Do not
   unpack the document again, and do not run `pack` on it while Studio has it open.
+- **Studio says that the deck is read-only** (in a prompt that the user pasted): do not edit or create a file. The
+  deck is then an example that comes with the app, or a document that Studio only shows. Describe the change that
+  you would make, and tell the user what the prompt says about a deck of their own.
 - **A `.deck.json` file**: edit it directly. Its images and fonts are in the folder `<name>.assets` next to it.
 - **A `.ciacola` document that is not open in Studio**: it is one file with the deck, its images and its fonts.
   The other commands do not read it, so unpack it first. The command prints the path of the deck file:

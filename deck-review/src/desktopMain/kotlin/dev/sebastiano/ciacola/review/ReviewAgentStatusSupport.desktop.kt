@@ -178,6 +178,7 @@ fun ReviewCommentStore.agentSetupPrompt(): String {
     val deckId = defaultDeckId?.trim()?.takeIf(String::isNotEmpty) ?: "<deckId>"
     val deckArg = reviewCommandDeckArg()
     val deck = command.option("deck", deckArg)
+    val whyReadOnly = promptDeckOf().whyReadOnly
     val wait = command.line("review-wait $deck --timeout=30m")
     return buildString {
         appendLine("Please watch for my slide requests from Ciacola Studio for the deck `$deckId`.")
@@ -186,14 +187,16 @@ fun ReviewCommentStore.agentSetupPrompt(): String {
         append(if (command.isPackaged) "Run " else "In `${workspaceRoot.toAbsolutePath()}`, run ")
         appendLine("`$wait`.")
         appendLine("It waits until I send a request, prints it and marks it as yours.")
-        if (command.isPackaged) {
+        if (whyReadOnly != null) {
+            appendLine(whyReadOnly)
+        } else if (command.isPackaged) {
             appendLine("Edit the deck file for each request, and check it with `${command.line("lint $deck")}`.")
             appendLine("The ciacola-basics skill of the Ciacola plugin explains the deck format, if you have it.")
         } else {
             appendLine("Act on each request as the ciacola-deck-authoring skill describes under \"Handling `Ctrl+Click` Review Comments\".")
         }
-        documentRule(deckArg)?.let { appendLine(it) }
-        appendLine("Close each request with `${resolveCommand()}`, then run the first command again to keep listening.")
+        if (whyReadOnly == null) documentRule(deckArg)?.let { appendLine(it) }
+        appendLine("Close each request with `${resolveCommand(nothingCanChange = whyReadOnly != null)}`, then run the first command again to keep listening.")
         append("If the wait times out (exit code 3), run it again. While it runs, Studio shows you as listening.")
         command.shellNote?.let { append("\n").append(it) }
     }
@@ -201,5 +204,7 @@ fun ReviewCommentStore.agentSetupPrompt(): String {
 
 /** Puts [agentSetupPrompt] on the clipboard. */
 fun ReviewCommentStore.copyAgentSetupPrompt() {
+    // The deck file can be gone since the last prompt.
+    warmAgentMessagePathCacheInternal(emptyList())
     clipboardWriter(agentSetupPrompt())
 }
