@@ -731,14 +731,21 @@ internal fun TextFragmentSubRows(
 }
 
 /**
- * Gives the content a width of [widthPx] pixels, as `Modifier.width(widthPx.toDp())` does, but reads
- * [widthPx] in the layout phase. A zoom then resizes a bar without recomposing its row (#226).
+ * Gives the content a width of [widthPx] pixels, but reads [widthPx] in the layout phase. A zoom then
+ * resizes a bar without recomposing its row (#226). The content can be wider than its parent: a bar in
+ * a zoomed-in timeline often is, and its later part must still be there once the view scrolls to it.
  */
 internal fun Modifier.timelineWidthPx(widthPx: () -> Float): Modifier = layout { measurable, constraints ->
-    val width = constraints.constrainWidth(widthPx().toDp().roundToPx().coerceAtLeast(0))
+    val width = timelineSpanWidthPx(widthPx())
     val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
-    layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
+    layout(constraints.constrainWidth(width), placeable.height) { placeable.placeRelative(0, 0) }
 }
+
+/** [widthPx] as a layout width, limited to what [Constraints] can hold. */
+private fun timelineSpanWidthPx(widthPx: Float): Int = widthPx.roundToInt().coerceIn(0, MAX_TIMELINE_SPAN_PX)
+
+/** Below the largest width that [Constraints] can hold together with a height (262,142 px). */
+private const val MAX_TIMELINE_SPAN_PX = 200_000
 
 /**
  * Places the content [leftPx] pixels from the start of its parent and gives it a width of [widthPx]
@@ -767,9 +774,9 @@ private data class TimelineSpanElement(
 
 private class TimelineSpanNode(var leftPx: () -> Float, var widthPx: () -> Float) : Modifier.Node(), LayoutModifierNode {
     override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
-        val width = constraints.constrainWidth(widthPx().toDp().roundToPx().coerceAtLeast(0))
+        val width = timelineSpanWidthPx(widthPx())
         val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
-        return layout(placeable.width, placeable.height) {
+        return layout(constraints.constrainWidth(width), placeable.height) {
             placeable.placeRelative(leftPx().roundToInt(), 0)
         }
     }

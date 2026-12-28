@@ -357,11 +357,7 @@ fun DocumentTimelineStudioPanel(
                         densityKey = density.density,
                         canvasOriginXPx = { (controller.viewport.layerColumnWidthDp.dp + 5.dp).toPx() },
                         headerAndRulerBottomPx = { (HEADER_BAND_HEIGHT + RULER_HEIGHT).toPx() },
-                    )
-                    .onSizeChanged { size ->
-                        val headerPx = with(density) { (controller.viewport.layerColumnWidthDp.dp + 5.dp).roundToPx() }
-                        canvasWidthPx = (size.width - headerPx).coerceAtLeast(200)
-                    },
+                    ),
             ) {
                 // Header band row: left caption cell + band aligned to the track canvas.
                 Row(modifier = Modifier.fillMaxWidth().height(HEADER_BAND_HEIGHT), verticalAlignment = Alignment.CenterVertically) {
@@ -384,7 +380,8 @@ fun DocumentTimelineStudioPanel(
                     TimelineHeaderBand(
                         controller = controller,
                         surface = surface,
-                        modifier = Modifier.weight(1f),
+                        // The band is as wide as the track lanes, also after the layer column splitter moved.
+                        modifier = Modifier.weight(1f).onSizeChanged { canvasWidthPx = it.width.coerceAtLeast(200) },
                         onActiveDragCursorChange = { activeDragCursor = it },
                     )
                 }
