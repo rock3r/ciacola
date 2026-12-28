@@ -4,6 +4,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.LayoutCoordinates
+import dev.sebastiano.ciacola.inspector.layoutBoundsOf
 
 /**
  * The transform the renderer applies to a node's own layer, and the bounds it draws.
@@ -125,7 +126,7 @@ object NodeDrawTransform {
     ): Rect {
         val boxW = coordinates.size.width.toFloat()
         val boxH = coordinates.size.height.toFloat()
-        if ((node == null || !hasTransform(node)) && content == null) return root.localBoundingBoxOf(coordinates, clipBounds = false)
+        if ((node == null || !hasTransform(node)) && content == null) return root.layoutBoundsOf(coordinates)
         val clipped = NodeContentExtent.clip(Rect(0f, 0f, boxW, boxH), content)
         val w = clipped.width
         val h = clipped.height

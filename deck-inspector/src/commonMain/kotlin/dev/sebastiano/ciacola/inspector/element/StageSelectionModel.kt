@@ -47,8 +47,8 @@ object StageSelectionModel {
         return topLevelEditable(nodes)
             .filter { node ->
                 val b = node.stageBounds
-                minOf(b.right, normalized.right) > maxOf(b.left, normalized.left) &&
-                    minOf(b.bottom, normalized.bottom) > maxOf(b.top, normalized.top)
+                // A flat line has one side without a length. A box without both was not laid out.
+                (b.width > 0f || b.height > 0f) && normalized.overlaps(b)
             }
             .sortedWith(compareBy({ it.stageBounds.top }, { it.stageBounds.left }, { it.elementId }))
             .map { it.elementId }

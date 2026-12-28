@@ -140,10 +140,13 @@ internal class ReferenceGap(val gap: Float, val segment: SpacingGap)
  */
 object StageSmartGuideEngine {
 
-    /** The rects worth snapping to: present, visible candidates that are not in [excludedIds] and have a real size. */
+    /**
+     * The rects worth snapping to: present, visible candidates that are not in [excludedIds] and have a real size.
+     * A flat line has one: only its height or its width is 0.
+     */
     fun targetsFrom(candidates: List<SmartGuideCandidate>, excludedIds: Set<String>): List<Rect> =
         candidates.filter { c ->
-            c.present && c.alpha > 0.05f && c.id !in excludedIds && c.bounds.width > 0f && c.bounds.height > 0f
+            c.present && c.alpha > 0.05f && c.id !in excludedIds && (c.bounds.width > 0f || c.bounds.height > 0f)
         }.map { it.bounds }
 
     /**
@@ -370,7 +373,7 @@ private fun resizeSnaps(space: SmartGuideSpace, rect: Rect, axis: GuideAxis, edg
     }
     for (t in space.along(axis).sizes) {
         val target = if (end) rect.lo(axis) + t.size(axis) else rect.hi(axis) - t.size(axis)
-        out += Snap(target - edge, PRIORITY_SIZE)
+        if (t.size(axis) > 0f) out += Snap(target - edge, PRIORITY_SIZE)
     }
     val gaps = distinctGaps(space.referenceGaps(axis))
     val (before, after) = neighbours(space.along(axis).places, rect, axis, threshold)
@@ -476,7 +479,7 @@ private fun spacingGuides(space: SmartGuideSpace, rect: Rect, axis: GuideAxis, b
 
 private fun sizeMatchGuide(space: SmartGuideSpace, rect: Rect, axis: GuideAxis): SizeMatchGuide? {
     val size = rect.size(axis)
-    val matches = space.along(axis).sizes.filter { abs(it.size(axis) - size) <= MATCH_EPSILON }
+    val matches = space.along(axis).sizes.filter { it.size(axis) > 0f && abs(it.size(axis) - size) <= MATCH_EPSILON }
     if (matches.isEmpty()) return null
     return SizeMatchGuide(axis, size, (listOf(rect) + matches).take(MAX_GUIDE_ITEMS))
 }

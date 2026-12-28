@@ -391,7 +391,7 @@ object DocumentElementArrangeOps {
         val frameH = node.layoutFrame?.h
         val (w, h) = if (frameW != null && frameH != null) frameW to frameH
         else unlayeredSize(layers, layout.width.toDouble(), layout.height.toDouble(), frameW, frameH) ?: return null
-        if (w <= 0.0 || h <= 0.0) return null
+        if (w <= 0.0 && h <= 0.0) return null
         val linear = Affine2D(a = layers.a, b = layers.b, c = layers.c, d = layers.d)
         val corners = listOf(linear.mapPoint(0.0, 0.0), linear.mapPoint(w, 0.0), linear.mapPoint(0.0, h), linear.mapPoint(w, h))
         val shift = Affine2D.translation(layout.left - corners.minOf { it.x }, layout.top - corners.minOf { it.y })
@@ -730,26 +730,25 @@ object DocumentElementArrangeOps {
         drawnOf: (String) -> Rect = { startRects.getValue(it) },
         layoutFor: (Rect) -> Rect = { it },
     ): Map<String, FrameSpec> {
-        if (startUnion.width <= 0f || startUnion.height <= 0f) return emptyMap()
-        val sx = nextUnion.width.toDouble() / startUnion.width
-        val sy = nextUnion.height.toDouble() / startUnion.height
-        return startRects.mapValues { (id, _) ->
+        val union = UnionResize(startUnion, nextUnion)
+        return startRects.mapValues { (id, start) ->
             val drawn = drawnOf(id)
-            val nl = nextUnion.left + (drawn.left - startUnion.left) * sx
-            val nt = nextUnion.top + (drawn.top - startUnion.top) * sy
+            val nl = union.x(drawn.left)
+            val nt = union.y(drawn.top)
             // A node never gets smaller than 16 units, or than it is when it starts thinner (a divider).
             val nextDrawn = Rect(
                 nl.toFloat(),
                 nt.toFloat(),
-                (nl + (drawn.width * sx).coerceAtLeast(minOf(16.0, drawn.width.toDouble()))).toFloat(),
-                (nt + (drawn.height * sy).coerceAtLeast(minOf(16.0, drawn.height.toDouble()))).toFloat(),
+                (nl + (drawn.width * union.sx).coerceAtLeast(minOf(16.0, drawn.width.toDouble()))).toFloat(),
+                (nt + (drawn.height * union.sy).coerceAtLeast(minOf(16.0, drawn.height.toDouble()))).toFloat(),
             )
             val next = layoutFor(nextDrawn)
             FrameSpec(
                 x = snap(next.left.toDouble()),
                 y = snap(next.top.toDouble()),
-                w = snap(next.width.toDouble().coerceAtLeast(1.0)),
-                h = snap(next.height.toDouble().coerceAtLeast(1.0)),
+                // A flat line keeps its missing side: with a height of 1 it would slope.
+                w = snap(next.width.toDouble().coerceAtLeast(minOf(1.0, start.width.toDouble()))),
+                h = snap(next.height.toDouble().coerceAtLeast(minOf(1.0, start.height.toDouble()))),
             )
         }
     }
