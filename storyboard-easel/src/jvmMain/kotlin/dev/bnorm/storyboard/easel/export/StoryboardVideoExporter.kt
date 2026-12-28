@@ -298,7 +298,7 @@ class StoryboardVideoExporter(
                 LocalExportFps provides fps * stepsPerFrame,
                 LocalExportBlursMotion provides (motionBlur != null),
             ) {
-                Easel(a, mode = SceneMode.Preview)
+                CenteredEasel(a)
             }
         }
 

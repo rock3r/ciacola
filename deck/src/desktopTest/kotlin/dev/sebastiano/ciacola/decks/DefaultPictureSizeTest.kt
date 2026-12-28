@@ -11,7 +11,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** The size of the pictures and videos that the command-line tools make without `--size`. */
+/** The size and the place of the slide in the pictures and videos that the command-line tools make. */
 class DefaultPictureSizeTest {
     private val folder = Files.createTempDirectory("ciacola-default-size-")
 
@@ -65,6 +65,24 @@ class DefaultPictureSizeTest {
         assertTrue("too large" in error, error)
     }
 
+    @Test
+    fun `a size of another shape shows the slide in the middle, between black bands`() {
+        val out = folder.resolve("square")
+        run("--render-slides", "--deck=${deck(1920, 1080)}", "--size=320x320", "--out=$out")
+        val picture = onlyPng(out)
+        // The slide is 180 high, from 70 to 250.
+        val column = listOf(0, 69, 70, 249, 250, 319).map { y -> picture.getRGB(160, y).toUInt().toString(16) }
+        assertEquals(listOf("ff000000", "ff000000", "ff0000ff", "ff0000ff", "ff000000", "ff000000"), column)
+    }
+
+    @Test
+    fun `a transparent slide stays transparent between the black bands`() {
+        val out = folder.resolve("transparent")
+        run("--render-slides", "--deck=${deck(1920, 1080, background = "#00000000")}", "--size=320x320", "--out=$out")
+        val picture = onlyPng(out)
+        assertEquals(listOf("ff000000", "0"), listOf(10, 160).map { y -> picture.getRGB(160, y).toUInt().toString(16) })
+    }
+
     private fun assertRendered(deck: Path, width: Int, height: Int) = assertFilled(render(deck), width, height)
 
     private fun render(deck: Path): BufferedImage {
@@ -83,7 +101,7 @@ class DefaultPictureSizeTest {
 
     private fun onlyPng(folder: Path) = ImageIO.read(folder.toFile().walk().single { it.extension == "png" })
 
-    private fun deck(width: Int, height: Int): Path = folder.resolve("deck.deck.json").also {
+    private fun deck(width: Int, height: Int, background: String = "#0000FF"): Path = folder.resolve("deck.deck.json").also {
         Files.writeString(
             it,
             """
@@ -94,7 +112,7 @@ class DefaultPictureSizeTest {
               "stage": { "width": $width, "height": $height },
               "defaultTheme": "dark",
               "themes": { "dark": { "preset": "stageDark", "colors": { "background": "#0000FF", "foreground": "#FFFFFF" } } },
-              "slides": [ { "id": "s", "background": "#0000FF", "beats": [ { "autoAdvanceMs": 100 } ], "transition": { "type": "none" } } ]
+              "slides": [ { "id": "s", "background": "$background", "beats": [ { "autoAdvanceMs": 100 } ], "transition": { "type": "none" } } ]
             }
             """.trimIndent(),
         )
