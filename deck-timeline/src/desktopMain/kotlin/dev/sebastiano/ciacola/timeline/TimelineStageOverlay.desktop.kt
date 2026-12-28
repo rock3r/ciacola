@@ -208,7 +208,7 @@ private fun TimelineStageChrome(
     // layout included), and its own path when it has one.
     // The stage path editor draws the selected Magic Move bar's path itself, with its handles.
     val editedByPathEditor = hoveredRef == null && selectedRef is DocumentTimelineTrackRef.TransitionTrackBar &&
-        controller.currentPresentedSlideId?.let { magicMoveEditRef(it, selectedRef, stageSelectedNodeIds) } != null &&
+        controller.currentPresentedSlideId?.let { magicMoveEditRef(controller.store.document, it, selectedRef, stageSelectedNodeIds) } != null &&
         !controller.hasMultiRowSelection
     val motionPreview: MagicMoveStagePreview? = remember(selectedRef, controller.store.document, controller.activeThemeName) {
         (selectedRef as? DocumentTimelineTrackRef.TransitionTrackBar)?.let {

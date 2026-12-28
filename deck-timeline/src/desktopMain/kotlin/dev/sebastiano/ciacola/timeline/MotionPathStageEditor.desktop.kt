@@ -99,7 +99,7 @@ internal fun motionPathEditTarget(
 ): MotionPathEditTarget? {
     if (stageSelectedNodeIds.size > 1 || severalTimelineRows) return null
     val slideId = presentedSlideId ?: return null
-    magicMoveEditRef(slideId, selectedTrack, stageSelectedNodeIds)?.let { ref ->
+    magicMoveEditRef(doc, slideId, selectedTrack, stageSelectedNodeIds)?.let { ref ->
         return magicMoveEditTarget(doc, themeName, ref, readOnly) { pair ->
             measuredSize(if (slideId == ref.fromSlideId) pair.fromNodeId else pair.nodeId)
         }
