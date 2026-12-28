@@ -302,11 +302,9 @@ fun WarpCodeAdapter(
     val toKeys = remember(diffList, toIdx) { collectStableKeys(diffList[toIdx]) }
     val sharedKeys = remember(fromKeys, toKeys) { fromKeys intersect toKeys }
     val fromRowByKey = remember(diffList, fromIdx) { collectKeyRowMap(diffList[fromIdx]) }
-    // A change of language can give new colours to words that stay where they are, so those go from one to the other.
-    val changesLanguage = codeTimeline.languagesByState.getOrNull(fromIdx) != codeTimeline.languagesByState.getOrNull(toIdx)
-    val fromTokenByKey = remember(diffList, fromIdx, changesLanguage) {
-        if (changesLanguage) collectKeyTokenMap(diffList[fromIdx]) else emptyMap<String, Token>()
-    }
+    // Another language, or a comment or a string that opens around them, can give new colours to words that
+    // stay, so those go from one to the other.
+    val fromTokenByKey = remember(diffList, fromIdx) { collectKeyTokenMap(diffList[fromIdx]) }
 
     fun lineAlphaFor(stateIdx: Int, rowIdx: Int): Float {
         val hl = codeTimeline.highlightsByState.getOrNull(stateIdx)

@@ -416,7 +416,7 @@ internal object DocumentDeckLintLayout {
         val code = node.code ?: return 0.0 to 0.0
         val role = codeRole(code)
         val style = DocumentThemeResolver.resolveTypographyRole(role, themeSpec)
-        val lines = code.value.split('\n')
+        val lines = code.value.lines()
         val maxCols = lines.maxOfOrNull { it.length } ?: 0
         val pad = code.surface?.padding ?: PaddingSpec(24.0)
         // Monospace average advance ~0.62 * fontSize; lineHeight ~1.35 * fontSize.

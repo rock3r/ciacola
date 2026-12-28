@@ -89,6 +89,16 @@ class ThemeTextSizeLintTest {
     }
 
     @Test
+    fun `the line endings of code do not change its size`() {
+        fun size(lineEnd: String): Pair<Double, Double> {
+            val node = NodeSpec(id = "code", code = CodePayload(value = listOf("val a = 1", "val b = 2").joinToString(lineEnd)))
+            return DocumentDeckLintLayout.estimateCodeNaturalSize(node, DeckThemeSpec(preset = "stageDark"))
+        }
+        assertEquals(size("\n"), size("\r\n"), "Windows")
+        assertEquals(size("\n"), size("\r"), "old Mac")
+    }
+
+    @Test
     fun `a size that the theme sets does not keep the line height of the preset`() {
         val typography = mapOf("body" to TextStyleOverride(size = 28.0), "code" to TextStyleOverride(size = 20.0))
         assertEquals(emptyList(), flagged("STAGE_OUT_OF_BOUNDS", text("body", y = 1030.0, style = "body"), typography = typography))
