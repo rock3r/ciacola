@@ -298,6 +298,10 @@ class PresenterController(
     var hasRefusedNotes: Boolean by mutableStateOf(false)
         private set
 
+    /** The draft that the deck refused to save, as it is now, or `null`. See [hasRefusedNotes]. */
+    val refusedNotes: String?
+        get() = if (hasRefusedNotes) currentEditingDraft() else null
+
     /**
      * Reads the live editor text synchronously (registered by the notes editor while composed), so
      * auto-commit on navigation never lags a frame behind the latest keystroke.

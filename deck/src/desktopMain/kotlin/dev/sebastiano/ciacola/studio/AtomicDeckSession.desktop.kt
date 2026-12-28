@@ -268,14 +268,19 @@ fun openRecoveryCopyIntoStore(
     return true
 }
 
-/** Sync banner + recovery picker + guarded-close decorator mounted inside the Story window. */
+/**
+ * Sync banner + recovery picker + guarded-close decorator mounted inside the Story window.
+ * [dialogs] is composed there too, also for a deck without file sync.
+ */
 @Composable
 fun rememberDocumentSyncGateWindow(
     syncController: DocumentSyncController?,
     store: DeckDocumentStore,
     onAllowClose: () -> Unit,
     isAudiencePresentingProvider: () -> Boolean = { false },
+    dialogs: @Composable () -> Unit = {},
 ): EaselWindow {
+    val latestDialogs by androidx.compose.runtime.rememberUpdatedState(dialogs)
     val latestIsAudiencePresenting by androidx.compose.runtime.rememberUpdatedState(isAudiencePresentingProvider)
     return remember(syncController, store) {
         object : EaselWindow {
@@ -296,6 +301,7 @@ fun rememberDocumentSyncGateWindow(
                 } else {
                     content()
                 }
+                latestDialogs()
             }
 
             @Composable

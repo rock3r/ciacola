@@ -100,7 +100,6 @@ import dev.sebastiano.ciacola.studio.pickDeckFileForCopyThemes
 import dev.sebastiano.ciacola.studio.pickDeckJsonFile
 import dev.sebastiano.ciacola.studio.agentWorkspaceFor
 import dev.sebastiano.ciacola.studio.preOpenDeckSession
-import dev.sebastiano.ciacola.studio.prepareToLeaveDeck
 import dev.sebastiano.ciacola.studio.presentedDocumentSlideIndex
 import dev.sebastiano.ciacola.studio.presentedLocation
 import dev.sebastiano.ciacola.ui.StudioCompositionProbe
@@ -109,6 +108,8 @@ import dev.sebastiano.ciacola.studio.provideWindowStateDir
 import dev.sebastiano.ciacola.studio.rememberDeckMenuWindow
 import dev.sebastiano.ciacola.studio.ReviewQueueDeckErrorAgentHandoff
 import dev.sebastiano.ciacola.studio.rememberDocumentSyncController
+import dev.sebastiano.ciacola.studio.RefusedNotesDialogHost
+import dev.sebastiano.ciacola.studio.RefusedNotesGuard
 import dev.sebastiano.ciacola.studio.rememberDocumentSyncGateWindow
 import dev.sebastiano.ciacola.studio.rememberFreeLoopClock
 import dev.sebastiano.ciacola.studio.rememberFreeLoopClockDecorator
@@ -551,17 +552,18 @@ private fun ApplicationScope.CiacolaStudioApplication(
     var pendingCloseAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     // `true` while a switch/quit flush is in flight; speaker-note editing is disabled meanwhile.
     var closingDeckTransition by remember { mutableStateOf(false) }
+    val notesGuard = remember(studioWorkspace) { RefusedNotesGuard(studioWorkspace) { presenterWindowHolder?.controller } }
     // A switch, open or quit is in progress, including while an unsaved-changes prompt is open. Typed
     // text was flushed before it began, so neither the Presenter's notes nor any Studio text field
     // takes new text until the leave completes or is cancelled.
-    val leavingDeck: () -> Boolean = remember(syncController) {
+    val leavingDeck: () -> Boolean = remember(syncController, notesGuard) {
         {
-            switchingToDeckId != null || closingDeckTransition ||
+            switchingToDeckId != null || closingDeckTransition || notesGuard.isAsking ||
                 (syncController != null && syncController.closeGuard !is CloseGuardState.Idle)
         }
     }
     SideEffect { studioWorkspace.pendingTextEdits.leavingProvider = leavingDeck }
-    SideEffect { launch.safeExit.prepareToLeave = { prepareToLeaveDeck(studioWorkspace, elementController, presenterWindowHolder?.controller) } }
+    SideEffect { launch.safeExit.bindTypedText(notesGuard) }
 
     fun keepActiveDeck(target: DeckEntry, decksDirOverride: String?, fromFilePicker: Boolean): Boolean = keepOpenDeck(
         target = target,
@@ -596,7 +598,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
                 unusedSession = nextSession
                 deckSwitchTimer.markPreOpened()
                 if (!sessions.isLatestSwitchToken(token)) return@launch
-                prepareToLeaveDeck(studioWorkspace, elementController, presenterWindowHolder?.controller)
+                if (notesGuard.asksBeforeLeaving { performSwitchToDeck(target, decksDirOverride, fromFilePicker) }) return@launch
                 if (!flushOutgoingBeforeSwap(syncController, outgoingRevision, outgoingDirty)) {
                     pendingCloseAction = { performSwitchToDeck(target, decksDirOverride, fromFilePicker) }
                     return@launch
@@ -626,25 +628,26 @@ private fun ApplicationScope.CiacolaStudioApplication(
     fun requestSwitchToDeck(target: DeckEntry, decksDirOverride: String? = null, fromFilePicker: Boolean = false) {
         if (keepActiveDeck(target, decksDirOverride, fromFilePicker)) return
         if (target.id == switchingToDeckId && target.externalFilePath == null) return
-        // Cancel uncommitted gestures and commit an open speaker-notes draft BEFORE flushing/closing.
-        prepareToLeaveDeck(studioWorkspace, elementController, presenterWindowHolder?.controller)
-        val sync = syncController
-        if (sync != null) {
-            val action = { performSwitchToDeck(target, decksDirOverride, fromFilePicker) }
-            pendingCloseAction = action
-            closingDeckTransition = true
-            appScope.launch {
-                try {
-                    sync.requestClose(onAllowClose = {
-                        pendingCloseAction = null
-                        action()
-                    })
-                } finally {
-                    closingDeckTransition = false
+        // Ends gestures and saves typed text BEFORE flushing/closing. It asks first when the deck refuses typed notes.
+        notesGuard.leaveDeck {
+            val sync = syncController
+            if (sync != null) {
+                val action = { performSwitchToDeck(target, decksDirOverride, fromFilePicker) }
+                pendingCloseAction = action
+                closingDeckTransition = true
+                appScope.launch {
+                    try {
+                        sync.requestClose(onAllowClose = {
+                            pendingCloseAction = null
+                            action()
+                        })
+                    } finally {
+                        closingDeckTransition = false
+                    }
                 }
+            } else {
+                performSwitchToDeck(target, decksDirOverride, fromFilePicker)
             }
-        } else {
-            performSwitchToDeck(target, decksDirOverride, fromFilePicker)
         }
     }
 
@@ -679,24 +682,25 @@ private fun ApplicationScope.CiacolaStudioApplication(
         if (StudioHotReload.isActive && HotReloadCompositionRecovery.currentErrors().isNotEmpty()) {
             return launch.safeExit.saveThenExit(appScope, restart = false, onLeft)
         }
-        // Cancel uncommitted gestures and commit an open speaker-notes draft BEFORE flushing/closing.
-        prepareToLeaveDeck(studioWorkspace, elementController, presenterWindowHolder?.controller)
-        val sync = syncController
-        if (sync != null) {
-            pendingCloseAction = { leaveWithReviewFlush(onLeft) }
-            closingDeckTransition = true
-            appScope.launch {
-                try {
-                    sync.requestClose(onAllowClose = {
-                        pendingCloseAction = null
-                        leaveWithReviewFlush(onLeft)
-                    })
-                } finally {
-                    closingDeckTransition = false
+        // Ends gestures and saves typed text BEFORE flushing/closing. It asks first when the deck refuses typed notes.
+        notesGuard.leaveDeck {
+            val sync = syncController
+            if (sync != null) {
+                pendingCloseAction = { leaveWithReviewFlush(onLeft) }
+                closingDeckTransition = true
+                appScope.launch {
+                    try {
+                        sync.requestClose(onAllowClose = {
+                            pendingCloseAction = null
+                            leaveWithReviewFlush(onLeft)
+                        })
+                    } finally {
+                        closingDeckTransition = false
+                    }
                 }
+            } else {
+                leaveWithReviewFlush(onLeft)
             }
-        } else {
-            leaveWithReviewFlush(onLeft)
         }
     }
     fun requestExitApplication() = requestLeaveDeck(onExitApplication)
@@ -982,6 +986,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         },
         // Sync notices about the agent's edits hide only while the stage is in front of an audience.
         isAudiencePresentingProvider = studioWorkspace.stageShownToAudienceProvider,
+        dialogs = { RefusedNotesDialogHost(notesGuard) },
     )
 
     // Hot-reload runs only: a banner above the Studio chrome for reload and specimen failures.

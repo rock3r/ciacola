@@ -8,6 +8,9 @@ import dev.sebastiano.ciacola.document.CloseFlushResult
 import dev.sebastiano.ciacola.review.ReviewCommentStore
 import dev.sebastiano.ciacola.review.awaitSendsOfClosedStores
 import dev.sebastiano.ciacola.review.markUnfinishedSends
+import dev.sebastiano.ciacola.inspector.sync.COPY_NOTES_FAILED
+import dev.sebastiano.ciacola.inspector.sync.REFUSED_NOTES_REASON
+import dev.sebastiano.ciacola.ui.DesktopClipboard
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -31,10 +34,25 @@ internal class StudioSafeExit(
     private val sessions: StudioDeckSessionHolder,
     private val reviewFlushTimeoutMs: Long = 1_500L,
     private val sessionNavigation: DeckSessionNavigationController? = null,
+    private val copyText: (String) -> Boolean = DesktopClipboard::copyText,
 ) {
     /** Commits drafts and cancels open gestures. Plain code: it must not need a working composition. */
     @Volatile
     var prepareToLeave: (() -> Unit)? = null
+
+    /** The typed notes that the deck refuses to save, or `null`. Plain code, as [prepareToLeave]. */
+    @Volatile
+    private var refusedNotes: (() -> String?)? = null
+
+    /** Whether the exit is held only for the typed notes: the deck itself is saved. */
+    var isHeldForNotes: Boolean by mutableStateOf(false)
+        private set
+
+    /** Uses [guard] for what the author typed: to save it, and to find what the deck refuses. */
+    fun bindTypedText(guard: RefusedNotesGuard) {
+        prepareToLeave = guard::saveTypedText
+        refusedNotes = guard::refusedNotes
+    }
 
     /** The review store of the active deck, while the Studio composition holds one. */
     @Volatile
@@ -50,20 +68,22 @@ internal class StudioSafeExit(
     /**
      * Writes pending deck edits and waits for queued review-comment writes.
      *
-     * @return `null` when everything is on disk, otherwise the reason the deck was not saved.
+     * @return `null` when everything is on disk, otherwise the reason why the deck or typed notes were not saved.
      */
     suspend fun saveAll(): String? {
         prepareToLeave?.let { prepare ->
             runCatching(prepare).onFailure { log.warn("Could not prepare to leave the deck: {}", it::class.simpleName) }
         }
         sessionNavigation?.flush()
-        val reason = try {
+        val deckReason = try {
             describeHeldClose(sessions.active.saveForClose())
         } catch (c: CancellationException) {
             throw c
         } catch (t: Throwable) {
             "Saving the deck failed with ${t::class.simpleName}."
         }
+        isHeldForNotes = deckReason == null && refusedNotes?.invoke() != null
+        val reason = if (isHeldForNotes) REFUSED_NOTES_REASON else deckReason
         reviewStore?.let { store ->
             // Wait for queued writes without closing the store: the app may stay open after a failure.
             val drained = withTimeoutOrNull(reviewFlushTimeoutMs) {
@@ -109,9 +129,13 @@ internal class StudioSafeExit(
         }
     }
 
-    /** Writes a recovery copy of the unsaved deck, then finishes the held exit. Stays open if that fails. */
+    /**
+     * Writes a recovery copy of the unsaved deck, then finishes the held exit. Stays open if that fails, or
+     * when typed notes are not in the copy. When [isHeldForNotes], it copies the notes to the clipboard instead.
+     */
     fun saveCopyThenExit(scope: CoroutineScope) {
         val exit = heldExit ?: return
+        if (isHeldForNotes) return copyNotesThenExit()
         val session = sessions.active
         if (session.fileSync == null) return exitWithoutSaving()
         if (isSaving) return
@@ -123,6 +147,11 @@ internal class StudioSafeExit(
                 isSaving = false
             }
             saved.onSuccess {
+                if (refusedNotes?.invoke() != null) {
+                    isHeldForNotes = true
+                    saveFailure = REFUSED_NOTES_REASON
+                    return@launch
+                }
                 heldExit = null
                 saveFailure = null
                 exit()
@@ -131,6 +160,11 @@ internal class StudioSafeExit(
                 saveFailure = "Saving a recovery copy also failed with ${it::class.simpleName}."
             }
         }
+    }
+
+    private fun copyNotesThenExit() {
+        val notes = refusedNotes?.invoke()
+        if (notes != null && !copyText(notes)) saveFailure = COPY_NOTES_FAILED else exitWithoutSaving()
     }
 
     /** Finishes the held exit without saving the deck. Only for the explicit "without saving" action. */
