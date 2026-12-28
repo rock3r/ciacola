@@ -269,16 +269,18 @@ internal fun printAgentCliUsage(out: PrintStream) {
                              --render-slides | --export-video | --review-wait |
                              --review-export | --review-resolve=<id> |
                              --review-clear-applied | --style-guides |
-                             --capture-frames | --capture-video | --capture-request=<file>> [options]
+                             --capture-frames | --capture-video | --capture-request=<file> |
+                             --magic-move-pairs | --font-search | --font-pair | --font-embed> [options]
 
         Options:
           --deck=<id|path>       Deck ID (e.g. foundation) or path to a .deck.json file
           --dir=<decksDir>       Override directory scanned for *.deck.json files
           --slides=<1,3-5>       1-based non-skipped slide numbers / ranges
-          --beats=<0,1>          0-based beat indices filter (--render-slides only)
+          --beats=<0,1>          0-based beat indices filter (--render-slides only; --beat is the same)
           --out=<dir|file>       Output directory (or .mp4 path for --export-video)
           --fps=<30|60>          Frame rate for --export-video (default: 30) or --playback-check (default: 60)
           --check-only           With --export-video: look for quick flashes and write no files
+          --backward             With --export-video: play the deck backward from its last beat
           --motion-blur[=<2-32>] With --export-video: blur what moves, from this many pictures per frame
                                  (default: 8). Moving frames take that many times longer to draw
           --size=<WxH>           Pixel resolution (default: the shape of the stage, inside 1280x720;
@@ -328,14 +330,21 @@ internal fun printAgentCliUsage(out: PrintStream) {
 
         Font modes: --font-search [--query=<words>] [--role=display|body|code] [--category=<list>]
         [--archetypes=<list>] [--variable-only] [--min-axes=<n>] [--register=familiar|balanced|distinct]
-        [--limit=<n>] [--json]; --font-pair --display=|--body=|--code=<family|file.ttf> (one or two)
-        [--register=...] [--variable-only] [--exclude=<family,family>] [--limit=<n>] [--json];
+        [--allow-specialists] [--limit=<n>] [--json]; --font-pair --display=|--body=|--code=<family|file.ttf> (one or two)
+        [--register=...] [--variable-only] [--allow-specialists] [--exclude=<family,family>]
+        [--limit=<n>] [--json];
         --font-embed --deck=<id|path> --display=|--body=|--code=<family> [--families=<list>]
         [--apply-theme] [--theme=<name>] [--json]. Search and pair read no network.
+        --allow-specialists also accepts novelty, utility, regional and display-only families for
+        the body and code roles.
+
+        --magic-move-pairs --deck=<id|path> prints the elements that travel in each Magic Move of
+        the deck. It prints ids only.
 
         Capture modes render frames at any moment (slide, beat and offset into its transition,
-        or deck time on the Studio Timeline) and video ranges; run --capture-frames --help for
-        their flags. They print a JSON summary with the absolute path of every file.
+        or deck time on the Studio Timeline) and video ranges. --capture-frames can also put many
+        frames on one contact sheet, draw the motion along a line, and look for loops that jump.
+        Run --capture-frames --help for their flags. They print a JSON summary with the absolute path of every file.
 
         Exit codes for --verify-rewrite:
           0 = pass (meaning preserved), 1 = fail (meaning drifted or error), 2 = abstain (uncertain)

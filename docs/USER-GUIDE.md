@@ -699,6 +699,9 @@ scripts/ciacola-cli font-embed --deck=talk --display=Fraunces --body="Source Ser
 - `font-pair` takes one or two of `--display`, `--body` and `--code`, and suggests the others.
   `--register` defaults to `balanced`. `--variable-only` and `--exclude` limit the suggestions;
   they never remove a locked font. `--limit` sets the number of kits (default 5).
+- `--allow-specialists` also accepts novelty, utility, regional and display-only families for the
+  body and code roles. In `font-search` it changes which families `--role` keeps, and the roles that
+  each family lists.
 - `font-embed` copies the unmodified `.ttf` files and the license file of each family into
   `fonts/<slug>/` in the deck's assets folder, adds the faces to the deck's `fonts`, and writes the deck in
   canonical form. If that folder holds other files, it uses `<slug>-<revision>/`. With
