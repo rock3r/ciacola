@@ -113,6 +113,66 @@ class LoupeBitmapLintTest {
         assertEquals(listOf(true), issues.map { "'small.png'" in it.detail }, "$issues")
     }
 
+    /** big.png under a glass lens, first at 800x600 and from the second step on at 1600x1200. */
+    private fun growingShot(lens: LoupePayload, vararg lensBuilds: Build): SlideSpec {
+        // What Studio writes when the author resizes the image on the second step.
+        val grow = Build.Change(beat = 1, set = buildJsonObject { putJsonObject("frame") { put("w", 1600.0); put("h", 1200.0) } })
+        val shot = NodeSpec(
+            id = "shot",
+            frame = FrameSpec(w = 800.0, h = 600.0),
+            image = ImagePayload(src = "big.png"),
+            builds = listOf(grow),
+        )
+        val node = NodeSpec(id = "lens", loupe = lens.copy(children = listOf(shot)), builds = lensBuilds.toList())
+        return SlideSpec(id = "s", beats = listOf(BeatSpec(), BeatSpec()), nodes = listOf(node))
+    }
+
+    @Test
+    fun `an image that a build enlarges past its pixels is flagged`() {
+        // big.png holds up to 4x at 800x600, and up to 2x at 1600x1200.
+        val issue = lint(growingShot(LoupePayload(target = "shot", mode = "glass", maxZoom = 3.0))).single()
+        assertEquals("shot", issue.nodeId)
+        assertTrue("above 2×" in issue.detail && "up to 3×" in issue.detail, issue.detail)
+        assertEquals(emptyList(), lint(growingShot(LoupePayload(target = "shot", mode = "glass", maxZoom = 2.0))))
+    }
+
+    @Test
+    fun `an enlarged image is checked against the zoom on its own steps`() {
+        val lens = LoupePayload(target = "shot", mode = "glass", maxZoom = 3.0)
+        // The lens is gone before the image grows.
+        val gone = growingShot(lens, Build.Exit(beat = 1, effect = LoupeGlass.MELT))
+        val growsLater = gone.copy(
+            beats = listOf(BeatSpec(), BeatSpec(), BeatSpec()),
+            nodes = gone.nodes.map { node ->
+                val loupe = node.loupe!!
+                node.copy(
+                    loupe = loupe.copy(
+                        children = loupe.children.map { shot ->
+                            shot.copy(builds = shot.builds.map { (it as Build.Change).copy(beat = 2) })
+                        },
+                    ),
+                )
+            },
+        )
+        assertEquals(emptyList(), lint(growsLater))
+        // While both play on one step, the lens still shows the image as it grows.
+        assertEquals(1, lint(gone).size)
+    }
+
+    @Test
+    fun `an image stretched past its pixels after the lens is gone is not flagged`() {
+        val gone = growingShot(LoupePayload(target = "shot", mode = "glass", maxZoom = 3.0), Build.Exit(beat = 1, effect = LoupeGlass.MELT))
+        val stretched = Build.Change(beat = 2, set = buildJsonObject { putJsonObject("frame") { put("w", 4800.0); put("h", 3600.0) } })
+        val slide = gone.copy(
+            beats = listOf(BeatSpec(), BeatSpec(), BeatSpec()),
+            nodes = gone.nodes.map { node ->
+                val loupe = node.loupe!!
+                node.copy(loupe = loupe.copy(children = loupe.children.map { it.copy(builds = listOf(stretched)) }))
+            },
+        )
+        assertEquals(emptyList(), lint(slide))
+    }
+
     @Test
     fun `display scale follows the image fit`() {
         val node = NodeSpec(id = "n", frame = FrameSpec(w = 400.0, h = 400.0), image = ImagePayload(src = "x"))
