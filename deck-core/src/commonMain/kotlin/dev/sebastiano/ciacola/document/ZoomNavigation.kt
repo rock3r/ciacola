@@ -168,6 +168,16 @@ object ZoomNavigation {
         id?.let { slide.nodes.firstOrNull { n -> n.id == it && n.zoom != null } }
 
     /**
+     * [node], a zoom node of [slide], as the slide shows it when it leaves: on its last build step. A
+     * change build can give it another target, and a zoom in flies into the one on screen then.
+     */
+    fun whenLeaving(slide: SlideSpec, node: NodeSpec): NodeSpec = try {
+        JsonMergePatch.resolveNodeAtBeat(node, slide.beats.lastIndex.coerceAtLeast(0))
+    } catch (_: Exception) {
+        node // Its patch does not decode: reported as `SET_INVALID_PATCH`.
+    }
+
+    /**
      * Overview badge for a reprise slide: "Return to <hub>", or `null` for other slides. [slides] are
      * all slides of the deck, in order (see [slideLabel]).
      */
@@ -187,7 +197,8 @@ object ZoomNavigation {
             val hubId = next?.let { it.reprise ?: it.id } ?: return null
             "Returns to ${slideLabel(slides, hubId)}"
         } else {
-            val targetId = zoomNode(resolveReprise(slide, slides.associateBy { it.id }), t.via)?.zoom?.target ?: next?.id ?: return null
+            val shown = resolveReprise(slide, slides.associateBy { it.id })
+            val targetId = zoomNode(shown, t.via)?.let { whenLeaving(shown, it) }?.zoom?.target ?: next?.id ?: return null
             "Zooms into ${slideLabel(slides, targetId)}"
         }
     }
