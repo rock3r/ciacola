@@ -155,20 +155,24 @@ internal fun animationPromptLines(animation: ReviewAnimationRef): List<String> =
     }
 }
 
-/** The review feed's one-line description of what [comment] is about. */
-internal fun reviewFeedTargetCaption(comment: SlideReviewComment, indexNumber: Int): String = buildString {
+/** The review feed's one-line description of what [comment] is about. [stepNumber] is where its slide shows it now. */
+internal fun reviewFeedTargetCaption(
+    comment: SlideReviewComment,
+    indexNumber: Int,
+    stepNumber: Int = comment.frameIndex + 1,
+): String = buildString {
     val animation = comment.animation
     if (animation != null) {
         append("#$indexNumber · ")
         if (animation.kind == ReviewAnimationKind.BuildStep) {
             append(animation.displayLabel)
         } else {
-            append("Build ${comment.frameIndex + 1} · Animation: ${animation.displayLabel}")
+            append("Build $stepNumber · Animation: ${animation.displayLabel}")
         }
     } else if (comment.isMultiElement) {
-        append("#$indexNumber · Build ${comment.frameIndex + 1} · ${multiTargetCaption(comment.allTargets)}")
+        append("#$indexNumber · Build $stepNumber · ${multiTargetCaption(comment.allTargets)}")
     } else {
-        append("#$indexNumber · Build ${comment.frameIndex + 1} · ${comment.target.kind}")
+        append("#$indexNumber · Build $stepNumber · ${comment.target.kind}")
         if (comment.target.textSnippet.isNotBlank()) append(" · “${comment.target.textSnippet}”")
     }
 }

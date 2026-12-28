@@ -30,8 +30,16 @@ private fun SlideReviewWindow.sceneIndexOf(comment: SlideReviewComment): Int? {
     return slideIds.indexOf(slideId).takeIf { it >= 0 }
 }
 
-/** The place of a comment's slide in the open deck. [number] is null when the deck does not show the slide. */
-internal data class CurrentSlide(val number: Int?, val count: Int)
+/** The Build Step number to show for [comment]: the one [stageIndexOf] goes to, or the original when its slide is gone. */
+internal fun SlideReviewWindow.stepNumberOf(comment: SlideReviewComment): Int =
+    (stageIndexOf(comment)?.frameIndex ?: comment.frameIndex) + 1
+
+/**
+ * The place of a comment's slide in the open deck. [number] is null when the deck does not show the slide.
+ *
+ * [stepCount] is how many Build Steps the slide has now, or null when the deck does not show the slide.
+ */
+internal data class CurrentSlide(val number: Int?, val count: Int, val stepCount: Int? = null)
 
 /** Where the slide of [comment] is now, or null when only the number saved with the comment is known. */
 internal fun SlideReviewWindow.currentSlideOf(comment: SlideReviewComment): CurrentSlide? {
@@ -39,5 +47,24 @@ internal fun SlideReviewWindow.currentSlideOf(comment: SlideReviewComment): Curr
     if (comment.slideId.isNullOrBlank()) return null
     val slides = animatic.storyboard.scenes.indices
     if (slides.all { idOf(it) == null }) return null
-    return CurrentSlide(number = sceneIndexOf(comment)?.plus(1), count = slides.count())
+    val sceneIndex = sceneIndexOf(comment)
+    return CurrentSlide(
+        number = sceneIndex?.plus(1),
+        count = slides.count(),
+        stepCount = sceneIndex?.let { animatic.storyboard.scenes.getOrNull(it)?.frames?.size }?.takeIf { it > 0 },
+    )
+}
+
+/**
+ * The Build Step part of a comment's line in the agent's message.
+ *
+ * A change outside Studio, such as the agent's own edit, does not move the saved step. The slide can then
+ * have more or fewer steps than the comment says, so the numbers come from the deck, as in the panel.
+ */
+internal fun stepPromptText(comment: SlideReviewComment, current: CurrentSlide?): String {
+    val saved = "Beat ${comment.frameIndex + 1}/${comment.frameCount}"
+    val count = current?.stepCount ?: return "$saved (beatIndex=${comment.frameIndex})"
+    val step = comment.frameIndex.coerceAtMost(count - 1)
+    val now = "Beat ${step + 1}/$count (beatIndex=$step)"
+    return if (step == comment.frameIndex) now else "$now, was $saved before the slide lost steps"
 }

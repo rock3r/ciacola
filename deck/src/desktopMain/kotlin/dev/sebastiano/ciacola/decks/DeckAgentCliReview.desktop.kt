@@ -146,6 +146,7 @@ internal fun runReviewResolveMode(
     status: ReviewCommentStatus,
 ): Int {
     val dir = reviewDirFor(storyboardDirArg, deckId)
+    if (reportMissingDeck(storyboardDirArg, deckId, dir)) return 1
     return guardQueue {
         DeckReviewCli.runResolve(
             commentsFile = dir.resolve(DeckReviewCli.COMMENTS_FILE_NAME),
@@ -179,5 +180,6 @@ internal fun runReviewExportMode(
 
 internal fun runReviewClearAppliedMode(storyboardDirArg: String?, deckId: String): Int {
     val dir = reviewDirFor(storyboardDirArg, deckId)
+    if (reportMissingDeck(storyboardDirArg, deckId, dir)) return 1
     return guardQueue { DeckReviewCli.runClearApplied(dir) }
 }

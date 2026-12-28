@@ -383,7 +383,7 @@ internal fun ReviewCommentStore.formatAgentMessageInternal(items: List<SlideRevi
                     if (c.sceneTitle.isNotBlank()) {
                         append(" \"${c.sceneTitle}\"")
                     }
-                    append(", Beat ${c.frameIndex + 1}/${c.frameCount} (beatIndex=${c.frameIndex})")
+                    append(", ${stepPromptText(c, current)}")
                     if (c.sceneHeader.isNotBlank()) {
                         append(" · Header: \"${c.sceneHeader}\"")
                     }

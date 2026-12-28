@@ -341,12 +341,12 @@ internal fun printAgentCliUsage(out: PrintStream) {
 
         Review modes read .storyboard/decks/<deckId>/review-comments.json, the queue the deck
         writes on Queue. --review-wait blocks until a comment arrives, prints it and records it
-        taken in review-agent-taken.json, exiting 3 on timeout so the caller can run it again,
-        or 1 at once when there is no such deck;
-        --review-export prints and returns, also with 1 when there is no such deck;
+        taken in review-agent-taken.json, exiting 3 on timeout so the caller can run it again;
+        --review-export prints and returns;
         --review-resolve writes a verdict back, which the running deck picks up within 250ms;
         --review-clear-applied deletes every applied comment,
         like the Review window's Clear applied button, and prints only how many it deleted.
+        All four exit 1 at once when there is no such deck.
         """.trimIndent(),
     )
 }

@@ -203,6 +203,45 @@ class ReviewCommentPlacementTest {
     }
 
     @Test
+    fun theCardNamesTheStepItGoesToAfterAnAgentRemovedSteps() = runComposeUiTest {
+        val store = openStore("talk")
+        runBlocking {
+            store.submitComment(comment("rc-1", slideId = "intro").copy(frameIndex = 2, frameCount = 3), dispatchImmediate = false)
+        }
+        var steps by mutableStateOf(3)
+        setContent { ReviewedDeck(store, listOf("intro", "end"), steps) }
+        waitForIdle()
+        fun captions(text: String) = onAllNodes(hasText(text), useUnmergedTree = true).fetchSemanticsNodes().size
+        assertEquals(1, captions("#1 · Build 3 · Text"))
+
+        runOnIdle { steps = 2 }
+        waitForIdle()
+
+        assertEquals(1, captions("#1 · Build 2 · Text"), "the card goes to the second step, the last one there is")
+        assertEquals(2, store.comments.single().frameIndex, "the saved comment stays as it is")
+    }
+
+    @Test
+    fun theAgentGetsAStepThatTheSlideHas() = runComposeUiTest {
+        val store = openStore("talk")
+        var steps by mutableStateOf(3)
+        setContent { ReviewedDeck(store, listOf("intro", "end"), steps) }
+        waitForIdle()
+        fun message(slideId: String) =
+            store.formatAgentMessage(listOf(comment("rc-1", slideId).copy(frameIndex = 2, frameCount = 3)))
+        assertContains(message("intro"), "(slideId=intro), Beat 3/3 (beatIndex=2)\n")
+
+        runOnIdle { steps = 2 }
+        waitForIdle()
+        assertContains(message("intro"), "Beat 2/2 (beatIndex=1), was Beat 3/3 before the slide lost steps\n")
+        assertContains(message("deleted"), "Beat 3/3 (beatIndex=2)\n")
+
+        runOnIdle { steps = 4 }
+        waitForIdle()
+        assertContains(message("intro"), "Beat 3/4 (beatIndex=2)\n")
+    }
+
+    @Test
     fun theComposerErrorGoesAwayWhenTheAuthorTypesWhatWasMissing() = runComposeUiTest {
         // A push command, so that the composer shows Send. The test never sends anything to it.
         val command = root.resolve("fake-agentapi.sh").toFile().apply {
