@@ -7,6 +7,7 @@ import dev.sebastiano.ciacola.document.DeckDecodeResult
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentCodec
 import dev.sebastiano.ciacola.document.DeckMigrations
+import dev.sebastiano.ciacola.document.isCiacolaDocument
 import dev.sebastiano.ciacola.forExternalFile
 import dev.sebastiano.ciacola.inspector.insights.InsightsConfig
 import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreDecodeResult
@@ -470,6 +471,10 @@ internal object DeckInsightsCli {
                 ?: error("Unknown deck '$deckArg'. Available: ${catalog.joinToString { it.id }}")
         }
         val source = resolveDeckSource(entry, decksDir?.toAbsolutePath()?.toString())
+        // The ignores of a document are inside it. Studio never reads a file beside it.
+        require(source !is DeckSource.File || !isCiacolaDocument(source.file)) {
+            "$deckArg is a .ciacola document. Unpack it first, with the unpack command, and use the .deck.json file from it."
+        }
         val store = source.resolveInsightsIgnoreStore()
         val label = when (val s = source) {
             is DeckSource.File -> InsightsIgnoreStore.sidecarPathForDeckFile(s.file).toString()

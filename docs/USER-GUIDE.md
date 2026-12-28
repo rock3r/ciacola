@@ -760,6 +760,7 @@ scripts/ciacola-cli font-embed --deck=talk --display=Fraunces --body="Source Ser
   `bodyEmphasis`, `callout`, `cardTitle`, `cardBody` and `caption`; Code sets `code`
   and `codeEmphasis`. `codeCompact` then uses the font of `code`; it gets the font itself only when a
   text in the deck has the `codeCompact` style. The theme is `--theme`, or the deck's default theme.
+  `--theme` without `--apply-theme` is an error.
 - An unknown family, a font file that is missing or unreadable, or a bad value prints
   `Error: ...` and exits with code 1. `font-embed` checks the families and the theme before it
   downloads anything.

@@ -220,6 +220,9 @@ internal object DeckFontCli {
                 require(!options.applyTheme || anchors.isNotEmpty()) {
                     "--apply-theme needs --display, --body or --code to know which theme roles to set."
                 }
+                require(options.theme == null || options.applyTheme) {
+                    "--theme needs --apply-theme. Without it, the fonts are added and no theme changes."
+                }
                 (anchors.values + options.families).firstOrNull(::looksLikePath)?.let { path ->
                     throw IllegalArgumentException(
                         "'$path' looks like a file path. --font-embed embeds Google Fonts catalog families only; " +

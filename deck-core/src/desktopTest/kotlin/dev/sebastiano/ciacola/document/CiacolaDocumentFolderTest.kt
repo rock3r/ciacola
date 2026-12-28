@@ -124,6 +124,21 @@ class CiacolaDocumentFolderTest {
     }
 
     @Test
+    fun `the brief of another deck in the folder is never packed`() {
+        // The unpacked files of a document are in a folder with this name too.
+        decks = Files.createDirectories(root.resolve("deck"))
+        file("other.deck.json", CanonicalJson.print(deck(id = "other")))
+        file("other.brief.md", "# Other")
+        file("talk.brief.md", "# Of the deck with the id talk")
+        pack(deck(id = "talk-2"))
+        assertEquals(listOf("deck.json"), entryNames())
+
+        file("talk-2.brief.md", "# Mine")
+        pack(deck(id = "talk-2"), overwrite = true)
+        CiacolaDocumentReader.open(document).use { assertEquals("# Mine", it.readBytes("brief.md").decodeToString()) }
+    }
+
+    @Test
     fun `a hidden image is packed only when the deck uses it from its assets folder`() {
         file("talk.assets/.photo.png")
         file("talk.assets/.other.png")

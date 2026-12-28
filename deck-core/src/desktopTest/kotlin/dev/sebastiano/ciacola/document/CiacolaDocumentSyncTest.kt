@@ -127,8 +127,13 @@ class CiacolaDocumentSyncTest {
         return OpenDeck(assertIs<CiacolaDocumentOpening.Editable>(opening(store)).sync, store)
     }
 
-    private fun writeDocument(title: String, vararg files: Pair<String, String>, unknown: Map<String, JsonPrimitive> = emptyMap()) {
-        val deck = DeckDocument(id = "talk", title = title, slides = listOf(SlideSpec(id = "s1", beats = listOf(BeatSpec()))))
+    private fun writeDocument(
+        title: String,
+        vararg files: Pair<String, String>,
+        unknown: Map<String, JsonPrimitive> = emptyMap(),
+        id: String = "talk",
+    ) {
+        val deck = DeckDocument(id = id, title = title, slides = listOf(SlideSpec(id = "s1", beats = listOf(BeatSpec()))))
         val entries = files.map { (name, text) -> CiacolaDocumentEntry.ofBytes(name, text.toByteArray()) } +
             CiacolaDocumentEntry.ofBytes(CiacolaDocumentFormat.DECK_ENTRY, CanonicalJson.print(deck).toByteArray())
         CiacolaDocumentWriter().write(document, CiacolaDocumentManifest(unknownFields = unknown), entries, overwrite = true)
@@ -136,6 +141,24 @@ class CiacolaDocumentSyncTest {
 
     private fun titleIn(file: Path = document): String = CiacolaDocumentReader.open(file).use { reader ->
         assertIs<DeckDecodeResult.Success>(decodeDeckBytes(reader.readDeck())).document.title
+    }
+
+    private fun briefInDocument(): String? = CiacolaDocumentReader.open(document).use { reader ->
+        if ("brief.md" in reader.entryNames) reader.readBytes("brief.md").decodeToString() else null
+    }
+
+    private fun idInDocument(): String = CiacolaDocumentReader.open(document).use { reader ->
+        assertIs<DeckDecodeResult.Success>(decodeDeckBytes(reader.readDeck())).document.id
+    }
+
+    /** Changes the id in the unpacked deck file, as an agent does, and waits until the document has it. */
+    private fun changeIdOutside(deck: OpenDeck, id: String) {
+        val changed = Files.writeString(root.resolve("changed.json"), CanonicalJson.print(deck.store.document.copy(id = id)))
+        NativeAtomicFileOps.atomicMove(changed, deck.sync.deckFile)
+        waitUntil("Studio loads the new id") { deck.store.document.id == id }
+        waitUntil("the change is noticed") { deck.sync.sync == SyncState.Dirty }
+        deck.waitForWriteBack()
+        assertEquals(id, idInDocument())
     }
 
     private fun stateFile(): Path = workingCopyFolder(dataDir, document).resolve("working-copy.json")
@@ -178,6 +201,40 @@ class CiacolaDocumentSyncTest {
             assertEquals("sound", it.readBytes("voice/take.bin").decodeToString())
             assertEquals(mapOf("color" to JsonPrimitive("red")), it.manifest.unknownFields)
         }
+    }
+
+    @Test
+    fun `the brief stays in the document when the deck id changes`() {
+        writeDocument("Talk", "brief.md" to "# Brief")
+        val deck = openDeck()
+        changeIdOutside(deck, "talk-2")
+        assertEquals("# Brief", briefInDocument())
+        deck.crash()
+
+        // Another computer has no unpacked files yet.
+        dataDir.deleteRecursively()
+        val again = openDeck()
+        assertEquals("talk-2", again.store.document.id)
+        assertEquals("# Brief", Files.readString(checkNotNull(existingDeckBrief(again.sync.deckFile, "talk-2"))))
+        again.editAndWait("New")
+        again.waitForWriteBack()
+        assertEquals("# Brief", briefInDocument())
+    }
+
+    @Test
+    fun `the brief stays when the id changes again after the document changed outside`() {
+        writeDocument("Talk", "brief.md" to "# Old")
+        val deck = openDeck()
+        writeDocument("Theirs", "brief.md" to "# New", id = "talk-2")
+        waitUntil("the changed document loads") { deck.store.document.id == "talk-2" && deck.sync.sync == SyncState.Saved }
+
+        changeIdOutside(deck, "talk-3")
+        assertEquals("# New", briefInDocument())
+
+        // Without unsaved edits, a document without a brief takes the old one away.
+        writeDocument("No brief", id = "talk-4")
+        waitUntil("the document without a brief loads") { deck.title == "No brief" && deck.sync.sync == SyncState.Saved }
+        assertNull(existingDeckBrief(deck.sync.deckFile, "talk-4"))
     }
 
     @Test

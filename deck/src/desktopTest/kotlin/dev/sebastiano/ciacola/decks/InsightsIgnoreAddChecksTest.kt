@@ -93,6 +93,16 @@ class InsightsIgnoreAddChecksTest {
     }
 
     @Test
+    fun `a ciacola document is refused, because Studio reads no ignores beside it`() {
+        val document = root.resolve("talk.ciacola")
+        assertEquals(0, DeckDocumentFileCli.run(arrayOf("--pack", "--deck=$deckFile", "--out=$document")))
+        deckFile = document
+
+        assertRefused(add("--scope=deck"), "talk.ciacola is a .ciacola document", "Unpack it first")
+        assertRefused(run("insights-ignore-restore", "--scope=deck"), "Unpack it first")
+    }
+
+    @Test
     fun `a slide number is refused with the id of that slide`() {
         // Studio does not count the skipped slide, so slide 2 is the outro.
         assertRefused(add("--slide=2"), "Unknown slide '2'", "needs the slide id, not its number", "slide 2 is 'outro'")
