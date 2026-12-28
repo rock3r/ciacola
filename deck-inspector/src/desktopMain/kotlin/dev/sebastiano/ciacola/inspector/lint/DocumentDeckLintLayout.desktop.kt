@@ -409,8 +409,8 @@ internal object DocumentDeckLintLayout {
     }
 
     /**
-     * Estimates natural width & height (in document units) for a `code` node to detect when its
-     * code content overflows a fixed `frame.w` × `frame.h` box.
+     * Estimates natural width & height (in document units) for a `code` node, to place one without a
+     * size. [DocumentTextOverflowLint.codeSize] measures the code of a fixed `frame.w` × `frame.h` box.
      */
     fun estimateCodeNaturalSize(node: NodeSpec, themeSpec: DeckThemeSpec): Pair<Double, Double> {
         val code = node.code ?: return 0.0 to 0.0

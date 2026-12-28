@@ -768,7 +768,7 @@ class DocumentDeckLintEngine(
                 textOverflow.check(entry, beat)?.let { issues += it }
                 // 2. Code node natural size exceeding fixed box.
                 if (n.code != null && n.frame?.w != null && n.frame?.h != null) {
-                    val (natW, natH) = DocumentDeckLintLayout.estimateCodeNaturalSize(n, themeSpec)
+                    val (natW, natH) = textOverflow.codeSize(n)
                     if (natW > n.frame!!.w!! + 4.0 || natH > n.frame!!.h!! + 4.0) {
                         issues += DocumentLintIssue(
                             id = "code-overflow:${slide.id}:$beat:${n.id}:$themeName",

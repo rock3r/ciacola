@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.inspector.lint
 
 import androidx.compose.runtime.snapshots.Snapshot
 import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
+import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocument
@@ -17,6 +18,7 @@ import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.render.DocumentAssetReloader
+import dev.sebastiano.ciacola.document.render.DocumentFontFilesRevision
 import java.awt.image.BufferedImage
 import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicInteger
@@ -220,6 +222,32 @@ class AutoSlideCheckTest {
             controller.close()
             folder.toFile().deleteRecursively()
         }
+    }
+
+    /** Add Font can put back the files that the deck names already, so the document stays the same. */
+    @Test
+    fun aFontFileThatComesBackIsCheckedAgain() = runBlocking {
+        val folder = Files.createTempDirectory("auto-slide-check-font")
+        val named = deck().copy(fonts = listOf(DeckFontDeclaration(family = "Own Mono", src = "fonts/own/OwnMono.ttf")))
+        val store = DeckDocumentStore(named, initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentDeckLintController(store, deckDir = folder, assetsDir = folder)
+        controller.autoCheckSettleMs = 50
+        fun isMissing() = controller.allIssues.any { it.code == "FONT_FILE_NOT_FOUND" }
+        val follow = launch(Dispatchers.Default) { controller.followSlide(0, enabled = true) { listOf("dark") } }
+        try {
+            awaitThat("the missing font file is found") { isMissing() }
+
+            Files.createDirectories(folder.resolve("fonts/own"))
+            Files.write(folder.resolve("fonts/own/OwnMono.ttf"), jetBrainsMonoBytes())
+            OffscreenSceneThread.invokeAndWait { DocumentFontFilesRevision.filesChanged() }
+
+            awaitThat("the font file that came back is no longer missing") { !isMissing() }
+        } finally {
+            follow.cancelAndJoin()
+            controller.close()
+            folder.toFile().deleteRecursively()
+        }
+        Unit
     }
 
     @Test
