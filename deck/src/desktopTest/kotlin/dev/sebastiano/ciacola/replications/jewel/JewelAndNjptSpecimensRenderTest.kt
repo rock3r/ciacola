@@ -399,6 +399,75 @@ class JewelAndNjptSpecimensRenderTest {
     }
 
     @Test
+    fun liveMarkdownParserKeepsNestedEmphasisInsideItsOuterMarks() {
+        fun plain(text: String) = MarkdownInline.Plain(text)
+        fun bold(vararg children: MarkdownInline) = MarkdownInline.Bold(children.toList())
+        fun italic(vararg children: MarkdownInline) = MarkdownInline.Italic(children.toList())
+
+        val cases = mapOf(
+            "*a **b** c*" to italic(plain("a "), bold(plain("b")), plain(" c")),
+            "**a *b* c**" to bold(plain("a "), italic(plain("b")), plain(" c")),
+            "_a __b__ c_" to italic(plain("a "), bold(plain("b")), plain(" c")),
+            "***a** b*" to italic(bold(plain("a")), plain(" b")),
+            "***a* b**" to bold(italic(plain("a")), plain(" b")),
+            "*a **b***" to italic(plain("a "), bold(plain("b"))),
+            "**a *b***" to bold(plain("a "), italic(plain("b"))),
+            "***a***" to bold(italic(plain("a"))),
+            "**foo*bar**" to bold(plain("foo*bar")),
+            // Marks that do not pair up still close at the first marks that can.
+            "*a *b c*" to italic(plain("a *b c")),
+        )
+        cases.forEach { (source, expected) -> assertEquals(listOf(expected), parseMarkdownInlines(source), source) }
+    }
+
+    @Test
+    fun `marks in a link do not close emphasis around it`() {
+        fun plain(text: String) = MarkdownInline.Plain(text)
+        fun link(label: String, url: String) = MarkdownInline.Link(label, url, listOf(plain(label)))
+        fun italic(vararg children: MarkdownInline) = MarkdownInline.Italic(children.toList())
+
+        val refs = mapOf("a *b" to "url")
+        val cases = mapOf(
+            "*[a *b](url)* c*" to listOf(italic(link("a *b", "url")), plain(" c*")),
+            "*[a *b][]* c*" to listOf(italic(link("a *b", "url")), plain(" c*")),
+            "*see <https://a.b/c*>* e" to listOf(italic(plain("see "), link("https://a.b/c*", "https://a.b/c*")), plain(" e")),
+            "~~[a ~~b](url)~~ c" to listOf(MarkdownInline.Strike(listOf(link("a ~~b", "url"))), plain(" c")),
+        )
+        cases.forEach { (source, expected) -> assertEquals(expected, parseMarkdownInlines(source, refs), source) }
+    }
+
+    @Test
+    fun `marks in a bare url do not close emphasis around it`() {
+        fun plain(text: String) = MarkdownInline.Plain(text)
+        fun link(url: String) = MarkdownInline.Link(url, url, listOf(plain(url)))
+        fun italic(vararg children: MarkdownInline) = MarkdownInline.Italic(children.toList())
+
+        val cases = mapOf(
+            "*Visit https://a.b/*path today* later*" to listOf(italic(plain("Visit "), link("https://a.b/*path"), plain(" today")), plain(" later*")),
+            "*https://a.b/*path* later*" to listOf(italic(link("https://a.b/*path")), plain(" later*")),
+            // The marks after a URL still close.
+            "**https://a.b/c** d" to listOf(MarkdownInline.Bold(listOf(link("https://a.b/c"))), plain(" d")),
+            "*see https://a.b/c.*" to listOf(italic(plain("see "), link("https://a.b/c"), plain("."))),
+            "(_https://a.b/c_)" to listOf(plain("("), italic(link("https://a.b/c")), plain(")")),
+        )
+        cases.forEach { (source, expected) -> assertEquals(expected, parseMarkdownInlines(source), source) }
+    }
+
+    @Test
+    fun `an unpaired mark in a span of another kind does not close emphasis around it`() {
+        fun plain(text: String) = MarkdownInline.Plain(text)
+        fun italic(vararg children: MarkdownInline) = MarkdownInline.Italic(children.toList())
+
+        val cases = mapOf(
+            "*a _b *c_ d* e*" to listOf(italic(plain("a "), italic(plain("b *c")), plain(" d")), plain(" e*")),
+            "*a ~~b *c~~ d* e*" to listOf(italic(plain("a "), MarkdownInline.Strike(listOf(plain("b *c"))), plain(" d")), plain(" e*")),
+            // The first pair that is complete wins.
+            "*a _b* c_" to listOf(italic(plain("a _b")), plain(" c_")),
+        )
+        cases.forEach { (source, expected) -> assertEquals(expected, parseMarkdownInlines(source), source) }
+    }
+
+    @Test
     fun liveMarkdownParserHandlesNestedListsMultiBacktickCodeReferenceLinksFlankingAndAlignedTables() {
         val doc = """
             Setext Title
