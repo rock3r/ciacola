@@ -352,15 +352,17 @@ internal fun UnsavedDeckNotice(safeExit: StudioSafeExit, reason: String, onSaveC
         modifier = Modifier.fillMaxWidth().testTag(HotReloadUiTestTags.SAVE_FAILURE),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text("The deck could not be saved, so Studio did not ${verb.lowercase()}.", color = JewelTheme.globalColors.text.error)
+        val unsaved = if (safeExit.isHeldForNotes) "Your speaker notes" else "The deck"
+        Text("$unsaved could not be saved, so Studio did not ${verb.lowercase()}.", color = JewelTheme.globalColors.text.error)
         Text(reason, color = JewelTheme.globalColors.text.info)
         Text(
             "Your unsaved edits are still in Studio. Fix the cause and try again, or choose one of these:",
             color = JewelTheme.globalColors.text.info,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            // The recovery copy keeps the edits, so it is the default choice.
-            DefaultButton(onClick = onSaveCopy, enabled = !safeExit.isSaving) { Text("Save a recovery copy and ${verb.lowercase()}") }
+            // The copy keeps the edits, so it is the default choice.
+            val copy = if (safeExit.isHeldForNotes) "Copy notes" else "Save a recovery copy"
+            DefaultButton(onClick = onSaveCopy, enabled = !safeExit.isSaving) { Text("$copy and ${verb.lowercase()}") }
             OutlinedButton(onClick = safeExit::exitWithoutSaving, enabled = !safeExit.isSaving) { Text("$verb without saving") }
         }
     }

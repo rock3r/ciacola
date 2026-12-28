@@ -46,6 +46,7 @@ import dev.sebastiano.ciacola.loadFoundationTestDocument
 import dev.sebastiano.ciacola.rememberMainPresenterWindow
 import dev.sebastiano.ciacola.rememberStoryShortcutBindings
 import dev.sebastiano.ciacola.review.rememberReviewStageCoordinator
+import dev.sebastiano.ciacola.studio.RefusedNotesGuard
 import dev.sebastiano.ciacola.studio.StudioWorkspaceController
 import dev.sebastiano.ciacola.studio.shortcutTestHost
 import dev.sebastiano.ciacola.studio.storyNavigationBindings
@@ -76,6 +77,7 @@ class PresenterNotesEditorKeysTest {
     private lateinit var animatic: Animatic
     private lateinit var presenter: PresenterWindow
     private lateinit var elementController: DocumentElementInspectorController
+    private lateinit var workspace: StudioWorkspaceController
     private var presenterShown by mutableStateOf(true)
     private lateinit var scope: CoroutineScope
 
@@ -86,7 +88,7 @@ class PresenterNotesEditorKeysTest {
         val timelineController = DocumentTimelineController(store = store)
         elementController = DocumentElementInspectorController(store = store)
         val timelineWindow = DocumentTimelineWindow(controller = timelineController, initialDocked = true)
-        val workspace = StudioWorkspaceController(
+        workspace = StudioWorkspaceController(
             store = store,
             timelineController = timelineController,
             elementController = elementController,
@@ -333,6 +335,46 @@ class PresenterNotesEditorKeysTest {
         setReadOnly(false)
         assertEquals("Draft", firstNote())
         assertFalse(controller.isEditingNotes)
+    }
+
+    @Test
+    fun `leaving a read-only deck asks about the draft, also when its window is closed`() = runComposeUiTest {
+        showBothWindows()
+        val copied = mutableListOf<String>()
+        val guard = RefusedNotesGuard(workspace, copyText = { copied.add(it) }) { controller }
+        var leaves = 0
+        typeADraft()
+        setReadOnly(true)
+
+        runOnIdle { guard.leaveDeck { leaves++ } }
+        assertTrue(guard.isAsking)
+        assertEquals(0, leaves)
+        runOnIdle { guard.stay() }
+        waitForIdle()
+        assertTrue(controller.isEditingNotes, "staying keeps the editor")
+        assertEquals("Draft", fieldText())
+
+        runOnIdle { presenterShown = false }
+        waitForIdle()
+        runOnIdle { guard.leaveDeck { leaves++ } }
+        assertTrue(guard.isAsking)
+        runOnIdle { guard.copyAndLeave() }
+        assertEquals(listOf("Draft"), copied)
+        assertEquals(1, leaves)
+    }
+
+    @Test
+    fun `leaving a deck that takes edits saves the draft and does not ask`() = runComposeUiTest {
+        showBothWindows()
+        val guard = RefusedNotesGuard(workspace, copyText = { error("nothing to copy") }) { controller }
+        var leaves = 0
+        typeADraft()
+
+        runOnIdle { guard.leaveDeck { leaves++ } }
+
+        assertFalse(guard.isAsking)
+        assertEquals(1, leaves)
+        assertEquals("Draft", firstNote())
     }
 
     @Test

@@ -35,9 +35,9 @@ import androidx.compose.runtime.staticCompositionLocalOf
  */
 @Stable
 class PendingTextEdits {
-    private class Entry(val flush: () -> Unit, val revert: () -> Boolean)
+    private class Entry(val flush: () -> Unit, val revert: () -> Boolean, val refusedText: () -> String?)
 
-    private class Refused(val place: Any, val text: String, val save: () -> Boolean)
+    private class Refused(val place: Any, val deck: Any, val text: String, val save: () -> Boolean)
 
     private val entries = LinkedHashSet<Entry>()
     private val refused = mutableStateListOf<Refused>()
@@ -46,11 +46,19 @@ class PendingTextEdits {
     val hasRefused: Boolean
         get() = refused.isNotEmpty()
 
-    /** Keeps [text], which the deck refused, for the field at [place]. [save] saves it and returns whether that is done with. */
-    fun keepRefused(place: Any, text: String, save: () -> Boolean) {
+    /** Keeps [text], which [deck] refused, for the field at [place]. [save] saves it and returns whether that is done with. */
+    fun keepRefused(place: Any, deck: Any, text: String, save: () -> Boolean) {
         takeBackRefused(place)
-        refused += Refused(place, text, save)
+        refused += Refused(place, deck, text, save)
     }
+
+    /**
+     * The typed text that is lost if Studio leaves [deck] now: the text kept with [keepRefused], and the text
+     * that open fields could not save. Call [flushAll] first, so that only refused text is left. A field of
+     * the deck before can hand its text over after the switch, and that text is not part of the answer.
+     */
+    fun textRefusedBy(deck: Any): List<String> =
+        refused.filter { it.deck === deck }.map { it.text } + entries.mapNotNull { it.refusedText() }
 
     /** The text kept for the field at [place], or `null`. */
     fun refusedText(place: Any): String? = refused.firstOrNull { it.place == place }?.text
@@ -86,10 +94,15 @@ class PendingTextEdits {
     /**
      * Registers [flush], and [revert] for [revertTyping]; call the returned function to unregister them.
      * [revert] puts back the field's text when the field has focus and holds typed text that is not
-     * saved, and returns whether it did.
+     * saved, and returns whether it did. [refusedText] returns the text that [flush] could not save, for
+     * [textRefusedBy], or `null`.
      */
-    fun register(flush: () -> Unit, revert: () -> Boolean = { false }): () -> Unit {
-        val entry = Entry(flush, revert)
+    fun register(
+        flush: () -> Unit,
+        revert: () -> Boolean = { false },
+        refusedText: () -> String? = { null },
+    ): () -> Unit {
+        val entry = Entry(flush, revert, refusedText)
         entries += entry
         return { entries -= entry }
     }
@@ -115,17 +128,22 @@ class PendingTextEdits {
 val LocalPendingTextEdits = staticCompositionLocalOf<PendingTextEdits?> { null }
 
 /**
- * Registers [flush] and [revert] with [LocalPendingTextEdits] while this call is in the composition
+ * Registers [flush], [revert] and [refusedText] with [LocalPendingTextEdits] while this call is in the composition
  * (see [PendingTextEdits.register]). Returns whether a leave is in progress; the field must then be
  * read-only (see [PendingTextEdits.isLeaving]).
  */
 @Composable
-fun RegisterPendingTextEdit(flush: () -> Unit, revert: () -> Boolean = { false }): Boolean {
+fun RegisterPendingTextEdit(
+    flush: () -> Unit,
+    revert: () -> Boolean = { false },
+    refusedText: () -> String? = { null },
+): Boolean {
     val registry = LocalPendingTextEdits.current ?: return false
     val latestFlush by rememberUpdatedState(flush)
     val latestRevert by rememberUpdatedState(revert)
+    val latestRefusedText by rememberUpdatedState(refusedText)
     DisposableEffect(registry) {
-        val unregister = registry.register(flush = { latestFlush() }, revert = { latestRevert() })
+        val unregister = registry.register({ latestFlush() }, { latestRevert() }, { latestRefusedText() })
         onDispose { unregister() }
     }
     return registry.isLeaving

@@ -231,7 +231,7 @@ private fun SpeakerNotesField(
         }
         onDispose {
             val text = draft.pendingText
-            if (!draft.flush() && text != null && !step.isGone) typing?.keepRefused(place, text) { step.isGone || step.save(text) }
+            if (!draft.flush() && text != null && !step.isGone) typing?.keepRefused(place, store, text) { step.isGone || step.save(text) }
         }
     }
     // The deck refused the text of this open field, and now it takes edits again.
@@ -254,6 +254,7 @@ private fun SpeakerNotesField(
             }
             typed
         },
+        refusedText = { draft.pendingText },
     )
 
     TextArea(
