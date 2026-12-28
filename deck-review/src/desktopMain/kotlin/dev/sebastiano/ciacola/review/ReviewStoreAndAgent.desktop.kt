@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.review
 
+import dev.sebastiano.ciacola.core.cli.CiacolaCommand
 import dev.sebastiano.ciacola.core.paths.CiacolaAppPaths
 import dev.sebastiano.ciacola.core.paths.storyboardStateDir
 import dev.sebastiano.ciacola.document.DeckDocument
@@ -55,6 +56,8 @@ class ReviewCommentStore(
     private val watcherFallbackPollIntervalMs: Long = ReviewStoryboardWatcher.DEFAULT_FALLBACK_POLL_INTERVAL_MS,
     private val useWatchService: Boolean = true,
     val configFile: Path = CiacolaAppPaths.current().storyboardStateDir(storyboardDir).resolve(CONFIG_FILE_NAME),
+    /** How the prompts for an agent run a Ciacola command. */
+    internal val command: CiacolaCommand = CiacolaCommand.current(),
 ) : AutoCloseable {
     internal val json = Json {
         prettyPrint = true
@@ -117,8 +120,6 @@ class ReviewCommentStore(
     internal var lastObservedStat: TargetFileStat? = null
     internal var lastConfigStat: TargetFileStat? = null
 
-    @Volatile
-    internal var cachedGradleHomeExists: Boolean? = null
     internal val existingDeckFileCache = ConcurrentHashMap<Path, Boolean>()
 
     /** Whether a push command exists; see [agentPushAvailable]. */

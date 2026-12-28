@@ -1,0 +1,11 @@
+{
+  "name": "ciacola",
+  "owner": { "name": "Ciacola" },
+  "plugins": [
+    {
+      "name": "ciacola",
+      "source": "./",
+      "description": "Work on Ciacola slide decks with the installed Ciacola app."
+    }
+  ]
+}

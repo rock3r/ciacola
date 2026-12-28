@@ -1,5 +1,7 @@
 package dev.sebastiano.ciacola.inspector.insights
 
+import dev.sebastiano.ciacola.core.cli.CiacolaCommand
+import dev.sebastiano.ciacola.core.paths.CiacolaAppPaths.HostOs
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.ExperimentalPathApi
@@ -184,6 +186,29 @@ class StyleGuideLibraryTest {
         assertEquals(null, state.notice)
         state.noteCreateHandoff()
         assertEquals(StudioStyleGuides.CREATE_HANDOFF_NOTICE, state.notice?.message)
-        assertTrue("ciacola-distill-style" in StudioStyleGuides.CREATE_PROMPT)
+    }
+
+    @Test
+    fun `the create prompt of a checkout names the skill and the script`() {
+        val prompt = StudioStyleGuides.createPrompt(CiacolaCommand.of("/jbr/bin/java", "/", HostOs.Linux))
+        assertTrue("ciacola-distill-style" in prompt, prompt)
+        assertTrue("`scripts/ciacola-cli style-guides --import=\"<file.md>\"`" in prompt, prompt)
+        assertFalse("gradlew" in prompt, prompt)
+    }
+
+    @Test
+    fun `the create prompt of an app package needs no repository`() {
+        val mac = StudioStyleGuides.createPrompt(
+            CiacolaCommand.of("/Applications/My Apps/Ciacola.app/Contents/MacOS/ciacola", "/", HostOs.MacOs),
+        )
+        assertTrue("`'/Applications/My Apps/Ciacola.app/Contents/MacOS/ciacola' style-guides --import=\"<file.md>\"`" in mac, mac)
+        // This skill is not in the package or in the plugin.
+        assertFalse("ciacola-distill-style" in mac || "scripts/" in mac || "gradlew" in mac, mac)
+        // The visual critique reads the sections with these headings.
+        for (heading in listOf("Principles", "Anti-patterns", "Exceptions")) assertTrue("\"$heading\"" in mac, mac)
+
+        val windows = StudioStyleGuides.createPrompt(CiacolaCommand.of("""C:\Ciacola\ciacola.exe""", "", HostOs.Windows))
+        assertTrue("""`& 'C:\Ciacola\ciacola.exe' style-guides "--import=<file.md>" | Out-Host`""" in windows, windows)
+        assertTrue(windows.endsWith("The commands are for PowerShell."), windows)
     }
 }

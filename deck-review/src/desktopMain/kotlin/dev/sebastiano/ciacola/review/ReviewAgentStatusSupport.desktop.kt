@@ -176,15 +176,26 @@ fun rememberReviewAgentSnapshot(
  */
 fun ReviewCommentStore.agentSetupPrompt(): String {
     val deckId = defaultDeckId?.trim()?.takeIf(String::isNotEmpty) ?: "<deckId>"
-    val workspace = workspaceRoot.toAbsolutePath()
+    val deckArg = reviewCommandDeckArg()
+    val deck = command.option("deck", deckArg)
+    val wait = command.line("review-wait $deck --timeout=30m")
     return buildString {
         appendLine("Please watch for my slide requests from Ciacola Studio for the deck `$deckId`.")
         appendLine()
-        appendLine("In `$workspace`, run `./gradlew :deck:reviewWait -Pciacola.deck=${shellQuote(reviewCommandDeckArg())} -Pciacola.timeout=30m`.")
+        // The script of a checkout has a relative path. A package names its program with the full path.
+        append(if (command.isPackaged) "Run " else "In `${workspaceRoot.toAbsolutePath()}`, run ")
+        appendLine("`$wait`.")
         appendLine("It waits until I send a request, prints it and marks it as yours.")
-        appendLine("Act on each request as the ciacola-deck-authoring skill describes under \"Handling `Ctrl+Click` Review Comments\",")
-        appendLine("close it with `:deck:reviewResolve`, then run `:deck:reviewWait` again to keep listening.")
-        append("If the wait times out, run it again. While it runs, Studio shows you as listening.")
+        if (command.isPackaged) {
+            appendLine("Edit the deck file for each request, and check it with `${command.line("lint $deck")}`.")
+            appendLine("The ciacola-basics skill of the Ciacola plugin explains the deck format, if you have it.")
+        } else {
+            appendLine("Act on each request as the ciacola-deck-authoring skill describes under \"Handling `Ctrl+Click` Review Comments\".")
+        }
+        documentRule(deckArg)?.let { appendLine(it) }
+        appendLine("Close each request with `${resolveCommand()}`, then run the first command again to keep listening.")
+        append("If the wait times out (exit code 3), run it again. While it runs, Studio shows you as listening.")
+        command.shellNote?.let { append("\n").append(it) }
     }
 }
 

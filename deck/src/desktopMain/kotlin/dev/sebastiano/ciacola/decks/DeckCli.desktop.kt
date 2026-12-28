@@ -1,11 +1,12 @@
 package dev.sebastiano.ciacola.decks
 
+import dev.sebastiano.ciacola.core.cli.CiacolaCommand
 import java.io.IOException
-import java.io.PrintStream
 import kotlin.system.exitProcess
 
 /**
- * Entry point of scripts/ciacola-cli: runs the headless deck tools without Gradle.
+ * Entry point of scripts/ciacola-cli, and of the program in an app package when its first argument is a
+ * command: runs the headless deck tools without Gradle.
  *
  * Each step is a command and its arguments. A command is either a short name with the tool's own
  * flags (`lint --deck=foundation --json`) or a `:deck:` Gradle task name with the same
@@ -49,7 +50,7 @@ object DeckCli {
 
     fun run(args: Array<String>): Int {
         if (args.isEmpty() || args.first() in helpWords) {
-            printUsage(if (args.isEmpty()) System.err else System.out)
+            (if (args.isEmpty()) System.err else System.out).println(usage(CiacolaCommand.current()))
             return if (args.isEmpty()) 1 else 0
         }
         val invocations = runCatching { resolveChain(args.toList()) }.getOrElse { error ->
@@ -161,7 +162,7 @@ object DeckCli {
         val rest = step.drop(1)
         if (name == "agent") return withSystemProperties(rest) { args, _ -> Invocation(DeckCliTool.Agent, args) }
         val command = DeckCliCommands.find(name)
-            ?: throw IllegalArgumentException("Unknown command '$name'. Run `scripts/ciacola-cli help` for the list.")
+            ?: throw IllegalArgumentException("Unknown command '$name'. Run `${CiacolaCommand.current().line("help")}` for the list.")
         val bareName = name.removePrefix(":deck:").removePrefix("deck:")
         val isGradleName = command.gradleTask.isNotEmpty() && bareName == command.gradleTask
         return if (isGradleName) {
@@ -343,24 +344,32 @@ object DeckCli {
         }
     }
 
-    private fun printUsage(out: PrintStream) {
-        val names = DeckCliCommands.all.joinToString("\n") { command ->
-            val alias = if (command.gradleTask.isEmpty()) "" else "  (or ${command.gradleTask} -Pciacola.*=...)"
-            "  ${command.name}$alias"
+    /** The help text. An app package has no Gradle and no script, so it leaves out what only those can do. */
+    internal fun usage(command: CiacolaCommand): String {
+        val checkout = !command.isPackaged
+        val names = DeckCliCommands.all.joinToString("\n") {
+            val alias = if (it.gradleTask.isEmpty() || !checkout) "" else "  (or ${it.gradleTask} -Pciacola.*=...)"
+            "  ${it.name}$alias"
         }
-        out.println(
-            """
-            |Usage: scripts/ciacola-cli [--rebuild] [--no-app] <command> [args] [--then <command> [args]]...
-            |
-            |Commands take the tool's own flags (lint --deck=foundation --json), or the Gradle task
-            |name with the same -Pciacola.* properties (lintDeck -Pciacola.deck=foundation).
-            |`agent <flags>` passes flags to the deck agent tool unchanged.
-            |-D<name>=<value> sets a system property, such as -Dciacola.home.dir=<dir>.
-            |--then runs the next command in the same JVM; it stops at the first failure.
-            |--no-app runs lint and other light commands here even when a Ciacola app has the deck open.
-            |
-            |$names
-            """.trimMargin(),
-        )
+        val scriptOptions = if (checkout) " [--rebuild] [--no-app]" else ""
+        return buildList {
+            add("Usage: ${command.prefix}$scriptOptions <command> [args] [--then <command> [args]]...")
+            add("")
+            if (checkout) {
+                add("Commands take the tool's own flags (lint --deck=foundation --json), or the Gradle task")
+                add("name with the same -Pciacola.* properties (lintDeck -Pciacola.deck=foundation).")
+            } else {
+                add("Commands take their own flags, such as lint --deck=<file.deck.json> --json.")
+            }
+            add("`agent <flags>` passes flags to the deck agent tool unchanged. `agent --help` lists them.")
+            add("-D<name>=<value> sets a system property, such as -Dciacola.home.dir=<dir>.")
+            add("--then runs the next command in the same JVM; it stops at the first failure.")
+            if (checkout) {
+                add("--no-app runs lint and other light commands here even when a Ciacola app has the deck open.")
+            }
+            command.shellNote?.let { add("$it End each one in a pipe to see its output: ${command.line("lint --deck=<file.deck.json>")}") }
+            add("")
+            add(names)
+        }.joinToString("\n")
     }
 }

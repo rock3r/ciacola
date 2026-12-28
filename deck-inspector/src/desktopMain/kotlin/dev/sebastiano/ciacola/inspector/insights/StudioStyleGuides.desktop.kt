@@ -5,6 +5,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import dev.sebastiano.ciacola.core.cli.CiacolaCommand
 import java.nio.file.Path
 
 /** A one-line message under Hector's style guide picker. */
@@ -60,7 +61,7 @@ class StudioStyleGuides(private val library: StyleGuideLibrary) {
         refresh()
     }
 
-    /** Called after **Create style guide…** tried to put [CREATE_PROMPT] on the clipboard. */
+    /** Called after **Create style guide…** tried to put [createPrompt] on the clipboard. */
     fun noteCreateHandoff(copied: Boolean = true) {
         notice = if (copied) {
             StyleGuideNotice(CREATE_HANDOFF_NOTICE)
@@ -72,18 +73,25 @@ class StudioStyleGuides(private val library: StyleGuideLibrary) {
     companion object {
         /**
          * Prompt for the speaker's coding agent: building a guide means reading their past talks,
-         * which is the `ciacola-distill-style` skill's job rather than Studio's.
+         * which is a job for an agent rather than for Studio. The `ciacola-distill-style` skill is in the
+         * repository only, so the prompt of an app package says what the guide must have instead.
          */
-        const val CREATE_PROMPT: String =
-            "Use the ciacola-distill-style skill to distill my personal presentation style guide from my past talks. " +
-                "Ask me where the talks are (Keynote, PowerPoint, Google Slides, PDF, slide images or .deck.json files). " +
-                "Save the guide as a Markdown file, then import it with " +
-                "`./gradlew :deck:styleGuides -Pciacola.import=<file>` so Hector's visual critique uses it."
+        fun createPrompt(command: CiacolaCommand = CiacolaCommand.current()): String = buildString {
+            append(if (command.isPackaged) "Distill" else "Use the ciacola-distill-style skill to distill")
+            append(" my personal presentation style guide from my past talks. ")
+            append("Ask me where the talks are (Keynote, PowerPoint, Google Slides, PDF, slide images or .deck.json files). ")
+            if (command.isPackaged) {
+                append("Write what the talks have in common under the headings \"Principles\", \"Anti-patterns\" and \"Exceptions\". ")
+            }
+            append("Save the guide as a Markdown file, then import it with ")
+            append("`${command.line("style-guides ${command.placeholderOption("import", "<file.md>")}")}` so Hector's visual critique uses it.")
+            command.shellNote?.let { append(" ").append(it) }
+        }
 
         const val CREATE_HANDOFF_NOTICE: String =
             "Prompt copied. Paste it into your coding agent and continue there."
 
         const val CREATE_HANDOFF_FAILED_NOTICE: String =
-            "Couldn't copy the prompt. Ask your coding agent to use the ciacola-distill-style skill."
+            "Couldn't copy the prompt. Try again."
     }
 }

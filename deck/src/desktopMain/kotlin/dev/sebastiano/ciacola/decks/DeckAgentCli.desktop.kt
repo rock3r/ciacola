@@ -381,14 +381,14 @@ object DeckAgentCli {
         // forgot the flag waits half an hour on a queue nobody is writing to.
         val resolvedDeck = if (resolvedMode.requiresDeck) {
             deckArg?.takeIf { it.isNotEmpty() }
-                ?: error("Missing --deck=<id|path> (or -Pciacola.deck=<id|path>)")
+                ?: error("Missing --deck=<id|path>${gradleHint("ciacola.deck=<id|path>")}")
         } else {
             deckArg.orEmpty()
         }
         // Checked here, with --deck, so the diagnostic goes through runCatching in runCli: thrown
         // later it escapes as a stack trace instead of an error line and the usage text.
         if (resolvedMode == CliMode.ReviewResolve && resolveCommentId.isNullOrEmpty()) {
-            error("Missing --review-resolve=<commentId> (or -Pciacola.comment=<commentId>)")
+            error("Missing --review-resolve=<commentId>${gradleHint("ciacola.comment=<commentId>")}")
         }
         if (listOf("--beat=", "--beats=").all { name -> args.any { it.startsWith(name) } }) {
             error("--beat and --beats are the same option. Give one of them, such as --beats=0,1.")

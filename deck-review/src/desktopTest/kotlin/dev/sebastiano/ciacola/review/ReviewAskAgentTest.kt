@@ -177,8 +177,8 @@ class ReviewAskAgentTest {
         try {
             store.copyAgentSetupPrompt()
             val prompt = copied.single()
-            assertTrue(":deck:reviewWait -Pciacola.deck='my talk' -P" in prompt, prompt)
-            assertTrue(":deck:reviewResolve" in prompt, prompt)
+            assertTrue("In `${dir.toAbsolutePath()}`, run `scripts/ciacola-cli review-wait --deck='my talk' --timeout=30m`." in prompt, prompt)
+            assertTrue("`scripts/ciacola-cli review-resolve <commentId> --deck='my talk' --resolution=" in prompt, prompt)
         } finally {
             store.close()
         }
