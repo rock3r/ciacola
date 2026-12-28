@@ -537,12 +537,8 @@ internal fun DocumentTextSection(
             editTarget = controller.nodeEditTarget(textTargets.map { it.id }),
             onGestureStart = { _, label -> controller.beginGesture("Adjust text $label") },
             onChange = { tag, value ->
-                controller.applyPatchAtCurrentBeat(
-                    label = "Edit text axes",
-                    patch = JsonMergePatch.nestedPatch(listOf("text", "axes", tag), JsonPrimitive(value)),
-                    useActiveGesture = true,
-                    at = controller.nodeEditTarget(axisModels.filterValues { models -> models.any { it.tag == tag } }.keys.toList()),
-                )
+                val ids = axisModels.filterValues { models -> models.any { it.tag == tag } }.keys.toList()
+                controller.dragTextAxis(ids, tag, value, themeSpec.typography)
             },
             onGestureEnd = { controller.commitGesture() },
             onReset = { tag ->

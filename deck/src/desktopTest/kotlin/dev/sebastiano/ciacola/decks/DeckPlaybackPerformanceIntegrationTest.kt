@@ -558,6 +558,37 @@ class DeckPlaybackPerformanceIntegrationTest {
     }
 
     @Test
+    fun playbackCheckMeasuresTheArrivalOnASelectedSlideFromTheSlideBeforeIt() {
+        val doc = DeckDocument(
+            id = "arrival",
+            title = "Arrival",
+            defaultTheme = "dark",
+            themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark")),
+            slides = listOf(
+                SlideSpec(id = "one"),
+                SlideSpec(id = "two", beats = listOf(BeatSpec(), BeatSpec())),
+                SlideSpec(id = "hidden", skipped = true),
+                SlideSpec(id = "three"),
+            ),
+        )
+        val entry = dev.sebastiano.ciacola.DeckEntry(id = doc.id, title = doc.title)
+        fun measured(vararg slides: Int): List<Pair<String?, Int?>> = DeckPlaybackPerformanceCli.profileDeckPlayback(
+            entry = entry,
+            source = DeckSource.Resource(entry.resourcePath, entry.assetsResourceDir),
+            document = doc,
+            themeName = "dark",
+            slideIndices0Based = slides.toList(),
+            decksDir = null,
+            ignoreStore = null,
+            frameBudgetMs = 0.0001, // No frame is this fast, so every slide that is measured gives a finding.
+            widthPx = 320,
+            heightPx = 180,
+        ).issues.map { it.slideId to it.beatIndex }
+        assertEquals(listOf<Pair<String?, Int?>>("three" to 0), measured(3))
+        assertEquals(listOf<Pair<String?, Int?>>("three" to 0), measured(0, 3), "the deck never goes from one to three")
+    }
+
+    @Test
     fun aSlideThatPlaybackDoesNotReachHasItsNumberInTheDeck() {
         val long = Build.Enter(beat = 1, effect = "dissolve", durationMs = 60_000)
         val frame = FrameSpec(x = 128.0, y = 200.0, w = 480.0, h = 270.0)

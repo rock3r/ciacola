@@ -12,9 +12,11 @@ import dev.sebastiano.ciacola.core.fonts.FontAxisCatalog
 import dev.sebastiano.ciacola.core.fonts.FontOrigin
 import dev.sebastiano.ciacola.core.fonts.VariationAxisRange
 import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TextStyleOverride
 import dev.sebastiano.ciacola.document.render.createDocumentFontResolver
+import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.theme.DeckThemes
 import dev.sebastiano.ciacola.ui.CompactSliderRow
 import dev.sebastiano.ciacola.ui.formatInspectorNumber
@@ -23,6 +25,7 @@ import java.nio.file.Path
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToLong
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * A [FontAxisCatalog] backed by the same shared font resolver the renderer uses for the document
@@ -117,6 +120,30 @@ internal fun DocumentElementInspectorController.textAxisModels(
     val role = text.style?.let { typography[it] }
     val axes = fontAxisCatalog.axesFor(text.font ?: role?.font, text.italic ?: role?.italic ?: false)
     return fontAxisSliderModels(axes, textAxisValues(text, role), modifiedTags = emptySet())
+}
+
+/**
+ * Sets the axis [tag] of the texts [ids] to [value], in the slider drag that is open. A text that showed
+ * [value] when the drag started stays as it was, so a drag back to the start leaves an unset axis unset.
+ */
+internal fun DocumentElementInspectorController.dragTextAxis(
+    ids: List<String>,
+    tag: String,
+    value: Double,
+    typography: Map<String, TextStyleOverride>,
+) {
+    val at = nodeEditTarget(ids) ?: return
+    val patch = JsonMergePatch.nestedPatch(listOf("text", "axes", tag), JsonPrimitive(value))
+    // Every change of a drag edits the document from the start of the drag.
+    applyMutation("Edit text axes", useActiveGesture = true, at = at) { doc ->
+        val nodes = doc.slides.firstOrNull { it.id == at.slideId }?.nodes.orEmpty()
+        val moved = ids.filter { id ->
+            val text = DocumentThemeResolver.findNode(nodes, id)?.let { JsonMergePatch.resolveNodeAtBeat(it, at.beat).text }
+            val shown = text?.let { textAxisModels(it, typography) }?.find { it.tag == tag }
+            shown?.snap(shown.value.toFloat()) != value
+        }
+        patchNodesTransform(moved.associateWith { patch }, at)?.invoke(doc) ?: doc
+    }
 }
 
 /**
