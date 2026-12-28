@@ -7,6 +7,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
@@ -44,6 +45,35 @@ class OpenDeckMarkTest {
             useUnmergedTree = true,
         ).fetchSemanticsNodes().sortedBy { it.positionInRoot.y }
         assertEquals(listOf(false, true), rows.map { it.config[SemanticsProperties.Selected] }, "the original, then the open copy")
+    }
+
+    @Test
+    fun theSwitcherOffersTheRenamedFileOfTheOpenDeck() = runComposeUiTest {
+        val renamed = original.copy(externalFilePath = "/decks/talk-final.deck.json")
+        val chosen = mutableListOf<DeckEntry>()
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                DeckSwitcherDropdown(activeDeck = original, onSelectDeck = { chosen += it }, entries = listOf(other, renamed))
+            }
+        }
+        onNodeWithTag("ciacola-deck-switcher").performClick()
+        waitForIdle()
+
+        // The renamed file keeps its place in the list. The open deck comes after it.
+        onAllNodesWithTag("ciacola-deck-option-talk", useUnmergedTree = true)[0].performClick()
+        waitForIdle()
+        assertEquals(listOf(renamed), chosen)
+    }
+
+    @Test
+    fun theOpenDeckIsInTheListOnce() {
+        val fromCatalog = original.copy(externalFilePath = null)
+        val renamed = original.copy(externalFilePath = "/decks/talk-final.deck.json")
+        assertEquals(entries, withOpenDeck(entries, copy))
+        assertEquals(listOf(other, original), withOpenDeck(listOf(other, fromCatalog), original))
+        assertEquals(listOf(other, fromCatalog), withOpenDeck(listOf(other, original), fromCatalog))
+        assertEquals(listOf(other, renamed, original), withOpenDeck(listOf(other, renamed), original))
+        assertEquals(listOf(other, original), withOpenDeck(listOf(other), original))
     }
 
     @Test

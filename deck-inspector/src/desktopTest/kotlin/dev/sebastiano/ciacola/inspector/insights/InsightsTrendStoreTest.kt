@@ -139,6 +139,25 @@ class InsightsTrendStoreTest {
     }
 
     @Test
+    fun `many command line checks do not remove the snapshot that the next Studio check compares with`() =
+        withTempDir { root ->
+            val store = InsightsTrendStore(root, retention = 3)
+            val doc = deck(slide("a", "One"))
+            fun record(at: Long, origin: String, vararg issues: DocumentLintIssue) = store.record(
+                InsightsTrend.snapshot(doc, issues.toList(), origin, InsightsLevel.All, listOf("dark"), at),
+            )
+
+            record(1, InsightsTrend.ORIGIN_STUDIO, issue("x:a", "a"))
+            for (at in 2L..6L) record(at, InsightsTrend.ORIGIN_CLI)
+            assertEquals(listOf(1L, 4L, 5L, 6L), store.list(doc.id).map { it.recordedAtMillis })
+
+            val delta = assertNotNull(record(7, InsightsTrend.ORIGIN_STUDIO), "the earlier Studio check is still there")
+            assertEquals(1L, delta.previousRecordedAtMillis)
+            assertEquals(1, delta.resolvedCount)
+            assertEquals(listOf(5L, 6L, 7L), store.list(doc.id).map { it.recordedAtMillis }, "it goes once a newer one exists")
+        }
+
+    @Test
     fun `a deck does not delete the history of another deck that shares its folder`() = withTempDir { root ->
         val store = InsightsTrendStore(root, retention = 2)
         val first = deck(slide("a", "One")).copy(id = "発表")

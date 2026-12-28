@@ -80,6 +80,21 @@ class InsightsModelCatalogTest {
     }
 
     @Test
+    fun `a failed listing is tried again on the next request for the same configuration`() = withScope { scope ->
+        var serverRuns = false
+        val catalog = InsightsModelCatalog(scope, debounceMs = 0) { if (serverRuns) listOf("local-model") else null }
+        catalog.request(jev)
+        catalog.awaitForTest()
+        assertEquals(emptyList<String>(), catalog.models, "the server does not run yet")
+
+        // The user starts the server and opens the settings again: the configuration is the same.
+        serverRuns = true
+        catalog.request(jev)
+        catalog.awaitForTest()
+        assertEquals(listOf("local-model"), catalog.models)
+    }
+
+    @Test
     fun `same configuration is not fetched twice unless forced, and invalid endpoints clear the list`() =
         withScope { scope ->
             var calls = 0
