@@ -3,6 +3,8 @@ package dev.sebastiano.ciacola
 import dev.sebastiano.ciacola.core.logging.CiacolaLoggers
 import dev.sebastiano.ciacola.decks.AllDocumentDecks
 import dev.sebastiano.ciacola.decks.resolveDefaultDecksDirectory
+import dev.sebastiano.ciacola.document.CiacolaDocumentReader
+import dev.sebastiano.ciacola.document.isCiacolaDocument
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
@@ -347,7 +349,13 @@ internal fun readDeckIdAndTitle(file: Path): Pair<String?, String?> {
     ) {
         return previous.id to previous.title
     }
-    val raw = runCatching { Files.readString(abs, StandardCharsets.UTF_8) }.getOrNull()
+    val raw = runCatching {
+        if (isCiacolaDocument(abs)) {
+            CiacolaDocumentReader.open(abs).use { it.readDeck().toString(StandardCharsets.UTF_8) }
+        } else {
+            Files.readString(abs, StandardCharsets.UTF_8)
+        }
+    }.getOrNull()
         ?: return if (previous != null) previous.id to previous.title else null to null
     val obj = runCatching { DiscoveryJson.parseToJsonElement(raw) as? JsonObject }.getOrNull()
         ?: return if (previous != null) previous.id to previous.title else null to null

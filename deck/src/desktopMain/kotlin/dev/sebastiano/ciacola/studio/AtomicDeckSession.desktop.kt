@@ -16,6 +16,9 @@ import dev.sebastiano.ciacola.decks.openReadOnlyFileDeckStore
 import dev.sebastiano.ciacola.decks.openReadOnlyResourceDeckStore
 import dev.sebastiano.ciacola.decks.resolveDeckSource
 import dev.sebastiano.ciacola.core.logging.CiacolaLoggers
+import dev.sebastiano.ciacola.core.paths.CiacolaAppPaths
+import dev.sebastiano.ciacola.document.CiacolaDocumentCopy
+import dev.sebastiano.ciacola.document.CiacolaDocumentSync
 import dev.sebastiano.ciacola.document.ConflictKind
 import dev.sebastiano.ciacola.document.DeckDecodeResult
 import dev.sebastiano.ciacola.document.DeckLoadState
@@ -53,7 +56,18 @@ data class ActiveDeckSession(
     val store: DeckDocumentStore,
     val fileSync: DeckFileSync?,
     val loadToken: Int,
-)
+    /** The `.ciacola` document that the deck comes from. `null` for a deck file of its own. */
+    val documentCopy: CiacolaDocumentCopy? = null,
+) {
+    /** Writes the document back. `null` for a deck file of its own, and for a document that is only viewed. */
+    val documentSync: CiacolaDocumentSync? get() = documentCopy as? CiacolaDocumentSync
+
+    /** Releases the deck file, then the document. It saves nothing. */
+    fun closeFiles(closeSync: (DeckFileSync) -> Unit = DeckFileSync::close) {
+        fileSync?.let { sync -> runCatching { closeSync(sync) } }
+        documentCopy?.let { copy -> runCatching { copy.close() } }
+    }
+}
 
 /**
  * Decodes and opens [entry] completely before returning so callers can swap UI state in a single
@@ -65,14 +79,15 @@ suspend fun preOpenDeckSession(
     recoveryRootDir: Path,
     loadToken: Int,
     decksDirProperty: String? = System.getProperty(DECKS_DIR_SYSTEM_PROPERTY),
+    dataDir: Path = CiacolaAppPaths.current().dataDir,
 ): ActiveDeckSession {
     val startNanos = System.nanoTime()
     val opened = AtomicReference<ActiveDeckSession?>(null)
     val session = try {
-        openDeckSession(entry, recoveryRootDir, loadToken, decksDirProperty, onOpened = opened::set)
+        openDeckSession(entry, recoveryRootDir, loadToken, decksDirProperty, dataDir, onOpened = opened::set)
     } catch (c: CancellationException) {
         // The session never reached the caller, so nobody else can release its file lock.
-        opened.get()?.fileSync?.let { sync -> runCatching { sync.close() } }
+        opened.get()?.closeFiles()
         throw c
     } catch (t: Throwable) {
         CiacolaLoggers.Deck.warn(
@@ -93,7 +108,7 @@ internal fun logDeckLoaded(session: ActiveDeckSession, durationMs: Long) {
     val deckId = session.entry.id
     val slideCount = session.store.committedDocument.slides.size
     val source = when (val source = session.source) {
-        is DeckSource.File -> source.file.toAbsolutePath().normalize().toString()
+        is DeckSource.File -> source.place.toAbsolutePath().normalize().toString()
         is DeckSource.Resource -> "resource:${source.resourcePath}"
     }
     when (val load = session.store.load) {
@@ -132,12 +147,17 @@ private suspend fun openDeckSession(
     recoveryRootDir: Path,
     loadToken: Int,
     decksDirProperty: String?,
+    dataDir: Path,
     onOpened: (ActiveDeckSession) -> Unit,
 ): ActiveDeckSession = withContext(Dispatchers.IO) {
     currentCoroutineContext().ensureActive()
     val source = resolveDeckSource(entry, decksDirProperty)
     when (source) {
         is DeckSource.File -> {
+            val document = source.document
+            if (document != null) {
+                return@withContext openDocumentSession(entry, document, dataDir, recoveryRootDir, loadToken).also(onOpened)
+            }
             // The file sync also takes a missing file: it reports it, and loads the deck when the file is back.
             val isMissing = !Files.exists(source.file, LinkOption.NOFOLLOW_LINKS)
             val isWritable = Files.isRegularFile(source.file) &&

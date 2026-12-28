@@ -8,7 +8,7 @@ import androidx.compose.runtime.setValue
 import dev.sebastiano.ciacola.decks.AllDocumentDecks
 import dev.sebastiano.ciacola.humanizeDeckTitle
 import dev.sebastiano.ciacola.readDeckIdAndTitle
-import dev.sebastiano.ciacola.studio.DECK_FILE_SUFFIX
+import dev.sebastiano.ciacola.studio.deckFileStem
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlinx.coroutines.CoroutineDispatcher
@@ -125,4 +125,4 @@ internal fun realPathOf(file: Path): String = runCatching { file.toRealPath() }.
 
 /** A title for the deck in [file] when the file gives none. */
 internal fun deckTitleFromFileName(file: Path): String =
-    humanizeDeckTitle(file.fileName?.toString().orEmpty().removeSuffix(DECK_FILE_SUFFIX))
+    file.fileName?.toString().orEmpty().let { name -> humanizeDeckTitle(deckFileStem(name) ?: name) }

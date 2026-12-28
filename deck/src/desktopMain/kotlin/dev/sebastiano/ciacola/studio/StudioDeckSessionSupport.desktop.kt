@@ -12,6 +12,7 @@ import dev.sebastiano.ciacola.DeckCatalog
 import dev.sebastiano.ciacola.DeckEntry
 import dev.sebastiano.ciacola.core.logging.CiacolaLoggers
 import dev.sebastiano.ciacola.decks.DeckSource
+import dev.sebastiano.ciacola.document.CiacolaDocumentFormat
 import dev.sebastiano.ciacola.document.CloseFlushResult
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
@@ -50,6 +51,16 @@ const val DECK_SWITCH_PROBE_OUT_PROPERTY = "ciacola.deckSwitchProbeOut"
 const val DECK_SWITCH_LOG_PROPERTY = "ciacola.logDeckSwitch"
 
 internal const val DECK_FILE_SUFFIX = ".deck.json"
+
+/** How a message says which files Studio opens. */
+internal const val DECK_FILE_ENDINGS_TEXT = "the name of a deck file ends in ${CiacolaDocumentFormat.EXTENSION} or $DECK_FILE_SUFFIX."
+
+/** [fileName] without the ending of a `.ciacola` document or a deck file, or `null` when it has neither. */
+internal fun deckFileStem(fileName: String): String? = when {
+    fileName.endsWith(CiacolaDocumentFormat.EXTENSION, ignoreCase = true) -> fileName.dropLast(CiacolaDocumentFormat.EXTENSION.length)
+    fileName.endsWith(DECK_FILE_SUFFIX) -> fileName.removeSuffix(DECK_FILE_SUFFIX)
+    else -> null
+}
 
 /** Wall-clock phases of one deck switch, in milliseconds. */
 data class DeckSwitchTiming(
@@ -167,10 +178,10 @@ private const val PROBE_SETTLE_MS = 2_500L
 private const val PROBE_POLL_MS = 50L
 private const val PROBE_TIMEOUT_MS = 120_000L
 
-/** Shows the native file picker filtered to `*.deck.json` files. */
+/** Shows the native file picker filtered to `.ciacola` documents and `*.deck.json` files. */
 fun pickDeckJsonFile(title: String = "Open Deck"): Path? {
     val dialog = FileDialog(null as Frame?, title, FileDialog.LOAD)
-    dialog.setFilenameFilter { _, name -> name.endsWith(DECK_FILE_SUFFIX) }
+    dialog.setFilenameFilter { _, name -> deckFileStem(name) != null }
     dialog.isVisible = true
     val dir = dialog.directory ?: return null
     val file = dialog.file ?: return null
@@ -178,10 +189,10 @@ fun pickDeckJsonFile(title: String = "Open Deck"): Path? {
 }
 
 /**
- * Builds a [DeckEntry] for an external `<id>.deck.json` file via [DeckEntry.Companion.forExternalFile],
+ * Builds a [DeckEntry] for a `.ciacola` document or an external `<id>.deck.json` file via [DeckEntry.Companion.forExternalFile],
  * preserving curated catalog titles when the stem matches a built-in deck while binding
  * [DeckEntry.externalFilePath] to [file] so `resolveDeckSource` opens the chosen file directly.
- * [rememberedId] is the id to use when the file gives none.
+ * [rememberedId] is the id to use when the file gives none. It reads the file, so call it off the UI thread.
  */
 fun externalDeckEntryFor(
     file: Path,
@@ -189,8 +200,7 @@ fun externalDeckEntryFor(
     rememberedId: String? = null,
 ): DeckEntry? {
     val name = file.fileName?.toString() ?: return null
-    if (!name.endsWith(DECK_FILE_SUFFIX)) return null
-    if (name.removeSuffix(DECK_FILE_SUFFIX).isBlank()) return null
+    if (deckFileStem(name).isNullOrBlank()) return null
     val external = DeckEntry.forExternalFile(file, rememberedId)
     val catalogMatch = catalog.firstOrNull { it.id == external.id }
     return if (catalogMatch != null && Files.isRegularFile(file)) {
@@ -324,7 +334,8 @@ internal suspend fun flushOutgoingBeforeSwap(
     repeat(3) {
         val store = sync.store
         if (store.sync is SyncState.ReadOnly && !store.isDirty) return true
-        val needsFlush = store.revision != baselineRevision || (!baselineDirty && store.isDirty)
+        val needsFlush = store.revision != baselineRevision || (!baselineDirty && store.isDirty) ||
+            sync.documentSync?.hasLocalEdits() == true
         if (!needsFlush) return true
         val revBeforeFlush = store.revision
         val result = sync.requestClose(onAllowClose = {})

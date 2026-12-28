@@ -18,6 +18,7 @@ import dev.sebastiano.ciacola.inspector.design.revealInFileManager
 import dev.sebastiano.ciacola.inspector.lint.closeSharedDeckCheckScenes
 import dev.sebastiano.ciacola.listFirstDeck
 import dev.sebastiano.ciacola.studio.ActiveDeckSession
+import dev.sebastiano.ciacola.studio.DECK_FILE_ENDINGS_TEXT
 import dev.sebastiano.ciacola.studio.StudioHotReload
 import dev.sebastiano.ciacola.studio.deckOpenFailedMessage
 import dev.sebastiano.ciacola.studio.externalDeckEntryFor
@@ -133,7 +134,7 @@ internal class StudioAppHost(
 
     /** A deck reached the screen without a load error. A deck with a file goes on the recent list. */
     fun onDeckLoaded(entry: DeckEntry, session: ActiveDeckSession) {
-        val file = (session.source as? DeckSource.File)?.file ?: return
+        val file = (session.source as? DeckSource.File)?.place ?: return
         recentDecks.recordOpened(file, entry.id, entry.title)
     }
 
@@ -206,7 +207,7 @@ private fun fileOfCatalogDeck(id: String): Path? =
 internal fun deckEntryToOpen(file: Path, rememberedId: String? = null): DeckEntry {
     if (!Files.isRegularFile(file)) throw DeckFileException(FILE_IS_GONE)
     return externalDeckEntryFor(file, rememberedId = rememberedId?.takeIf { it.isNotBlank() })
-        ?: throw DeckFileException("the name of a deck file ends in .deck.json.")
+        ?: throw DeckFileException(DECK_FILE_ENDINGS_TEXT)
 }
 
 internal fun newDeckFailedMessage(choice: NewDeckChoice, error: Throwable): String {

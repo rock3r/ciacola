@@ -178,7 +178,7 @@ fun BindNoUsableDeck(
     val store = session.store
     SideEffect {
         fallback.currentDeck = entry
-        fallback.currentFile = (session.source as? DeckSource.File)?.file
+        fallback.currentFile = (session.source as? DeckSource.File)?.place
         fallback.onOpenDeckFile = onOpenDeckFile
         fallback.onSwitchToDeck = onSwitchToDeck
     }

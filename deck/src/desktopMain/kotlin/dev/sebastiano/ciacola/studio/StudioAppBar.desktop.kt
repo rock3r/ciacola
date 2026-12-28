@@ -1005,8 +1005,8 @@ private fun SaveStateIndicator(state: StudioSaveState, iconOnly: Boolean, testTa
 }
 
 internal fun saveStateTooltip(state: StudioSaveState): String = when (state) {
-    StudioSaveState.Saved -> "All edits are saved to the .deck.json file"
-    StudioSaveState.Saving -> "Edits are being written to the .deck.json file"
+    StudioSaveState.Saved -> "All edits are saved to the deck file"
+    StudioSaveState.Saving -> "Edits are being written to the deck file"
     StudioSaveState.ReadOnly -> "This deck is open read-only; edits are disabled"
     StudioSaveState.Conflict -> "The file changed on disk; resolve the conflict in the sync banner"
     StudioSaveState.Failed -> "The last save failed; see the sync banner for details"

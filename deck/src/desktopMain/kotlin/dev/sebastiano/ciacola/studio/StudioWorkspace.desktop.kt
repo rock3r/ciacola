@@ -684,7 +684,7 @@ class StudioWorkspaceController(
     }
 
     val saveState: StudioSaveState
-        get() = studioSaveStateFor(store)
+        get() = studioSaveStateFor(store, syncController?.takeIf { it.store === store }?.syncState ?: store.sync)
 
     /** Shows [tab] for a change the user made somewhere else, with a cue on the tab when it changes. */
     private fun showTabWithCue(tab: StudioInspectorTab) {

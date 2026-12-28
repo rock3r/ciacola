@@ -18,8 +18,8 @@ Ciacola starts with the welcome window. There you can create a deck, open a deck
 
 ### The welcome window
 
-- **`New Deck…`** (`⌘N`) asks for a name and a folder. It creates `<name>.deck.json` there, with a dark theme, a light theme and one title slide, and opens it. Images that you add go into the folder `<name>.assets` beside the deck file. If the deck cannot be created, the window says why. On Linux, choose a name that is not in use: Ciacola does not replace a file there.
-- **`Open…`** (`⌘O`) opens a `.deck.json` file from any folder.
+- **`New Deck…`** (`⌘N`) asks for a name and a folder. It creates the document `<name>.ciacola` there, with a dark theme, a light theme and one title slide, and opens it. The document is one file that also holds the images and fonts that you add. To keep the deck as separate files, for example in Git, type a name that ends in `.deck.json`. Images then go into the folder `<name>.assets` beside the deck file. If the deck cannot be created, the window says why. On Linux, choose a name that is not in use: Ciacola does not replace a file there.
+- **`Open…`** (`⌘O`) opens a `.ciacola` document or a `.deck.json` file from any folder.
 - **Recent** lists the last 20 deck files that you opened, with the latest one first. Each row shows the title, the folder, and when you opened the deck. The latest deck is selected, so `Enter` opens it. Use the arrow keys to move, and `Enter` or a double click to open.
 - **Examples** lists the decks that come with the app. An example opens read-only and does not go on the recent list, unless its file is in the decks folder on your disk.
 
@@ -164,6 +164,11 @@ The Studio shell organizes deck editing around three modes in the centered App B
 - **`⌘Z` / `⇧⌘Z`** (`Ctrl+Z` / `Ctrl+Shift+Z` or `Ctrl+Y`): unified undo/redo across stage edits, Timeline changes, and Deck Theme changes (yields automatically while typing in a text input). When the deck has more than one theme, Undo and Redo name the theme that a Deck Theme change belongs to, because they do not switch the stage to it.
 - **Refused edits:** Studio checks every edit before it applies it. When the result would not load (for example two elements on one slide with the same id), Studio keeps the deck as it was and shows a red banner above the stage. The banner names the edit and a short reason; hover it for the full list. It goes away with the next edit, undo or redo, or when you dismiss it. The app log gets one warning line with the error codes only.
 - When running against a writable `-Dciacola.decks.dir` folder (the default for `:deck:run`), edits save safely back to `<deckId>.deck.json` and external edits hot-reload cleanly. If you rename, move or delete the deck file while it is open, Studio shows a banner after your next edit. **`Retry`** then saves the deck as a new file in the old place. Studio never does this by itself. External format versions or classpath-only resources open read-only. So does a deck file that is locked, has no write permission, or is open in another Studio. When you can write to the file again, choose **File ▸ Open…** and the same file to edit it.
+- **`.ciacola` documents:** Studio saves your edits at once in a folder of its own, and writes the document when you stop editing for a moment. That takes 2 seconds for a small document and up to 60 seconds for a very large one. The save indicator shows that Studio is saving until the document has your edits. Studio also writes the document before you open another deck, close the deck or quit. If it cannot write the document, the deck stays open and Studio says why.
+  - If Studio stops before it wrote the document, your edits are not lost. Open the document again, and Studio continues with them.
+  - If another app or a sync service changes the document, Studio loads the new version. If you have edits that are not in the document, Studio asks which version to keep. It saves the other version as a complete `.ciacola` file in the recovery folder and shows its path. Open that file with **File ▸ Open…**. It is not in the list of **Open Recovery Copy…**.
+  - Only one Studio can edit a document at a time. A second Studio shows it read-only and says so. That view does not follow later changes: open the document again to see them.
+  - Studio does not open a document from a newer version of Ciacola. It asks you to update, and does not change the document.
 - **Recovery copies:** when Studio cannot save your edits, or when you choose one version of a deck over another, it can keep the other version as a recovery copy. **File ▸ Open Recovery Copy…** lists the copies of the open deck. Copies made before you renamed or moved the deck file come last. If a copy has edits that the deck file does not have, Studio says so once the deck is open. In a read-only deck a copy opens for viewing only, and **`Back to Deck File`** in the banner shows the deck again.
 
 ---
@@ -179,7 +184,7 @@ The Studio shell organizes deck editing around three modes in the centered App B
 - Click a pin to see its status, your comment, and the agent's reply. The copy icon copies a prompt for the agent. The **More** menu holds the less common actions (Send now, Mark as applied, Take back from agent, Discard). A button appears only for the obvious next step: **Resolve** once a comment is applied, or **Retry** after a send failed. Each comment card in the Review panel follows the same rule, and the panel's toolbar holds **Send now** for every waiting comment. **Send now** and **Retry** appear only when Studio has the push command and a conversation ID. The agent's conversation ID is under the **Agent connection** toggle in the panel's toolbar.
 - Open the companion Review feed window with **`F4`** (`⌥⇧⌘C` on macOS, or **View ▸ Review Panel**) to triage comments, copy structured prompts, or dispatch them via `agentapi`.
 - Studio keeps the comments in the `reviews` folder of the app data folder (on macOS, `~/Library/Application Support/Ciacola/reviews`). An older version kept them in a `.storyboard` folder where you started it. Start Ciacola from that folder once and open the deck: Studio copies the comments, and the old files stay.
-- Each deck file has its own comments and its own agent connection. A copy of a deck starts without comments, and the original keeps its own. A deck that you move or rename keeps its comments. In a review command, `--deck=<deckId>` means the deck in the decks folder. For a copy, or for any other file with the same id, use `--deck=<file.deck.json>`. The prompts that Studio copies already name the file.
+- Each deck file has its own comments and its own agent connection. A copy of a deck starts without comments, and the original keeps its own. A deck that you move or rename keeps its comments. In a review command, `--deck=<deckId>` means the deck in the decks folder. For a copy, or for any other file with the same id, use `--deck=<file.deck.json>`. The prompts that Studio copies already name the file. For a `.ciacola` document, they name the deck file in Studio's own folder. The agent edits that file while the document is open, and Studio writes the changes into the document.
 - To delete every applied comment from the command line, run `scripts/ciacola-cli review-clear-applied --deck=<deckId>`. It does the same thing as the Review window's **Clear applied** button, including when Studio is open. It prints only the number of comments it deleted, such as `Cleared 3 applied comments`.
 
 ---
@@ -751,7 +756,8 @@ scripts/ciacola-cli font-embed --deck=talk --display=Fraunces --body="Source Ser
 #### One file for a whole deck
 
 `pack` puts a deck with its images, fonts and side files into one `.ciacola` document. `unpack` writes
-them back as separate files. Studio cannot open a `.ciacola` document yet, so unpack it first.
+them back as separate files. Studio opens both forms. The other commands need the separate files, so unpack a
+document first.
 
 ```shell
 scripts/ciacola-cli pack --deck=talk --out="$HOME/Desktop/talk.ciacola"

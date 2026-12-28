@@ -6,6 +6,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.sebastiano.ciacola.document.CLOSE_RECOVERY_LABEL
+import dev.sebastiano.ciacola.document.CiacolaDocumentCopy
+import dev.sebastiano.ciacola.document.CiacolaDocumentSync
 import dev.sebastiano.ciacola.document.CloseFlushResult
 import dev.sebastiano.ciacola.document.ConflictKind
 import dev.sebastiano.ciacola.document.DeckDocumentStore
@@ -97,6 +99,9 @@ sealed interface CloseGuardState {
  * [startPollNow], [startOpenRecoveryPicker], [startDismissQuarantineEntry],
  * [startSaveRecoveryCopyAndClose]) run in a scope that this controller owns, on [ownerContext].
  * They keep running when the UI that started them leaves composition, and [close] cancels them.
+ *
+ * For a deck from a `.ciacola` document, [fileSync] keeps the unpacked deck file, and [documentCopy] is the
+ * document. Then [syncState] and the actions cover both, and everything shown to the user names the document.
  */
 @Stable
 class DocumentSyncController(
@@ -105,7 +110,13 @@ class DocumentSyncController(
     /** Opens a recovery copy over the open deck. Returns `false` when the copy is not a deck Studio can open. */
     private val onOpenRecoveryFile: (Path) -> Boolean = { true },
     ownerContext: CoroutineContext = Dispatchers.Main,
+    val documentCopy: CiacolaDocumentCopy? = null,
 ) : AutoCloseable {
+    /** Writes the document, or `null` for a loose deck file and for a document that is only viewed. */
+    val documentSync: CiacolaDocumentSync? = documentCopy as? CiacolaDocumentSync
+
+    /** The file that the user opened: the document, or the deck file itself. */
+    val deckFile: Path = documentCopy?.document ?: fileSync.targetFile
 
     // Owns the actions that the sync UI starts, so they outlive the UI's composition. [close]
     // cancels it.
@@ -163,8 +174,26 @@ class DocumentSyncController(
     var isBusy: Boolean by mutableStateOf(false)
         private set
 
+    /** The state of the deck file. While that is fine, it is the state of the document. */
     val syncState: SyncState
-        get() = store.sync
+        get() {
+            val own = store.sync
+            val ofDocument = documentSync?.sync ?: return own
+            val isOwnFine = own == SyncState.Saved || own == SyncState.Dirty
+            return if (isOwnFine && ofDocument != SyncState.Saved) ofDocument else own
+        }
+
+    /** The document with the problem that [syncState] shows, or `null` when the problem is of the deck file. */
+    private val documentInTrouble: CiacolaDocumentSync?
+        get() = documentSync?.takeIf { (it.sync is SyncState.Conflict || it.sync is SyncState.WriteFailed) && it.sync == syncState }
+
+    /** The document to copy when the deck cannot be saved: with images and fonts, and only when no edit is missing in it. */
+    private val documentToCopy: CiacolaDocumentSync?
+        get() = documentSync?.takeIf { store.sync == SyncState.Saved && !store.isDirty }
+
+    /** Where [saveRecoveryCopyAndClose] puts its copy. */
+    val closeRecoveryDir: Path
+        get() = documentToCopy?.recoveryDir ?: fileSync.recoveryDir
 
     /**
      * Counts clean external reloads. A reload is a normal undo step, so the window shows only a
@@ -177,7 +206,7 @@ class DocumentSyncController(
         get() = fileSync.recoveryNotices
 
     val shouldShowStickyBanner: Boolean
-        get() = when (store.sync) {
+        get() = when (syncState) {
             SyncState.Saved, SyncState.Dirty -> false
             is SyncState.Conflict,
             is SyncState.ExternalInvalid,
@@ -214,6 +243,7 @@ class DocumentSyncController(
      * copy of it first and refuses the action (keeping the conflict open) if that write fails.
      */
     suspend fun keepMine(): SyncState {
+        documentInTrouble?.let { return keepStudioDocument(it) }
         isBusy = true
         statusNotice = null
         return try {
@@ -247,6 +277,7 @@ class DocumentSyncController(
      * refuses the action (keeping the conflict open) if writing that recovery copy fails.
      */
     suspend fun takeTheirs(): Result<Path> {
+        documentInTrouble?.let { return loadChangedDocument(it) }
         isBusy = true
         statusNotice = null
         val actionLabel = when ((store.sync as? SyncState.Conflict)?.info?.kind) {
@@ -307,6 +338,7 @@ class DocumentSyncController(
      * saves the deck as a new file in its place. A notice says what happened when the save still fails.
      */
     suspend fun retryWrite(): SyncState {
+        documentInTrouble?.let { return retryDocument(it) }
         isBusy = true
         statusNotice = null
         return try {
@@ -338,7 +370,69 @@ class DocumentSyncController(
         }
     }
 
+    private suspend fun keepStudioDocument(document: CiacolaDocumentSync): SyncState = onDocument {
+        val copy = if (saveDeckFileFirst()) document.keepMine() else return@onDocument syncState
+        copy.onSuccess { path ->
+            setStatusNotice(
+                "Kept the Studio version. External version saved to $path. To open it, choose File ▸ ${StudioActions.OpenDeck.title}",
+                SyncStatusSeverity.Success,
+            )
+        }.onFailure { setStatusNotice("Keep Studio Version failed: ${it.message}", SyncStatusSeverity.Error) }
+        syncState
+    }
+
+    private suspend fun loadChangedDocument(document: CiacolaDocumentSync): Result<Path> = onDocument {
+        if (!saveDeckFileFirst()) return@onDocument Result.failure(IllegalStateException("The deck file is not saved."))
+        document.takeTheirs().onSuccess { path ->
+            fileSync.pollExternalChangesNow()
+            setStatusNotice(
+                "Loaded external version. Previous Studio copy saved to $path. To open it, choose File ▸ ${StudioActions.OpenDeck.title}",
+                SyncStatusSeverity.Success,
+            )
+        }.onFailure { setStatusNotice("Reload from Disk failed: ${it.message}", SyncStatusSeverity.Error) }
+    }
+
+    private suspend fun retryDocument(document: CiacolaDocumentSync): SyncState = onDocument {
+        if (!saveDeckFileFirst()) return@onDocument syncState
+        var fileCreated = false
+        val failure = (document.retry(onFileCreated = { fileCreated = true }) as? SyncState.WriteFailed)?.failure
+        when {
+            fileCreated -> setStatusNotice(
+                "Saved your edits as a new “${deckFile.fileName}”. A file that you renamed or moved does not have them.",
+                SyncStatusSeverity.Success,
+            )
+            failure is WriteFailure.FileMissing && failure.folderMissing -> setStatusNotice(
+                "Studio cannot save, because this folder is missing: ${deckFile.parent}. Put it back, then choose Retry.",
+                SyncStatusSeverity.Error,
+            )
+            failure != null -> setStatusNotice("Studio still cannot save the deck file. ${failure.message}", SyncStatusSeverity.Error)
+        }
+        syncState
+    }
+
+    /** The document is made from the deck file, so an edit must be in that file first. */
+    private suspend fun saveDeckFileFirst(): Boolean {
+        fileSync.flushNow()
+        val isSaved = !store.isDirty && store.sync == SyncState.Saved
+        if (!isSaved) setStatusNotice("Studio could not save your latest edits, so it changed nothing.", SyncStatusSeverity.Error)
+        return isSaved
+    }
+
+    private suspend fun <T> onDocument(work: suspend () -> T): T {
+        isBusy = true
+        statusNotice = null
+        return try {
+            work()
+        } finally {
+            isBusy = false
+        }
+    }
+
     private fun retryFailedMessage(failure: WriteFailure): String = when {
+        // The missing file is Studio's own unpacked one, which means nothing to the user.
+        documentCopy != null && failure is WriteFailure.FileMissing ->
+            "Studio still cannot save, because its own files for “${deckFile.fileName}” are missing. Close the deck to keep your edits in a recovery copy."
+
         failure is WriteFailure.FileMissing && failure.folderMissing ->
             "Studio cannot save, because this folder is missing: ${fileSync.deckDir}. Put it back, then choose Retry."
 
@@ -357,6 +451,8 @@ class DocumentSyncController(
         isBusy = true
         return try {
             fileSync.pollExternalChangesNow()
+            documentSync?.checkNow()
+            syncState
         } finally {
             isBusy = false
         }
@@ -503,7 +599,10 @@ class DocumentSyncController(
     suspend fun requestClose(onAllowClose: () -> Unit): CloseFlushResult {
         isBusy = true
         return try {
-            val result = fileSync.flushOnClose()
+            // First the deck file, then the document that is made from it.
+            val result = fileSync.flushOnClose().let { own ->
+                if (own == CloseFlushResult.Clean) documentSync?.writeBackNow() ?: own else own
+            }
             when (result) {
                 CloseFlushResult.Clean -> {
                     closeGuard = CloseGuardState.Idle
@@ -532,7 +631,8 @@ class DocumentSyncController(
             ?: return Result.failure(IllegalStateException("Close guard is not active."))
         isBusy = true
         return try {
-            val saved = fileSync.saveRecoveryCopy(label = CLOSE_RECOVERY_LABEL)
+            val saved = documentToCopy?.saveRecoveryCopy(CLOSE_RECOVERY_LABEL)?.takeIf { it.isSuccess }
+                ?: fileSync.saveRecoveryCopy(label = CLOSE_RECOVERY_LABEL)
             saved.onSuccess {
                 refreshRecoveryEntries()
                 closeGuard = CloseGuardState.Idle

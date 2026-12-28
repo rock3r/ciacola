@@ -46,6 +46,8 @@ class DeckFileSync(
     private val effectsRegistry: BuildEffectRegistry = BuildEffectRegistry.Standard,
     private val assetExists: ((String) -> Boolean)? = null,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1),
+    /** When set, the deck opens read-only for this reason, and this sync takes no lock and writes nothing. */
+    private val readOnlyReason: String? = null,
 ) : AutoCloseable {
 
     /** The deck file on disk. When the caller passes a symbolic link, this is the file it points to. */
@@ -575,6 +577,11 @@ class DeckFileSync(
         decoded: DeckDecodeResult.Success,
         currentHash: String,
     ): DeckLoadState {
+        if (readOnlyReason != null) {
+            store.loadInitial(decoded.document, readOnlyReason, decoded.lintIssues)
+            diskHash = currentHash
+            return store.load
+        }
         val writable = SyncFilesHelper.acquireLockAndProbeAtomicExchange(
             dirLock = dirLock,
             syncDir = syncDir,
@@ -967,7 +974,7 @@ class DeckFileSync(
         if (store.sync is SyncState.Conflict || (failure != null && !wasMissing) || Files.exists(journalFile)) {
             return
         }
-        if (store.load is DeckLoadState.ReadOnlyNewerFormat || store.load is DeckLoadState.Loading) {
+        if (store.load is DeckLoadState.Loading) {
             return
         }
         if (!Files.exists(targetFile)) {
@@ -1008,7 +1015,7 @@ class DeckFileSync(
     private suspend fun applyDecodedExternalUnlogged(bytes: ByteArray, currentHash: String): DeckDecodeResult {
         val decoded = decodeBytes(bytes)
 
-        if (store.load is DeckLoadState.Invalid) {
+        if (store.load is DeckLoadState.Invalid || store.load is DeckLoadState.ReadOnlyNewerFormat) {
             when (decoded) {
                 is DeckDecodeResult.Success -> initializeWritableOrReadOnlyLocked(decoded, currentHash)
                 is DeckDecodeResult.ReadOnlyNewerFormat -> {

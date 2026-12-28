@@ -86,6 +86,9 @@ class CiacolaDocumentException(
         /** The target exists, and the caller did not ask to replace it. */
         AlreadyExists,
 
+        /** The target is not the file that the caller read before. Something else changed or removed it. */
+        ChangedOutside,
+
         /** The deck uses images or fonts that were not found. */
         MissingFiles,
     }

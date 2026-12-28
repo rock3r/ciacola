@@ -44,9 +44,12 @@ internal fun recoveryCopiesIn(folder: Path): List<Path> {
     }
 }
 
-/** Stores the path of [targetFile] in its recovery [folder], so its copies can say where they come from after a move. */
+/**
+ * Stores the path of [targetFile] in its recovery [folder], so its copies can say where they come from after a
+ * move. For the unpacked deck of a `.ciacola` document, that is the document.
+ */
 internal fun storeDeckPath(folder: Path, targetFile: Path) {
-    val path = targetFile.toAbsolutePath().normalize().toString()
+    val path = (documentOfWorkingFile(targetFile) ?: targetFile).toAbsolutePath().normalize().toString()
     val file = folder.resolve(DECK_PATH_FILE)
     try {
         if (!Files.exists(file) || Files.readString(file) != path) Files.writeString(file, path)

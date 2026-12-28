@@ -1,0 +1,173 @@
+package dev.sebastiano.ciacola.document
+
+import dev.sebastiano.ciacola.core.logging.CiacolaLoggers
+import dev.sebastiano.ciacola.document.CiacolaDocumentException.Reason
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.io.path.ExperimentalPathApi
+import kotlin.io.path.deleteRecursively
+
+/** The result of [openCiacolaDocument]. */
+sealed interface CiacolaDocumentOpening {
+    /** Studio edits the unpacked deck file, and [sync] writes the changes back. */
+    class Editable(val sync: CiacolaDocumentSync) : CiacolaDocumentOpening
+
+    /** The unpacked deck file is for viewing only. [reason] tells the user why. */
+    class ReadOnly(val view: CiacolaDocumentView, val reason: String) : CiacolaDocumentOpening
+
+    /** There is no deck to show. [message] tells the user why. */
+    class Unusable(val message: String, val isNewerVersion: Boolean) : CiacolaDocumentOpening
+}
+
+/** The unpacked files of a document that opened read-only. They are in a temporary folder, which [close] deletes. */
+class CiacolaDocumentView internal constructor(
+    override val document: Path,
+    private val folder: Path,
+    override val deckFile: Path,
+) : CiacolaDocumentCopy {
+    @OptIn(ExperimentalPathApi::class)
+    override fun close() {
+        runCatching { folder.deleteRecursively() }
+    }
+}
+
+/**
+ * Opens [document] for Studio. It unpacks the document into its own folder in [dataDir], always the same one. When
+ * that folder has changes that the document does not have, for example after a crash, Studio goes on from them.
+ *
+ * Reads and writes whole files: never call it on the UI thread. It does not throw for a document that cannot be
+ * opened, see [CiacolaDocumentOpening.Unusable]. [hasUnsavedEdits] must be safe to call from any thread.
+ */
+fun openCiacolaDocument(
+    document: Path,
+    dataDir: Path,
+    recoveryRootDir: Path,
+    hasUnsavedEdits: () -> Boolean,
+    options: CiacolaDocumentSyncOptions = CiacolaDocumentSyncOptions(),
+): CiacolaDocumentOpening {
+    val shown = document.toAbsolutePath().normalize()
+    val real = realDocumentPath(shown)
+    val copy = CiacolaWorkingCopy(real, workingCopyFolder(dataDir, real), options.fileOps)
+    var keepsLock = false
+    return try {
+        if (!lockWithin(copy, options.lockWaitMs)) {
+            return openForViewing(shown, real, options, "Another Studio has ${shown.fileName} open, so you can only view it here.")
+        }
+        val start = prepare(copy, real)
+        val hasEdits = start != SyncState.Saved
+        if (!hasEdits && !isWritable(real)) {
+            return openForViewing(shown, real, options, "Studio may not write ${shown.fileName}, or its folder, so you can only view it.")
+        }
+        val sync = CiacolaDocumentSync(shown, copy, recoveryRootDir, start, options, hasUnsavedEdits)
+        keepsLock = true
+        CiacolaDocumentOpening.Editable(sync)
+    } catch (e: IOException) {
+        CiacolaLoggers.Deck.warn("Could not open {}: {}", shown, e::class.simpleName)
+        unusable(shown, e)
+    } finally {
+        if (!keepsLock) copy.close()
+    }
+}
+
+/** A Studio that closes the document at this moment releases the lock soon. */
+private fun lockWithin(copy: CiacolaWorkingCopy, waitMs: Long): Boolean {
+    val end = System.nanoTime() + waitMs * 1_000_000L
+    while (!copy.tryLock()) {
+        if (System.nanoTime() >= end) return false
+        Thread.sleep(LOCK_RETRY_MS)
+    }
+    return true
+}
+
+private const val LOCK_RETRY_MS = 50L
+
+/** Makes the unpacked files ready, and returns the state to start with. [SyncState.Saved] means no local edits. */
+private fun prepare(copy: CiacolaWorkingCopy, document: Path): SyncState {
+    val stored = copy.loadState()
+    if (stored == null || stored.replacing || !copy.hasLocalEdits()) {
+        val isCurrent = stored != null && !stored.replacing && stored.sha256 == sha256OfFile(document)
+        if (!isCurrent) copy.readDocument().use { copy.install(it, expectedFingerprint = null) }
+        return SyncState.Saved
+    }
+
+    // From here on, nothing may replace the unpacked files without a question.
+    if (!stored.notWrittenBack) copy.saveState(stored.copy(notWrittenBack = true))
+    if (!Files.exists(document)) {
+        return SyncState.WriteFailed(WriteFailure.FileMissing(folderMissing = !Files.isDirectory(document.parent)))
+    }
+    val hash = sha256OfFile(document)
+    if (hash == stored.sha256) return SyncState.Dirty
+    if (hash == stored.writingSha256) {
+        copy.saveState(checkNotNull(copy.state).copy(sha256 = hash, writingSha256 = null))
+        return SyncState.Dirty
+    }
+    return SyncState.Conflict(
+        ConflictInfo(
+            kind = ConflictKind.Unwritten,
+            targetPath = document.toString(),
+            theirsPath = document.toString(),
+            theirsHash = hash,
+            reason = conflictReason(document),
+        ),
+    )
+}
+
+/** The user should know when the changed document cannot be opened: then there is nothing to load from it. */
+private fun conflictReason(document: Path): String = try {
+    CiacolaDocumentReader.open(document).close()
+    "${document.fileName} was changed while Studio still had edits for it."
+} catch (e: IOException) {
+    documentErrorMessage(document, e)
+}
+
+private fun isWritable(document: Path): Boolean =
+    Files.isWritable(document) && document.parent?.let(Files::isWritable) != false
+
+private fun openForViewing(
+    shown: Path,
+    real: Path,
+    options: CiacolaDocumentSyncOptions,
+    reason: String,
+): CiacolaDocumentOpening {
+    val folder = Files.createTempDirectory("ciacola-view-")
+    var isOpen = false
+    try {
+        val copy = CiacolaWorkingCopy(real, folder, options.fileOps)
+        copy.readDocument().use { copy.install(it, expectedFingerprint = null) }
+        isOpen = true
+        return CiacolaDocumentOpening.ReadOnly(CiacolaDocumentView(shown, folder, copy.deckFile), reason)
+    } catch (e: IOException) {
+        return unusable(shown, e)
+    } finally {
+        if (!isOpen) CiacolaDocumentView(shown, folder, folder).close()
+    }
+}
+
+private fun unusable(document: Path, error: IOException) = CiacolaDocumentOpening.Unusable(
+    message = documentErrorMessage(document, error),
+    isNewerVersion = (error as? CiacolaDocumentException)?.reason == Reason.NewerVersion,
+)
+
+/** Shows in [store] that [document] could not be opened. */
+fun CiacolaDocumentOpening.Unusable.reportTo(store: DeckDocumentStore, document: Path) {
+    if (isNewerVersion) {
+        // The reader does not say which newer version it is, and nothing shows the number.
+        store.markReadOnlyNewerFormat(
+            foundVersion = CiacolaDocumentFormat.CONTAINER_VERSION + 1,
+            supportedVersion = CiacolaDocumentFormat.CONTAINER_VERSION,
+            message = message,
+        )
+    } else {
+        store.markLoadInvalid(
+            listOf(
+                DocumentIssue(
+                    severity = IssueSeverity.LoadError,
+                    code = "DOCUMENT_NOT_OPENED",
+                    address = document.toString(),
+                    message = message,
+                ),
+            ),
+        )
+    }
+}

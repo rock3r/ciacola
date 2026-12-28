@@ -45,10 +45,13 @@ fun StudioWorkspaceController.showDeckOpenFailed(deckTitle: String, error: Throw
     showNotice(deckOpenFailedMessage(deckTitle, error), StudioNotice.Kind.Error)
 }
 
-/** The deck of the [file] the author chose to open, or `null`, with a banner that says why, when it is not a deck file. */
-fun StudioWorkspaceController.chosenDeckEntry(file: Path): DeckEntry? =
-    externalDeckEntryFor(file) ?: null.also {
-        showNotice("Could not open “${file.fileName}”: the name of a deck file ends in .deck.json.", StudioNotice.Kind.Error)
+/**
+ * The deck of the [file] the author chose to open, or `null`, with a banner that says why, when it is not a deck file.
+ * [entry] is what [externalDeckEntryFor] gave. It reads the file, so on the UI thread always pass it.
+ */
+fun StudioWorkspaceController.chosenDeckEntry(file: Path, entry: DeckEntry? = externalDeckEntryFor(file)): DeckEntry? =
+    entry ?: null.also {
+        showNotice("Could not open “${file.fileName}”: $DECK_FILE_ENDINGS_TEXT", StudioNotice.Kind.Error)
     }
 
 /**

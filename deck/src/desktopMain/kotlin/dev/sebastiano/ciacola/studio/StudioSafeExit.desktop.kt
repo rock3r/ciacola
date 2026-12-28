@@ -4,7 +4,6 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import dev.sebastiano.ciacola.document.CLOSE_RECOVERY_LABEL
 import dev.sebastiano.ciacola.document.CloseFlushResult
 import dev.sebastiano.ciacola.review.ReviewCommentStore
 import dev.sebastiano.ciacola.review.awaitSendsOfClosedStores
@@ -58,14 +57,12 @@ internal class StudioSafeExit(
             runCatching(prepare).onFailure { log.warn("Could not prepare to leave the deck: {}", it::class.simpleName) }
         }
         sessionNavigation?.flush()
-        val reason = sessions.active.fileSync?.let { sync ->
-            try {
-                describeHeldClose(sync.flushOnClose())
-            } catch (c: CancellationException) {
-                throw c
-            } catch (t: Throwable) {
-                "Saving the deck failed with ${t::class.simpleName}."
-            }
+        val reason = try {
+            describeHeldClose(sessions.active.saveForClose())
+        } catch (c: CancellationException) {
+            throw c
+        } catch (t: Throwable) {
+            "Saving the deck failed with ${t::class.simpleName}."
         }
         reviewStore?.let { store ->
             // Wait for queued writes without closing the store: the app may stay open after a failure.
@@ -115,12 +112,13 @@ internal class StudioSafeExit(
     /** Writes a recovery copy of the unsaved deck, then finishes the held exit. Stays open if that fails. */
     fun saveCopyThenExit(scope: CoroutineScope) {
         val exit = heldExit ?: return
-        val sync = sessions.active.fileSync ?: return exitWithoutSaving()
+        val session = sessions.active
+        if (session.fileSync == null) return exitWithoutSaving()
         if (isSaving) return
         isSaving = true
         scope.launch {
             val saved = try {
-                sync.saveRecoveryCopy(label = CLOSE_RECOVERY_LABEL)
+                session.saveRecoveryCopyForClose() ?: Result.failure(IllegalStateException("The deck has no file"))
             } finally {
                 isSaving = false
             }

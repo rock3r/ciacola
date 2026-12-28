@@ -75,7 +75,7 @@ fun DocumentSyncStatusBanner(
     modifier: Modifier = Modifier,
     isAudiencePresenting: Boolean = false,
     handoff: DeckErrorAgentHandoff = LocalDeckErrorAgentHandoff.current,
-    targetFilePath: String = controller.fileSync.targetFile.toString(),
+    targetFilePath: String = controller.deckFile.toString(),
 ) {
     // Jewel 0.42 remembers banner link and icon actions from the first composition only, so the
     // actions read the latest controller through state, and banners whose labels change are keyed.
@@ -107,6 +107,7 @@ fun DocumentSyncStatusBanner(
         when (sync) {
             is SyncState.ExternalInvalid -> DocumentInvalidJsonBanner(
                 filePath = targetFilePath,
+                fileForAgent = controller.fileSync.targetFile.toString(),
                 errors = sync.errors,
                 document = controller.store.document,
                 isBusy = controller.isBusy,
@@ -190,7 +191,12 @@ fun DocumentSyncStatusBanner(
                         },
                     ) {
                         BannerLine(
-                            text = if (copy != null) SyncBannerLabels.VIEWED_COPY_TEXT else SyncBannerLabels.READ_ONLY_TEXT,
+                            text = when {
+                                copy != null -> SyncBannerLabels.VIEWED_COPY_TEXT
+                                // The reason names the document and is written for this line.
+                                controller.documentCopy != null -> sync.reason
+                                else -> SyncBannerLabels.READ_ONLY_TEXT
+                            },
                             detail = if (copy != null) "The copy is ${copy.fileName}. ${sync.reason}" else sync.reason,
                         )
                     }

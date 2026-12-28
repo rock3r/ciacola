@@ -55,6 +55,7 @@ The rules are:
   is deleted, the same deck in another checkout does not get its comments. Only a file with the same file
   number, or a file in the same checkout, can get them.
 - When the disk of the owner is not connected, or the owner is damaged, the folder keeps its owner.
+- For a `.ciacola` document, the document owns the folder, never the unpacked deck file.
 - Studio never deletes, moves or changes comments for this. It only writes `review-owner.json`.
 
 Earlier releases kept all of this in `.storyboard/`, in the workspace root or in the launch folder. When a
@@ -100,6 +101,7 @@ Studio keeps the rest of its state:
 | Place and size of each window (`rememberWindowState`) | `<configDir>/windows/<window>.json` |
 | Review settings of each review folder (`ReviewCommentStore`) | `<configDir>/storyboards/<folder>-<hash>/review-config.json` |
 | Comments, claims, captures, agent heartbeat | `<dataDir>/reviews/` |
+| Unpacked files of each `.ciacola` document (`CiacolaWorkingCopy`) | `<dataDir>/documents/<name>-<path hash>/` |
 
 A folder that a command gets with `--storyboard-dir` has its own session, in
 `<configDir>/storyboards/<folder>-<hash>/session.json`. Earlier releases had such a session for each
@@ -133,7 +135,7 @@ Four canonical document decks ship in `DeckCatalog` (`264` slides, `516` beats, 
 
 A `.ciacola` document is one file that holds a whole deck. Use it to move or share a deck. Keep the
 separate files (`<deckId>.deck.json` and `<deckId>.assets/`) for Git. The commands `pack` and `unpack`
-change one form into the other. Studio cannot open a `.ciacola` document yet.
+change one form into the other. Studio opens and edits both forms, and **New Deck** creates a document.
 
 The document is a zip file with another extension:
 
@@ -161,7 +163,43 @@ The document is a zip file with another extension:
   step. The same content and the same app version give the same bytes. Images, video, sound and `.woff`
   fonts are stored without compression, because they are already compressed.
 
-The code is in `CiacolaDocument*.desktop.kt` in `:deck-core`.
+#### How Studio edits a document
+
+Studio unpacks the document into its own folder and edits the unpacked `.deck.json` with `DeckFileSync`, like
+any other deck file. `CiacolaDocumentSync` writes the document back. The folder is
+`<dataDir>/documents/<name>-<path hash>/`, always the same one for one document path. It is not in the cache
+folder, because it can hold the only copy of an edit.
+
+| In the folder | Content |
+|---|---|
+| `deck/` | The unpacked files |
+| `working-copy.json` | The path of the document, its SHA-256 when Studio last read or wrote it, and whether the unpacked files have changes that the document does not have |
+| `lock` | Locked while a Studio has the document open |
+
+- **Write back.** Studio compares the names, sizes and times of the unpacked files every 500 ms. The first
+  change sets the flag `notWrittenBack`. Studio writes the document when the files stay the same for 2 seconds
+  (under 5 MB), 10 seconds (under 50 MB), 30 seconds (under 500 MB) or 60 seconds. It also writes before a deck
+  switch, Close Deck and quit. A failed write holds these, and Studio tries again after 30 seconds or after the
+  next change.
+- **Check before the replace.** The writer compares the SHA-256 of the document just before it replaces it. When
+  the document is not the expected one, nothing is replaced, and the change is a conflict.
+- **Crash.** When the flag is set at the next open, the unpacked files are newer. With the same document, Studio
+  continues with them and writes them back. With another document, it is a conflict. `writingSha256` in the state
+  file shows that Studio itself had just replaced the document, which is not a conflict.
+- **Outside change.** Studio compares the size and time of the document, and then the SHA-256. Without local
+  edits, it unpacks the new document. With local edits, the user keeps one version. The other one goes to the
+  recovery folder of the document as a complete `.ciacola` file.
+- **Second Studio.** It cannot get the lock, so it unpacks the document into a temporary folder and shows it
+  read-only.
+- **Paths.** `ActiveDeckSession.source.place` is the path for the user: the document, or the loose deck file. Use
+  it for the recent decks, messages and stored state. `source.file` is the file to edit. Only the code that edits
+  the deck and the prompts for coding agents may use it. `documentOfWorkingFile` goes from an unpacked file back
+  to its document.
+- **Limits.** Studio does not delete the folder of a document that is gone. When a document is renamed after a
+  crash, Studio does not find the edits in the folder of the old name.
+
+The code is in `CiacolaDocument*.desktop.kt` and `CiacolaWorkingCopy.desktop.kt` in `:deck-core`, and in
+`CiacolaDocumentSession.desktop.kt` in `:deck`.
 
 ### Source resolution, file sync, and isolated `RenderSession`s
 
