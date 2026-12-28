@@ -36,6 +36,7 @@ import dev.sebastiano.ciacola.document.LineHeads
 import dev.sebastiano.ciacola.inspector.LocalStageDragPreview
 import dev.sebastiano.ciacola.inspector.LocalStageInspectionRegistry
 import dev.sebastiano.ciacola.inspector.LocalStageRootCoordinates
+import dev.sebastiano.ciacola.inspector.layoutBoundsOf
 import dev.sebastiano.ciacola.theme.LocalDeckTheme
 import kotlin.math.PI
 import kotlin.math.abs
@@ -221,8 +222,9 @@ class StageAnchorRegistry {
      */
     fun record(elementId: String, coords: LayoutCoordinates?, owner: Any, motion: (() -> Unit)? = null) {
         if (coords == null || !coords.isAttached) return
+        val isFlat = coords.size.width == 0 || coords.size.height == 0
         val currentBounds = runCatching {
-            if (coords.isFlat) coords.findRootCoordinates().flatBoxOf(coords) else coords.boundsInRoot()
+            if (isFlat) coords.findRootCoordinates().layoutBoundsOf(coords) else coords.boundsInRoot()
         }.getOrDefault(Rect.Zero)
         val existing = records[elementId]
         if (existing != null) {
@@ -260,9 +262,7 @@ class StageAnchorRegistry {
         readMotionOf(elementId)
         val cCoords = canvasCoords?.takeIf { it.isAttached } ?: return null
         val targetCoords = records[elementId]?.coords?.takeIf { it.isAttached } ?: return null
-        val rect = runCatching {
-            if (targetCoords.isFlat) cCoords.flatBoxOf(targetCoords) else cCoords.localBoundingBoxOf(targetCoords, clipBounds = false)
-        }.getOrNull() ?: return null
+        val rect = runCatching { cCoords.layoutBoundsOf(targetCoords) }.getOrNull() ?: return null
         // A line can have no height or no width. An element with neither is not laid out yet, or scaled to nothing.
         return rect.takeIf { it.width > 0.5f || it.height > 0.5f }
     }
@@ -330,16 +330,6 @@ class StageAnchorRegistry {
         val coords = record.coords?.takeIf { it.isAttached } ?: return null
         return layout to coords
     }
-}
-
-/** Whether this element has no width or no height, such as a line in a frame of height 0. */
-private val LayoutCoordinates.isFlat: Boolean get() = size.width == 0 || size.height == 0
-
-/** The box around [target], which [isFlat]. Compose gives [Rect.Zero] for the bounds of such an element. */
-private fun LayoutCoordinates.flatBoxOf(target: LayoutCoordinates): Rect {
-    val a = localPositionOf(target, Offset.Zero)
-    val b = localPositionOf(target, Offset(target.size.width.toFloat(), target.size.height.toFloat()))
-    return Rect(minOf(a.x, b.x), minOf(a.y, b.y), maxOf(a.x, b.x), maxOf(a.y, b.y))
 }
 
 /** Provides the enclosing slide's [StageAnchorRegistry] to [ElementConnector] and stage elements. */
