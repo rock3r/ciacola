@@ -30,6 +30,7 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.TableAlign
 import dev.sebastiano.ciacola.document.TablePayload
 import dev.sebastiano.ciacola.effects.v2.LayerState
+import dev.sebastiano.ciacola.effects.v2.StageTravel
 import dev.sebastiano.ciacola.theme.DeckTheme
 import kotlin.math.roundToInt
 
@@ -128,6 +129,7 @@ internal fun DocumentTablePayloadView(
     modifier: Modifier,
     payloadProvider: (() -> TablePayload)? = null,
     resolvedNodeProvider: (() -> NodeSpec)? = null,
+    stageTravelProvider: (() -> StageTravel?)? = null,
 ) {
     val density = LocalDensity.current
     // During a `change` that sets `table`, the live payload switches when the change starts. The
@@ -146,7 +148,8 @@ internal fun DocumentTablePayloadView(
         ctx.colorResolver,
         density.density,
         resolvedNodeProvider,
-    ) { tablePieceLayers(rawNode, ctx, density.density, resolvedNodeProvider ?: { rawNode }) }
+        stageTravelProvider,
+    ) { tablePieceLayers(rawNode, ctx, density.density, resolvedNodeProvider ?: { rawNode }, stageTravelProvider ?: { null }) }
     val cellLayer = remember(layers, ctx.clockProvider) {
         layers?.let { l -> TableCellLayer { row, column -> l.layer(row, column, ctx.clockProvider().t) } }
     }

@@ -130,14 +130,17 @@ object LayerEffects {
             return evaluateDissolve(kind, p, curve)
         }
 
-        val travel = computeStageClearingTranslation(
+        // A distance that the author gives counts in the container, like all other sizes in it.
+        val stageTravel = context.stageTravel.takeUnless { explicitDistance != null && explicitDistance > 0f }
+        val way = computeStageClearingTranslation(
             direction = direction,
-            bounds = context.nodeBounds,
+            bounds = stageTravel?.bounds ?: context.nodeBounds,
             stageSize = context.stageSize,
-            stageOffset = context.stageOffset,
+            stageOffset = context.stageOffset.takeIf { stageTravel == null },
             isExit = kind == EffectBuildKind.Exit,
             explicitDistancePx = explicitDistance,
         )
+        val travel = stageTravel?.toLayer(way) ?: way
 
         return when (kind) {
             EffectBuildKind.Enter -> {

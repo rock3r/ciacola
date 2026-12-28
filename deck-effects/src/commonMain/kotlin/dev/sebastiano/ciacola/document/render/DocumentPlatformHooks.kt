@@ -31,6 +31,7 @@ import dev.sebastiano.ciacola.effects.v2.EffectArgs
 import dev.sebastiano.ciacola.effects.v2.EffectBuildKind
 import dev.sebastiano.ciacola.effects.v2.LayerState
 import dev.sebastiano.ciacola.effects.v2.PathTrimState
+import dev.sebastiano.ciacola.effects.v2.StageTravel
 import dev.sebastiano.ciacola.theme.DeckTheme
 
 /**
@@ -109,6 +110,8 @@ sealed interface DocumentTextRenderState {
         val trackStartMs: Int = 0,
         /** Steps per second of the build; [elapsedMs] is already the time of a step. */
         val fps: Int? = null,
+        /** See [dev.sebastiano.ciacola.effects.v2.EffectEvalContext.stageTravel]. */
+        val stageTravel: StageTravel? = null,
     ) : DocumentTextRenderState
 }
 

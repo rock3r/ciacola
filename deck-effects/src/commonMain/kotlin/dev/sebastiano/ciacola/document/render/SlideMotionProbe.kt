@@ -120,8 +120,17 @@ internal class SlideMotionProbe(
                     nodesAfterBuild.getOrPut(node.id to index) { JsonMergePatch.resolveNodeAfterBuild(node, index) }
                 },
                 heldLoop = moment.heldLoop,
+                containerPlace = element.parent?.takeIf { element.raw.builds.any { build -> build.crossesStageEdge() } }?.let { contentPlace(it, moment) },
             )
         }
+
+    /** Where the children of [container] are on the slide, as the renderer finds it. */
+    private fun contentPlace(container: SlideElement, moment: Moment): ContainerPlace =
+        (container.parent?.let { contentPlace(it, moment) } ?: ContainerPlace.Slide).inside(frame(container, moment), canBePlaced(container))
+
+    /** False in a row or a column, which ignores the position in the frame. */
+    private fun canBePlaced(element: SlideElement): Boolean =
+        element.parent.let { it == null || it.raw.kind == NodeKind.Stack || it.raw.kind == NodeKind.Loupe }
 
     /** The traits of [element] and of everything around it, from the moments that [momentsOf] gives for each. */
     fun traits(element: SlideElement, momentsOf: (SlideElement) -> List<Moment>): Map<SlideElement, ElementTraits> =
@@ -132,9 +141,7 @@ internal class SlideMotionProbe(
     private fun findTraits(element: SlideElement, moments: List<Moment>): ElementTraits {
         val seen = moments.map { frame(element, it) }
         val nodes = seen.map { it.resolvedNode }
-        val parentKind = element.parent?.raw?.kind
-        val canBePlaced = element.parent == null || parentKind == NodeKind.Stack || parentKind == NodeKind.Loupe
-        val isPlaced = canBePlaced &&
+        val isPlaced = canBePlaced(element) &&
             seen.all { it.placementBlend == null } &&
             nodes.map { it.frame.explicitPosition == null }.distinct().size == 1
         val builds = tracksOf(element).mapNotNull { buildOf(element, it) }
@@ -169,25 +176,29 @@ internal class SlideMotionProbe(
         val toStage: Affine2D?,
         val scale: Double,
         val visibility: Double,
+        /** The turn and the scale of all containers, which are always known. Its translation means nothing. */
+        val turnAndScale: Affine2D,
     )
 
     private fun around(element: SlideElement, moment: Moment, traits: Map<SlideElement, ElementTraits>): Surroundings {
         var toStage: Affine2D? = Affine2D.Identity
         var scale = 1.0
         var visibility = 1.0
+        var turnAndScale = Affine2D.Identity
         for (container in element.ancestors.asReversed()) {
             val known = traits.getValue(container)
-            val pose = poseInParent(container, moment, known, Surroundings(toStage, scale, visibility))
+            val pose = poseInParent(container, moment, known, Surroundings(toStage, scale, visibility, turnAndScale))
             visibility *= pose.visibility
             val local = localTransform(container, moment, known)
             scale *= local.averageScale()
+            turnAndScale *= local
             val payload = frame(container, moment).resolvedNode.let { it.stack ?: it.row ?: it.column }
             val padLeft = (payload?.padding?.left ?: 0.0) + (payload?.surface?.padding?.left ?: 0.0)
             val padTop = (payload?.padding?.top ?: 0.0) + (payload?.surface?.padding?.top ?: 0.0)
             val hasPlace = known.isPlaced && frame(container, moment).resolvedNode.frame.explicitPosition != null
             toStage = if (hasPlace) toStage?.let { it * local * Affine2D.translation(padLeft, padTop) } else null
         }
-        return Surroundings(toStage, scale, visibility)
+        return Surroundings(toStage, scale, visibility, turnAndScale)
     }
 
     /** The element's own part: its transform, its builds, its opacity, and how much of it is on the stage. */
@@ -202,7 +213,7 @@ internal class SlideMotionProbe(
         val onStage = if (known.isPlaced && node.frame.explicitPosition != null && outer.toStage != null) {
             stageShare(mapCorners(corners, outer.toStage), stageSize.width.toDouble(), stageSize.height.toDouble())
         } else {
-            shareWithoutPlace(layer, stageSize)
+            shareWithoutPlace(layer, stageSize, outer.turnAndScale)
         }
         return MotionPose(corners, outer.scale, share(node.opacity) * layerVisibility(layer, w, h) * onStage)
     }
@@ -325,11 +336,14 @@ private fun NodeSpec.surface() = (stack ?: row ?: column)?.surface
 private fun share(opacity: Double): Double = if (opacity.isNaN()) opacity else opacity.coerceIn(0.0, 1.0)
 
 /**
- * An estimate of how much of an element is on the stage when only its [layer] is known. It is 0 when that moves the
- * element by a whole stage, which is how far `moveIn` takes an element whose place it does not know. In between it
- * changes evenly: nobody knows when the element crosses the edge, and a switch from 0 to 1 would look like a pop.
+ * An estimate of how much of an element is on the stage when only its [layer] is known, and how its containers
+ * [turnAndScale] it. It is 0 when that moves the element by a whole stage, which is how far `moveIn` takes an
+ * element whose place it does not know. In between it changes evenly: nobody knows when the element crosses the
+ * edge, and a switch from 0 to 1 would look like a pop.
  */
-private fun shareWithoutPlace(layer: LayerState, stageSize: Size): Double {
-    val away = maxOf(abs(layer.translationX) / stageSize.width, abs(layer.translationY) / stageSize.height)
-    return if (away.isNaN()) 1.0 else 1.0 - away.toDouble().coerceAtMost(1.0)
+private fun shareWithoutPlace(layer: LayerState, stageSize: Size, turnAndScale: Affine2D = Affine2D.Identity): Double {
+    val x = turnAndScale.a * layer.translationX + turnAndScale.c * layer.translationY
+    val y = turnAndScale.b * layer.translationX + turnAndScale.d * layer.translationY
+    val away = maxOf(abs(x) / stageSize.width, abs(y) / stageSize.height)
+    return if (away.isNaN()) 1.0 else 1.0 - away.coerceAtMost(1.0)
 }

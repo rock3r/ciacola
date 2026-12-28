@@ -265,6 +265,10 @@ internal class NodeMotion(
         val way = evalProvider().wayInParent(x, y)
         return container?.wayOnStage(way.x, way.y) ?: way
     }
+
+    /** Where the children of this node are on the slide. */
+    fun contentPlace(): ContainerPlace =
+        (container?.contentPlace() ?: ContainerPlace.Slide).inside(evalProvider(), evalCache?.placedByFrame ?: true)
 }
 
 /**

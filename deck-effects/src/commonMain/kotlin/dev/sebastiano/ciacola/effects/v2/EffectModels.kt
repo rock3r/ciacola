@@ -649,6 +649,8 @@ data class EffectEvalContext(
     /** Piece-level placement for per-piece effects (motion presets); defaults describe a whole node. */
     val piece: PieceContext = PieceContext.Whole,
     val emPx: Float = 0f,
+    /** For effects that clear the stage: set when a container around the element is scaled or turned. */
+    val stageTravel: StageTravel? = null,
 )
 
 /**

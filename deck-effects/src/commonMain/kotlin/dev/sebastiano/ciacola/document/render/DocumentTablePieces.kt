@@ -20,6 +20,7 @@ import dev.sebastiano.ciacola.effects.v2.EffectBuildKind
 import dev.sebastiano.ciacola.effects.v2.EffectEvalContext
 import dev.sebastiano.ciacola.effects.v2.LayerState
 import dev.sebastiano.ciacola.effects.v2.PieceContext
+import dev.sebastiano.ciacola.effects.v2.StageTravel
 import kotlinx.serialization.json.JsonElement
 
 /**
@@ -75,7 +76,7 @@ internal class TablePieceTrack(
  *
  * [nodeBounds] gives the node's bounds as the node's own evaluator resolves them (after every
  * `change` that moved or resized it), so size-dependent effects such as `rise` travel the same
- * distance by pieces as on the whole node. It is read when a cell draws.
+ * distance by pieces as on the whole node. [stageTravel] is the node's own too. Both are read when a cell draws.
  */
 @Immutable
 internal class TablePieceLayers(
@@ -84,6 +85,7 @@ internal class TablePieceLayers(
     private val baseContext: EffectEvalContext,
     private val nodeBounds: () -> Rect,
     private val reducedMotion: Boolean,
+    private val stageTravel: () -> StageTravel?,
 ) {
     // Cells of one frame share the bounds: build the context once per change of bounds.
     private var lastBounds: Rect? = null
@@ -91,9 +93,10 @@ internal class TablePieceLayers(
 
     private fun context(): EffectEvalContext {
         val bounds = nodeBounds()
-        if (bounds != lastBounds) {
+        val travel = stageTravel()
+        if (bounds != lastBounds || travel != lastContext.stageTravel) {
             lastBounds = bounds
-            lastContext = baseContext.copy(nodeBounds = bounds)
+            lastContext = baseContext.copy(nodeBounds = bounds, stageTravel = travel)
         }
         return lastContext
     }
@@ -157,6 +160,7 @@ internal fun tablePieceLayers(
     ctx: DocumentNodeRenderContext,
     density: Float,
     resolvedNode: () -> NodeSpec,
+    stageTravel: () -> StageTravel?,
 ): TablePieceLayers? {
     val activeBeat = activeTableBeat(ctx.structuralClock.segment, ctx.slide.id)
     val beat = activeBeat ?: ctx.beatIndex
@@ -176,7 +180,7 @@ internal fun tablePieceLayers(
     if (tracks.isEmpty() && mask == null) return null
     val context = EffectEvalContext(stageSize = ctx.stageSize, density = density, reducedMotion = ctx.reducedMotion)
     val stageSize = ctx.stageSize
-    return TablePieceLayers(tracks, mask, context, { estimateNodeBounds(resolvedNode(), stageSize) }, ctx.reducedMotion)
+    return TablePieceLayers(tracks, mask, context, { estimateNodeBounds(resolvedNode(), stageSize) }, ctx.reducedMotion, stageTravel)
 }
 
 private fun pieceTrack(rawNode: NodeSpec, index: Int, build: Build, beat: Int, ctx: DocumentNodeRenderContext): TablePieceTrack? {
