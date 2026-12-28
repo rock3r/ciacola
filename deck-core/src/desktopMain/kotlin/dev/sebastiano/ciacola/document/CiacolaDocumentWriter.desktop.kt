@@ -10,7 +10,12 @@ import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
+import java.nio.file.attribute.BasicFileAttributes
+import java.nio.file.attribute.FileTime
+import java.security.DigestOutputStream
+import java.security.MessageDigest
 import java.time.LocalDateTime
+import java.util.HexFormat
 import java.util.Locale
 import java.util.UUID
 import java.util.zip.CRC32
@@ -29,16 +34,27 @@ class CiacolaDocumentWriter(
     private val fileOps: AtomicFileOps = NativeAtomicFileOps,
 ) {
     /**
-     * Writes [entries] to [target]. An existing file needs [overwrite]. A document of a newer container
-     * version is never replaced, not even with [overwrite].
+     * Writes [entries] to [target] and returns the SHA-256 of the new file. An existing file needs [overwrite].
+     * A document of a newer container version is never replaced, not even with [overwrite].
+     *
+     * With [expectedSha256], [target] is replaced only while it is still that file. Another content, or no file,
+     * fails with [Reason.ChangedOutside], and that content stays. [onReady] gets the SHA-256 of the new file just
+     * before the replace, so a caller can recognize its own file after a crash.
      */
     fun write(
         target: Path,
         manifest: CiacolaDocumentManifest,
         entries: List<CiacolaDocumentEntry>,
         overwrite: Boolean = false,
-    ) {
-        write(target, manifest, entries, overwrite, beforeReplace = {})
+        expectedSha256: String? = null,
+        onReady: (sha256: String) -> Unit = {},
+    ): String = writeAndReplace(target, manifest, entries, overwrite) { temporary, destination, sha256 ->
+        onReady(sha256)
+        if (expectedSha256 == null) {
+            fileOps.installFile(temporary, destination, overwrite)
+        } else {
+            replaceExpected(temporary, sha256, destination, expectedSha256)
+        }
     }
 
     /**
@@ -54,33 +70,93 @@ class CiacolaDocumentWriter(
                 .map { name -> CiacolaDocumentEntry(name) { reader.openEntry(name) } }
             val manifest = reader.manifest.copy(container = CiacolaDocumentFormat.CONTAINER_VERSION, writtenBy = writtenBy)
             // Windows does not replace a file that is open.
-            write(file, manifest, kept + changes.values.filterNotNull(), overwrite = true, beforeReplace = reader::close)
+            writeAndReplace(file, manifest, kept + changes.values.filterNotNull(), overwrite = true) { temporary, destination, _ ->
+                reader.close()
+                fileOps.installFile(temporary, destination, overwrite = true)
+            }
         }
     }
 
-    private fun write(
+    private fun writeAndReplace(
         target: Path,
         manifest: CiacolaDocumentManifest,
         entries: List<CiacolaDocumentEntry>,
         overwrite: Boolean,
-        beforeReplace: () -> Unit,
-    ) {
+        replace: (temporary: Path, destination: Path, sha256: String) -> Unit,
+    ): String {
         val destination = followDeckLink(target.toAbsolutePath().normalize())
         checkTarget(destination, overwrite)
         checkContent(destination.fileName.toString(), manifest, entries)
 
         val temporary = destination.resolveSibling(".${destination.fileName}.${UUID.randomUUID()}.tmp")
+        var keepsTemporary = false
         try {
-            writeZip(temporary, destination.fileName.toString(), manifest, entries)
+            val sha256 = writeZip(temporary, destination.fileName.toString(), manifest, entries)
             keepPermissions(destination, temporary)
-            beforeReplace()
-            fileOps.installFile(temporary, destination, overwrite)
+            replace(temporary, destination, sha256)
             // The document is complete here. Some systems cannot sync a folder.
             runCatching { fileOps.fsyncDirectory(destination.parent) }
+            return sha256
+        } catch (e: DisplacedDocumentException) {
+            keepsTemporary = true
+            throw e
         } finally {
-            runCatching { fileOps.deleteIfExists(temporary) }
+            if (!keepsTemporary) runCatching { fileOps.deleteIfExists(temporary) }
         }
     }
+
+    /**
+     * Replaces [destination] only while it is the file with [expectedSha256].
+     *
+     * Something else can replace it after any check. So the two files change places in one step, and then the file
+     * that came out is checked. When it is not the expected one, it goes back. A disk that cannot do this step, as on
+     * Windows, has a short time between the check and the replace.
+     */
+    private fun replaceExpected(temporary: Path, sha256: String, destination: Path, expectedSha256: String) {
+        if (!Files.exists(destination) || sha256OfFile(destination) != expectedSha256) throw changedOutside(destination)
+        var putThere = versionOf(temporary, sha256)
+        when (val result = fileOps.exchange(temporary, destination)) {
+            AtomicExchangeResult.Success -> Unit
+            is AtomicExchangeResult.Unsupported -> return fileOps.installFile(temporary, destination, overwrite = true)
+            is AtomicExchangeResult.Failed ->
+                throw if (Files.exists(destination)) IOException(result.message) else changedOutside(destination)
+        }
+        var displaced = displacedVersion(temporary, destination)
+        if (displaced.sha256 == expectedSha256) return
+        // It can change again while it goes back. Then the newest one goes back, until the file that comes out is the
+        // one that was put there last: only that one is not needed any more.
+        repeat(MAX_PUT_BACKS) {
+            if (fileOps.exchange(temporary, destination) != AtomicExchangeResult.Success) throw DisplacedDocumentException(temporary, destination)
+            val cameOut = displacedVersion(temporary, destination)
+            if (cameOut == putThere) throw changedOutside(destination)
+            putThere = displaced
+            displaced = cameOut
+        }
+        throw DisplacedDocumentException(temporary, destination)
+    }
+
+    private fun displacedVersion(temporary: Path, destination: Path): FileVersion = try {
+        versionOf(temporary, sha256OfFile(temporary))
+    } catch (e: IOException) {
+        throw DisplacedDocumentException(temporary, destination, e)
+    }
+
+    /** Another program can write the same content again, so the content alone does not tell two versions apart. */
+    private data class FileVersion(val sha256: String, val fileKey: Any?, val modified: FileTime)
+
+    private fun versionOf(file: Path, sha256: String): FileVersion {
+        val attributes = Files.readAttributes(file, BasicFileAttributes::class.java)
+        return FileVersion(sha256, attributes.fileKey(), attributes.lastModifiedTime())
+    }
+
+    /** The version of something else is in [keptIn] and could not go back, so that file must stay. */
+    private class DisplacedDocumentException(keptIn: Path, document: Path, cause: IOException? = null) :
+        IOException("${document.fileName} was changed by something else at the same time. That version is now in $keptIn.", cause)
+
+    private fun changedOutside(destination: Path) = CiacolaDocumentException(
+        Reason.ChangedOutside,
+        "${destination.fileName} was changed or removed by something else, so it was not replaced.",
+    )
 
     /** A document that is written again keeps its access rights. */
     private fun keepPermissions(from: Path, to: Path) {
@@ -119,20 +195,22 @@ class CiacolaDocumentWriter(
         checkEntryNames(names, documentName)
     }
 
+    /** Writes the zip and returns its SHA-256. */
     private fun writeZip(
         temporary: Path,
         documentName: String,
         manifest: CiacolaDocumentManifest,
         entries: List<CiacolaDocumentEntry>,
-    ) {
+    ): String {
         val (deck, others) = entries.partition { it.name == manifest.deck }
         val ordered = listOf(
             CiacolaDocumentEntry.ofBytes(CiacolaDocumentFormat.MIME_TYPE_ENTRY, CiacolaDocumentFormat.MIME_TYPE.encodeToByteArray()),
             CiacolaDocumentEntry.ofBytes(CiacolaDocumentFormat.MANIFEST_ENTRY, manifest.toJsonBytes()),
         ) + deck + others.sortedBy { it.name }
 
+        val digest = MessageDigest.getInstance("SHA-256")
         FileOutputStream(temporary.toFile()).use { file ->
-            ZipOutputStream(BufferedOutputStream(file)).use { zip ->
+            ZipOutputStream(BufferedOutputStream(DigestOutputStream(file, digest))).use { zip ->
                 var total = 0L
                 for (entry in ordered) {
                     // The reader takes these into memory, so a larger one could not be opened again.
@@ -145,6 +223,7 @@ class CiacolaDocumentWriter(
                 file.channel.force(true)
             }
         }
+        return HexFormat.of().formatHex(digest.digest())
     }
 
     /** Writes one entry of at most [maxBytes] and returns its size. An error names [limit]. */
@@ -200,6 +279,9 @@ class CiacolaDocumentWriter(
     companion object {
         private const val COPY_BUFFER_BYTES = 64 * 1024
 
+        /** Something that changes the document this many times in a row does not stop. */
+        private const val MAX_PUT_BACKS = 20
+
         /**
          * The time of every entry. It is not 1 January 1980: for that time [ZipEntry] also writes an extra
          * field that depends on the time zone, and the bytes would differ between computers.
@@ -219,6 +301,22 @@ class CiacolaDocumentWriter(
                 entryName.substringAfterLast('/').substringAfterLast('.', "").lowercase(Locale.ROOT) in STORED_EXTENSIONS
     }
 }
+
+/** The SHA-256 of [file] as lower-case hex. Reads the whole file: never call it on the UI thread. */
+internal fun sha256OfFile(file: Path): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    Files.newInputStream(file).use { input ->
+        val buffer = ByteArray(HASH_BUFFER_BYTES)
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            digest.update(buffer, 0, read)
+        }
+    }
+    return HexFormat.of().formatHex(digest.digest())
+}
+
+private const val HASH_BUFFER_BYTES = 256 * 1024
 
 internal fun alreadyExists(path: Path, message: String = "$path already exists."): CiacolaDocumentException =
     CiacolaDocumentException(Reason.AlreadyExists, message)

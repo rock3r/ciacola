@@ -26,14 +26,14 @@ import kotlinx.coroutines.launch
 /**
  * Maps [DeckDocumentStore.sync] onto the plain-language App Bar save indicator. A file that did not
  * load (broken, or a newer format) has nothing saved, so it reads [StudioSaveState.NotLoaded] whatever
- * the sync state says.
+ * the sync state says. [sync] is the state of the deck with its `.ciacola` document, if it has one.
  */
-fun studioSaveStateFor(store: DeckDocumentStore): StudioSaveState = when (store.load) {
+fun studioSaveStateFor(store: DeckDocumentStore, sync: SyncState = store.sync): StudioSaveState = when (store.load) {
     is DeckLoadState.Invalid, is DeckLoadState.ReadOnlyNewerFormat -> StudioSaveState.NotLoaded
-    DeckLoadState.Loaded, DeckLoadState.Loading -> saveStateForSync(store)
+    DeckLoadState.Loaded, DeckLoadState.Loading -> saveStateForSync(store, sync)
 }
 
-private fun saveStateForSync(store: DeckDocumentStore): StudioSaveState = when (store.sync) {
+private fun saveStateForSync(store: DeckDocumentStore, sync: SyncState): StudioSaveState = when (sync) {
     is SyncState.ReadOnly -> StudioSaveState.ReadOnly
     is SyncState.Conflict -> StudioSaveState.Conflict
     is SyncState.WriteFailed -> StudioSaveState.Failed

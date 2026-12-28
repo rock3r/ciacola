@@ -57,6 +57,7 @@ import dev.sebastiano.ciacola.studio.DebugFrameTimeRecorderEffect
 import dev.sebastiano.ciacola.studio.DeckSessionNavigationEffect
 import dev.sebastiano.ciacola.studio.DeckSwitchProbeEffect
 import dev.sebastiano.ciacola.studio.chosenDeckEntry
+import dev.sebastiano.ciacola.studio.externalDeckEntryFor
 import dev.sebastiano.ciacola.studio.reviewDirForDeckFile
 import dev.sebastiano.ciacola.studio.showDeckOpenFailed
 import dev.sebastiano.ciacola.studio.StageAutoAdvanceEffect
@@ -136,8 +137,10 @@ import dev.sebastiano.ciacola.welcome.studioDeckFileCommands
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.JewelFlags
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.system.exitProcess
 import dev.sebastiano.ciacola.decks.DeckCli
 import dev.sebastiano.ciacola.cli.AppCommandServerEffect
@@ -336,7 +339,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         )
     }
 
-    ActiveDeckFileSyncEffect(fileSync)
+    ActiveDeckFileSyncEffect(fileSync, activeSession.documentSync)
     DisposableEffect(Unit) {
         onDispose {
             switchJob?.cancel()
@@ -344,7 +347,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         }
     }
 
-    val syncController: DocumentSyncController? = rememberDocumentSyncController(store, fileSync, activeDeck)
+    val syncController: DocumentSyncController? = rememberDocumentSyncController(store, fileSync, activeDeck, activeSession.documentCopy)
 
     val currentDoc = store.document
     val deckKey = remember(activeDeck.id, activeDeck.externalFilePath) { sessionKeyFor(activeDeck) }
@@ -614,7 +617,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
             } catch (t: Throwable) {
                 studioWorkspace.showDeckOpenFailed(target.title, t)
             } finally {
-                unusedSession?.fileSync?.let { sync -> runCatching { sync.close() } }
+                unusedSession?.closeFiles()
                 if (sessions.isLatestSwitchToken(token)) switchingToDeckId = null
             }
         }
@@ -651,7 +654,11 @@ private fun ApplicationScope.CiacolaStudioApplication(
         requestSwitchToDeck(listed, fromFilePicker = true)
     }
     fun requestOpenDeckFile() {
-        pickDeckJsonFile()?.let(studioWorkspace::chosenDeckEntry)?.let(::openChosenDeck)
+        val file = pickDeckJsonFile() ?: return
+        appScope.launch {
+            val entry = withContext(Dispatchers.IO) { externalDeckEntryFor(file) }
+            studioWorkspace.chosenDeckEntry(file, entry)?.let(::openChosenDeck)
+        }
     }
     BindNoUsableDeck(studioWorkspace.deckFallback, activeSession, ::requestOpenDeckFile, { requestSwitchToDeck(it) }) {
         host.onDeckLoaded(it, activeSession)
@@ -875,7 +882,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
     )
 
     val deckFiles = studioDeckFileCommands(
-        host, studioWorkspace, appScope, openFile = { (sessions.active.source as? DeckSource.File)?.file },
+        host, studioWorkspace, appScope, openFile = { (sessions.active.source as? DeckSource.File)?.place },
         openDeck = ::openChosenDeck, closeDeck = { requestLeaveDeck(host::closeDeck) },
     )
     val studioCommands = StudioMenuActions(

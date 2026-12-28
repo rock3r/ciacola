@@ -89,6 +89,8 @@ fun DocumentInvalidJsonBanner(
     document: DeckDocument? = null,
     handoff: DeckErrorAgentHandoff = LocalDeckErrorAgentHandoff.current,
     initiallyShowDetails: Boolean = false,
+    /** The file that a coding agent must fix. For a `.ciacola` document, it is the unpacked deck file. */
+    fileForAgent: String = filePath,
 ) {
     var detailsOpen by remember { mutableStateOf(initiallyShowDetails) }
     // Jewel 0.42 remembers banner link actions from the first composition only, so the actions
@@ -121,6 +123,7 @@ fun DocumentInvalidJsonBanner(
                     onOpenRecovery()
                 },
                 onDismiss = { detailsOpen = false },
+                fileForAgent = fileForAgent,
             )
         }
     }
@@ -137,6 +140,7 @@ internal fun InvalidJsonDetailsPopup(
     onOverwrite: () -> Unit,
     onOpenRecovery: () -> Unit,
     onDismiss: () -> Unit,
+    fileForAgent: String = filePath,
 ) {
     val escapeLatch = remember { EscapeHoldLatch() }
     PopupContainer(
@@ -157,6 +161,7 @@ internal fun InvalidJsonDetailsPopup(
             handoff = handoff,
             onOverwrite = onOverwrite,
             onOpenRecovery = onOpenRecovery,
+            fileForAgent = fileForAgent,
         )
     }
 }
@@ -171,6 +176,7 @@ internal fun InvalidJsonDetailsContent(
     onOverwrite: () -> Unit,
     onOpenRecovery: () -> Unit,
     modifier: Modifier = Modifier,
+    fileForAgent: String = filePath,
 ) {
     val first = errors.firstOrNull()
     val infoColor = JewelTheme.globalColors.text.info
@@ -190,7 +196,7 @@ internal fun InvalidJsonDetailsContent(
             scope.launch {
                 try {
                     handoffResult = handoff.send(
-                        formatInvalidJsonAgentReport(filePath, errors, document),
+                        formatInvalidJsonAgentReport(fileForAgent, errors, document),
                         deckErrorSlideId(first, document),
                     )
                 } finally {

@@ -442,7 +442,7 @@ fun DocumentCloseGuardDialog(
         )
         // The app closes right after the copy is saved, so this is the place to say where it goes.
         Text(
-            text = "Save Recovery Copy and Close puts a copy of the deck in this folder: ${controller.fileSync.recoveryDir}",
+            text = "Save Recovery Copy and Close puts a copy of the deck in this folder: ${controller.closeRecoveryDir}",
             style = baseTextStyle.copy(
                 fontSize = 11.sp,
                 color = palette.textSecondary,
@@ -483,7 +483,7 @@ fun DocumentLoadStateGate(
     onRetryLoad: () -> Unit = {},
     modifier: Modifier = Modifier,
     isAudiencePresentingProvider: () -> Boolean = { false },
-    targetFilePath: String = controller.fileSync.targetFile.toString(),
+    targetFilePath: String = controller.deckFile.toString(),
     reloadShimmerState: ExternalReloadShimmerState = remember(controller) { ExternalReloadShimmerState() },
     /**
      * When `true`, an invalid or newer-format file does not replace the whole window: [loadedContent]
@@ -547,7 +547,7 @@ fun DocumentLoadStateGate(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = "Loading deck ${controller.fileSync.targetFile.fileName}…",
+                            text = "Loading deck ${controller.deckFile.fileName}…",
                             style = baseTextStyle.copy(
                                 fontSize = 13.sp,
                                 color = palette.textSecondary,

@@ -14,6 +14,7 @@ import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.DeckMigrations
 import dev.sebastiano.ciacola.document.SyncState
 import dev.sebastiano.ciacola.document.decodeDeckBytes
+import dev.sebastiano.ciacola.document.isCiacolaDocument
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
@@ -30,9 +31,15 @@ const val RECOVERY_DIR_SYSTEM_PROPERTY: String = CiacolaAppPaths.RECOVERY_DIR_PR
 sealed interface DeckSource {
     @Immutable
     data class File(
+        /** The deck file that Studio edits. For a deck from a [document], it is the unpacked file. */
         val file: Path,
         val assetsDir: Path?,
-    ) : DeckSource
+        /** The `.ciacola` document that the deck comes from, or `null` for a deck file of its own. */
+        val document: Path? = null,
+    ) : DeckSource {
+        /** Where the deck is for the user. Show and store this path, never the one of an unpacked file. */
+        val place: Path get() = document ?: file
+    }
 
     @Immutable
     data class Resource(
@@ -45,7 +52,8 @@ sealed interface DeckSource {
  * Resolves the [DeckSource] for [entry]:
  * - When [DeckEntry.externalFilePath] is set (for arbitrary external `.deck.json` files or newly
  *   discovered non-built-in decks), opens [DeckSource.File] on that path alongside its sibling
- *   `<stem>.assets` (or `<id>.assets`) directory.
+ *   `<stem>.assets` (or `<id>.assets`) directory. For a `.ciacola` document, the file is the document itself:
+ *   `openDocumentSession` unpacks it.
  * - Otherwise, when `-Dciacola.decks.dir` is set and `<dir>/<deckId>.deck.json` exists and is
  *   writable, opens [DeckSource.File] on that file; else opens [DeckSource.Resource] read-only.
  */
@@ -56,6 +64,8 @@ fun resolveDeckSource(
     val externalPathRaw = entry.externalFilePath?.trim()?.takeIf { it.isNotEmpty() }
     if (externalPathRaw != null) {
         val normalized = Path.of(externalPathRaw).toAbsolutePath().normalize()
+        // Unpacking takes time, so only opening the deck does it.
+        if (isCiacolaDocument(normalized)) return DeckSource.File(normalized, assetsDir = null, document = normalized)
         return DeckSource.File(file = normalized, assetsDir = existingDeckAssetsFolder(normalized, entry.id))
     }
     val rawDir = decksDirProperty?.trim()?.takeIf { it.isNotEmpty() }

@@ -67,6 +67,7 @@ class StudioAppHostTest {
         host.onDeckLoaded(session.entry, session)
         waitUntil { host.recentDecks.items.singleOrNull()?.status == RecentDeckItem.Status.Available }
         assertEquals("Talk", host.recentDecks.items.single().deck.title)
+        assertEquals(root.resolve("Talk.ciacola").toString(), host.recentDecks.items.single().deck.path, "not the unpacked file")
         assertEquals("talk", host.restart.deckId)
 
         host.closeDeck()
@@ -135,6 +136,6 @@ class StudioAppHostTest {
         host.createDeck(NewDeckChoice(root, "Other"))
         assertSame(open, host.launch)
         assertNull(host.openingDeck)
-        assertTrue(Files.notExists(root.resolve("Other.deck.json")))
+        assertTrue(Files.notExists(root.resolve("Other.ciacola")))
     }
 }

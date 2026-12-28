@@ -7,6 +7,8 @@ import dev.sebastiano.ciacola.core.paths.CiacolaAppPaths
 import dev.sebastiano.ciacola.declaredDeckId
 import dev.sebastiano.ciacola.decks.DeckSource
 import dev.sebastiano.ciacola.decks.resolveDefaultDecksDirectory
+import dev.sebastiano.ciacola.document.documentOfWorkingFile
+import dev.sebastiano.ciacola.document.isCiacolaDocument
 import dev.sebastiano.ciacola.isSameFile
 import dev.sebastiano.ciacola.resolveDeckFilePath
 import dev.sebastiano.ciacola.review.ReviewQueueFile
@@ -59,6 +61,7 @@ const val REVIEW_OWNER_FILE_NAME = "review-owner.json"
  * Earlier releases kept the comments in `.storyboard` in the workspace or in [launchDir]. The first time
  * that a deck opens, they are copied to its folder ([OldReviewFolders]).
  *
+ * For the unpacked deck of a `.ciacola` document, the document is the file that owns the folder.
  * [deckFile] is null for a built-in deck without a file. Such a deck uses the folder of its id. A file
  * that does not exist claims nothing, unless it has old comments. With [createFolder] false, a folder
  * that does not exist yet is created only for old comments. [listedDeck] is the deck that the catalog shows for this id.
@@ -72,12 +75,13 @@ internal fun reviewDirForDeckFile(
     launchDir: Path = launchFolder(),
     listedDeck: () -> ListedDeck? = { listedDeckFor(deckId) },
 ): Path {
+    val ownerFile = deckFile?.let { documentOfWorkingFile(it) ?: it }
     val idFolder = storyboardDirForDeck(storageRoot, deckId)
     val isForApp = isAppReviewsDir(storageRoot, appPaths)
-    val folders = deckFile?.let { DeckReviewFolders(storageRoot, deckId, realPathOf(it), isForApp, listedDeck) }
-    val old = if (isForApp) OldReviewFolders(appPaths, launchDir, deckId, deckFile, listedDeck) else null
+    val folders = ownerFile?.let { DeckReviewFolders(storageRoot, deckId, realPathOf(it), isForApp, listedDeck) }
+    val old = if (isForApp) OldReviewFolders(appPaths, launchDir, deckId, ownerFile, listedDeck) else null
     val found = folders?.find() ?: idFolder
-    val isThere = deckFile != null && Files.isRegularFile(deckFile)
+    val isThere = ownerFile != null && Files.isRegularFile(ownerFile)
     old?.copyMissingSettings(found)
     if (old == null || old.toCopy().isEmpty()) {
         if (folders == null || !isThere || folders.isClaimed(found)) return found
@@ -218,6 +222,8 @@ internal class DeckReviewFolders(
         val disk = diskOf(owner)
         if (disk != null && Files.notExists(disk)) return true
         if (Files.notExists(owner)) return false
+        // Looking into a document takes time, and Studio asks on the UI thread. Yes is also the answer in doubt.
+        if (isCiacolaDocument(owner)) return true
         val id = declaredDeckId(owner) ?: return true
         return sanitizeDeckId(id).equals(safeId, ignoreCase = true)
     }
@@ -227,6 +233,7 @@ internal class DeckReviewFolders(
         val comments = Json.parseToJsonElement(Files.readString(idFolder.resolve(COMMENTS_FILE_NAME))) as JsonArray
         comments.mapNotNull { comment -> (comment as? JsonObject)?.text("deckFilePath") }.distinct()
             .mapNotNull { text -> runCatching { fileOf(text) }.getOrNull()?.takeIf { it.isAbsolute } }
+            .map { documentOfWorkingFile(it) ?: it }
     }.getOrDefault(emptyList())
 
     private fun copyFolders(): List<Path> = runCatching {

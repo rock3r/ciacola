@@ -175,12 +175,17 @@ internal fun opensActiveDeck(
     decksDirProperty: String? = System.getProperty(DECKS_DIR_SYSTEM_PROPERTY),
     fromFilePicker: Boolean = false,
 ): Boolean {
+    fun opensSameFile(): Boolean {
+        val openFile = (open.source as? DeckSource.File)?.place ?: return false
+        val targetFile = (resolveDeckSource(target, decksDirProperty) as? DeckSource.File)?.place ?: return false
+        return isSameFile(openFile, targetFile)
+    }
+    // This app holds the document, also when the deck in it does not load. It loads a change of it by itself.
+    if (open.documentSync != null && opensSameFile()) return true
     val canTryAgain = open.store.load != DeckLoadState.Loaded || open.store.isReadOnly
     if (isSameDeckTarget(target, open.entry)) return !(fromFilePicker && canTryAgain)
     if (canTryAgain) return false
-    val openFile = (open.source as? DeckSource.File)?.file ?: return false
-    val targetFile = (resolveDeckSource(target, decksDirProperty) as? DeckSource.File)?.file ?: return false
-    return isSameFile(openFile, targetFile)
+    return opensSameFile()
 }
 
 /** Whether [a] and [b] are one file on disk, also when one of them goes through a symbolic link. */

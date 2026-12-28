@@ -30,8 +30,11 @@ private const val ASSETS_FOLDER_SUFFIX = ".assets"
 /** Holds the entries and manifest fields of a document that this version of the app does not know. */
 private const val EXTRAS_FOLDER_SUFFIX = ".extras"
 
-/** What [packDeck] wrote. [missing] describes each image or font that the deck uses and that was not found. */
-data class PackedDeck(val document: Path, val fileCount: Int, val missing: List<String>)
+/**
+ * What [packDeck] wrote. [missing] describes each image or font that the deck uses and that was not found.
+ * [sha256] is the hash of the new document.
+ */
+data class PackedDeck(val document: Path, val fileCount: Int, val missing: List<String>, val sha256: String)
 
 /**
  * What [unpackDeck] wrote. [unknownEntries] are in the `.extras` folder. [leftInPlace] are older files beside
@@ -50,6 +53,7 @@ data class UnpackedDeck(
  * [deckBytes] are the bytes of [deckFile] and [deck] is what they decode to. The bytes are stored as they are.
  * The whole assets folder is stored, without hidden files. [isBuiltIn] says whether an image or font `src` comes
  * with the app. When any other one is not found, this fails unless [allowMissing] is set.
+ * For [expectedSha256] and [onReady], see [CiacolaDocumentWriter.write].
  */
 fun packDeck(
     deckFile: Path,
@@ -60,6 +64,8 @@ fun packDeck(
     allowMissing: Boolean = false,
     writtenBy: String? = ciacolaAppVersion(),
     writer: CiacolaDocumentWriter = CiacolaDocumentWriter(),
+    expectedSha256: String? = null,
+    onReady: (sha256: String) -> Unit = {},
     isBuiltIn: (src: String, isFont: Boolean) -> Boolean = { _, _ -> false },
 ): PackedDeck {
     val file = deckFile.toAbsolutePath().normalize()
@@ -109,8 +115,8 @@ fun packDeck(
     val entries = files.map { (name, path) -> CiacolaDocumentEntry.ofFile(name, path) } +
         CiacolaDocumentEntry.ofBytes(CiacolaDocumentFormat.DECK_ENTRY, deckBytes)
     val manifest = CiacolaDocumentManifest(writtenBy = writtenBy, unknownFields = unknownFields)
-    writer.write(target, manifest, entries, overwrite)
-    return PackedDeck(target, entries.size, missing)
+    val sha256 = writer.write(target, manifest, entries, overwrite, expectedSha256, onReady)
+    return PackedDeck(target, entries.size, missing, sha256)
 }
 
 /**

@@ -13,6 +13,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import dev.sebastiano.ciacola.DeckEntry
 import dev.sebastiano.ciacola.decks.DeckSource
+import dev.sebastiano.ciacola.document.CiacolaDocumentCopy
+import dev.sebastiano.ciacola.document.CiacolaDocumentSync
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckFileSync
 import dev.sebastiano.ciacola.document.render.DocumentAssetReloader
@@ -29,6 +31,8 @@ import kotlinx.coroutines.Job
  * not a composition effect, decides when a [DeckFileSync] closes:
  * - [switchTo] closes the sync of the session it replaces;
  * - [close] closes the sync of the active session when the app exits.
+ *
+ * Both then also release the `.ciacola` document of that session, if it has one.
  *
  * The holder keeps no reference to a sync it closed: only the active session's sync stays reachable,
  * so an old document and its undo history can be collected. [DeckFileSync.close] is idempotent, so a
@@ -70,32 +74,31 @@ internal class StudioDeckSessionHolder(
             active = next
             alsoInSnapshot()
         }
-        val previousSync = previous.fileSync
-        if (previousSync != null && previousSync !== next.fileSync) closeQuietly(previousSync)
+        val keepsFiles = previous.fileSync != null && previous.fileSync === next.fileSync
+        if (!keepsFiles) previous.closeFiles(closeSync)
     }
 
     /** Closes the sync of the active session. Call it once, when the app exits. */
     fun close() {
         if (isClosed) return
         isClosed = true
-        active.fileSync?.let(::closeQuietly)
-    }
-
-    private fun closeQuietly(sync: DeckFileSync) {
-        runCatching { closeSync(sync) }
+        active.closeFiles(closeSync)
     }
 }
 
 /**
- * Runs the background sync of [fileSync] while this composition is active.
+ * Runs the background sync of [fileSync], and of the `.ciacola` document in [documentSync], while this composition is active.
  *
  * Leaving composition stops the watcher but keeps the sync open, so a remount starts it again.
  * [StudioDeckSessionHolder] closes the sync on a real deck switch or on app exit.
  */
 @Composable
-internal fun ActiveDeckFileSyncEffect(fileSync: DeckFileSync?) {
+internal fun ActiveDeckFileSyncEffect(fileSync: DeckFileSync?, documentSync: CiacolaDocumentSync? = null) {
     LaunchedEffect(fileSync) {
         fileSync?.startBackgroundSync(this)
+    }
+    LaunchedEffect(documentSync) {
+        documentSync?.startBackgroundSync(this)
     }
 }
 
@@ -128,6 +131,7 @@ internal fun rememberDocumentSyncController(
     store: DeckDocumentStore,
     fileSync: DeckFileSync?,
     activeDeck: DeckEntry,
+    documentCopy: CiacolaDocumentCopy? = null,
 ): DocumentSyncController? {
     val controller = remember(store, fileSync, activeDeck.id) {
         fileSync?.let { sync ->
@@ -135,6 +139,7 @@ internal fun rememberDocumentSyncController(
                 store = store,
                 fileSync = sync,
                 onOpenRecoveryFile = { recoveryPath -> openRecoveryCopyIntoStore(recoveryPath, activeDeck, store) },
+                documentCopy = documentCopy,
             )
         }
     }

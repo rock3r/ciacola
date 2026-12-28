@@ -5,6 +5,8 @@ import dev.sebastiano.ciacola.document.DeckDecodeResult
 import dev.sebastiano.ciacola.document.DeckDocumentCodec
 import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.CanonicalJson
+import dev.sebastiano.ciacola.document.CiacolaDocumentReader
+import dev.sebastiano.ciacola.document.isCiacolaDocument
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintEngine
 import dev.sebastiano.ciacola.isValidDeckId
 import dev.sebastiano.ciacola.studio.preOpenDeckSession
@@ -14,6 +16,7 @@ import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.deleteRecursively
 import kotlin.test.AfterTest
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -39,18 +42,25 @@ class NewDeckTest {
     private fun filesIn(folder: Path): List<String> =
         Files.list(folder).use { all -> all.map { it.fileName.toString() }.sorted().toList() }
 
+    /** The deck JSON in [file], a document or a deck file. */
+    private fun deckTextIn(file: Path): String =
+        if (isCiacolaDocument(file)) CiacolaDocumentReader.open(file).use { it.readDeck().decodeToString() } else Files.readString(file)
+
     private fun decode(file: Path): DeckDecodeResult.Success =
         assertIs<DeckDecodeResult.Success>(
-            DeckDocumentCodec.decode(Files.readString(file), AllDocumentDecks.resolveSpecimensForDeck("")),
+            DeckDocumentCodec.decode(deckTextIn(file), AllDocumentDecks.resolveSpecimensForDeck("")),
         )
 
     @Test
-    fun theFileNameAlwaysEndsInDeckJson() {
-        for (typed in listOf("My talk", "My talk.deck.json", "My talk.json", "My talk.deck", " My talk.DECK.JSON ")) {
+    fun aNewDeckIsADocumentUnlessTheNameAsksForADeckFile() {
+        for (typed in listOf("My talk", "My talk.ciacola", "My talk.deck", " My talk.CIACOLA ")) {
+            assertEquals("My talk.ciacola", newDeckFileName(typed), typed)
+        }
+        for (typed in listOf("My talk.deck.json", "My talk.json", " My talk.DECK.JSON ")) {
             assertEquals("My talk.deck.json", newDeckFileName(typed), typed)
         }
-        assertEquals("v1.2.deck.json", newDeckFileName("v1.2"))
-        for (typed in listOf("", "  ", ".deck.json", "..")) assertNull(newDeckFileName(typed), typed)
+        assertEquals("v1.2.ciacola", newDeckFileName("v1.2"))
+        for (typed in listOf("", "  ", ".deck.json", ".ciacola", "..")) assertNull(newDeckFileName(typed), typed)
     }
 
     @Test
@@ -75,7 +85,7 @@ class NewDeckTest {
     @Test
     fun aNewDeckLoadsWithoutAFinding() {
         val file = createNewDeck(NewDeckChoice(root, "Perché no"))
-        assertEquals(root.resolve("Perché no.deck.json"), file)
+        assertEquals(root.resolve("Perché no.ciacola"), file)
         assertEquals(listOf(file.fileName.toString()), filesIn(root), "no temporary file stays")
 
         val result = decode(file)
@@ -86,7 +96,7 @@ class NewDeckTest {
         assertEquals("dark", document.defaultTheme)
         assertEquals(listOf("title", "subtitle"), document.slides.single().nodes.map { it.id })
         assertEquals(emptyList(), result.lintIssues)
-        assertEquals(CanonicalJson.print(document), Files.readString(file), "the file has the canonical form")
+        assertEquals(CanonicalJson.print(document), deckTextIn(file), "the file has the canonical form")
 
         val issues = runBlocking {
             DocumentDeckLintEngine().use { it.lintFullDeck(document, themeNames = document.themes.keys.toList()).issues }
@@ -96,7 +106,10 @@ class NewDeckTest {
 
     @Test
     fun aNewDeckOpensForEditing() {
-        val file = createNewDeck(NewDeckChoice(root, "Talk"))
+        for (name in listOf("Talk.ciacola", "Loose.deck.json")) opensForEditing(createNewDeck(NewDeckChoice(root, name)))
+    }
+
+    private fun opensForEditing(file: Path) {
         val session = runBlocking {
             preOpenDeckSession(deckEntryToOpen(file), recoveryRootDir = root.resolve("recovery"), loadToken = 0)
         }
@@ -104,7 +117,7 @@ class NewDeckTest {
             assertEquals(DeckLoadState.Loaded, session.store.load)
             assertFalse(session.store.isReadOnly)
         } finally {
-            session.fileSync?.close()
+            session.closeFiles()
         }
     }
 
@@ -125,8 +138,8 @@ class NewDeckTest {
             createNewDeck(NewDeckChoice(root, name), openFile = open, dialogConfirms = confirms)
         Files.writeString(target, "old")
 
-        // The dialog saw "Talk", which is no file, so it did not ask.
-        assertFailsWith<DeckFileException> { create("Talk", confirms = true) }
+        // The dialog saw "Talk.json", which is no file, so it did not ask.
+        assertFailsWith<DeckFileException> { create("Talk.json", confirms = true) }
         assertFailsWith<DeckFileException> { create("Talk.deck.json", confirms = false) }
         val open = assertFailsWith<DeckFileException> { create("Talk.deck.json", confirms = true, open = target) }
         assertEquals("this deck is open. Choose another name.", open.message)
@@ -135,6 +148,23 @@ class NewDeckTest {
         create("Talk.deck.json", confirms = true)
         assertEquals("Talk", decode(target).document.title)
         assertEquals(listOf("Talk.deck.json"), filesIn(root))
+    }
+
+    @Test
+    fun aDocumentIsReplacedOnlyWhenTheDialogAskedAboutIt() {
+        val target = createNewDeck(NewDeckChoice(root, "Talk"))
+        val before = Files.readAllBytes(target)
+        assertFailsWith<DeckFileException> { createNewDeck(NewDeckChoice(root, "Talk"), dialogConfirms = true) }
+        val open = assertFailsWith<DeckFileException> {
+            createNewDeck(NewDeckChoice(root, "Talk.ciacola"), openFile = target, dialogConfirms = true)
+        }
+        assertEquals("this deck is open. Choose another name.", open.message)
+        assertContentEquals(before, Files.readAllBytes(target))
+
+        Files.writeString(target, "not a document")
+        createNewDeck(NewDeckChoice(root, "Talk.ciacola"), dialogConfirms = true)
+        assertEquals("Talk", decode(target).document.title)
+        assertEquals(listOf("Talk.ciacola"), filesIn(root))
     }
 
     @Test

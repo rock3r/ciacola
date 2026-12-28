@@ -5,6 +5,11 @@ import dev.sebastiano.ciacola.core.paths.CiacolaAppPaths
 import dev.sebastiano.ciacola.decks.AllDocumentDecks
 import dev.sebastiano.ciacola.decks.openReadOnlyResourceDeckStore
 import dev.sebastiano.ciacola.document.CanonicalJson
+import dev.sebastiano.ciacola.document.CiacolaDocumentEntry
+import dev.sebastiano.ciacola.document.CiacolaDocumentException
+import dev.sebastiano.ciacola.document.CiacolaDocumentFormat
+import dev.sebastiano.ciacola.document.CiacolaDocumentManifest
+import dev.sebastiano.ciacola.document.CiacolaDocumentWriter
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.DeckThemeSpec
@@ -14,9 +19,12 @@ import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TextVerticalAligns
+import dev.sebastiano.ciacola.document.ciacolaAppVersion
+import dev.sebastiano.ciacola.document.isCiacolaDocument
 import dev.sebastiano.ciacola.readDeckIdAndTitle
 import dev.sebastiano.ciacola.sanitizeDeckId
 import dev.sebastiano.ciacola.studio.DECK_FILE_SUFFIX
+import dev.sebastiano.ciacola.studio.deckFileStem
 import java.awt.FileDialog
 import java.awt.Frame
 import java.io.IOException
@@ -42,19 +50,24 @@ internal data class NewDeckChoice(val folder: Path, val name: String)
 /** Asks for the name and the place of a new deck with the system's save dialog. */
 internal fun pickNewDeckFile(): NewDeckChoice? {
     val dialog = FileDialog(null as Frame?, "New Deck", FileDialog.SAVE)
-    dialog.file = "Untitled$DECK_FILE_SUFFIX"
+    dialog.file = "Untitled${CiacolaDocumentFormat.EXTENSION}"
     dialog.isVisible = true
     val folder = dialog.directory ?: return null
     val name = dialog.file ?: return null
     return NewDeckChoice(Path.of(folder), name)
 }
 
-/** The file name for a deck that the user called [typed], or `null` when nothing is left for a name. */
+/**
+ * The file name for a deck that the user called [typed], or `null` when nothing is left for a name. A new deck is a
+ * `.ciacola` document. Only a name that ends in `.deck.json` or `.json` gives a deck file with its folders beside it.
+ */
 internal fun newDeckFileName(typed: String): String? {
     val name = typed.trim()
-    val ending = listOf(DECK_FILE_SUFFIX, ".json", ".deck").firstOrNull { name.endsWith(it, ignoreCase = true) }
+    val looseEnding = listOf(DECK_FILE_SUFFIX, ".json").firstOrNull { name.endsWith(it, ignoreCase = true) }
+    val ending = looseEnding ?: listOf(CiacolaDocumentFormat.EXTENSION, ".deck").firstOrNull { name.endsWith(it, ignoreCase = true) }
     val stem = name.dropLast(ending?.length ?: 0).trim()
-    return if (stem.all { it == '.' }) null else stem + DECK_FILE_SUFFIX
+    if (stem.all { it == '.' }) return null
+    return stem + if (looseEnding != null) DECK_FILE_SUFFIX else CiacolaDocumentFormat.EXTENSION
 }
 
 /**
@@ -145,11 +158,20 @@ internal fun createNewDeck(
         val confirmed = dialogConfirms && fileName == choice.name && Files.isRegularFile(target)
         if (!confirmed) throw DeckFileException("a file with this name already exists. Choose another name.")
     }
-    val title = fileName.removeSuffix(DECK_FILE_SUFFIX)
+    val title = deckFileStem(fileName) ?: fileName
     try {
         val taken = knownIds + AllDocumentDecks.entries.map { it.id } + deckIdsIn(folder, except = target)
         val text = CanonicalJson.print(newDeckDocument(newDeckId(title, taken), title))
-        writeNewDeck(target, text, replace = exists)
+        if (isCiacolaDocument(target)) {
+            CiacolaDocumentWriter().write(
+                target,
+                CiacolaDocumentManifest(writtenBy = ciacolaAppVersion()),
+                listOf(CiacolaDocumentEntry.ofBytes(CiacolaDocumentFormat.DECK_ENTRY, text.toByteArray(StandardCharsets.UTF_8))),
+                overwrite = exists,
+            )
+        } else {
+            writeNewDeck(target, text, replace = exists)
+        }
     } catch (e: IOException) {
         throw DeckFileException(newDeckFailureReason(e, folder)).apply { initCause(e) }
     }
@@ -164,7 +186,7 @@ internal fun saveDialogAsksBeforeReplacing(osName: String? = System.getProperty(
     CiacolaAppPaths.HostOs.fromOsName(osName) != CiacolaAppPaths.HostOs.Linux
 
 private fun deckIdsIn(folder: Path, except: Path): Set<String> = runCatching {
-    Files.newDirectoryStream(folder, "*$DECK_FILE_SUFFIX").use { files ->
+    Files.newDirectoryStream(folder) { deckFileStem(it.fileName.toString()) != null }.use { files ->
         files.filter { it != except && Files.isRegularFile(it) }.mapNotNullTo(HashSet()) { readDeckIdAndTitle(it).first }
     }
 }.getOrDefault(emptySet())
@@ -190,7 +212,11 @@ private fun writeNewDeck(target: Path, text: String, replace: Boolean) {
 }
 
 private fun newDeckFailureReason(error: IOException, folder: Path): String = when {
-    error is FileAlreadyExistsException -> "a file with this name already exists. Choose another name."
+    error is CiacolaDocumentException && error.reason == CiacolaDocumentException.Reason.NewerVersion ->
+        "a newer version of Ciacola wrote the file with this name. Choose another name."
+    error is FileAlreadyExistsException ||
+        (error is CiacolaDocumentException && error.reason == CiacolaDocumentException.Reason.AlreadyExists) ->
+        "a file with this name already exists. Choose another name."
     error is NoSuchFileException || !Files.isDirectory(folder) -> "the folder “${folder.fileName ?: folder}” is not there."
     error is AccessDeniedException || !Files.isWritable(folder) ->
         "you cannot write to the folder “${folder.fileName ?: folder}”. Choose another folder."
