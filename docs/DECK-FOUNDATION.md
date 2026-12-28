@@ -65,14 +65,14 @@ launches should set `-Dciacola.home.dir` so they never touch host user directori
 written by earlier releases to the former lowercase `ciacola/recovery` location (directly under
 `%LOCALAPPDATA%` on Windows) stay in use until the new recovery directory exists.
 
-Four canonical document decks ship in `DeckCatalog` (`264` slides, `516` beats, `39` live specimens):
+Four canonical document decks ship in `DeckCatalog` (`264` slides, `516` beats, `90` specimen elements):
 
 | Deck ID | Slides | Beats | Specimens | Summary |
 |---|---:|---:|---:|---|
-| `foundation` | 5 | 14 | 1 | Executable spike: `Beats` (`MagicText v2` word morphs), `SharedMove` (cross-slide `magicMove`), `AmbientLoop` (`foundation.ambientMesh`), `Highlighted Code` (`WarpCodeAdapter`), and `KeynoteEffectsLab` (builds, `lineDraw`, `loupe`) |
-| `shaders-quickie-2025` | 45 | 86 | 19 | Full replication of *Shaders Quickie* with live interactive SkSL teaching shaders, step graphs, UV visualizers, and `zoom` fly-past-camera transitions |
-| `jewel-talk-2024` | 73 | 122 | 6 | Full replication of *Jewel Talk* with live interactive Jewel Swing vs Compose theme showcases, Swing Bridge demos, and custom component specimens |
-| `not-just-plain-text-2024` | 141 | 294 | 13 | Full replication of *Not Just Plain Text* with `MagicText v2` character/word/line morphs, `keyboard` builds, `trace`/`sparkle`/`shimmer` SkSL content effects, and live rich-text/Markdown specimens |
+| `foundation` | 5 | 14 | 3 | Executable spike: `Beats` (`MagicText v2` word morphs), `SharedMove` (cross-slide `magicMove`), `AmbientLoop` (`foundation.ambientMesh`), `Highlighted Code` (`WarpCodeAdapter`), and `KeynoteEffectsLab` (builds, `lineDraw`, `loupe`) |
+| `shaders-quickie-2025` | 48 | 103 | 36 | Full replication of *Shaders Quickie* with live interactive SkSL teaching shaders, step graphs, UV visualizers, and `zoom` fly-past-camera transitions |
+| `jewel-talk-2024` | 75 | 139 | 49 | Full replication of *Jewel Talk* with live interactive Jewel Swing vs Compose theme showcases, Swing Bridge demos, and custom component specimens |
+| `not-just-plain-text-2024` | 136 | 260 | 2 | Full replication of *Not Just Plain Text* with `MagicText v2` character/word/line morphs, `keyboard` builds, `trace`/`sparkle`/`shimmer` SkSL content effects, and live rich-text/Markdown specimens |
 
 ### Source resolution, file sync, and isolated `RenderSession`s
 
