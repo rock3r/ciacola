@@ -516,6 +516,7 @@ internal fun ReviewSidecarPanel(windowController: SlideReviewWindow) {
                             indexNumber = idx + 1,
                             item = item,
                             slideNumber = windowController.slideNumberOf(item),
+                            stepNumber = windowController.stepNumberOf(item),
                             speedSearch = speedSearch,
                             searchMatchStyle = searchMatchStyle,
                             itemModifier = Modifier.rovingFocusItem(isCurrent, ring, cornerRadius = InspectorTokens.Corner),
@@ -573,6 +574,7 @@ private fun ReviewCommentRowCard(
     indexNumber: Int,
     item: SlideReviewComment,
     slideNumber: Int,
+    stepNumber: Int,
     speedSearch: SpeedSearchState,
     searchMatchStyle: SearchMatchStyle,
     itemModifier: Modifier,
@@ -691,7 +693,7 @@ private fun ReviewCommentRowCard(
                     }
                 }
 
-                val meta = reviewFeedTargetCaption(item, indexNumber)
+                val meta = reviewFeedTargetCaption(item, indexNumber, stepNumber)
                 if (item.target.textSnippet.isNotBlank()) {
                     Tooltip(tooltip = { Text(item.target.textSnippet) }) {
                         Text(
@@ -823,7 +825,7 @@ private fun ReviewCommentRowCard(
                             contentDescription = "Go to slide $slideNumber",
                             onClick = onJumpToSlide,
                             modifier = Modifier.focusProperties { canFocus = false }.testTag("ciacola-review-jump-${item.id}").clipDisabledFilter(),
-                            tooltip = { Text("Go to slide $slideNumber, build ${item.frameIndex + 1}") },
+                            tooltip = { Text("Go to slide $slideNumber, build $stepNumber") },
                         )
                         CopyPromptForAgentButton(
                             testTag = "ciacola-review-copy-prompt-${item.id}",

@@ -272,6 +272,25 @@ class DeckCliMistakesTest {
     }
 
     @Test
+    fun `review-resolve and review-clear-applied for a deck that does not exist say so and leave no folder`() {
+        val storyboard = root.resolve("storyboard")
+        val commands = listOf(listOf("review-resolve", "rc-1", "--resolution=done"), listOf("review-clear-applied"))
+        for (command in commands) {
+            for (deck in listOf("nope", "${root.resolve("nope.deck.json")}")) {
+                val result = cli(*command.toTypedArray(), "--deck=$deck", "--storyboard-dir=$storyboard")
+                assertTrue(Files.notExists(storyboard), "$command left a folder for $deck")
+                assertEquals(1, result.code, "$command for $deck: ${result.out}")
+                assertEquals("", result.out)
+                assertEquals(reviewWait(deck).err, result.err, "the same error as review-wait")
+            }
+            val known = cli(*command.toTypedArray(), "--deck=foundation", "--storyboard-dir=$storyboard")
+            val expected = if (command.first() == "review-resolve") DeckReviewCli.EXIT_NOT_FOUND else DeckReviewCli.EXIT_OK
+            assertEquals(expected, known.code, "$command for a deck without comments: ${known.err}")
+            storyboard.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `review-export with --json reports a damaged queue as JSON`() {
         val storyboard = Files.createDirectories(root.resolve("storyboard"))
         val queue = Files.writeString(storyboard.resolve(DeckReviewCli.COMMENTS_FILE_NAME), "{ not json")
