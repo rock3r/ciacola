@@ -179,7 +179,7 @@ internal class StageTurnedFrame(
 /**
  * Resizes a turned node from one of its handles along its own axes, as Keynote does: the pointer
  * delta [deltaStage] (stage units, on screen) is turned into the node's local axes, the local frame
- * is resized with [computeResizedFrame] (so `⌥`, the minimum size, the text floor and text boxes
+ * is resized with [computeResizedFrame] (so `⌥`, Shift, the minimum size, the text floor and text boxes
  * behave as on a level node), and the frame is then placed so that the opposite handle (the centre
  * with [symmetric]) stays where it was on the stage.
  *
@@ -200,6 +200,7 @@ internal fun computeTurnedResizedFrame(
     heightForWidth: ((Double) -> Double)? = null,
     symmetric: Boolean = false,
     widthOnly: Boolean = false,
+    proportions: ProportionalSides? = null,
     snap: (Double) -> Double = ::snapHalfUnit,
 ): FrameSpec? {
     val start = forward(startLayout) ?: return null
@@ -223,6 +224,7 @@ internal fun computeTurnedResizedFrame(
         minHeightForWidth = minHeightForWidth,
         symmetric = symmetric,
         widthOnly = widthOnly,
+        proportions = proportions,
         snap = snap,
     )
     val nextW = local.w ?: w0
