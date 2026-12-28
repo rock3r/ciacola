@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.core.fonts.DeckFontFamilyChoices
 import dev.sebastiano.ciacola.core.fonts.FontFamilySource
 import dev.sebastiano.ciacola.core.fonts.FontAxes
+import dev.sebastiano.ciacola.core.fonts.FontAxisCatalog
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.inspector.document.DOCUMENT_TYPOGRAPHY_ROLES
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
@@ -69,6 +70,22 @@ private val TYPE_WEIGHT_CHOICES = listOf(300, 400, 500, 600, 700, 800, 900)
 /** A role's family, size and weight in one short line, such as `Inter · 60 · 600`. */
 internal fun typeRoleSummary(style: ResolvedTypographyStyle): String =
     "${style.font} · ${formatTypeSize(style.size)} · ${style.weight}"
+
+/** The font that [role] sets itself or takes from the role it inherits from, or `null` for the preset's font. */
+private fun setRoleFont(role: String, themeSpec: DeckThemeSpec): String? =
+    themeSpec.typography[role]?.font ?: DocumentThemeResolver.inheritedFontRole(role)?.let { themeSpec.typography[it]?.font }
+
+/** Whether the face [font] has the Weight axis slider, in place of the weight picker. */
+private fun FontAxisCatalog.hasWeightSlider(font: String?, italic: Boolean): Boolean =
+    FontAxes.editableAxes(axesFor(font, italic)).any { it.tag == FontAxes.WEIGHT }
+
+/** The style of [role] for the role list, with the weight that the editor shows: the Weight axis of a variable face wins. */
+private fun listedRoleStyle(role: String, themeSpec: DeckThemeSpec, catalog: FontAxisCatalog): ResolvedTypographyStyle {
+    val style = themeRoleStyle(role, themeSpec)
+    if (!catalog.hasWeightSlider(setRoleFont(role, themeSpec), style.italic)) return style
+    val weight = DocumentThemeResolver.resolveTypographyAxes(role, themeSpec)[FontAxes.WEIGHT] ?: return style
+    return style.copy(weight = weight.roundToInt())
+}
 
 /**
  * A type size as the Type tab shows it, in the role list and in the editor alike: a whole number
@@ -110,6 +127,8 @@ private fun ThemeTypeRoleList(
     val listStyle = JewelTheme.simpleListItemStyle
     val readOnly = controller.store.isReadOnly
     val latestController by rememberUpdatedState(controller)
+    val fonts by remember(controller) { derivedStateOf(structuralEqualityPolicy()) { controller.store.document.fonts } }
+    val catalog = controller.fontAxisCatalog
     // The selection follows the keyboard highlight while the list has focus.
     LaunchedEffect(roving) {
         snapshotFlow { if (roving.hasFocus) roving.current else -1 }
@@ -134,7 +153,7 @@ private fun ThemeTypeRoleList(
             for ((index, role) in roles.withIndex()) {
                 val selected = role == selectedRole
                 val itemState = ListItemState(isSelected = selected, isActive = roving.hasFocus)
-                val resolved = remember(themeSpec, role) { themeRoleStyle(role, themeSpec) }
+                val resolved = remember(themeSpec, role, fonts, catalog) { listedRoleStyle(role, themeSpec, catalog) }
                 val shape = RoundedCornerShape(listStyle.metrics.selectionBackgroundCornerSize)
                 Row(
                     modifier = Modifier
@@ -194,7 +213,7 @@ private fun ThemeTypeRoleEditor(
     val roleOverride = themeSpec.typography[role]
     // Compact code draws with the font of the Code role until it has its own.
     val fontSource = DocumentThemeResolver.inheritedFontRole(role)?.takeIf { themeSpec.typography[it]?.font != null }
-    val roleFont = roleOverride?.font ?: fontSource?.let { themeSpec.typography[it]?.font }
+    val roleFont = setRoleFont(role, themeSpec)
     val writable = !controller.store.isReadOnly
 
     InspectorSection(

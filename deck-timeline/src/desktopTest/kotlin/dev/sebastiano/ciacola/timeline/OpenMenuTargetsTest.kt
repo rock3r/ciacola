@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.timeline
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
@@ -15,9 +16,11 @@ import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.ui.CiacolaContextMenuEntry
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /** An open menu acts on the animation or Build Step it was opened for when an agent changes the deck meanwhile. */
 @OptIn(ExperimentalTestApi::class)
@@ -178,5 +181,46 @@ class OpenMenuTargetsTest {
         }
 
         onNodeWithTag("ciacola-beat-menu-delete", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun slideMenuActsOnTheSlideItWasOpenedForWhenPlaybackPagesTheTimeline() = runComposeUiTest {
+        val controller = TimelineFixtures.controller(TimelineFixtures.largeDeck())
+        var acted: String? = null
+        TimelineSlideMenus.register(controller) { slideId ->
+            listOf(CiacolaContextMenuEntry.Action(label = "Delete slide", testTag = "slide-menu-delete") { acted = slideId })
+        }
+        showTimeline(controller)
+        val surface = TimelineSurface.Docked
+        val viewport = controller.viewport
+        val clip = buildHeaderBandEntries(controller.snapshot).filterIsInstance<HeaderBandEntry.Slide>().first { it.slideId == "big-1" }
+        // About three slides fit, from the start of the deck.
+        runOnIdle {
+            viewport.markSurfaceActive(surface)
+            viewport.setZoomDpPerMs(150f / (clip.endMs - clip.startMs), anchorX = 0f, surface = surface)
+            viewport.scrollHorizontallyTo(0f, surface)
+            controller.togglePlayback()
+        }
+        waitForIdle()
+
+        // On the clip, away from its Build Step ticks and its transitions.
+        val stepMs = requireNotNull(controller.snapshot.beatHeader("big-1", 1)).startMs
+        val (from, to) = listOf(clip.startMs to stepMs, stepMs to clip.endMs).maxBy { it.second - it.first }
+        val pointerX = viewport.xForTime((from + to) / 2f, surface)
+        onNodeWithTag("ciacola-timeline-header-segments", useUnmergedTree = true).performMouseInput {
+            rightClick(Offset(pointerX, height / 2f))
+        }
+        waitForIdle()
+        onNodeWithTag("slide-menu-delete", useUnmergedTree = true).assertExists()
+
+        // The playhead plays on to the right edge, so the timeline turns to its next page.
+        val nearRightEdgeMs = viewport.timeForX(viewport.viewportWidthPx(surface) * 0.95f, surface).toInt()
+        runOnIdle { controller.syncPlayheadFromStage(nearRightEdgeMs) }
+        waitForIdle()
+        assertTrue(viewport.timeForX(pointerX, surface) > clip.endMs, "Another slide is at that point now")
+        onNodeWithTag("slide-menu-delete", useUnmergedTree = true).performClick()
+        waitForIdle()
+
+        assertEquals("big-1", acted)
     }
 }

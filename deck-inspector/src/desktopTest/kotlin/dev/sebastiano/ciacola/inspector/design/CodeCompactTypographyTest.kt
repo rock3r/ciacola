@@ -25,6 +25,7 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextStyleOverride
 import dev.sebastiano.ciacola.inspector.element.setKeymapContent
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -130,6 +131,29 @@ class CodeCompactTypographyTest {
         assertTrue(own.axes.getValue("GRAD") in 30.0..50.0, "expected GRAD near 40, got ${own.axes}")
         assertNull(own.font, "the font still comes from Code")
         onNodeWithTag("ciacola-doc-theme-typo-axis-wght-value").assertTextEquals("650")
+    }
+
+    @Test
+    fun `the role list shows the weight that the Weight slider sets`() = runComposeUiTest {
+        val store = store(theme("code" to code))
+        val controller = showTypeTab(store)
+        node("typo-axis-wght-slider").performSemanticsAction(SemanticsActions.SetProgress) { it(750f) }
+        waitForIdle()
+        runOnIdle { if (controller.hasActiveTransaction) controller.commitGesture() }
+        waitForIdle()
+
+        val weight = store.document.themes.getValue("dark").typography.getValue("codeCompact").axes.getValue("wght").roundToInt()
+        assertTrue(weight in 710..790, "expected a weight near 750, got $weight")
+        onNodeWithTag("ciacola-doc-theme-typo-axis-wght-value").assertTextEquals("$weight")
+        node("type-role-summary-codeCompact").assertTextContains(" · $weight", substring = true)
+    }
+
+    @Test
+    fun `the role list leaves out a weight axis that the font does not have`() = runComposeUiTest {
+        val left = TextStyleOverride(font = "Roboto Mono", weight = 500, axes = mapOf("wght" to 750.0))
+        showTypeTab(store(theme("codeCompact" to left)))
+        node("typo-weight").assertExists()
+        node("type-role-summary-codeCompact").assertTextContains(" · 500", substring = true)
     }
 
     @Test

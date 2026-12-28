@@ -91,3 +91,20 @@ internal fun rememberBuildStepsUnchanged(
         { steps() == opened }
     }
 }
+
+/**
+ * The slide that the open [menu] of the slide band acts on: the one [slideAtPointer] found when the
+ * menu opened, or `null` while it is closed. Playback pages the band, and an agent can change the
+ * times of the slides, so another slide can be at that point later.
+ */
+@Composable
+internal fun rememberOpenMenuSlide(
+    controller: DocumentTimelineController,
+    menu: ContextMenuState,
+    slideAtPointer: () -> String?,
+): String? {
+    val status = menu.status
+    return remember(controller, menu, status) {
+        if (status is ContextMenuState.Status.Open) Snapshot.withoutReadObservation(slideAtPointer) else null
+    }
+}
