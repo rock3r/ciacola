@@ -141,8 +141,10 @@ internal object SheetTimes {
         val span = (spanMs ?: DEFAULT_SPAN_MS).toLong()
         val from = momentMs - span / 2
         val times = spread(from.coerceAtLeast(0L).toInt(), (from + span).coerceAtMost(totalMs.toLong()).toInt(), tiles)
-        // The even steps can miss the moment itself, so the nearest tile shows it.
-        val nearest = times.indices.minBy { abs(times[it] - momentMs) }
+        if (momentMs in times) return times
+        // The even steps can miss the moment itself, so the nearest tile shows it. The first and the last keep the range.
+        val inner = 1 until times.lastIndex
+        val nearest = (if (inner.isEmpty()) times.indices else inner).minBy { abs(times[it] - momentMs) }
         return times.mapIndexed { i, t -> if (i == nearest) momentMs else t }
     }
 

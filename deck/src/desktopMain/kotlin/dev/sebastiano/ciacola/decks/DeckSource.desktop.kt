@@ -13,6 +13,7 @@ import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.DeckMigrations
 import dev.sebastiano.ciacola.document.SyncState
+import dev.sebastiano.ciacola.document.decodeDeckBytes
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
@@ -221,7 +222,7 @@ fun openReadOnlyFileDeckStore(
         specimens = entry.specimens,
         assetExists = assetExists,
     )
-    val rawText = runCatching { Files.readString(file, StandardCharsets.UTF_8) }.getOrElse { err ->
+    val bytes = runCatching { Files.readAllBytes(file) }.getOrElse { err ->
         store.markLoadInvalid(
             listOf(
                 dev.sebastiano.ciacola.document.DocumentIssue(
@@ -234,8 +235,8 @@ fun openReadOnlyFileDeckStore(
         )
         return store
     }
-    val decoded = DeckDocumentCodec.decode(
-        rawText = rawText,
+    val decoded = decodeDeckBytes(
+        bytes = bytes,
         specimens = entry.specimens,
         migrations = DeckMigrations.Default,
         assetExists = assetExists,

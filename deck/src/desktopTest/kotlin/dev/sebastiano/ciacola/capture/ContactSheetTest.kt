@@ -90,6 +90,9 @@ class ContactSheetTest {
                 assertTrue(times.zipWithNext().all { (a, b) -> a < b }, "Not in order: $times")
             }
         }
+        // Near an edge of the deck, the sheet still starts and ends with its range.
+        assertEquals(listOf(0, 100, 600), around(100, tiles = 3))
+        assertEquals(listOf(4_800, 5_300, 5_400), around(5_300, tiles = 3))
         // A span shorter than the tile count gives one tile per millisecond.
         assertEquals(listOf(0, 1, 2), around(0, spanMs = 4))
         assertEquals(listOf(700, 701), around(700, spanMs = 1))

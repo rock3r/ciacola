@@ -85,12 +85,12 @@ class BuildClipboardCaptionTest {
         val controller = showInspector()
         onNodeWithTag("ciacola-builds-copy", useUnmergedTree = true).performClick()
         waitForIdle()
-        assertEquals(1, captions("Copied 1 animations."), "the button reports its copy")
+        assertEquals(1, captions("Copied 1 animation."), "the button reports its copy")
 
         runOnIdle { controller.selectTracksForNode("s1", "two") }
         waitForIdle()
-        assertEquals(0, captions("Copied 1 animations."), "the report was about the other element")
-        assertEquals(1, captions("Holding 1 animations"))
+        assertEquals(0, captions("Copied 1 animation."), "the report was about the other element")
+        assertEquals(1, captions("Holding 1 animation from"))
 
         // What the Copy Animations keys run.
         runOnIdle { assertTrue(controller.copyBuildsOfInspectedNode()) }
@@ -109,7 +109,7 @@ class BuildClipboardCaptionTest {
         assertEquals(0, captions("Nothing to copy."))
         runOnIdle { assertFalse(controller.copyBuildsOfInspectedNode()) }
         waitForIdle()
-        assertEquals(1, captions("Nothing to copy. Holding 1 animations from"))
+        assertEquals(1, captions("Nothing to copy. Holding 1 animation from"))
 
         runOnIdle { controller.selectTracksForNode("s1", "two") }
         waitForIdle()
@@ -148,11 +148,11 @@ class BuildClipboardCaptionTest {
         waitForIdle()
         onNodeWithTag("ciacola-builds-paste", useUnmergedTree = true).performClick()
         waitForIdle()
-        assertEquals(1, captions("Pasted 1 animations."), "the button reports its paste")
+        assertEquals(1, captions("Pasted 1 animation."), "the button reports its paste")
 
         runOnIdle { assertTrue(controller.copyBuildsOfInspectedNode()) }
         waitForIdle()
-        assertEquals(0, captions("Pasted 1 animations."), "a later copy ends the report")
-        assertEquals(1, captions("Holding 1 animations"))
+        assertEquals(0, captions("Pasted 1 animation."), "a later copy ends the report")
+        assertEquals(1, captions("Holding 1 animation from"))
     }
 }

@@ -674,7 +674,7 @@ object DeckAgentCli {
                 return 1
             }
             is DeckDecodeResult.Failure -> {
-                dec.errors.forEach { System.err.println("  [${it.severity}] ${it.code} @ ${it.address}: ${it.message}") }
+                printDeckErrors(resolved.source, dec.errors)
                 return 1
             }
         }
@@ -881,7 +881,7 @@ object DeckAgentCli {
                 return 1
             }
             is DeckDecodeResult.Failure -> {
-                dec.errors.forEach { System.err.println("  [${it.severity}] ${it.code} @ ${it.address}: ${it.message}") }
+                printDeckErrors(resolved.source, dec.errors)
                 return 1
             }
         }
