@@ -12,6 +12,7 @@ import dev.sebastiano.ciacola.document.SpecimenCodeReloads
 import dev.sebastiano.ciacola.document.SpecimenDeclaration
 import dev.sebastiano.ciacola.document.SpecimenFailure
 import dev.sebastiano.ciacola.document.SpecimenFailures
+import dev.sebastiano.ciacola.welcome.StudioRestart
 import java.io.File
 import javax.swing.SwingUtilities
 import org.jetbrains.compose.reload.DelicateHotReloadApi
@@ -248,9 +249,10 @@ object StudioHotReload {
     /**
      * Starts the replacement process when [requestRestart] was called. `main` calls it after the
      * application has quit. It repeats the relaunch that the Hot Reload DevTools perform: the same
-     * Java binary with the same argument file and the same output redirections.
+     * Java binary with the same argument file and the same output redirections. [restart] tells the new
+     * process which deck was open.
      */
-    fun relaunchIfRequested() {
+    internal fun relaunchIfRequested(restart: StudioRestart) {
         if (!restartRequested) return
         val argFile = relaunchArgFile() ?: return
         runCatching {
@@ -259,6 +261,7 @@ object StudioHotReload {
             System.getProperty("compose.reload.stdinFile")?.let { builder.redirectInput(File(it)) }
             System.getProperty("compose.reload.stdoutFile")?.let { builder.redirectOutput(File(it)) }
             System.getProperty("compose.reload.stderrFile")?.let { builder.redirectError(File(it)) }
+            restart.writeTo(builder.environment(), System.currentTimeMillis())
             builder.start()
             log.info("Started a new app process for the hot-reload restart")
         }.onFailure { log.warn("Could not restart the app: {}", it::class.simpleName) }

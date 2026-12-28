@@ -500,7 +500,7 @@ internal fun withOpenDeck(entries: List<DeckEntry>, open: DeckEntry): List<DeckE
 
 /**
  * App Bar deck switcher (the title and a chevron) allowing instant switching across [entries] (defaulting to
- * [DeckCatalog.entries]) plus an `Open .deck.json…` item that loads an external deck file.
+ * [DeckCatalog.entries]) plus an `Open…` item that loads an external deck file.
  *
  * Focus is released as soon as the popup closes, so no focus ring lingers on the trigger and
  * keyboard input returns to the stage via [onPopupClosed].
@@ -624,7 +624,7 @@ fun DeckSwitcherDropdown(
                         },
                     ) {
                         Text(
-                            text = "Open .deck.json…",
+                            text = "Open…",
                             style = JewelTheme.typography.regular,
                             maxLines = 1,
                             modifier = Modifier

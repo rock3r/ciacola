@@ -99,7 +99,6 @@ import dev.sebastiano.ciacola.studio.pickDeckFileForCopyThemes
 import dev.sebastiano.ciacola.studio.pickDeckJsonFile
 import dev.sebastiano.ciacola.studio.agentWorkspaceFor
 import dev.sebastiano.ciacola.studio.preOpenDeckSession
-import dev.sebastiano.ciacola.studio.prepareStudioState
 import dev.sebastiano.ciacola.studio.prepareToLeaveDeck
 import dev.sebastiano.ciacola.studio.presentedDocumentSlideIndex
 import dev.sebastiano.ciacola.studio.presentedLocation
@@ -131,6 +130,9 @@ import dev.sebastiano.ciacola.ui.LocalStudioReducedMotion
 import dev.sebastiano.ciacola.theme.resolveEffectiveReducedMotion
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.ui.AuthoringTextInputFocusTracker
+import dev.sebastiano.ciacola.welcome.StudioAppHost
+import dev.sebastiano.ciacola.welcome.WelcomeWindow
+import dev.sebastiano.ciacola.welcome.studioDeckFileCommands
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.JewelFlags
 import kotlinx.coroutines.CancellationException
@@ -172,21 +174,19 @@ fun main(args: Array<String>) {
     if (smokeDirectory == null) {
         JewelFlags.useCustomPopupRenderer = true
     }
-    // Decode + lock the initial deck before any composition exists: the store's snapshot state must
-    // live in the global snapshot, never be created mid-composition from another thread.
-    val launch = if (smokeDirectory == null) {
-        val workspaceRoot = resolveStoryboardWorkspaceRoot()
-        StudioLaunch.resolve(workspaceRoot, prepareStudioState())
-            .also {
-                StartupTrace.mark(StartupTrace.LAUNCH_RESOLVED)
-                it.prewarmFontResolver()
-            }
+    // Decode + lock the initial deck, if there is one, before any composition exists: the store's snapshot
+    // state must live in the global snapshot, never be created mid-composition from another thread.
+    val host = if (smokeDirectory == null) {
+        StudioAppHost.start(resolveStoryboardWorkspaceRoot()).also {
+            StartupTrace.mark(StartupTrace.LAUNCH_RESOLVED)
+            it.launch?.prewarmFontResolver()
+        }
     } else {
         null
     }
-    ciacolaApplication(smokeDirectory, launch)
-    launch?.close()
-    StudioHotReload.relaunchIfRequested()
+    ciacolaApplication(smokeDirectory, host)
+    host?.close()
+    host?.restart?.let(StudioHotReload::relaunchIfRequested)
     CiacolaLogging.logExit()
     CiacolaLogging.shutdown()
     // application() would call exitProcess itself; doing it here lets the exit be logged first.
@@ -194,7 +194,9 @@ fun main(args: Array<String>) {
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
-private fun ciacolaApplication(smokeDirectory: String?, launch: StudioLaunch?) = application(exitProcessOnExit = false) {
+private fun ciacolaApplication(smokeDirectory: String?, host: StudioAppHost?) = application(exitProcessOnExit = false) {
+    val launch = host?.launch
+    host?.KeepApplicationRunning()
     var motionMode by remember {
         mutableStateOf(parseReducedMotionEnv(System.getenv("CIACOLA_REDUCE_MOTION")))
     }
@@ -218,12 +220,16 @@ private fun ciacolaApplication(smokeDirectory: String?, launch: StudioLaunch?) =
                     onRetry = StudioHotReload::retry,
                     // Works without the Studio composition: it saves the deck and reviews, then restarts.
                     onRestart = {
-                        launch?.safeExit?.saveThenExit(exitScope, restart = true) { StudioHotReload.requestRestart(); exitApplication() }
+                        val restart = { StudioHotReload.requestRestart(); exitApplication() }
+                        launch?.safeExit?.saveThenExit(exitScope, restart = true, restart) ?: restart()
                     },
                 )
             }
-            if (smokeDirectory == null && launch != null) {
+            if (host != null && launch == null) {
+                WelcomeWindow(host, onExitApplication = ::exitApplication)
+            } else if (host != null && launch != null) key(launch) {
                 CiacolaStudioApplication(
+                    host = host,
                     launch = launch,
                     motionMode = motionMode,
                     onSelectMotionMode = { motionMode = it },
@@ -249,6 +255,7 @@ private fun ciacolaApplication(smokeDirectory: String?, launch: StudioLaunch?) =
 @OptIn(ExperimentalJewelApi::class)
 @Composable
 private fun ApplicationScope.CiacolaStudioApplication(
+    host: StudioAppHost,
     launch: StudioLaunch,
     motionMode: ReducedMotionMode,
     onSelectMotionMode: (ReducedMotionMode) -> Unit,
@@ -638,50 +645,54 @@ private fun ApplicationScope.CiacolaStudioApplication(
         }
     }
 
-    fun requestOpenDeckFile() {
-        val file = pickDeckJsonFile() ?: return
-        val entry = studioWorkspace.chosenDeckEntry(file) ?: return
+    fun openChosenDeck(entry: DeckEntry) {
         if (keepActiveDeck(entry, decksDirOverride = null, fromFilePicker = true)) return
         val listed = listChosenDeck(entry, activeSession.entry, discoveredCatalogEntries, sessionOpenedExternalDecks)
         requestSwitchToDeck(listed, fromFilePicker = true)
     }
+    fun requestOpenDeckFile() {
+        pickDeckJsonFile()?.let(studioWorkspace::chosenDeckEntry)?.let(::openChosenDeck)
+    }
     BindNoUsableDeck(studioWorkspace.deckFallback, activeSession, ::requestOpenDeckFile, { requestSwitchToDeck(it) }) {
-        if (deckSwitchCount > 0) persistActiveDeck(rootStoryboardDir, it, discoveredCatalogEntries)
+        host.onDeckLoaded(it, activeSession)
+        if (deckSwitchCount > 0 || launch.firstDeckWasChosen) persistActiveDeck(rootStoryboardDir, it, discoveredCatalogEntries)
     }
 
     val latestReviewStore by rememberUpdatedState(reviewStore)
-    fun exitApplicationWithReviewFlush() {
+    fun leaveWithReviewFlush(onLeft: () -> Unit) {
         appScope.launch {
             latestReviewStore.closeAndAwait(timeoutMs = 1_500L)
-            onExitApplication()
+            onLeft()
         }
     }
 
-    fun requestExitApplication() {
+    // Saves the deck, then calls [onLeft]: the app quits, or Close Deck goes back to the welcome window.
+    fun requestLeaveDeck(onLeft: () -> Unit) {
         // A stuck Studio composition cannot show the close-hold dialog: save from outside it instead.
         if (StudioHotReload.isActive && HotReloadCompositionRecovery.currentErrors().isNotEmpty()) {
-            return launch.safeExit.saveThenExit(appScope, restart = false, onExitApplication)
+            return launch.safeExit.saveThenExit(appScope, restart = false, onLeft)
         }
         // Cancel uncommitted gestures and commit an open speaker-notes draft BEFORE flushing/closing.
         prepareToLeaveDeck(studioWorkspace, elementController, presenterWindowHolder?.controller)
         val sync = syncController
         if (sync != null) {
-            pendingCloseAction = ::exitApplicationWithReviewFlush
+            pendingCloseAction = { leaveWithReviewFlush(onLeft) }
             closingDeckTransition = true
             appScope.launch {
                 try {
                     sync.requestClose(onAllowClose = {
                         pendingCloseAction = null
-                        exitApplicationWithReviewFlush()
+                        leaveWithReviewFlush(onLeft)
                     })
                 } finally {
                     closingDeckTransition = false
                 }
             }
         } else {
-            exitApplicationWithReviewFlush()
+            leaveWithReviewFlush(onLeft)
         }
     }
+    fun requestExitApplication() = requestLeaveDeck(onExitApplication)
 
     // Intercept macOS ⌘Q / Dock Quit / app menu Quit through the guarded close-hold flow.
     val latestRequestExit by rememberUpdatedState(::requestExitApplication)
@@ -863,6 +874,10 @@ private fun ApplicationScope.CiacolaStudioApplication(
         closeAuthoringChrome = ::closeAuthoringChrome, restoreStageFocus = restoreStageFocus, appScope = appScope,
     )
 
+    val deckFiles = studioDeckFileCommands(
+        host, studioWorkspace, appScope, openFile = { (sessions.active.source as? DeckSource.File)?.file },
+        openDeck = ::openChosenDeck, closeDeck = { requestLeaveDeck(host::closeDeck) },
+    )
     val studioCommands = StudioMenuActions(
         onOpenDeck = ::requestOpenDeckFile,
         onExportPdf = { exportWithTypedText(studioWorkspace, exportActionsHolder) { it.exportPdf() } },
@@ -881,6 +896,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         },
         canOpenRecoveryCopy = { syncController?.isBusy == false },
         onOpenRecoveryCopy = { openRecoveryPickerWithTypedText(studioWorkspace, syncController) },
+        deckFiles = deckFiles,
     )
     val shellWindow = rememberStudioShellWindow(
         workspace = studioWorkspace,
@@ -953,7 +969,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         syncController = syncController,
         store = store,
         onAllowClose = {
-            val action = pendingCloseAction ?: ::exitApplicationWithReviewFlush
+            val action = pendingCloseAction ?: { leaveWithReviewFlush(onExitApplication) }
             pendingCloseAction = null
             action()
         },

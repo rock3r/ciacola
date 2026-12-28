@@ -15,6 +15,8 @@ import dev.sebastiano.ciacola.timeline.canAddBuildStep
 import dev.sebastiano.ciacola.ui.shortcut.LocalStudioCommandAvailability
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioCommandGate
+import dev.sebastiano.ciacola.welcome.DeckFileCommands
+import dev.sebastiano.ciacola.welcome.OpenRecentMenu
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.JewelAction
 
@@ -38,6 +40,8 @@ class StudioMenuActions(
     /** Whether the open deck has a file with recovery copies to list, and no sync action runs. The menu item reads it. */
     val canOpenRecoveryCopy: () -> Boolean = { false },
     val onOpenRecoveryCopy: () -> Unit = {},
+    /** New Deck, Open Recent and Close Deck. */
+    val deckFiles: DeckFileCommands = DeckFileCommands(),
 )
 
 /**
@@ -96,7 +100,16 @@ private fun MenuBarScope.StudioMenusContent(
     sections: StudioMenuSections,
 ) {
     Menu("File") {
+        CommandItem(workspace, StudioActions.NewDeck, onClick = actions.deckFiles.onNewDeck)
         CommandItem(workspace, StudioActions.OpenDeck, onClick = actions.onOpenDeck)
+        OpenRecentMenu(actions.deckFiles) { action, run -> workspace.runCommand(action, StudioCommandGate.Origin.Menu, run) }
+        // Not while an audience sees the slides: it would end the show.
+        CommandItem(
+            workspace,
+            StudioActions.CloseDeck,
+            enabled = !workspace.isStageShownToAudience,
+            onClick = actions.deckFiles.onCloseDeck,
+        )
         CommandItem(
             workspace,
             StudioActions.OpenRecoveryCopy,

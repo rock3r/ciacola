@@ -38,7 +38,15 @@ object StudioActions {
     private fun toggle(id: String, title: String, category: String) =
         JewelAction(JewelActionId("$PREFIX.$id"), title, category, kind = JewelActionKind.Toggle)
 
-    val OpenDeck: JewelAction = command("file.open", "Open .deck.json…", "File")
+    /** Asks for a name and a place, and creates a deck file there. */
+    val NewDeck: JewelAction = command("file.new", "New Deck…", "File")
+    val OpenDeck: JewelAction = command("file.open", "Open…", "File")
+
+    /** Empties File ▸ Open Recent. The deck files stay where they are. */
+    val ClearRecentDecks: JewelAction = command("file.clearRecent", "Clear Recent Decks", "File")
+
+    /** Saves the open deck and goes back to the welcome window. */
+    val CloseDeck: JewelAction = command("file.close", "Close Deck", "File")
 
     /** Lists the recovery copies of the open deck. */
     val OpenRecoveryCopy: JewelAction = command("file.openRecoveryCopy", "Open Recovery Copy…", "File")
@@ -538,7 +546,10 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
 
             val digits = listOf(Key.One, Key.Two, Key.Three, Key.Four, Key.Five, Key.Six, Key.Seven, Key.Eight, Key.Nine)
             return listOf(
+                define(StudioActions.NewDeck, stroke(Key.N, primary = true)),
                 define(StudioActions.OpenDeck, stroke(Key.O, primary = true)),
+                define(StudioActions.ClearRecentDecks),
+                define(StudioActions.CloseDeck, stroke(Key.W, primary = true)),
                 define(StudioActions.OpenRecoveryCopy),
                 define(StudioActions.ExportPdf),
                 define(StudioActions.ExportVideo),

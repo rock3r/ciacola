@@ -48,8 +48,10 @@ class StudioNoUsableDeckActionsTest {
     @Test
     fun `a file that did not load keeps only the commands that need no deck`() {
         for (state in listOf(broken, StudioNoUsableDeck.NewerFormat("newer"))) {
-            val kept = listOf(StudioActions.OpenDeck, StudioActions.EditMode, StudioActions.KeyboardShortcuts, StudioActions.ReducedMotion) +
-                StudioActions.SwitchToDeck
+            val kept = listOf(
+                StudioActions.NewDeck, StudioActions.OpenDeck, StudioActions.ClearRecentDecks, StudioActions.CloseDeck,
+                StudioActions.EditMode, StudioActions.KeyboardShortcuts, StudioActions.ReducedMotion,
+            ) + StudioActions.SwitchToDeck
             for (action in kept) assertTrue(state.allows(action), "${action.id} stays available")
             val refused = listOf(
                 StudioActions.Timeline, StudioActions.PresenterView, StudioActions.ReviewMode, StudioActions.PresentMode,

@@ -49,7 +49,7 @@ const val DECK_SWITCH_PROBE_OUT_PROPERTY = "ciacola.deckSwitchProbeOut"
  */
 const val DECK_SWITCH_LOG_PROPERTY = "ciacola.logDeckSwitch"
 
-private const val DECK_FILE_SUFFIX = ".deck.json"
+internal const val DECK_FILE_SUFFIX = ".deck.json"
 
 /** Wall-clock phases of one deck switch, in milliseconds. */
 data class DeckSwitchTiming(
@@ -168,7 +168,7 @@ private const val PROBE_POLL_MS = 50L
 private const val PROBE_TIMEOUT_MS = 120_000L
 
 /** Shows the native file picker filtered to `*.deck.json` files. */
-fun pickDeckJsonFile(title: String = "Open .deck.json"): Path? {
+fun pickDeckJsonFile(title: String = "Open Deck"): Path? {
     val dialog = FileDialog(null as Frame?, title, FileDialog.LOAD)
     dialog.setFilenameFilter { _, name -> name.endsWith(DECK_FILE_SUFFIX) }
     dialog.isVisible = true

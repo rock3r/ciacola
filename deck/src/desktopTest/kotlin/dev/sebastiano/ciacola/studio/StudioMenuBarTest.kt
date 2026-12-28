@@ -78,7 +78,10 @@ class StudioMenuBarTest {
 
         fun labels(title: String): List<String> = menus.single { it.text == title }.allLabels()
         assertEquals(
-            listOf("Open .deck.json…", "Open Recovery Copy…", "Export", "PDF…", "Video (MP4)…", "Current Slide as Image…"),
+            listOf(
+                "New Deck…", "Open…", "Open Recent", "Clear Recent Decks", "Close Deck", "Open Recovery Copy…",
+                "Export", "PDF…", "Video (MP4)…", "Current Slide as Image…",
+            ),
             labels("File"),
         )
         val exportMenu = menus.single { it.text == "File" }.let { file ->
