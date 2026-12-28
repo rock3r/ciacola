@@ -208,7 +208,7 @@ class StudioImageImportTest {
         val images get() = store.document.slides.single().nodes.mapNotNull { it.image?.src }
     }
 
-    private fun studio(chosen: Path): Studio {
+    private fun studio(chosen: Path, assetsDir: Path? = null): Studio {
         val store = DeckDocumentStore(
             DeckDocument(id = "talk", slides = listOf(SlideSpec(id = "s1"))),
             initialLoad = DeckLoadState.Loaded,
@@ -220,7 +220,7 @@ class StudioImageImportTest {
             timelineController = DocumentTimelineController(store),
             elementController = element,
             themeController = DocumentThemeInspectorController(store),
-            lintController = DocumentDeckLintController(store, deckDir = deckDir),
+            lintController = DocumentDeckLintController(store, deckDir = deckDir, assetsDir = assetsDir),
         )
         workspace.ioScope = CoroutineScope(job + dispatcher)
         workspace.imageFileChooser = { chosen }
@@ -260,6 +260,31 @@ class StudioImageImportTest {
         studio.workspace.insertElement(InsertElementKind.Image)
         // The deck file changes to one that does not load while the image is copied.
         studio.store.markLoadInvalid(emptyList())
+
+        pump(5_000) { studio.workspace.imageImportError != null }
+        assertTrue("hero.png" in assertNotNull(studio.workspace.imageImportError))
+        assertEquals(emptyList(), studio.images)
+    }
+
+    @Test
+    fun imageIsInsertedWhenTheDeckIdChangesWhileItIsCopied() {
+        val assetsDir = deckDir.resolve("talk.assets")
+        val studio = studio(png(outside.resolve("hero.png"), 8), assetsDir)
+        studio.workspace.insertElement(InsertElementKind.Image)
+        studio.store.applyExternalChange(studio.store.document.copy(id = "talk-2"))
+        assertEquals("talk-2", studio.store.document.id)
+
+        pump(5_000) { studio.images.isNotEmpty() }
+        assertEquals(listOf("hero.png"), studio.images)
+        assertTrue(Files.isRegularFile(assetsDir.resolve("hero.png")))
+        assertNull(studio.workspace.imageImportError)
+    }
+
+    @Test
+    fun imageThatCannotBeReadIsReportedWhenTheDeckIdChangesMeanwhile() {
+        val studio = studio(Files.writeString(outside.resolve("hero.png"), "no image"), deckDir.resolve("talk.assets"))
+        studio.workspace.insertElement(InsertElementKind.Image)
+        studio.store.applyExternalChange(studio.store.document.copy(id = "talk-2"))
 
         pump(5_000) { studio.workspace.imageImportError != null }
         assertTrue("hero.png" in assertNotNull(studio.workspace.imageImportError))
