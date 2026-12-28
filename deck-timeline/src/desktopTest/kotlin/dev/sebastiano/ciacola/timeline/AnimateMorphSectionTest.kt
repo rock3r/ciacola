@@ -205,6 +205,34 @@ class AnimateMorphSectionTest {
     }
 
     @Test
+    fun `a text that gets its number on a later Build Step can roll its digits`() = runComposeUiTest {
+        fun changeTo(beat: Int, value: String) = Build.Change(
+            beat = beat,
+            set = buildJsonObject { put("text", buildJsonObject { put("value", value) }) },
+            durationMs = 600,
+        )
+        val counting = deck().let { deck ->
+            val slide = deck.slides.single()
+            val nodes = slide.nodes.map { node ->
+                if (node.id != "plain") return@map node
+                node.copy(
+                    text = TextPayload(RichTextValue.Plain("No lines yet")),
+                    builds = listOf(changeTo(1, "10 lines"), changeTo(2, "20 lines")),
+                )
+            }
+            deck.copy(slides = listOf(slide.copy(beats = List(3) { BeatSpec() }, nodes = nodes)))
+        }
+        val controller = DocumentTimelineController(store = DeckDocumentStore(counting, initialLoad = DeckLoadState.Loaded))
+        showAnimatePane(controller, "plain")
+
+        // The section can sit below the test window for a node with animations, so run the click action.
+        onNodeWithTag("ciacola-animate-text-morph-digits").performSemanticsAction(SemanticsActions.OnClick)
+        waitForIdle()
+        val node = controller.store.document.slides.single().nodes.single { it.id == "plain" }
+        assertEquals(MorphDigits.Odometer, JsonMergePatch.resolveNodeAfterBuild(node, 1).text?.morph?.digits, "10 rolls to 20")
+    }
+
+    @Test
     fun `a text without a number has no digits option`() = runComposeUiTest {
         showAnimatePane(controller(), "plain")
         onNodeWithTag("ciacola-animate-text-morph-digits").assertDoesNotExist()
