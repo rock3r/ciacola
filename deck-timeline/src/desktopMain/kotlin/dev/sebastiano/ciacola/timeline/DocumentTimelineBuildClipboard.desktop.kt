@@ -349,7 +349,7 @@ internal fun DocumentTimelineController.pasteBuildsOntoInspectedNode(): BuildPas
 private fun BuildPasteResult.reportText(): String = when {
     pasted == 0 && skipped.isNotEmpty() -> "Nothing pasted: ${skipped.joinToString("; ")}."
     pasted == 0 -> "Nothing pasted."
-    skipped.isEmpty() -> "Pasted $pasted animations."
+    skipped.isEmpty() -> "Pasted ${animationsLabel(pasted)}."
     else -> "Pasted $pasted; left out ${skipped.size}: ${skipped.joinToString("; ")}."
 }
 
@@ -372,7 +372,9 @@ internal fun BuildClipboardRow(controller: DocumentTimelineController) {
     ) {
         CompactTextButton(
             label = "Copy Animations",
-            onClick = { if (controller.copyBuildsOfInspectedNode()) showReport("Copied ${controller.copiedBuilds?.builds?.size} animations.") },
+            onClick = {
+                if (controller.copyBuildsOfInspectedNode()) showReport("Copied ${animationsLabel(controller.copiedBuilds?.builds.orEmpty().size)}.")
+            },
             tag = "ciacola-builds-copy",
             enabled = hasCopyableBuilds,
         )
@@ -410,7 +412,7 @@ private fun buildClipboardFacts(controller: DocumentTimelineController): BuildCl
     val copyNow = controller.copyOfInspectedNode()
     val canPaste = copied != null && inspected != null && !controller.store.isReadOnly && copied != copyNow
     val holding = copied?.let {
-        "Holding ${it.builds.size} animations from ${stageNodeName(controller, it.sourceSlideId, it.sourceNodeId)} " +
+        "Holding ${animationsLabel(it.builds.size)} from ${stageNodeName(controller, it.sourceSlideId, it.sourceNodeId)} " +
             "(${StudioKeymap.Default.shortcutText(StudioActions.TimelinePasteBuilds)} pastes, replacing enter, exit and emphasis animations)."
     }
     return BuildClipboardFacts(copyNow != null, canPaste, holding, copied, inspected)

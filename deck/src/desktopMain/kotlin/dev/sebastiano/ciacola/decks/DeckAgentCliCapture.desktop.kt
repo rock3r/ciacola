@@ -12,7 +12,6 @@ import dev.sebastiano.ciacola.capture.StripTarget
 import dev.sebastiano.ciacola.capture.VideoTarget
 import dev.sebastiano.ciacola.capture.parsePickPoint
 import dev.sebastiano.ciacola.capture.parseStripLine
-import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -43,6 +42,10 @@ internal object DeckAgentCliCapture {
         val result = runCatching { service.capture(request) }.getOrElse { err ->
             System.err.println("Error: ${err.message ?: err::class.simpleName}")
             return 1
+        }
+        val endMs = result.timelineDurationMs
+        for (timeMs in request.frames.mapNotNull { it.timeMs }.distinct().filter { it > endMs }) {
+            System.err.println("Warning: Deck time $timeMs ms is past the end of the deck ($endMs ms). The frame shows the last moment.")
         }
         println(CaptureJson.encodeResult(result))
         return 0
@@ -90,7 +93,7 @@ internal object DeckAgentCliCapture {
                 "${unused.joinToString(" and ")} $verb not work with a request file. Set everything in the file."
             }
             require(Files.isRegularFile(path)) { "Request file not found: ${path.toAbsolutePath().normalize()}" }
-            val request = CaptureJson.decodeRequest(Files.readString(path, StandardCharsets.UTF_8))
+            val request = CaptureJson.decodeRequest(readUtf8Text(path))
             return if (request.decksDir.isNullOrBlank()) request.copy(decksDir = configuredDecksDir()) else request
         }
 

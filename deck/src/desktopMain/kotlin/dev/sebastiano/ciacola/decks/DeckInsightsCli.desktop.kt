@@ -441,7 +441,7 @@ internal object DeckInsightsCli {
         require(pathSpec.isNotEmpty()) { "$flagName=@<path> requires a file path." }
         val file = Path.of(pathSpec).toAbsolutePath().normalize()
         require(Files.isRegularFile(file)) { "$flagName file not found: $file. For text that starts with @, write @@." }
-        return Files.readString(file, StandardCharsets.UTF_8)
+        return readUtf8Text(file)
     }
 
     private data class ResolvedIgnoreTarget(

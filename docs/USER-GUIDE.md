@@ -548,6 +548,7 @@ directory.
   the transition that leads into beat 2. The sheet shows evenly spaced times.
   - `--around=<ms>` covers `--span-ms` milliseconds (default 1000) with that deck time in the middle.
     One tile always shows that exact time. Near the start or the end of the deck, the range is shorter.
+    With `--tiles=2`, that tile takes the place of the start or the end of the range.
   - `--sheet=beat` starts with the first frame of the transition into the beat. It ends with the last
     frame of the beat at rest.
   - `--sheet=transition` starts with the last frame before that transition. For beat 0, this frame is on
