@@ -263,6 +263,16 @@ class PresenterController(
     var isEditingNotes: Boolean by mutableStateOf(false)
         private set
 
+    /** Whether the Presenter window has the keyboard. The dashboard follows its window's focus. */
+    internal var isPresenterWindowFocused: Boolean by mutableStateOf(true)
+
+    /**
+     * `true` while the keys go to the open notes editor. In the Story window they do not: keys pressed
+     * there work as usual, and a step made there saves the draft.
+     */
+    val notesEditorTakesKeys: Boolean
+        get() = isEditingNotes && isPresenterWindowFocused
+
     /** `(slideId, beatIndex)` captured when inline notes editing started. */
     var editingNoteTarget: SpeakerNoteTarget? by mutableStateOf(null)
         private set

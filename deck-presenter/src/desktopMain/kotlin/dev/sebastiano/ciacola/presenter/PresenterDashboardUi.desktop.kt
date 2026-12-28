@@ -102,6 +102,7 @@ fun PresenterDashboard(
     val windowInfo = LocalWindowInfo.current
     LaunchedEffect(controller, windowInfo) {
         snapshotFlow { windowInfo.isWindowFocused }.collect { focused ->
+            controller.isPresenterWindowFocused = focused
             if (focused) controller.refreshDisplays()
         }
     }

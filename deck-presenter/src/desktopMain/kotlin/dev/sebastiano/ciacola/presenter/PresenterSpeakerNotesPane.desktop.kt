@@ -6,6 +6,7 @@ import dev.sebastiano.ciacola.ui.LineFeedsOnly
 import dev.sebastiano.ciacola.ui.NoTouchSelectionHandles
 import dev.sebastiano.ciacola.ui.StudioScrollGutter
 import dev.sebastiano.ciacola.ui.StudioVerticalScrollbar
+import dev.sebastiano.ciacola.ui.multiLineTextFieldTabKeys
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -372,7 +373,12 @@ private fun SpeakerNotesEditor(
     }
 
     Column(
-        modifier = Modifier.fillMaxSize().padding(10.dp).testTag("ciacola-presenter-notes-editor"),
+        modifier = Modifier
+            .fillMaxSize()
+            // Esc cancels from the Cancel and Save buttons too. The field has its own binding, nearer to it.
+            .shortcut(StudioActions.Cancel, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) { cancel() }
+            .padding(10.dp)
+            .testTag("ciacola-presenter-notes-editor"),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         // Code focuses this field after a click: keep ⌘A from showing touch handles (CMP-8946).
@@ -393,6 +399,8 @@ private fun SpeakerNotesEditor(
                     // The notes editor owns every key but the Presenter View toggle (F2) and a clicker's start button (F5).
                     .yieldShortcutsToEditor(except = setOf(StudioActions.PresenterView, StudioActions.ClickerStart))
                     .focusRequester(focusRequester)
+                    // Tab goes on to Cancel and Save, as in Studio's notes; ⌥Tab types a tab character.
+                    .multiLineTextFieldTabKeys(state)
                     // ⌘⏎ / Ctrl+Enter saves the notes.
                     .saveEditShortcut { save() }
                     // Esc cancels the edit, once per press: a held Esc must not go on to stop presenting.
