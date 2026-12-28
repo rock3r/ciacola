@@ -89,6 +89,7 @@ import dev.sebastiano.ciacola.studio.loadPersistedInspectorWidthDp
 import dev.sebastiano.ciacola.studio.loadPersistedSpeakerNotesSplitFraction
 import dev.sebastiano.ciacola.studio.loadPersistedPresenterNotesFontSizeSp
 import dev.sebastiano.ciacola.studio.mergeDiscoveredAndExternalDecks
+import dev.sebastiano.ciacola.studio.openRecoveryPickerWithTypedText
 import dev.sebastiano.ciacola.studio.persistActiveDeck
 import dev.sebastiano.ciacola.studio.BindNoUsableDeck
 import dev.sebastiano.ciacola.studio.requestCurrentSlideImageExport
@@ -875,7 +876,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
             persistPresentationWarmUpEnabled(rootStoryboardDir, warmUpEnabled)
         },
         canOpenRecoveryCopy = { syncController?.isBusy == false },
-        onOpenRecoveryCopy = { syncController?.startOpenRecoveryPicker() },
+        onOpenRecoveryCopy = { openRecoveryPickerWithTypedText(studioWorkspace, syncController) },
     )
     val shellWindow = rememberStudioShellWindow(
         workspace = studioWorkspace,
