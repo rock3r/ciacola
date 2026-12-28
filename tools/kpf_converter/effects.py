@@ -612,6 +612,21 @@ def map_single_effect(
                 build["curve"] = curve
             return build
 
+        # Any other action (Bounce, Flip, Pop, Pulse, ... or one this tool does not know) plays on an
+        # object that is already on the slide. It must stay an emphasis: an `enter` hides the object
+        # until the click.
+        low = name.lower()
+        build = {
+            "kind": "emphasis",
+            "beat": beat,
+            "effect": "bounce" if "bounce" in low else "flip" if "flip" in low else "pulse",
+        }
+        if delay_ms > 0:
+            build["delayMs"] = delay_ms
+        if dur_ms > 0:
+            build["durationMs"] = dur_ms
+        return build
+
     # ------------------------------------------------------------------
     # Build-in / Build-out (38 pairs -> 15 typed effects)
     # ------------------------------------------------------------------
@@ -865,6 +880,8 @@ def attach_event_effects(
                             _deep_merge_patch(build["set"], sib_build["set"])
                             if "path" in sib_build and "path" not in build:
                                 build["path"] = sib_build["path"]
+                                if sib_build.get("alignToPath"):
+                                    build["alignToPath"] = True
                             if sib_build.get("durationMs", 0) > build.get("durationMs", 0):
                                 build["durationMs"] = sib_build["durationMs"]
                             sub_effects_to_walk.extend(sib.get("effects") or [])

@@ -210,7 +210,7 @@ def run_single(
     clean_assets: bool = True,
 ) -> Tuple[bool, Dict[str, int]]:
     notes_map: Optional[Dict[int, str]] = None
-    if notes_json and notes_json.exists():
+    if notes_json:
         raw_notes = json.loads(notes_json.read_text(encoding="utf-8"))
         notes_map = {int(k): str(v) for k, v in raw_notes.items()}
 
@@ -308,6 +308,9 @@ def main(argv: Optional[List[str]] = None) -> int:
             return 1
         stem = args.validate_only.name.removesuffix(".deck.json")
         assets_dir = args.validate_only.parent / f"{stem}.assets"
+        if not assets_dir.is_dir():
+            # The importer names the folder after the deck id, and Studio looks there too.
+            assets_dir = args.validate_only.parent / f"{doc.get('id')}.assets"
         errors, warnings = validate_deck_document(doc, assets_dir=assets_dir)
         stats = summarize_deck(doc)
         print(

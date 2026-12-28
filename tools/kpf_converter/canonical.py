@@ -93,7 +93,7 @@ PAYLOAD_KEYS = frozenset({
 VALID_EFFECTS = frozenset({
     "appear", "dissolve", "fadeMove", "moveIn", "wipe", "iris", "zoom",
     "pop", "blur", "fromDarkness", "keyboard", "lineDraw",
-    "trace", "sparkle", "shimmer", "jiggle", "spin",
+    "trace", "sparkle", "shimmer", "jiggle", "spin", "pulse", "bounce", "flip",
 })
 
 VALID_TRANSITIONS = frozenset({
@@ -119,6 +119,9 @@ EFFECT_ALLOWED_ARGS: Dict[str, Set[str]] = {
     "shimmer": set(),
     "jiggle": {"amplitude", "cycles"},
     "spin": {"turns", "clockwise"},
+    "pulse": {"amount", "cycles", "phasePerPiece"},
+    "bounce": {"height", "hops", "stagger"},
+    "flip": {"angle", "perspective", "turns", "fadeWindow"},
 }
 
 CHILD_SCHEMA: Dict[Tuple[str, str], str] = {
