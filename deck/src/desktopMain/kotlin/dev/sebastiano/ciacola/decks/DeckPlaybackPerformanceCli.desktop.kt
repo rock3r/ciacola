@@ -131,16 +131,23 @@ internal object DeckPlaybackPerformanceCli {
         val selectedDocIndices = slideIndices0Based?.toSet()
         // Return slides get their hub's elements here, as on the stage, so their motion is measured too.
         val playedDoc = ZoomNavigation.resolveReprises(document)
+        // The slides that only lead in: playback comes from them to a selected slide, and does not measure them.
+        val leadIns = HashSet<String>()
         val preparedDoc = if (selectedDocIndices != null) {
+            val played = playedDoc.slides.indices.filterNot { playedDoc.slides[it].skipped }
+            if (played.none { it in selectedDocIndices }) return empty
+            played.zipWithNext { before, idx ->
+                if (idx in selectedDocIndices && before !in selectedDocIndices) leadIns += playedDoc.slides[before].id
+            }
             // Slides outside the range stay in the deck as skipped ones: a zoom node can draw them.
             val slides = playedDoc.slides.mapIndexed { idx, slide ->
-                if (idx in selectedDocIndices) slide else slide.copy(skipped = true)
+                if (idx in selectedDocIndices || slide.id in leadIns) slide else slide.copy(skipped = true)
             }
-            if (slides.all { it.skipped }) return empty
             playedDoc.copy(slides = slides)
         } else {
             playedDoc
         }
+        val nonSkippedPrepared = preparedDoc.slides.filterNot { it.skipped }
 
         val thresholds = PlaybackFrameBudgetThresholds(targetFrameBudgetMs = frameBudgetMs)
         val sampler = PlaybackFrameBudgetSampler(thresholds)
@@ -204,8 +211,13 @@ internal object DeckPlaybackPerformanceCli {
         // Probe clips like the renderer does, so single-frame GIF/WebP files and finished clips
         // count as stills.
         val playableClip = DocumentDeckPlaybackInsights.playableClipProbe(document.id, assetsRootDir, measuredSession)
-        val indices = storyboard.indices
+        fun isLeadIn(index: Storyboard.Index) = nonSkippedPrepared.getOrNull(index.sceneIndex)?.id in leadIns
+        // A slide that only leads in rests on its last beat, where the next slide starts from.
+        val indices = storyboard.indices.let { all ->
+            all.filterIndexed { i, index -> !isLeadIn(index) || all.getOrNull(i + 1)?.sceneIndex != index.sceneIndex }
+        }
         if (indices.isEmpty()) return empty
+        suspend fun Animatic.moveTo(index: Storyboard.Index) = if (isLeadIn(index)) jumpTo(index) else advance(AdvanceDirection.Forward)
 
         val frameDurationNanos = (1_000_000_000L / targetFps.coerceAtLeast(1)).coerceAtLeast(1L)
         val frameStepMillis = (1_000L / targetFps.coerceAtLeast(1)).coerceAtLeast(1L)
@@ -274,7 +286,7 @@ internal object DeckPlaybackPerformanceCli {
                     for (segIdx in 1..segmentCount) {
                         if (warmupFrames >= WARMUP_MAX_FRAMES || System.nanoTime() >= deadlineNanos) break
                         val advanceJob = warmupScope.launch {
-                            warmupAnimatic.advance(AdvanceDirection.Forward)
+                            warmupAnimatic.moveTo(indices[segIdx])
                         }
                         try {
                             while (!advanceJob.isCompleted &&
@@ -313,7 +325,7 @@ internal object DeckPlaybackPerformanceCli {
                 segment = clk?.segment,
                 progress = clk?.progress() ?: 0f,
                 lastBeatOf = lastBeatOf,
-            )
+            )?.takeUnless { it.slideId in leadIns }
             val slideId = loc?.slideId ?: fallbackSlideId
             val beatIdx = loc?.beatIndex ?: fallbackBeatIndex
             sampler.recordFrame(
@@ -332,7 +344,7 @@ internal object DeckPlaybackPerformanceCli {
         }
 
         try {
-            val firstSlide = preparedDoc.slides.first { !it.skipped }
+            val firstSlide = nonSkippedPrepared.first()
             runHiddenWarmupSweep()
 
             // Mount a fresh session + storyboard for the measured sweep while keeping the warm
@@ -349,7 +361,7 @@ internal object DeckPlaybackPerformanceCli {
             val activeAnimatic = animatic ?: return empty
 
             // Sample continuous loops on Beat 0 only when the beat genuinely has active continuous motion.
-            val firstHasContinuous = DocumentDeckPlaybackInsights.hasContinuousMotionAtBeat(
+            val firstHasContinuous = !isLeadIn(indices[0]) && DocumentDeckPlaybackInsights.hasContinuousMotionAtBeat(
                 slide = firstSlide,
                 beatIndex = indices[0].frameIndex,
                 specimens = entry.specimens,
@@ -371,16 +383,19 @@ internal object DeckPlaybackPerformanceCli {
             }
 
             // Sweep every transition segment + sample continuous-motion resting beats.
-            val nonSkippedPrepared = preparedDoc.slides.filterNot { it.skipped }
             for (idxPos in 1 until indices.size) {
                 val targetIndex = indices[idxPos]
                 val targetSlide = nonSkippedPrepared.getOrNull(targetIndex.sceneIndex) ?: continue
-                val advanceJob = sceneScope.launch {
-                    activeAnimatic.advance(AdvanceDirection.Forward)
-                }
+                val leadsIn = isLeadIn(targetIndex)
+                val advanceJob = sceneScope.launch { activeAnimatic.moveTo(targetIndex) }
                 try {
                     var safety = 0
                     while (!advanceJob.isCompleted && safety++ < MAX_SEGMENT_FRAMES) {
+                        if (leadsIn) {
+                            clockNanos += frameDurationNanos
+                            settleInitialFrames()
+                            continue
+                        }
                         val settling = activeAnimatic.scrubSettling
                         val clk = clockProvider?.invoke() ?: structuralClock
                         val seg = clk?.segment
@@ -401,6 +416,10 @@ internal object DeckPlaybackPerformanceCli {
                     }
                 } finally {
                     advanceJob.cancel()
+                }
+                if (leadsIn) {
+                    settleInitialFrames()
+                    continue
                 }
                 sampler.endMotionSegment()
 

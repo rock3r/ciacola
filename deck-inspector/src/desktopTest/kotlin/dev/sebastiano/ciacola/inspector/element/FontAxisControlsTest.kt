@@ -225,6 +225,42 @@ class FontAxisControlsTest {
         assertEquals(listOf(10.0, 90.0, null), grades(), "one drag is one undo step")
     }
 
+    @Test
+    fun `a text axis dragged away and back in one drag stays unset`() = runComposeUiTest {
+        val text = NodeSpec(
+            id = "text",
+            frame = FrameSpec(x = 100.0, y = 100.0, w = 800.0, h = 200.0),
+            text = TextPayload(value = RichTextValue.Plain("Text"), font = "Google Sans", weight = 500),
+        )
+        val doc = themeDoc(TextStyleOverride()).let { d -> d.copy(slides = listOf(SlideSpec(id = "s1", nodes = listOf(text)))) }
+        val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
+        val c = DocumentElementInspectorController(store).apply { fontAxisCatalog = catalog }
+        c.selectLocation("s1", 0)
+        c.selectNode("text")
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(380.dp, 3000.dp)) { DocumentElementInspectorUi(controller = c, onCopyText = { true }) }
+            }
+        }
+        waitForIdle()
+        fun axes() = store.document.slides.single().nodes.single().text?.axes
+        fun drag(tag: String, vararg values: Float) {
+            runOnIdle { c.beginGesture("Adjust text axis") }
+            for (value in values) {
+                onNodeWithTag("ciacola-doc-text-axis-$tag-slider", useUnmergedTree = true)
+                    .performSemanticsAction(SemanticsActions.SetProgress) { it(value) }
+                waitForIdle()
+            }
+            runOnIdle { if (c.hasActiveTransaction) c.commitGesture() }
+        }
+        drag("GRAD", 120f, 0f)
+        drag("wght", 640f, 500f)
+        assertEquals(emptyMap(), axes())
+        assertFalse(store.canUndo, "nothing changed, so there is no undo step")
+        drag("GRAD", 120f)
+        assertEquals(mapOf("GRAD" to 120.0), axes())
+    }
+
     private fun themeDoc(title: TextStyleOverride) = DeckDocument(
         id = "axes-doc",
         title = "Axes",

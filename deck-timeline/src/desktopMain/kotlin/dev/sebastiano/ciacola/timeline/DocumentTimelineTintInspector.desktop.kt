@@ -31,8 +31,10 @@ import dev.sebastiano.ciacola.document.BuildEffectRegistry
 import dev.sebastiano.ciacola.document.ColorLiterals
 import dev.sebastiano.ciacola.document.ParamResolver
 import dev.sebastiano.ciacola.document.ParamSpec
+import dev.sebastiano.ciacola.document.ThemeColorTokens
 import kotlinx.serialization.json.JsonPrimitive
 import org.jetbrains.jewel.foundation.theme.JewelTheme
+import org.jetbrains.jewel.ui.Outline
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.TextField
 import org.jetbrains.jewel.foundation.shortcut.claimShortcut
@@ -107,6 +109,7 @@ private fun TintSection(
                 value = current,
                 placeholder = DocumentTimelineTintEdits.unsetColor(spec),
                 enabled = !readOnly,
+                isThemeColor = { ThemeColorTokens.swatch(controller.store.document, controller.activeThemeName, ref.slideId, it) != null },
                 tag = "track-tint-${spec.name}",
                 onCommit = { set(spec, it) },
                 onReset = { set(spec, null) },
@@ -126,19 +129,22 @@ private fun TintColorRow(
     value: String?,
     placeholder: String,
     enabled: Boolean,
+    isThemeColor: (String) -> Boolean,
     tag: String,
     onCommit: (String) -> Unit,
     onReset: () -> Unit,
 ) {
     val shown = value ?: ""
+    fun colorOf(typed: String) = DocumentTimelineTintEdits.normalize(typed)?.takeIf { it.startsWith('#') || isThemeColor(it) }
     val edit = rememberColorFieldEdit(shown) { typed ->
-        val normalized = DocumentTimelineTintEdits.normalize(typed)
+        val normalized = colorOf(typed)
         when {
             typed.isBlank() -> { if (value != null) onReset(); "" }
             normalized != null && normalized != value -> { onCommit(normalized); normalized }
             else -> normalized
         }
     }
+    val typed = edit.textState.text.toString()
     // A colour typed but not yet committed (no blur) is saved when Studio leaves the deck.
     // While Studio is leaving the deck the field is read-only: its text was already flushed.
     // Undo from the App Bar or a menu while typing here puts the colour back, as `⌘Z` in the field does.
@@ -163,6 +169,7 @@ private fun TintColorRow(
             state = edit.textState,
             readOnly = leaving,
             enabled = enabled,
+            outline = if (typed.isNotBlank() && colorOf(typed) == null) Outline.Error else Outline.None,
             placeholder = { Text(placeholder, style = studioCaptionStyle()) },
             modifier = Modifier
                 .weight(1f)

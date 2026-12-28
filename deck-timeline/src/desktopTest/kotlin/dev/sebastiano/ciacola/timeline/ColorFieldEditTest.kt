@@ -8,6 +8,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
@@ -236,6 +237,17 @@ class ColorFieldEditTest {
         assertEquals("accent, #FF8800", colors())
         typeOneByOneAndConfirm(AURORA, "#8abc", colors)
         assertEquals("accent, #88AABBCC", colors())
+    }
+
+    @Test
+    fun `a tint with a name that no colour has is not saved`() = runComposeUiTest {
+        val controller = show(listOf(pulse()), listOf(aurora()))
+        val tint = { controller.arg("s1:prose", "color") }
+        typeOneByOneAndConfirm(TINT, "secondary", tint)
+        assertEquals("secondary", tint())
+        typeOneByOneAndConfirm(TINT, "secondry", tint)
+        assertEquals("secondary", tint())
+        onNodeWithTag(TINT, useUnmergedTree = true).assertTextEquals("secondary")
     }
 
     private fun aurora(colors: String) = aurora().copy(args = mapOf("colors" to JsonPrimitive(colors)))
