@@ -170,6 +170,24 @@ class ExportTargetFileTest {
     }
 
     @Test
+    fun aFinishedExportThatCannotTakeItsNameNamesTheChosenFile() = withDirectory { dir ->
+        if (!isPosix(dir)) return@withDirectory
+        val target = dir.resolve("deck.pdf").apply { writeText("older export") }
+        val failure = assertFailsWith<AccessDeniedException> {
+            writeExportFile(target, ByteArray(100)) { file, bytes ->
+                Files.write(file, bytes)
+                Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("r-xr-xr-x"))
+                // A superuser may write anything, so the move does not fail for them.
+                if (Files.isWritable(dir)) throw AccessDeniedException(file.toString(), target.toString(), null)
+            }
+        }
+        val detail = exportErrorDetail(failure)
+        assertTrue(target.toString() in detail, detail)
+        assertTrue(".storyboard-export" !in detail, "The hidden temporary file means nothing to the user: $detail")
+        assertEquals("older export", target.readText())
+    }
+
+    @Test
     fun anExportHasThePermissionsOfAnyNewFile() = withDirectory { dir ->
         if (!isPosix(dir)) return@withDirectory
         val plain = dir.resolve("plain").createFile()

@@ -86,10 +86,15 @@ internal fun writeExportFile(
     }
 }
 
-/** What went wrong, for a failure message. The JDK's own message for some file errors is only a path. */
+/**
+ * What went wrong, for a failure message. The JDK's own message for some file errors is only a path. When
+ * [moveExportIntoPlace] fails, `file` is the hidden temporary file and `otherFile` is the file that the user chose.
+ */
 internal fun exportErrorDetail(e: Throwable): String = when {
-    e is AccessDeniedException && e.reason == null -> "no permission to write to ${e.file}"
     e is NoSuchFileException && e.reason == null -> "the folder does not exist: ${Path.of(e.file).parent ?: e.file}"
+    e is FileSystemException && e.otherFile != null ->
+        "cannot write ${e.otherFile}: ${e.reason ?: "it is protected, or another app has it open"}"
+    e is AccessDeniedException && e.reason == null -> "no permission to write to ${e.file}"
     e is FileSystemException && e.reason == null -> "${e::class.simpleName}: ${e.message}"
     else -> e.message ?: e::class.simpleName.orEmpty()
 }
