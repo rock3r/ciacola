@@ -197,6 +197,33 @@ internal object SegmentStaggerOrdering {
         return DocumentSortKey(curX, curY, entry.childIndexPath, entry.documentOrder)
     }
 
+    /**
+     * The sort key of [entry] on [beat]. A connector and a mark have no frame. So a connector takes the middle
+     * between the elements at its ends, and a mark takes the place of its text. Only the ends in [elements] count.
+     */
+    internal fun placeKey(
+        entry: FlatNodeEntry,
+        elements: Map<String, FlatNodeEntry>,
+        beat: Int,
+        resolveCache: BeatResolveCache,
+    ): DocumentSortKey {
+        val own = computeDocumentSortKey(entry, beat, resolveCache)
+        if (entry.node.connector == null && entry.node.mark == null) return own
+        val node = resolveCache.resolveAtBeat(entry.node, beat)
+        val ends = listOfNotNull(node.connector?.from, node.connector?.to, node.mark?.anchor)
+            .mapNotNull { elements[it] }
+            .map { computeDocumentSortKey(it, beat, resolveCache) }
+        return if (ends.isEmpty()) own else own.copy(x = ends.map { it.x }.average(), y = ends.map { it.y }.average())
+    }
+
+    /** The [placeKey] of each child of [group]. An element outside [group] does not count. */
+    internal fun childSortKeys(group: NodeSpec, beat: Int): Map<String, DocumentSortKey> {
+        val cache = BeatResolveCache()
+        val inside = flattenSlideNodes(listOf(group)).filter { it.ancestors.isNotEmpty() }
+        val byId = inside.associateBy { it.node.id }
+        return inside.filter { it.ancestors.size == 1 }.associate { it.node.id to placeKey(it, byId, beat, cache) }
+    }
+
     private fun compareChildPaths(a: List<Int>, b: List<Int>): Int {
         val min = minOf(a.size, b.size)
         for (i in 0 until min) {

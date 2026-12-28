@@ -102,6 +102,91 @@ class PieceDeliveryTest {
         }
     }
 
+    private fun NodeSpec.withChildren(change: (NodeSpec) -> NodeSpec): NodeSpec =
+        copy(stack = stack!!.copy(children = stack!!.children.map(change)))
+
+    @Test
+    fun `a child that is off the slide for the whole step takes no turn`() {
+        val order = Stagger(ms = 100)
+        // `b` comes in on a later step, so `c` follows `a` with no gap.
+        val later = stack(build("enter", DeliveryBy.Child, order))
+            .withChildren { if (it.id == "b") it.copy(builds = listOf(Build.Enter(beat = 2, effect = "dissolve"))) else it }
+        assertEquals(mapOf("a" to 0, "c" to 100), starts(later))
+        assertEquals(400, track(later).durationMs)
+        // `a` left on an earlier step, so the others start at once, in every order.
+        for (o in listOf(StaggerOrder.Document, StaggerOrder.ReadingOrder)) {
+            val left = stack(build("exit", DeliveryBy.Child, order.copy(order = o)))
+                .withChildren { if (it.id == "a") it.copy(builds = listOf(Build.Exit(beat = 0, effect = "dissolve"))) else it }
+            assertEquals(setOf(0, 100), starts(left).values.toSet(), "$o")
+            assertEquals(setOf("b", "c"), starts(left).keys, "$o")
+        }
+        // A child that comes in or leaves on the step itself keeps its turn.
+        for (own in listOf(Build.Enter(beat = 1, effect = "dissolve"), Build.Exit(beat = 1, effect = "dissolve"))) {
+            val same = stack(build("enter", DeliveryBy.Child, order)).withChildren { if (it.id == "b") it.copy(builds = listOf(own)) else it }
+            assertEquals(mapOf("a" to 0, "b" to 100, "c" to 200), starts(same))
+        }
+    }
+
+    @Test
+    fun `a connector and a mark take their turn at the elements they belong to`() {
+        fun box(id: String, x: Double, y: Double) =
+            NodeSpec(id = id, frame = FrameSpec(x, y, 100.0, 100.0), text = TextPayload(value = RichTextValue.Plain(id)))
+        fun order(o: StaggerOrder, vararg children: NodeSpec) = starts(
+            NodeSpec(
+                id = "box",
+                frame = FrameSpec(50.0, 50.0, 800.0, 600.0),
+                stack = ContainerPayload(children = children.toList()),
+                builds = listOf(build("enter", DeliveryBy.Child, Stagger(ms = 100, order = o))),
+            ),
+        )
+        val line = NodeSpec(id = "line", connector = ConnectorPayload(from = "one", to = "two"))
+        val mark = NodeSpec(id = "mark", mark = MarkPayload(anchor = "two"))
+
+        val row = arrayOf(line, mark, box("one", 100.0, 100.0), box("two", 500.0, 100.0))
+        val inOrder = mapOf("one" to 0, "line" to 100, "two" to 200, "mark" to 200)
+        assertEquals(inOrder, order(StaggerOrder.LeftToRight, *row))
+        assertEquals(inOrder, order(StaggerOrder.ReadingOrder, *row))
+        val column = arrayOf(line, mark, box("one", 100.0, 100.0), box("two", 100.0, 400.0))
+        assertEquals(inOrder, order(StaggerOrder.TopToBottom, *column))
+        // With one end outside the group, the line goes with the end inside it.
+        val oneEnd = line.copy(connector = ConnectorPayload(from = "one", to = "elsewhere"))
+        assertEquals(
+            mapOf("line" to 0, "one" to 0, "two" to 100),
+            order(StaggerOrder.LeftToRight, oneEnd, box("one", 100.0, 100.0), box("two", 500.0, 100.0)),
+        )
+    }
+
+    @Test
+    fun `a connector and a mark on the slide take their turn at the elements they belong to`() {
+        val enter = Build.Enter(beat = 1, effect = "dissolve", durationMs = 300)
+        val nodes = listOf(
+            NodeSpec(id = "line", connector = ConnectorPayload(from = "one", to = "two")),
+            NodeSpec(id = "mark", mark = MarkPayload(anchor = "two")),
+            NodeSpec(id = "one", frame = FrameSpec(100.0, 100.0, 100.0, 100.0), text = TextPayload(value = RichTextValue.Plain("1"))),
+            NodeSpec(id = "two", frame = FrameSpec(500.0, 100.0, 100.0, 100.0), text = TextPayload(value = RichTextValue.Plain("2"))),
+        )
+        val order = Stagger(ms = 100, order = StaggerOrder.LeftToRight)
+        val inOrder = mapOf("one" to 0, "line" to 100, "two" to 200, "mark" to 200)
+        fun startsOf(plan: SegmentPlan) = plan.tracks.associate { it.nodeId to it.startMs }
+
+        val steps = DeckDocument(
+            id = "d",
+            slides = listOf(SlideSpec(id = "s0", beats = listOf(BeatSpec(), BeatSpec(stagger = order)), nodes = nodes.map { it.copy(builds = listOf(enter)) })),
+        )
+        assertEquals(inOrder, startsOf(SegmentPlanner.planSegment(steps, "s0", beat = 1)))
+
+        // In a Magic Move, the elements without a partner arrive, or leave, one after the other.
+        val move = TransitionSpec(type = TransitionType.MagicMove, durationMs = 300, stagger = order)
+        fun slides(first: List<NodeSpec>, second: List<NodeSpec>) = DeckDocument(
+            id = "d",
+            slides = listOf(SlideSpec(id = "s0", transition = move, nodes = first), SlideSpec(id = "s1", nodes = second)),
+        )
+        for (deck in listOf(slides(emptyList(), nodes), slides(nodes, emptyList()))) {
+            val starts = startsOf(SegmentPlanner.planTransition(deck, "s0", "s1"))
+            assertEquals(inOrder, starts.mapValues { it.value - starts.values.min() })
+        }
+    }
+
     @Test
     fun `reverse flips ranks before the distribution`() {
         val value = "a b c d e"

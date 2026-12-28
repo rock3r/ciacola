@@ -34,6 +34,7 @@ object SegmentPlanner {
         val themeMotion = resolveThemeMotion(document, themeName)
         val themeTypography = resolveThemeTypography(document, themeName)
         val flatNodes = SegmentStaggerOrdering.flattenSlideNodes(slide.nodes)
+        val flatById = flatNodes.associateBy { it.node.id }
         val resolveCache = SegmentStaggerOrdering.BeatResolveCache()
 
         // Collect all build tasks participating on this beat.
@@ -55,8 +56,9 @@ object SegmentPlanner {
 
                 val taskIndex = tasks.size
                 val phase = phaseOf(build)
-                val geomKey = SegmentStaggerOrdering.computeDocumentSortKey(
+                val geomKey = SegmentStaggerOrdering.placeKey(
                     entry = entry,
+                    elements = flatById,
                     beat = if (phase == SlotPhase.Exit && beat > 0) beat - 1 else beat,
                     resolveCache = resolveCache,
                 )
@@ -234,7 +236,8 @@ object SegmentPlanner {
         // The outermost matched node owns the move; descendants inside a matched travelling
         // container MUST NOT receive separate unmatched Exit / Enter tracks. Neither do objects in a
         // container that has left already or enters later: the transition does not draw them.
-        val exitNodes = SegmentStaggerOrdering.flattenSlideNodes(fromSlide.nodes).filter { entry ->
+        val fromFlatNodes = SegmentStaggerOrdering.flattenSlideNodes(fromSlide.nodes)
+        val exitNodes = fromFlatNodes.filter { entry ->
             isPresentWithContainers(entry) { JsonMergePatch.isNodePresentAtBeat(it, fromLastBeat) } &&
                 entry.node.id !in matchedFromIds &&
                 entry.ancestors.none { it.id in matchedFromIds }
@@ -253,8 +256,9 @@ object SegmentPlanner {
         // Compute ranks: Exit by A's geometry, Move & Enter by B's geometry.
         val resolveCacheA = SegmentStaggerOrdering.BeatResolveCache()
         val resolveCacheB = SegmentStaggerOrdering.BeatResolveCache()
+        val fromFlatById = fromFlatNodes.associateBy { it.node.id }
         val exitRanks = SegmentStaggerOrdering.computeGeometryRanks(
-            items = MagicMoveUnmatchedTiming.withOwnStagger(exitNodes).map { it.node.id to SegmentStaggerOrdering.computeDocumentSortKey(it, fromLastBeat, resolveCacheA) },
+            items = MagicMoveUnmatchedTiming.withOwnStagger(exitNodes).map { it.node.id to SegmentStaggerOrdering.placeKey(it, fromFlatById, fromLastBeat, resolveCacheA) },
             stagger = stagger,
         )
         val toFlatNodes = SegmentStaggerOrdering.flattenSlideNodes(toSlide.nodes)
@@ -262,12 +266,12 @@ object SegmentPlanner {
         val moveRanks = SegmentStaggerOrdering.computeGeometryRanks(
             items = matchResult.pairs.map { p ->
                 val toEntry = toFlatById.getValue(p.nodeId)
-                p.nodeId to SegmentStaggerOrdering.computeDocumentSortKey(toEntry, 0, resolveCacheB)
+                p.nodeId to SegmentStaggerOrdering.placeKey(toEntry, toFlatById, 0, resolveCacheB)
             },
             stagger = stagger,
         )
         val enterRanks = SegmentStaggerOrdering.computeGeometryRanks(
-            items = MagicMoveUnmatchedTiming.withOwnStagger(enterNodes).map { it.node.id to SegmentStaggerOrdering.computeDocumentSortKey(it, 0, resolveCacheB) },
+            items = MagicMoveUnmatchedTiming.withOwnStagger(enterNodes).map { it.node.id to SegmentStaggerOrdering.placeKey(it, toFlatById, 0, resolveCacheB) },
             stagger = stagger,
         )
 
@@ -728,7 +732,8 @@ object SegmentPlanner {
         // its characters keep their own addresses but share one rank, so they start together.
         var characterUnits: IntArray? = null
         val items: List<Pair<String, Int>> = when (by) {
-            DeliveryBy.Child -> node.children.mapIndexed { idx, child -> child.id to idx }
+            // A child that is off the slide for the whole step takes no turn, or the others would wait for it.
+            DeliveryBy.Child -> node.children.filterNot { it.isAbsentThroughout(beat) }.mapIndexed { idx, child -> child.id to idx }
             DeliveryBy.Paragraph, DeliveryBy.Word, DeliveryBy.Character -> {
                 val plain = node.text?.value?.plainText.orEmpty()
                 val tokens = TextTokenizer.tokenizeForDelivery(plain, by)
@@ -760,10 +765,8 @@ object SegmentPlanner {
         // before the stagger distribution applies.
         val rankByOrigIndex = IntArray(count)
         if (by == DeliveryBy.Child && stagger != null && stagger.order != StaggerOrder.Document) {
-            val keys = rawNode.children.mapIndexed { idx, child ->
-                val entry = SegmentStaggerOrdering.FlatNodeEntry(child, listOf(rawNode), listOf(0, idx), idx)
-                child.id to SegmentStaggerOrdering.computeDocumentSortKey(entry, beat)
-            }
+            val childKeys = SegmentStaggerOrdering.childSortKeys(rawNode, beat)
+            val keys = items.mapNotNull { (id, _) -> childKeys[id]?.let { id to it } }
             val ranks = SegmentStaggerOrdering.computeGeometryRanks(keys, stagger.copy(reverse = reverse))
             for (i in items.indices) {
                 rankByOrigIndex[i] = ranks[items[i].first] ?: i
