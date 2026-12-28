@@ -240,7 +240,8 @@ object StageSmartGuideEngine {
         return SmartGuides(alignment, spacing, sizes)
     }
 
-    private fun thresholdStage(screenPx: Float, viewportScale: Float) = screenPx / viewportScale.coerceIn(0.05f, 8f)
+    /** How far a snap reaches, in stage units. */
+    internal fun thresholdStage(screenPx: Float, viewportScale: Float) = screenPx / viewportScale.coerceIn(0.05f, 8f)
 }
 
 // ---- Axis helpers -------------------------------------------------------------------------------------------------

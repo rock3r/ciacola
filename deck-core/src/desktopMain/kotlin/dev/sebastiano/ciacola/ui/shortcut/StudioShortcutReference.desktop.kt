@@ -182,6 +182,8 @@ object StudioShortcutReference {
             entry("Stage editing", "Add an animation to the selected element", ShortcutKeys.Bound(StudioActions.AddAnimation)),
             entry("Stage editing", "Highlight the selected text, or the characters selected while editing it", ShortcutKeys.Bound(StudioActions.AddHighlight)),
             entry("Stage editing", "Underline the selected text, or the characters selected while editing it", ShortcutKeys.Bound(StudioActions.AddUnderline)),
+            // StageSelectionHandlesOverlay: read during the drag.
+            entry("Stage editing", "Keep the proportions while you drag a corner handle", ShortcutKeys.Label("⇧-Drag", "Shift+Drag")),
             // StudioEscapeChain: close the newest panel or sheet, cancel a drag, then clear the whole selection.
             entry(
                 "Stage editing",

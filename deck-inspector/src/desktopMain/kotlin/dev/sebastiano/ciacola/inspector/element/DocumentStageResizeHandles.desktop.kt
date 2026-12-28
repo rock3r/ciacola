@@ -30,6 +30,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerKeyboardModifiers
 import androidx.compose.ui.input.pointer.isAltPressed
 import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerHoverIcon
@@ -106,6 +107,9 @@ private val StageResizeHandle.verticalSign: Int
  * A side that starts below its minimum (a divider or a horizontal line, 4 units tall) stays as it is
  * until the drag takes it past the minimum, so a drag along the line does not make it thicker.
  *
+ * With [proportions] (Shift held on a corner handle) the frame keeps its proportions, see
+ * [computeProportionalFrame]. A line only gets longer or shorter.
+ *
  * [snap] rounds the frame: to half units, or finer inside a scaled or rotated container, where a half
  * unit of the drawn frame is no half unit of the authored one (see [ContainerSpace.snap]).
  */
@@ -119,8 +123,30 @@ internal fun computeResizedFrame(
     minHeightForWidth: ((Double) -> Double)? = null,
     symmetric: Boolean = false,
     widthOnly: Boolean = false,
+    proportions: ProportionalSides? = null,
     snap: (Double) -> Double = ::snapHalfUnit,
 ): FrameSpec {
+    if (proportions != null && handle.isCorner && !widthOnly) {
+        // A line: the drag across it changes nothing, and the thin side stays.
+        fun alongLine(dx: Double, dy: Double) = computeResizedFrame(
+            handle, startFrame, dx, dy, minWidth, minHeight, minHeightForWidth, symmetric, snap = snap,
+        )
+        return when (proportions) {
+            ProportionalSides.WidthOnly -> alongLine(deltaStageX, 0.0)
+            ProportionalSides.HeightOnly -> alongLine(0.0, deltaStageY)
+            ProportionalSides.Both -> computeProportionalFrame(
+                handle = handle,
+                start = startFrame.copy(w = startFrame.w ?: 240.0, h = startFrame.h ?: 64.0),
+                dx = deltaStageX,
+                dy = deltaStageY,
+                minWidth = minWidth,
+                minHeight = minHeight,
+                minHeightForWidth = minHeightForWidth,
+                symmetric = symmetric,
+                snap = snap,
+            )
+        }
+    }
     val origX = startFrame.x ?: 0.0
     val origY = startFrame.y ?: 0.0
     val origW = startFrame.w ?: 240.0
@@ -365,6 +391,9 @@ internal fun computeDimensionPillPlacement(
  * sweeps around the frame's centre, and Shift snaps to 45° steps. While the modifier is held over a
  * handle, the handle shows the rotate cursor. [rotateState] carries the angle readout to the stage.
  *
+ * Shift on a corner handle keeps the proportions that the frame had when the drag began. Shift and
+ * `⌥` are also read when they change without a pointer move, so the frame follows the key at once.
+ *
  * The frame is at least 16 px on each side, so a thin node stays easy to grab. [drawnFrame] is where
  * that node, or the whole multi-selection, really draws, and a drag starts from it.
  *
@@ -411,6 +440,11 @@ internal fun StageSelectionHandlesOverlay(
     val windowInfo = LocalWindowInfo.current
     LaunchedEffect(windowInfo) {
         snapshotFlow { isStageRotateModifierDown(windowInfo.keyboardModifiers) }.collect { rotateModifierDown = it }
+    }
+    // The running resize: a modifier key changes it at once, also when the pointer rests.
+    var resizeWithModifiers by remember { mutableStateOf<((PointerKeyboardModifiers) -> Unit)?>(null) }
+    LaunchedEffect(windowInfo) {
+        snapshotFlow { windowInfo.keyboardModifiers }.collect { resizeWithModifiers?.invoke(it) }
     }
     val rotateDragRunning = rotateState?.activeHandle?.first == nodeId
     val smartGuides = LocalStageSmartGuides.current
@@ -530,7 +564,8 @@ internal fun StageSelectionHandlesOverlay(
                             } else {
                                 { drawnWidth -> heightAt(layoutFrameOf(startFrame.copy(w = drawnWidth)).w ?: drawnWidth) * drawnPerLayoutY }
                             }
-                            val textFloor = latestTextFloor?.let { drawnHeights(it) }
+                            val textFloor = latestTextFloor?.let { measuredOnce(drawnHeights(it)) }
+                            val turnedTextFloor = latestTextFloor?.let(::measuredOnce)
                             val textBoxHeight = latestTextBoxHeight?.let { drawnHeights(it) }
                             val startUnion = Rect(
                                 (startFrame.x ?: 0.0).toFloat(),
@@ -542,7 +577,83 @@ internal fun StageSelectionHandlesOverlay(
                             var accumStageY = 0.0
                             var dragged = false
                             var lastSymmetric = false
+                            var lastProportions: ProportionalSides? = null
+                            var lastPointerModifiers = currentEvent.keyboardModifiers
+                            // What Shift keeps, from the frame at the start. A line keeps its thickness.
+                            val keptSides = if (!handle.isCorner) {
+                                null
+                            } else if (group != null) {
+                                proportionalSidesOf(startFrame)
+                            } else {
+                                proportionalSidesOf(turned?.layout?.toFrameSpec() ?: startLayout, controller.lineThicknessOf(nodeId))
+                            }
                             val guideSpace = smartGuides?.resizeSpace(group?.keys ?: setOf(nodeId))
+                            // `⌥` resizes around the centre and Shift keeps the proportions. Both are read on every
+                            // event and when a key changes, so they toggle mid-drag.
+                            fun resizeTo(mods: PointerKeyboardModifiers, moved: Boolean) {
+                                // Esc has ended the gesture: a key must not open a new one.
+                                if (!dragged || !gestureOpen || !controller.hasActiveTransaction) return
+                                val symmetric = mods.isAltPressed
+                                val proportions = keptSides.takeIf { mods.isShiftPressed }
+                                if (!moved && symmetric == lastSymmetric && proportions == lastProportions) return
+                                lastSymmetric = symmetric
+                                lastProportions = proportions
+                                if (turned != null) {
+                                    // Along the node's own axes; smart guides follow axis-aligned edges, so they stay off.
+                                    computeTurnedResizedFrame(
+                                        handle = handle,
+                                        startLayout = turned.layout,
+                                        forward = turned.forward,
+                                        deltaStage = Offset(accumStageX.toFloat(), accumStageY.toFloat()),
+                                        minHeightForWidth = turnedTextFloor,
+                                        heightForWidth = latestTextBoxHeight,
+                                        symmetric = symmetric,
+                                        widthOnly = latestIsTextBox,
+                                        proportions = proportions,
+                                        snap = space::snap,
+                                    )?.let { controller.updateResizeGesture(nodeId, withoutUnchangedThinSizes(it, turned.layout.toFrameSpec())) }
+                                    return
+                                }
+                                val edges = resizeEdgesFor(handle, symmetric)
+                                // A symmetric resize moves both edges of an axis, so it shows guides but does not snap.
+                                val snap = if (symmetric) {
+                                    ResizeSnap(0.0, 0.0, isSmartGuideSnapSuppressed(mods))
+                                } else if (proportions == ProportionalSides.Both) {
+                                    snapProportionalDelta(guideSpace, startUnion, handle, accumStageX, accumStageY, latestScale, mods)
+                                } else {
+                                    snapResizeDelta(guideSpace, startUnion, edges, accumStageX, accumStageY, latestScale, mods)
+                                }
+                                val widthOnly = group == null && latestIsTextBox
+                                val next = computeResizedFrame(
+                                    handle,
+                                    startFrame,
+                                    accumStageX + snap.x,
+                                    accumStageY + snap.y,
+                                    minWidth = minDrawnW,
+                                    minHeight = minDrawnH,
+                                    minHeightForWidth = if (group == null) textFloor else null,
+                                    symmetric = symmetric,
+                                    widthOnly = widthOnly,
+                                    proportions = proportions,
+                                    snap = space::snap,
+                                )
+                                // A text box's frame has no height; its guides use the height it renders at.
+                                val guideRect = if (widthOnly) next.copy(h = startFrame.h).toRect() else next.toRect()
+                                smartGuides?.guides = if (guideSpace == null || snap.suppressed) {
+                                    SmartGuides.None
+                                } else {
+                                    StageSmartGuideEngine.resizeGuides(guideSpace, guideRect, edges)
+                                }
+                                if (group != null) {
+                                    val nx = (next.x ?: 0.0).toFloat()
+                                    val ny = (next.y ?: 0.0).toFloat()
+                                    val nextUnion = Rect(nx, ny, nx + (next.w ?: 0.0).toFloat(), ny + (next.h ?: 0.0).toFloat())
+                                    controller.updateGroupResizeGesture(startUnion, nextUnion, group)
+                                } else {
+                                    val boxHeight = next.w?.let { textBoxHeight?.invoke(it) } ?: startFrame.h
+                                    controller.updateResizeGesture(nodeId, withoutUnchangedThinSizes(layoutFrameOf(next, boxHeight), startLayout))
+                                }
+                            }
                             while (true) {
                                 val event = awaitPointerEvent(pass = PointerEventPass.Main)
                                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
@@ -584,6 +695,7 @@ internal fun StageSelectionHandlesOverlay(
                                         } else {
                                             controller.beginResizeGesture(nodeId, startLayout)
                                         }
+                                        if (gestureOpen && rotateDrag == null) resizeWithModifiers = { resizeTo(it, moved = false) }
                                     }
                                 }
                                 // Esc cancelled the gesture: the rest of this drag does nothing. Without this
@@ -604,72 +716,20 @@ internal fun StageSelectionHandlesOverlay(
                                     }
                                     continue
                                 }
-                                // `⌥` resizes around the centre; it is read on every event, so it toggles mid-drag.
-                                val symmetric = event.keyboardModifiers.isAltPressed
-                                if (turned != null) {
-                                    // Along the node's own axes; smart guides follow axis-aligned edges, so they stay off.
-                                    if (dragged && gestureOpen && (delta != Offset.Zero || symmetric != lastSymmetric)) {
-                                        lastSymmetric = symmetric
-                                        computeTurnedResizedFrame(
-                                            handle = handle,
-                                            startLayout = turned.layout,
-                                            forward = turned.forward,
-                                            deltaStage = Offset(accumStageX.toFloat(), accumStageY.toFloat()),
-                                            minHeightForWidth = latestTextFloor,
-                                            heightForWidth = latestTextBoxHeight,
-                                            symmetric = symmetric,
-                                            widthOnly = latestIsTextBox,
-                                            snap = space::snap,
-                                        )?.let { controller.updateResizeGesture(nodeId, withoutUnchangedThinSizes(it, turned.layout.toFrameSpec())) }
-                                    }
-                                    continue
-                                }
-                                if (dragged && gestureOpen && (delta != Offset.Zero || symmetric != lastSymmetric)) {
-                                    lastSymmetric = symmetric
-                                    val edges = resizeEdgesFor(handle, symmetric)
-                                    // A symmetric resize moves both edges of an axis, so it shows guides but does not snap.
-                                    val snap = if (symmetric) {
-                                        ResizeSnap(0.0, 0.0, isSmartGuideSnapSuppressed(event.keyboardModifiers))
-                                    } else {
-                                        snapResizeDelta(guideSpace, startUnion, edges, accumStageX, accumStageY, latestScale, event.keyboardModifiers)
-                                    }
-                                    val widthOnly = group == null && latestIsTextBox
-                                    val next = computeResizedFrame(
-                                        handle,
-                                        startFrame,
-                                        accumStageX + snap.x,
-                                        accumStageY + snap.y,
-                                        minWidth = minDrawnW,
-                                        minHeight = minDrawnH,
-                                        minHeightForWidth = if (group == null) textFloor else null,
-                                        symmetric = symmetric,
-                                        widthOnly = widthOnly,
-                                        snap = space::snap,
-                                    )
-                                    // A text box's frame has no height; its guides use the height it renders at.
-                                    val guideRect = if (widthOnly) next.copy(h = startFrame.h).toRect() else next.toRect()
-                                    smartGuides?.guides = if (guideSpace == null || snap.suppressed) {
-                                        SmartGuides.None
-                                    } else {
-                                        StageSmartGuideEngine.resizeGuides(guideSpace, guideRect, edges)
-                                    }
-                                    if (group != null) {
-                                        val nx = (next.x ?: 0.0).toFloat()
-                                        val ny = (next.y ?: 0.0).toFloat()
-                                        val nextUnion = Rect(nx, ny, nx + (next.w ?: 0.0).toFloat(), ny + (next.h ?: 0.0).toFloat())
-                                        controller.updateGroupResizeGesture(startUnion, nextUnion, group)
-                                    } else {
-                                        val boxHeight = next.w?.let { textBoxHeight?.invoke(it) } ?: startFrame.h
-                                        controller.updateResizeGesture(nodeId, withoutUnchangedThinSizes(layoutFrameOf(next, boxHeight), startLayout))
-                                    }
-                                }
+                                // When the frame changes under a resting pointer, Compose sends the last pointer event again, with
+                                // its old modifiers. Only a move or new modifiers count, or it would undo a key press.
+                                val mods = event.keyboardModifiers
+                                if (delta != Offset.Zero || mods != lastPointerModifiers) resizeTo(mods, moved = delta != Offset.Zero)
+                                lastPointerModifiers = mods
                             }
                             edgesInDrag = null
+                            resizeWithModifiers = null
                         }
                     } finally {
                         smartGuides?.clear()
                         if (gestureOpen) {
                             edgesInDrag = null
+                            resizeWithModifiers = null
                             gestureOpen = false
                             val rotating = rotateDrag
                             if (rotating != null) {

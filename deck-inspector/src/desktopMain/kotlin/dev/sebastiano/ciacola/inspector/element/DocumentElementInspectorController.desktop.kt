@@ -785,11 +785,13 @@ class DocumentElementInspectorController(
         val isFlow = resizeIsFlowChild
         val start = resizeStartFrame
         val space = resizeSpace
+        // A side that starts thinner than the least size may stay so: Shift keeps a thin element's proportions.
+        fun least(startSize: Double?) = minOf(16.0, startSize?.takeIf { it > 0.0 } ?: 16.0)
         val snapped = FrameSpec(
             x = if (isFlow) start?.x else nextFrame.x?.let(space::snap),
             y = if (isFlow) start?.y else nextFrame.y?.let(space::snap),
-            w = nextFrame.w?.takeUnless { resizeWeightedSide == WeightedSide.Width }?.let { space.snap(it).coerceAtLeast(16.0) },
-            h = nextFrame.h?.takeUnless { resizeWeightedSide == WeightedSide.Height }?.let { space.snap(it).coerceAtLeast(16.0) },
+            w = nextFrame.w?.takeUnless { resizeWeightedSide == WeightedSide.Width }?.let { space.snap(it).coerceAtLeast(least(start?.w)) },
+            h = nextFrame.h?.takeUnless { resizeWeightedSide == WeightedSide.Height }?.let { space.snap(it).coerceAtLeast(least(start?.h)) },
         )
         resizePreviewNodeId = nodeId
         resizePreviewFrame = snapped
