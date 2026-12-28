@@ -17,9 +17,9 @@ Launch the desktop app from the repository root (Gradle automatically provisions
 The app opens **Ciacola Foundation** (`foundation`) by default and remembers window geometry, open panels, and slide position in the app config folder. Four canonical decks are included out of the box:
 
 - `foundation` — 5-slide sandbox exercising core typography, shaders, code morphs, and transitions
-- `shaders-quickie-2025` — 45 slides with live interactive SkSL teaching shaders
-- `jewel-talk-2024` — 73 slides with live JetBrains Jewel UI & Swing Bridge specimens
-- `not-just-plain-text-2024` — 141 slides exploring typography morphs, text effects, and Markdown
+- `shaders-quickie-2025` — 48 slides with live interactive SkSL teaching shaders
+- `jewel-talk-2024` — 75 slides with live JetBrains Jewel UI & Swing Bridge specimens
+- `not-just-plain-text-2024` — 136 slides exploring typography morphs, text effects, and Markdown
 
 Pass `-Pciacola.deck=<id>` (for example `./gradlew :deck:run -Pciacola.deck=shaders-quickie-2025`), use the App Bar switcher (`Open .deck.json…` for external files), or press `⌘⌥1`..`⌘⌥4` to switch decks.
 
