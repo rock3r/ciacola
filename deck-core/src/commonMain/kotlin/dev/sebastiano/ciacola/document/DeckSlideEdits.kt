@@ -289,6 +289,10 @@ object DeckSlideEdits {
      * Magic Move paths of single elements: it leads to the slide that they were drawn for. The source
      * leads to the copy now. There an element that stays in place would follow the path away and back.
      *
+     * The return slides after a hub show the copy from now on. The first section opens from the copy, so
+     * its return slide goes back there. The next section opens from that return slide, and so on. A return
+     * slide before the hub keeps showing the original.
+     *
      * The new slide id is none of [reservedIds] (see [DeckStructureEdits.insertSlide]).
      */
     fun duplicateSlide(
@@ -305,10 +309,9 @@ object DeckSlideEdits {
         val loopPeriods = document.loopPeriodsMs + document.loopPeriodsMs.copiedLoops(slideId, newSlideId) { it }
         val loopConfigs = document.loopConfigs + document.loopConfigs.copiedLoops(slideId, newSlideId) { it }
 
-        val slides = document.slides.toMutableList().apply {
-            this[index] = source.copy(transition = source.transition?.takeUnless(::zoomsInThroughNode)?.withoutElementPaths())
-            add(index + 1, copy)
-        }
+        val original = source.copy(transition = source.transition?.takeUnless(::zoomsInThroughNode)?.withoutElementPaths())
+        val following = document.slides.drop(index + 1).map { if (it.reprise == slideId) it.copy(reprise = newSlideId) else it }
+        val slides = document.slides.take(index) + original + copy + following
         val duplicated = document.copy(slides = slides, loopPeriodsMs = loopPeriods, loopConfigs = loopConfigs)
         return SectionZoomOuts.follow(before = document, after = duplicated) to newSlideId
     }

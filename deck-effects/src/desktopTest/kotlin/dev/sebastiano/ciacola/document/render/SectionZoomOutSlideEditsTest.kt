@@ -19,6 +19,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /** The zoom out of a section plays from the slide that ends it, after any slide operation. */
 class SectionZoomOutSlideEditsTest {
@@ -107,8 +109,74 @@ class SectionZoomOutSlideEditsTest {
             val (after, copy) = DeckSlideEdits.duplicateSlide(before, id)
             assertNull(after.transitionOf(id), "$id leads to its copy, not into $section")
             assertEquals(before.transitionOf(id), after.transitionOf(copy))
-            assertEquals(emptyList(), after.zoomIssues().filter { it.code == "ZOOM_TARGET_MISMATCH" })
+            assertEquals(emptyList(), after.zoomIssues())
         }
+    }
+
+    private fun DeckDocument.hubsOfReturns() = slides.filter { it.reprise != null }.associate { it.id to it.reprise }
+
+    private fun DeckDocument.nodesOn(id: String) = ZoomNavigation.resolveReprises(this).slides.single { it.id == id }.nodes
+
+    @Test
+    fun `the returns after a duplicated hub follow the copy, in one undo step`() {
+        val override = buildJsonObject { put("opacity", 0.4) }
+        val sections = deck().let { doc ->
+            doc.copy(
+                slides = doc.slides.map { if (it.id == "back") it.copy(overrides = mapOf("toA" to override)) else it },
+                loopPeriodsMs = mapOf("back/toA/spin" to 900L),
+            )
+        }
+        val oneSection = sections.copy(
+            slides = sections.slides.filterNot { it.id in setOf("b2", "back2") }.map { if (it.id == "back") it.copy(transition = null) else it },
+        )
+        for (before in listOf(oneSection, sections)) {
+            val store = DeckDocumentStore(before, initialLoad = DeckLoadState.Loaded)
+            var copy = ""
+            assertTrue(store.edit("Duplicate slide") { doc -> DeckSlideEdits.duplicateSlide(doc, "hub").also { copy = it.second }.first })
+            val after = store.document
+            assertEquals(before.hubsOfReturns().mapValues { copy }, after.hubsOfReturns())
+            assertEquals(DeckDocumentCodec.validate(before), DeckDocumentCodec.validate(after))
+            assertEquals(before.nodesOn("back"), after.nodesOn("back"), "the return slide keeps its own changes")
+            assertEquals(before.loopPeriodsMs, after.loopPeriodsMs)
+            after.assertZoomsOut("a3")
+            store.undo()
+            assertEquals(before, store.document)
+        }
+    }
+
+    @Test
+    fun `a return before the duplicated hub stays with the original`() {
+        val early = SlideSpec(id = "early", reprise = "hub")
+        val before = deck().let { it.copy(slides = listOf(early) + it.slides) }
+        val (after, copy) = DeckSlideEdits.duplicateSlide(before, "hub")
+        assertEquals(mapOf("early" to "hub", "back" to copy, "back2" to copy), after.hubsOfReturns())
+    }
+
+    @Test
+    fun `the returns stay returns when the original of a duplicated hub is deleted`() {
+        val (duplicated, copy) = DeckSlideEdits.duplicateSlide(deck(), "hub")
+        val after = DeckSlideEdits.deleteSlide(duplicated, "hub").first
+        assertEquals(mapOf("back" to copy, "back2" to copy), after.hubsOfReturns())
+        after.assertZoomsOut("a3")
+    }
+
+    @Test
+    fun `a hub duplicated twice leaves the returns with the slide that opens the section`() {
+        val (once, first) = DeckSlideEdits.duplicateSlide(deck(), "hub")
+        val (fromOriginal, _) = DeckSlideEdits.duplicateSlide(once, "hub")
+        val (fromCopy, second) = DeckSlideEdits.duplicateSlide(once, first)
+        for ((after, opens) in listOf(fromOriginal to first, fromCopy to second)) {
+            assertEquals(mapOf("back" to opens, "back2" to opens), after.hubsOfReturns())
+            after.assertZoomsOut("a3")
+        }
+    }
+
+    @Test
+    fun `a skipped return follows the copy of the hub too`() {
+        val skipped = deck().let { doc -> doc.copy(slides = doc.slides.map { if (it.reprise != null) it.copy(skipped = true) else it }) }
+        val duplicated = DeckSlideEdits.duplicateSlide(skipped, "hub").first
+        val after = listOf("back", "back2").fold(duplicated) { doc, id -> DeckSlideEdits.setSkipped(doc, id, false) }
+        assertEquals(emptyList(), after.zoomIssues())
     }
 
     @Test
