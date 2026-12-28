@@ -358,10 +358,14 @@ class PresenterController(
 
     /**
      * Effective next step for the Presenter "Next" preview card: skips transient
-     * `autoAdvanceMs == 0` bridge beats (and duplicate landing beat 0 immediately after a
-     * `0 ms` bridge beat) so the Next card always shows the next visually distinct speaker step.
+     * `autoAdvanceMs == 0` bridge beats (and landing beat 0 while the stage moves through a
+     * `0 ms` bridge beat into it) so the Next card always shows the step where the next press rests.
      */
     val nextPreviewIndex: Storyboard.Index? by derivedStateOf { findNextPreviewIndex() }
+
+    /** `true` from a press of Next until its step rests. */
+    private val movesForward: Boolean
+        get() = !animatic.restedAtBoundaryBySeek && animatic.currentIndex < animatic.targetIndex
 
     private fun findNextPreviewIndex(): Storyboard.Index? {
         val indices = animatic.storyboard.indices
@@ -375,9 +379,11 @@ class PresenterController(
             nonSkipped.getOrNull(idx.sceneIndex)?.beats?.getOrNull(idx.frameIndex)?.autoAdvanceMs
 
         var candidatePos = pos + 1
-        // If currently parked directly on a 0ms bridge beat, the immediate next slide's beat 0
-        // visually mirrors the bridge; advance past it if another beat/slide follows.
-        if (beatAutoAdvanceMs(currentIndex) == 0 &&
+        // A forward step into a 0ms bridge beat goes on to the next slide's beat 0 by itself; advance
+        // past it if another beat/slide follows. A bridge that the stage rests on (after Previous, a
+        // jump, or at the start of the show) goes nowhere by itself, so the next press shows beat 0.
+        if (movesForward &&
+            beatAutoAdvanceMs(currentIndex) == 0 &&
             candidatePos + 1 < indices.size &&
             indices[candidatePos].sceneIndex != currentIndex.sceneIndex &&
             indices[candidatePos].frameIndex == 0

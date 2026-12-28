@@ -20,7 +20,9 @@ import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotSame
 import kotlin.test.assertTrue
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
@@ -204,4 +206,88 @@ class AutoAdvanceEffectTimerTest {
             assertEquals(Storyboard.Index(0, 1), h.animatic.currentIndex, "Leaving Present must cancel the pending timer")
         }
     }
+
+    /** Changes the number of slides, as a save of the deck file by another program can, on a stage that [prepare] moved. */
+    private fun changeSlidesDuringTheShow(
+        prepare: DocumentStageHarness.() -> Unit,
+        change: (DeckDocument) -> DeckDocument,
+        check: DocumentStageHarness.() -> Unit,
+    ) {
+        val timed = deck(null, 500, null)
+        val next = SlideSpec(id = "s2", beats = listOf(BeatSpec(), BeatSpec(autoAdvanceMs = 100), BeatSpec()))
+        var doc by mutableStateOf(timed.copy(slides = timed.slides + next))
+        val session = RenderSession.forPresent(documentProvider = { doc })
+        DocumentStageHarness(
+            initialDocument = doc,
+            initialConfig = DocumentRenderConfig(baseDensity = 1f, fontsDir = bundledFontsDirPath()),
+            existingSession = session,
+            extraOverlayContent = { _, animatic -> AutoAdvanceEffect(animatic = animatic, session = session) },
+        ).use { h ->
+            h.settle(8, stepNanos = 20_000_000L)
+            h.prepare()
+            val before = h.animatic
+            h.onUiThread { doc = change(doc) }
+            h.settle(4)
+            assertNotSame(before, h.animatic, "The change builds a new animatic")
+            h.check()
+        }
+    }
+
+    private fun DeckDocument.withASlideAtTheEnd() = copy(slides = slides + SlideSpec(id = "new", beats = listOf(BeatSpec())))
+
+    @Test
+    fun aSlideAddedDuringTheTimerKeepsTheShowGoing() = changeSlidesDuringTheShow(
+        prepare = {
+            clickForward()
+            assertEquals(Storyboard.Index(0, 1), animatic.currentIndex)
+        },
+        change = { it.withASlideAtTheEnd() },
+        check = {
+            assertEquals(Storyboard.Index(0, 1), animatic.currentIndex, "The stage stays on its step")
+            waitMs(1_200)
+            assertEquals(Storyboard.Index(0, 2), animatic.currentIndex, "The timed step still moves on")
+        },
+    )
+
+    @Test
+    fun aSlideAddedDuringTheStepToATimedBeatKeepsTheShowGoing() = changeSlidesDuringTheShow(
+        prepare = {
+            onUiThread { scope.launch { animatic.advance(AdvanceDirection.Forward) } }
+            var frames = 0
+            while (onUiThread { animatic.activeFraction } <= 0f && frames++ < 50) settle(1, stepNanos = 5_000_000L)
+            assertEquals(Storyboard.Index(0, 0), animatic.currentIndex, "The step still plays")
+            assertEquals(Storyboard.Index(0, 1), animatic.targetIndex)
+        },
+        change = { it.withASlideAtTheEnd() },
+        check = {
+            waitMs(1_200)
+            assertEquals(Storyboard.Index(0, 2), animatic.currentIndex, "The timed step still moves on")
+        },
+    )
+
+    @Test
+    fun aSlideAddedAfterSteppingBackStartsNoTimer() = changeSlidesDuringTheShow(
+        prepare = {
+            clickForward()
+            advanceToRest(AdvanceDirection.Forward, stepMs = 10L)
+            advanceToRest(AdvanceDirection.Backward, stepMs = 10L)
+            assertEquals(Storyboard.Index(0, 1), animatic.currentIndex)
+        },
+        change = { it.withASlideAtTheEnd() },
+        check = {
+            waitMs(1_200)
+            assertEquals(Storyboard.Index(0, 1), animatic.currentIndex, "A step reached by Previous stays")
+        },
+    )
+
+    @Test
+    fun theSlideShownInPlaceOfADeletedOneStartsNoTimer() = changeSlidesDuringTheShow(
+        prepare = { clickForward() },
+        change = { it.copy(slides = it.slides.drop(1)) },
+        check = {
+            assertEquals(Storyboard.Index(0, 1), animatic.currentIndex, "Slide s2 shows its own timed step")
+            waitMs(1_200)
+            assertEquals(Storyboard.Index(0, 1), animatic.currentIndex, "The show did not step to it")
+        },
+    )
 }

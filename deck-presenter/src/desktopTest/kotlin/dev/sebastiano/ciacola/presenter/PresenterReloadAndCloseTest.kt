@@ -456,4 +456,37 @@ class PresenterReloadAndCloseTest {
         assertEquals("a", controller.currentNoteTarget()?.slideId)
         assertNotesChangeAtThePress(next = Storyboard.Index(1, 0))
     }
+
+    /** Slide b goes on to slide c by itself, as soon as a step forward rests on it. */
+    private val slideWithBridge = slide("b", beats = 2).let { b ->
+        b.copy(beats = listOf(b.beats[0], b.beats[1].copy(autoAdvanceMs = 0)))
+    }
+
+    @Test
+    fun theNextCardShowsTheSlideAfterABridgeThatTheStageWentBackTo() = runComposeUiTest {
+        showStageAndPresenter(slide("a"), slideWithBridge, slide("c"), slide("d"))
+        goToSlide(2)
+        runOnIdle { scope.launch { animatic.advance(AdvanceDirection.Backward) } }
+        settle()
+        assertEquals(Storyboard.Index(1, 1), animatic.currentIndex, "Previous rests on the bridge")
+
+        assertEquals(Storyboard.Index(2, 0), controller.nextPreviewIndex)
+        assertTrue("#3" in controller.nextStepLabel(), controller.nextStepLabel())
+        onNodeWithTag("ciacola-presenter-next-beat").performClick()
+        settle()
+        assertEquals(Storyboard.Index(2, 0), animatic.currentIndex, "Next shows what the card showed")
+    }
+
+    @Test
+    fun theNextCardLooksPastTheSlideThatABridgeMovesOnTo() = runComposeUiTest {
+        showStageAndPresenter(slide("a"), slideWithBridge, slide("c"), slide("d"))
+        goToSlide(1)
+        mainClock.autoAdvance = false
+        runOnIdle { scope.launch { animatic.advance(AdvanceDirection.Forward) } }
+        mainClock.advanceTimeBy(1_000)
+        runOnIdle {
+            assertEquals(Storyboard.Index(1, 0), animatic.currentIndex, "the step into the bridge plays")
+            assertEquals(Storyboard.Index(3, 0), controller.nextPreviewIndex, "slide c follows by itself")
+        }
+    }
 }

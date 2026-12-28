@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -11,6 +12,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.DpSize
@@ -27,6 +29,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 
 @OptIn(ExperimentalTestApi::class)
@@ -113,5 +117,39 @@ class WindowSizingAndOverlayTest {
                 onNodeWithTag("easel-overlay-nav-next", useUnmergedTree = true).assertExists()
             }
         }
+    }
+
+    @Test
+    fun overlayNextWorksWhileTheStageIsParkedBeforeTheLastSlide() = runComposeUiTest {
+        val sb = Storyboard.build(title = "ParkedNavTest") {
+            scene(frames = listOf(0)) {}
+            scene(frames = listOf(0)) {}
+        }
+        lateinit var animatic: Animatic
+        lateinit var scope: CoroutineScope
+        setContent {
+            scope = rememberCoroutineScope()
+            animatic = rememberAnimatic(storyboard = { sb })
+            Box(Modifier.size(640.dp, 360.dp)) {
+                EaselOverlay(
+                    overlay = { OverlayNavigation(animatic) },
+                    modifier = Modifier.fillMaxSize().testTag("easel-overlay-host"),
+                ) {
+                    Easel(animatic)
+                }
+            }
+        }
+        waitForIdle()
+        val end = animatic.stateDescriptors.first { it.sceneIndex == 0 && it.isBoundaryEnd }.stateIndex
+        runOnIdle { scope.launch { animatic.seekToSegment(end, 0f) } }
+        waitForIdle()
+        assertTrue(animatic.restedAtBoundaryBySeek)
+        assertEquals(Storyboard.Index(0, 0), animatic.currentIndex, "the first slide still shows")
+
+        onNodeWithTag("easel-overlay-host").performMouseInput { moveTo(Offset(100f, 100f)) }
+        waitForIdle()
+        onNodeWithTag("easel-overlay-nav-next", useUnmergedTree = true).performClick()
+        waitForIdle()
+        assertEquals(Storyboard.Index(1, 0), animatic.currentIndex)
     }
 }

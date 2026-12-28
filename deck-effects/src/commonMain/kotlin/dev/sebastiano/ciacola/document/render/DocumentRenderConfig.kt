@@ -12,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
@@ -182,7 +183,24 @@ fun AutoAdvanceEffect(
         }
     }
 
-    val tracker = remember(animatic) { AutoAdvanceArrivalTracker(initialScrubEpoch = animatic.scrubEpoch) }
+    // A change of the deck's slides or steps builds a new animatic on the slide that was shown. The show
+    // then goes on: a wait that ran there, or a step on its way there, still leads to the next step.
+    val lastRun = remember(session) { AutoAdvanceRun() }
+    val tracker = remember(animatic) {
+        Snapshot.withoutReadObservation {
+            val slideIds = session.nonSkippedSlides.map { it.id }
+            val awaited = if (enabled) lastRun.awaitedSlideId() else null
+            AutoAdvanceArrivalTracker(
+                initialScrubEpoch = animatic.scrubEpoch,
+                slideIds = slideIds,
+                resumedSlideId = awaited?.takeIf { it == slideIds.getOrNull(animatic.currentIndex.sceneIndex) },
+            )
+        }
+    }
+    SideEffect {
+        lastRun.tracker = tracker
+        lastRun.controller = effectiveController
+    }
 
     LaunchedEffect(animatic, session, effectiveController, enabled) {
         if (!enabled) {
@@ -206,12 +224,28 @@ fun AutoAdvanceEffect(
     }
 }
 
+/** The tracker and the controller that ran last in an [AutoAdvanceEffect], for the ones that replace them. */
+private class AutoAdvanceRun {
+    var tracker: AutoAdvanceArrivalTracker? = null
+    var controller: AutoAdvanceController? = null
+
+    fun awaitedSlideId(): String? = controller?.let { tracker?.awaitedSlideId(it) }
+}
+
 /**
  * Decides, from successive [AutoAdvanceObservation]s of an animatic, when a beat was reached at rest
  * by one immediate forward step, and drives [AutoAdvanceController] accordingly: it schedules the
  * beat's `autoAdvanceMs` on such an arrival and cancels the pending timer on any other navigation.
+ *
+ * @param slideIds The slides that play, in order. They do not change while one animatic plays.
+ * @param resumedSlideId The slide whose wait the previous tracker left, when the animatic starts on it.
+ *   Its first rest then counts as an arrival, and the whole time of its step runs again.
  */
-internal class AutoAdvanceArrivalTracker(initialScrubEpoch: Int) {
+internal class AutoAdvanceArrivalTracker(
+    initialScrubEpoch: Int,
+    private val slideIds: List<String> = emptyList(),
+    private var resumedSlideId: String? = null,
+) {
     private var previousRest: Storyboard.Index? = null
     private var lastScrubEpoch: Int = initialScrubEpoch
     private var sawForwardPlayback = false
@@ -231,7 +265,21 @@ internal class AutoAdvanceArrivalTracker(initialScrubEpoch: Int) {
     private var headingStateIndex = -1
     private var headingTarget: Storyboard.Index? = null
 
+    /** The slide where a timed step waits in [controller], or that a forward step heads for, if any. */
+    fun awaitedSlideId(controller: AutoAdvanceController): String? {
+        resumedSlideId?.let { return it }
+        val step = when {
+            sawNonForwardOrJump -> null
+            sawForwardPlayback -> lastForwardTarget
+            controller.isWaiting -> previousRest
+            else -> null
+        }
+        return step?.let { slideIds.getOrNull(it.sceneIndex) }
+    }
+
     fun observe(obs: AutoAdvanceObservation, document: DeckDocument, controller: AutoAdvanceController) {
+        val resumes = resumedSlideId != null
+        resumedSlideId = null
         if (obs.scrubbing || obs.scrubEpoch != lastScrubEpoch) {
             lastScrubEpoch = obs.scrubEpoch
             sawForwardPlayback = false
@@ -285,12 +333,11 @@ internal class AutoAdvanceArrivalTracker(initialScrubEpoch: Int) {
             if (prev == obs.cur && !sawForwardPlayback && !sawNonForwardOrJump && !obs.settling && !obs.scrubbing) {
                 return
             }
-            val arrivedForward = prev != null &&
+            val steppedForward = prev != null &&
                 obs.cur > prev &&
                 sawForwardPlayback &&
-                !sawNonForwardOrJump &&
-                !obs.scrubbing &&
                 lastForwardTarget == obs.cur
+            val arrivedForward = (resumes || steppedForward) && !sawNonForwardOrJump && !obs.scrubbing
             previousRest = obs.cur
             restStateIndex = obs.fromIdx
             lastForwardTarget = obs.cur
