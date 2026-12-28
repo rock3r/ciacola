@@ -152,8 +152,8 @@ class CiacolaDocumentSyncTest {
     }
 
     /** Changes the id in the unpacked deck file, as an agent does, and waits until the document has it. */
-    private fun changeIdOutside(deck: OpenDeck, id: String) {
-        val changed = Files.writeString(root.resolve("changed.json"), CanonicalJson.print(deck.store.document.copy(id = id)))
+    private fun changeIdOutside(deck: OpenDeck, id: String, edit: (DeckDocument) -> DeckDocument = { it }) {
+        val changed = Files.writeString(root.resolve("changed.json"), CanonicalJson.print(edit(deck.store.document).copy(id = id)))
         NativeAtomicFileOps.atomicMove(changed, deck.sync.deckFile)
         waitUntil("Studio loads the new id") { deck.store.document.id == id }
         waitUntil("the change is noticed") { deck.sync.sync == SyncState.Dirty }
@@ -235,6 +235,91 @@ class CiacolaDocumentSyncTest {
         writeDocument("No brief", id = "talk-4")
         waitUntil("the document without a brief loads") { deck.title == "No brief" && deck.sync.sync == SyncState.Saved }
         assertNull(existingDeckBrief(deck.sync.deckFile, "talk-4"))
+    }
+
+    private fun entriesInDocument(): Map<String, String> = CiacolaDocumentReader.open(document).use { reader ->
+        reader.entryNames.filter { it != CiacolaDocumentFormat.DECK_ENTRY }.associateWith { reader.readBytes(it).decodeToString() }
+    }
+
+    private fun withImage(deck: DeckDocument, src: String) =
+        deck.copy(slides = deck.slides.map { it.copy(background = Fill.Image(image = ImageFillSpec(src))) })
+
+    @Test
+    fun `images that an agent put in a folder with the new id stay when the id changes again`() {
+        writeDocument("Talk")
+        val deck = openDeck()
+        val folder = Files.createDirectory(deck.sync.deckFile.resolveSibling("talk-2.assets"))
+        Files.writeString(folder.resolve("used.png"), "used")
+        Files.writeString(folder.resolve("unused.png"), "unused")
+        changeIdOutside(deck, "talk-2") { withImage(it, "used.png") }
+        val images = mapOf("assets/used.png" to "used", "assets/unused.png" to "unused")
+        assertEquals(images, entriesInDocument())
+
+        changeIdOutside(deck, "talk-3")
+        assertEquals(images, entriesInDocument())
+        deck.crash()
+
+        // At the next open, they are in the one folder that Studio uses.
+        val again = openDeck()
+        assertEquals(SyncState.Saved, again.sync.sync)
+        val assets = again.sync.deckFile.resolveSibling("talk.assets")
+        assertEquals("used", Files.readString(assets.resolve("used.png")))
+        assertEquals("unused", Files.readString(assets.resolve("unused.png")))
+        assertFalse(Files.exists(folder))
+        assertEquals(SyncState.Saved, runBlocking { again.sync.checkNow() }, "moving them is no edit")
+    }
+
+    @Test
+    fun `an image that is a link to another image of its folder stays when both move`() {
+        writeDocument("Talk")
+        val deck = openDeck()
+        val folder = Files.createDirectory(deck.sync.deckFile.resolveSibling("talk-2.assets"))
+        val photo = Files.writeString(folder.resolve("photo.png"), "photo")
+        Files.createSymbolicLink(folder.resolve("a full path.png"), photo)
+        Files.createSymbolicLink(folder.resolve("z short path.png"), photo.fileName)
+        changeIdOutside(deck, "talk-2") { withImage(it, "a full path.png") }
+        val names = listOf("a full path.png", "photo.png", "z short path.png")
+        assertEquals(names.associate { "assets/$it" to "photo" }, entriesInDocument())
+        deck.crash()
+
+        val again = openDeck()
+        assertEquals(SyncState.Saved, again.sync.sync, "moving them is no edit")
+        val assets = again.sync.deckFile.resolveSibling("talk.assets")
+        for (name in names) assertEquals("photo", Files.readString(assets.resolve(name)), name)
+        assertFalse(Files.exists(folder))
+        again.editAndWait("Edited")
+        again.waitForWriteBack()
+        assertEquals(names.associate { "assets/$it" to "photo" }, entriesInDocument())
+    }
+
+    @Test
+    fun `an image with an older deck id is found beside the folder of the deck file`() {
+        writeDocument("Talk", "assets/a.png" to "a")
+        val deck = openDeck()
+        val folder = Files.createDirectory(deck.sync.deckFile.resolveSibling("talk-2.assets"))
+        Files.writeString(folder.resolve("b.png"), "b")
+        changeIdOutside(deck, "talk-2") { withImage(it, "b.png") }
+        changeIdOutside(deck, "talk-3")
+        assertEquals(mapOf("assets/a.png" to "a", "assets/b.png" to "b"), entriesInDocument())
+    }
+
+    @Test
+    fun `gathering the images at the next open replaces none and keeps unsaved edits`() {
+        writeDocument("Talk", "assets/a.png" to "mine")
+        val deck = openDeck()
+        deck.crash()
+        val folder = Files.createDirectory(deck.sync.deckFile.resolveSibling("talk-2.assets"))
+        Files.writeString(folder.resolve("A.png"), "other")
+        Files.writeString(folder.resolve("new.png"), "new")
+
+        val again = openDeck()
+        val assets = again.sync.deckFile.resolveSibling("talk.assets")
+        assertEquals("mine", Files.readString(assets.resolve("a.png")))
+        assertEquals("other", Files.readString(folder.resolve("A.png")))
+        assertEquals("new", Files.readString(assets.resolve("new.png")))
+        assertEquals(SyncState.Dirty, again.sync.sync, "the document does not have the new image yet")
+        again.waitForWriteBack()
+        assertEquals(mapOf("assets/a.png" to "mine", "assets/new.png" to "new"), entriesInDocument())
     }
 
     @Test

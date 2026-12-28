@@ -54,6 +54,7 @@ data class UnpackedDeck(
  * [deckBytes] are the bytes of [deckFile] and [deck] is what they decode to. The bytes are stored as they are.
  * The whole assets folder is stored. A hidden file in it is only stored when the deck uses it. [isBuiltIn] says whether
  * an image or font `src` comes with the app. When any other one is not found, this fails unless [allowMissing] is set.
+ * For the unpacked files of a document, an assets folder that is named after an older deck id counts too.
  * For [expectedSha256] and [onReady], see [CiacolaDocumentWriter.write].
  */
 fun packDeck(
@@ -72,13 +73,14 @@ fun packDeck(
     val file = deckFile.toAbsolutePath().normalize()
     requireUsableDeckId(deck.id, file.fileName.toString())
     val files = TreeMap<String, Path>()
-    val assets = existingDeckAssetsFolder(file, deck.id)
+    val unpackedFolders = unpackedAssetsFolders(file)
+    val assets = existingDeckAssetsFolder(file, deck.id) ?: unpackedFolders.firstOrNull()
     if (assets != null) filesIn(assets).forEach { (name, path) -> files[assetEntryName(name)] = path }
 
     val missing = ArrayList<String>()
     for (reference in deck.fileReferences()) {
         val name = normalizedSource(reference.src)
-        val found = name?.let { locate(it, reference.isFont, file, deck.id, assets) }
+        val found = name?.let { locate(it, reference.isFont, file, deck.id, assets, unpackedFolders) }
         when {
             name == null || found == null -> if (!isBuiltIn(reference.src, reference.isFont)) missing += reference.description
             assets == null || !found.startsWith(assets) -> files[assetEntryName(name)] = found
@@ -218,7 +220,7 @@ private fun assetEntryName(name: String): String =
     if (name.startsWith(CiacolaDocumentFormat.FONTS_PREFIX)) name else CiacolaDocumentFormat.ASSETS_PREFIX + name
 
 /** The id of the deck in [bytes]. It works for any deck `format`, because the deck is only copied. */
-private fun deckIdIn(bytes: ByteArray, documentName: String): String {
+internal fun deckIdIn(bytes: ByteArray, documentName: String): String {
     val id = (readJsonObject(bytes, "The deck in $documentName")["id"] as? JsonPrimitive)?.takeIf { it.isString }?.content
         ?: throw CiacolaDocumentException(Reason.Damaged, "$documentName is damaged: its deck has no id.")
     requireUsableDeckId(id, documentName)
@@ -274,12 +276,21 @@ private fun normalizedSource(src: String): String? {
 
 /**
  * The file for the `src` [name], looked for where the stage looks: the assets folder, then the folder of the deck.
+ * The last places are the [unpackedFolders], see [unpackedAssetsFolders].
  * A file outside these folders is not found, so that a deck cannot put a private file into a document that is shared.
  * For the same reason, a hidden file is only found in an assets folder. An imported image can have such a name.
  */
-private fun locate(name: String, isFont: Boolean, deckFile: Path, deckId: String, assets: Path?): Path? {
+private fun locate(
+    name: String,
+    isFont: Boolean,
+    deckFile: Path,
+    deckId: String,
+    assets: Path?,
+    unpackedFolders: List<Path>,
+): Path? {
     if (entryNameProblem(name) != null) return null
-    val folders = listOfNotNull(assets, deckFile.resolveSibling("$deckId$ASSETS_FOLDER_SUFFIX"), deckFile.parent).distinct()
+    val ownFolders = listOfNotNull(assets, deckFile.resolveSibling("$deckId$ASSETS_FOLDER_SUFFIX"), deckFile.parent)
+    val folders = (ownFolders + unpackedFolders).distinct()
     // A font is also found by its file name alone.
     val names = if (isFont) listOf(name, name.substringAfterLast('/')).distinct() else listOf(name)
     return folders.firstNotNullOfOrNull { folder ->

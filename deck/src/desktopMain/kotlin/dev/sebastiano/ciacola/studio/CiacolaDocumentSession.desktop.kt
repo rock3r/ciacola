@@ -1,7 +1,7 @@
 package dev.sebastiano.ciacola.studio
 
 import dev.sebastiano.ciacola.DeckEntry
-import dev.sebastiano.ciacola.core.paths.existingDeckAssetsFolder
+import dev.sebastiano.ciacola.core.paths.deckAssetsFolderOfFile
 import dev.sebastiano.ciacola.decks.DeckSource
 import dev.sebastiano.ciacola.document.CLOSE_RECOVERY_LABEL
 import dev.sebastiano.ciacola.document.CiacolaDocumentOpening
@@ -62,7 +62,8 @@ internal suspend fun openDocumentSession(
             entry = entry,
             source = DeckSource.File(
                 file = deckFile,
-                assetsDir = existingDeckAssetsFolder(deckFile, entry.id),
+                // Also when the document has no images yet: the deck id can change while the deck is open.
+                assetsDir = deckAssetsFolderOfFile(deckFile),
                 document = document,
                 isView = opening is CiacolaDocumentOpening.ReadOnly,
             ),

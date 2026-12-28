@@ -225,7 +225,7 @@ internal fun checkEntryNames(names: List<String>, documentName: String) {
 }
 
 /** The same text for all names that can be one file on disk after unpacking. */
-private fun clashKey(name: String): String {
+internal fun clashKey(name: String): String {
     val folded = Normalizer.normalize(name, Normalizer.Form.NFC).uppercase(Locale.ROOT).lowercase(Locale.ROOT)
     // Both of these unpack to the fonts folder inside the deck's assets folder.
     return if (folded == "assets/fonts" || folded.startsWith("assets/fonts/")) folded.removePrefix("assets/") else folded

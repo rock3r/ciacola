@@ -139,6 +139,16 @@ class CiacolaDocumentFolderTest {
     }
 
     @Test
+    fun `an image of another deck in the folder is never packed`() {
+        // The unpacked files of a document are in a folder with this name too.
+        decks = Files.createDirectories(root.resolve("deck"))
+        file("other.deck.json", CanonicalJson.print(deck(id = "other")))
+        file("other.assets/photo.png")
+        assertEquals(listOf("image \"photo.png\""), pack(deck("photo.png", id = "talk-2"), allowMissing = true).missing)
+        assertEquals(listOf("deck.json"), entryNames())
+    }
+
+    @Test
     fun `a hidden image is packed only when the deck uses it from its assets folder`() {
         file("talk.assets/.photo.png")
         file("talk.assets/.other.png")

@@ -151,7 +151,11 @@ private suspend fun openDeckSession(
     onOpened: (ActiveDeckSession) -> Unit,
 ): ActiveDeckSession = withContext(Dispatchers.IO) {
     currentCoroutineContext().ensureActive()
-    val source = resolveDeckSource(entry, decksDirProperty)
+    val source = when (val resolved = resolveDeckSource(entry, decksDirProperty)) {
+        // The first image makes this folder. It must stay the same when the deck id changes while the deck is open.
+        is DeckSource.File -> resolved.copy(assetsDir = resolved.assetsDir ?: resolved.file.resolveSibling("${entry.id}.assets"))
+        is DeckSource.Resource -> resolved
+    }
     when (source) {
         is DeckSource.File -> {
             val document = source.document

@@ -197,6 +197,9 @@ folder, because it can hold the only copy of an edit.
   to its document.
 - **New Deck.** When an older document with the same path left edits here, New Deck first puts them into the
   recovery folder as a complete `.ciacola` file. Then the new document opens without a conflict.
+- **Images and fonts.** In `deck/`, Studio uses the assets folder that is named after the deck file, not after
+  the deck id. So a changed id moves nothing. When Studio opens the document, it moves the files from any other
+  `*.assets` folder there into this one. A write back looks in all of them.
 - **Limits.** Studio does not delete the folder of a document that is gone. When a document is renamed after a
   crash, Studio does not find the edits in the folder of the old name.
 
