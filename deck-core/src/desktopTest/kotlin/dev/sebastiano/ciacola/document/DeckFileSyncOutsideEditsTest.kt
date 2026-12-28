@@ -12,6 +12,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 
@@ -142,6 +143,29 @@ class DeckFileSyncOutsideEditsTest {
             assertEquals(deckText("Mine"), Files.readString(target))
         } finally {
             sync.close()
+        }
+    }
+
+    @Test
+    fun aDeckThatAnotherStudioLockedSaysSoAgainAfterANewerFormat() = runBlocking {
+        val first = DeckFileSync(target, root.resolve("first-recovery"), DeckDocumentStore())
+        val sync = DeckFileSync(target, recovery, store)
+        try {
+            first.open()
+            sync.open()
+            val locked = assertIs<SyncState.ReadOnly>(store.sync)
+            assertTrue("Another Studio" in locked.reason, locked.reason)
+            for (restored in listOf("Base", "Other")) {
+                replaceTarget("""{"format": 99, "id": "sync-test"}""")
+                assertNotEquals<SyncState>(locked, sync.pollExternalChangesNow())
+
+                replaceTarget(deckText(restored))
+                assertEquals<SyncState>(locked, sync.pollExternalChangesNow())
+                assertEquals(restored, store.document.title)
+            }
+        } finally {
+            sync.close()
+            first.close()
         }
     }
 

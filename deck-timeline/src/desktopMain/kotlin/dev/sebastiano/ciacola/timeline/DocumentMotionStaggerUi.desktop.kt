@@ -287,7 +287,7 @@ fun DocumentMotionStaggerInspector(
                                 scrubLink = durationScrub,
                                 value = effectiveDurationMs,
                                 step = 50,
-                                range = 50..5_000,
+                                range = 50..MAX_TRANSITION_FIELD_MS,
                                 tag = "transition-duration",
                                 enabled = spring == null,
                                 onValueChange = { v, inGesture ->

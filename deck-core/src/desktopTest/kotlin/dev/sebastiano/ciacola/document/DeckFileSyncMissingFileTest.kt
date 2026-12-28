@@ -246,6 +246,14 @@ class DeckFileSyncMissingFileTest {
     }
 
     @Test
+    fun aSaveMakesTheQuarantineFolderAgainWhenOnlyThatIsGone() = withOpenDeck { sync ->
+        Files.delete(sync.quarantineDir)
+        assertTrue(store.edit { makeDoc("Mine") })
+        assertEquals(SyncState.Saved, sync.flushNow())
+        assertEquals(deckText("Mine"), Files.readString(target))
+    }
+
+    @Test
     fun aFileThatComesBackWithOtherContentIsAConflict() = withOpenDeck { sync ->
         Files.delete(target)
         sync.editAndFailToSave()

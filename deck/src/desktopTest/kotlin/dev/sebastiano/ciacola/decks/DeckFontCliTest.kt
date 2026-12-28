@@ -438,6 +438,21 @@ class DeckFontCliTest {
     }
 
     @Test
+    fun `embed says why a deck does not load`() {
+        val deck = temp.resolve("broken.deck.json")
+        Files.writeString(deck, """{ "format": 1, "id": "broken", "slides": [ { "id": "a" }, { "id": "a" } ] }""")
+        val broken = run("--font-embed", "--deck=$deck", "--display=Fraunces")
+        assertEquals(1, broken.code)
+        assertTrue(broken.err.startsWith("Error: $deck does not load:"), broken.err)
+        assertTrue("DUPLICATE_SLIDE_ID" in broken.err, broken.err)
+
+        Files.writeString(deck, """{ "format": 99, "id": "broken", "slides": [] }""")
+        val newer = run("--font-embed", "--deck=$deck", "--display=Fraunces")
+        assertEquals(1, newer.code)
+        assertTrue("Deck format version 99 is newer" in newer.err, newer.err)
+    }
+
+    @Test
     fun `embed refuses to overwrite a deck that changed during the download`() {
         val transport = fakeTransportFor("Fraunces")
         val deck = writeDeck()
