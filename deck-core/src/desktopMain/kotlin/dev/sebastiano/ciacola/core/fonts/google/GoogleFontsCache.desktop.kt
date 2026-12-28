@@ -243,7 +243,7 @@ internal fun verifyFile(file: Path, entry: GoogleFontCachedFile, isFont: Boolean
 internal fun createDirectories(dir: Path): Path = try {
     Files.createDirectories(dir)
 } catch (error: IOException) {
-    throw diskError("Could not create the folder $dir.", error)
+    throw diskError("Could not create a folder for the fonts.", error)
 }
 
 /** Writes [bytes] to a temporary file next to [target], then renames it to [target]. */

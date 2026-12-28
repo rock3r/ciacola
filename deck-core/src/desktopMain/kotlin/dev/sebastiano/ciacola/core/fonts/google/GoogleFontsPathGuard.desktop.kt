@@ -1,7 +1,8 @@
 package dev.sebastiano.ciacola.core.fonts.google
 
+import dev.sebastiano.ciacola.core.diskErrorReason
+import dev.sebastiano.ciacola.core.isDiskFull
 import java.io.IOException
-import java.nio.file.FileSystemException
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
@@ -79,7 +80,7 @@ object GoogleFontsPathGuard {
         val realBase = try {
             base.toRealPath()
         } catch (error: IOException) {
-            throw diskError("The folder $base cannot be read.", error)
+            throw diskError("The folder for the fonts cannot be read.", error)
         }
         var current = base
         for (segment in segments) {
@@ -108,16 +109,11 @@ object GoogleFontsPathGuard {
 
 /**
  * Wraps a file-system [error] in a [GoogleFontsException], telling a full disk apart from other
- * errors so the message says what to do.
+ * errors so the message says what to do. [context] names no path in the deck's folder: for a document,
+ * that folder is the one where Studio unpacks it.
  */
 internal fun diskError(context: String, error: IOException): GoogleFontsException {
     if (error is GoogleFontsException) return error
-    val text = generateSequence<Throwable>(error) { it.cause }.mapNotNull { it.message }.joinToString(" ")
-    val full = "No space left" in text || "not enough space" in text.lowercase() || "disk full" in text.lowercase()
-    return if (full) {
-        GoogleFontsException(GoogleFontsException.Reason.DiskFull, "$context The disk is full. Free some space and try again.", error)
-    } else {
-        val detail = (error as? FileSystemException)?.reason ?: error.message ?: error.javaClass.simpleName
-        GoogleFontsException(GoogleFontsException.Reason.Disk, "$context $detail", error)
-    }
+    val reason = if (isDiskFull(error)) GoogleFontsException.Reason.DiskFull else GoogleFontsException.Reason.Disk
+    return GoogleFontsException(reason, "$context ${diskErrorReason(error)}", error)
 }

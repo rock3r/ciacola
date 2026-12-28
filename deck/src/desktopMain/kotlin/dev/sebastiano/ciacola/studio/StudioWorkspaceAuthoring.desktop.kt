@@ -14,6 +14,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.geometry.Offset
 import dev.bnorm.storyboard.easel.Animatic
 import dev.sebastiano.ciacola.animation.probeAnimation
+import dev.sebastiano.ciacola.core.diskErrorReason
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.InsertElementKind
@@ -635,7 +636,7 @@ internal fun importImageAssetWithResult(
     val bytes = try {
         Files.readAllBytes(srcAbs)
     } catch (e: IOException) {
-        return ImageImportOutcome(errorMessage = "Could not read image '$rawName': ${e.message ?: e::class.simpleName}")
+        return ImageImportOutcome(errorMessage = "Could not read image '$rawName'. ${diskErrorReason(e)}")
     }
     if (!isReadableImage(extLower, bytes)) {
         return ImageImportOutcome(
@@ -704,7 +705,7 @@ internal fun importImageAssetWithResult(
         ImageImportOutcome(relativeSrc = name)
     } catch (e: IOException) {
         ImageImportOutcome(
-            errorMessage = "Could not import image '${rawName.ifBlank { "file" }}': ${e.message ?: e::class.simpleName}",
+            errorMessage = "Could not import image '${rawName.ifBlank { "file" }}'. ${diskErrorReason(e)}",
         )
     }
 }

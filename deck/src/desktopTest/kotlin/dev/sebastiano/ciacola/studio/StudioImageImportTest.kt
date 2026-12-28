@@ -131,6 +131,23 @@ class StudioImageImportTest {
     }
 
     @Test
+    fun aDiskErrorSaysWhyWithoutAPathInTheDeckFolder() {
+        val chosen = png(outside.resolve("hero.png"), 8)
+        val taken = deckDir.resolve("taken.assets").also { Files.writeString(it, "") }
+        val locked = Files.createDirectories(deckDir.resolve("locked.assets")).also { it.toFile().setWritable(false) }
+        val expected = buildMap {
+            put(taken, "Could not import image 'hero.png'. A file is in the place of a folder.")
+            // The administrator of a computer can write there anyway.
+            if (!Files.isWritable(locked)) put(locked, "Could not import image 'hero.png'. Ciacola has no permission to use the file or its folder.")
+        }
+        try {
+            for ((assets, message) in expected) assertEquals(message, importImage(chosen, assetsDir = assets).errorMessage)
+        } finally {
+            locked.toFile().setWritable(true)
+        }
+    }
+
+    @Test
     fun readableImagesImportWhateverTheirNameOrRasterExtension() {
         val assets = deckDir.resolve("talk.assets")
         val pngNamedJpg = png(outside.resolve("holiday photo (1).JPG"), 8)

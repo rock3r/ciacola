@@ -2,6 +2,9 @@ package dev.sebastiano.ciacola.inspector.design
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -161,6 +164,36 @@ class ThemeDeckFontsTest {
         waitForIdle()
         assertEquals(BundledFontCatalog.Inter + BundledFontCatalog.Fredoka, store.document.fonts)
         assertTrue(has("ciacola-doc-theme-deck-font-Fredoka"))
+    }
+
+    @Test
+    fun aFontFileIsShownInItsFolderOnlyWhenTheAuthorCanWorkWithItThere() = runComposeUiTest {
+        var revealed by mutableStateOf(true)
+        val store = store(listOf(DeckFontDeclaration(family = "Brand", src = "fonts/Brand.ttf")))
+        showTypeTab(
+            DocumentThemeInspectorController(store).apply {
+                deckFontFaces = object : DeckFontFaces {
+                    override fun fontFamily(family: String) = null
+
+                    override fun files(family: String) = listOf(Path.of("/decks/talk.assets/fonts/Brand.ttf"))
+
+                    override val canRevealFiles get() = revealed
+                }
+            },
+        )
+        val tag = "ciacola-doc-theme-deck-font-Brand"
+        onNodeWithTag("$tag-info", useUnmergedTree = true).performClick()
+        waitForIdle()
+        assertTrue(has("$tag-reveal"), "a deck file")
+        onNodeWithTag("$tag-info", useUnmergedTree = true).performClick()
+        waitForIdle()
+
+        revealed = false
+        onNodeWithTag("$tag-info", useUnmergedTree = true).performClick()
+        waitForIdle()
+        onNodeWithTag("$tag-source", useUnmergedTree = true).assertTextContains("Brand.ttf")
+        assertTrue(has("$tag-remove"))
+        assertFalse(has("$tag-reveal"), "a document")
     }
 
     @Test

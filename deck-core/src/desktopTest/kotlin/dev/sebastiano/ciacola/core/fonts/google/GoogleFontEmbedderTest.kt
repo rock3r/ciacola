@@ -377,6 +377,18 @@ class GoogleFontEmbedderTest {
     }
 
     @Test
+    fun `a disk error in the deck folder says why without its path`() {
+        val fake = variableFamily()
+        fake.serveFrom(transport, "jsdelivr")
+        Files.createDirectories(location.assetsDir)
+        Files.writeString(location.assetsDir.resolve("fonts"), "")
+
+        val error = assertFailsWith<GoogleFontsException> { embedder().embed(store(), location, listOf(fake.family)) }
+
+        assertEquals("Could not create a folder for the fonts. A file is in the place of a folder.", error.message)
+    }
+
+    @Test
     fun `a missing license refuses the embed`() {
         val fake = variableFamily()
         fake.serveFrom(transport, "jsdelivr")
