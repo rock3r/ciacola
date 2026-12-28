@@ -720,7 +720,12 @@ scripts/ciacola-cli font-embed --deck=talk --display=Fraunces --body="Source Ser
 
 `tools/kpf_to_deck_json.py` is a zero-dependency Python 3 tool that converts Apple Keynote HTML (`KPF`) exports (plus optional `.key` archives) into canonical `<deckId>.deck.json` documents and `<deckId>.assets/` directories.
 
+Export the presentation from Keynote as HTML, then give the tool the folder that holds `header.json`:
+
 ```shell
-python3 tools/kpf_to_deck_json.py --help
-python3 -m unittest discover -s tools -p 'test_*.py'
+python3 tools/kpf_to_deck_json.py --kpf <export>/assets --deck-id my-talk --out my-talk.deck.json
 ```
+
+The speaker notes come from the export. To give other notes, add `--notes <file>`: a JSON file with a note for each slide number, such as `{"1": "Say hello"}`. Import stops with an error when a file of the export is missing or damaged.
+
+`--help` shows all options. The tests of the tool run with `python3 -m unittest discover -s tools -p 'test_*.py'`.

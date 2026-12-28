@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import copy
+import hashlib
 import json
 import math
 import re
@@ -1481,8 +1483,25 @@ def convert_kpf_to_deck_doc(
     def get_atlas(slide_uid: str) -> Optional[KeynotePdfAtlas]:
         if slide_uid not in atlas_cache:
             pp = kpf_assets_dir / slide_uid / "assets" / f"{slide_uid}.pdf"
-            atlas_cache[slide_uid] = KeynotePdfAtlas(str(pp)) if pp.exists() else None
+            found = KeynotePdfAtlas(str(pp)) if pp.exists() else None
+            # All that a slide shows is in this file. Without it the slide would be imported blank.
+            if (found is None or not found.page_obj_nums) and any(
+                a.get("type") == "texture" and isinstance(a.get("index"), int)
+                for a in (slide_jsons[slide_uid].get("assets") or {}).values()
+            ):
+                raise ValueError(f"The Keynote export is incomplete: {pp} is missing or damaged. Export it again.")
+            atlas_cache[slide_uid] = found
         return atlas_cache[slide_uid]
+
+    exported_by_digest: Dict[str, str] = {}
+
+    def reuse_same_picture(fname: str) -> str:
+        """Give one name to equal pictures of different slides, so Magic Move can pair them."""
+        path = assets_out_dir / fname
+        known = exported_by_digest.setdefault(hashlib.sha256(path.read_bytes()).hexdigest(), fname)
+        if known != fname:
+            path.unlink()
+        return known
 
     for uid in slide_uids:
         sj = json.loads((kpf_assets_dir / uid / f"{uid}.json").read_text(encoding="utf-8"))
@@ -1597,6 +1616,8 @@ def convert_kpf_to_deck_doc(
         oid_to_kind: Dict[str, str] = {}
         oid_to_state: Dict[str, NodeAnimState] = {}
         oid_to_text_len: Dict[str, int] = {}
+        # The other parts of a text that was split at a wide gap: they play the builds of the first part.
+        oid_to_split_parts: Dict[str, List[Dict[str, Any]]] = {}
 
         slide_background: Any = None
         d1_layers = (ev0.get("baseLayer") or {}).get("layers") or []
@@ -1692,6 +1713,7 @@ def convert_kpf_to_deck_doc(
             # Generic fallback for unknown talks: export cleanly with neutral name (never pasted-movie!)
             extracted = atlas.export_image_obj(im["objNum"], assets_out_dir, default_stem)
             if extracted:
+                extracted = reuse_same_picture(extracted)
                 return {
                     "id": alloc_id(default_stem),
                     "frame": {"x": _num(stage_x), "y": _num(stage_y), "w": _num(iw), "h": _num(ih)},
@@ -2325,6 +2347,7 @@ def convert_kpf_to_deck_doc(
                             if rest_opacity < 0.995:
                                 isl_node["opacity"] = _num(max(0.0, rest_opacity), 3)
                             nodes.append(isl_node)
+                            oid_to_split_parts.setdefault(oid, []).append(isl_node)
                     if emitted_any_island:
                         continue
 
@@ -2674,6 +2697,20 @@ def convert_kpf_to_deck_doc(
                     beats[-1]["autoAdvanceMs"] = 0
                 beats.append({})
                 attach_event_effects(ev_k, beat_idx, oid_to_node, oid_to_kind, oid_to_state, oid_to_text_len)
+
+        for part_oid, parts in oid_to_split_parts.items():
+            first_part = oid_to_node[part_oid]
+            for part in parts:
+                if not first_part.get("builds"):
+                    continue
+                part["builds"] = copy.deepcopy(first_part["builds"])
+                for b in part["builds"]:
+                    moved = (b.get("set") or {}).get("frame")
+                    if moved:
+                        # A move is written as its end position, so each part needs its own.
+                        for axis in ("x", "y"):
+                            offset = float(part["frame"][axis]) - float(first_part["frame"][axis])
+                            moved[axis] = _num(float(moved[axis]) + offset)
 
         # Attach speaker notes if present in KPF JSON or caller notes_by_slide
         slide_note = (
