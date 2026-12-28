@@ -26,6 +26,7 @@ import kotlin.concurrent.thread
 internal fun buildPdfExportStoryboard(frozenDoc: DeckDocument, stillConfig: DocumentRenderConfig): Storyboard =
     buildDocumentStoryboard(session = RenderSession.forStill(documentSnapshot = frozenDoc), config = stillConfig)
 
+/** A video is for others to watch, so it has full motion also when this Mac or Studio reduces motion. */
 internal fun buildVideoExportStoryboard(
     frozenDoc: DeckDocument,
     stillConfig: DocumentRenderConfig,
@@ -36,7 +37,7 @@ internal fun buildVideoExportStoryboard(
     videoExportSessionHolder.session = renderSession
     return buildDualPassVideoStoryboard(
         frozenDoc = frozenDoc,
-        config = stillConfig,
+        config = stillConfig.copy(reducedMotion = false),
         measurementSession = measurementSession,
         renderSession = renderSession,
     )
