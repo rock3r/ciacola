@@ -15,6 +15,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -177,6 +178,30 @@ class CiacolaDocumentSyncTest {
             assertEquals("sound", it.readBytes("voice/take.bin").decodeToString())
             assertEquals(mapOf("color" to JsonPrimitive("red")), it.manifest.unknownFields)
         }
+    }
+
+    @Test
+    fun `a changed image with a hidden name is written back, but other hidden files are no edit`() {
+        writeDocument("One")
+        val deck = openDeck()
+        val assets = Files.createDirectories(deck.sync.deckFile.resolveSibling("talk.assets"))
+        val image = Files.writeString(assets.resolve(".photo.png"), "old")
+        deck.store.edit("Background") { document ->
+            document.copy(slides = document.slides.map { it.copy(background = Fill.Image(image = ImageFillSpec(".photo.png"))) })
+        }
+        waitUntil("the edit is noticed") { !deck.store.isDirty && deck.sync.sync != SyncState.Saved && storedState().notWrittenBack }
+        deck.waitForWriteBack()
+
+        Files.writeString(assets.resolve(".DS_Store"), "junk")
+        Files.writeString(assets.resolve("._photo.png"), "junk")
+        Files.writeString(assets.resolve(".photo.png.swp"), "junk")
+        assertFalse(runBlocking { deck.sync.hasLocalEdits() }, "these files are no edit")
+
+        Files.writeString(image, "changed")
+        assertTrue(runBlocking { deck.sync.hasLocalEdits() }, "the image is an edit")
+        waitUntil("the change is noticed") { deck.sync.sync == SyncState.Dirty }
+        deck.waitForWriteBack()
+        CiacolaDocumentReader.open(document).use { assertEquals("changed", it.readBytes("assets/.photo.png").decodeToString()) }
     }
 
     @Test

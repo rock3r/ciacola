@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.document
 
+import dev.sebastiano.ciacola.core.paths.deckJsonFileStem
 import java.io.IOException
 import java.nio.channels.FileChannel
 import java.nio.channels.FileLock
@@ -226,7 +227,7 @@ internal object SyncFilesHelper {
     fun sharedRecoveryDir(recoveryRootDir: Path, targetFile: Path): Path = recoveryRootDir.resolve(recoveryName(targetFile))
 
     private fun recoveryName(targetFile: Path): String =
-        targetFile.fileName.toString().removeSuffix(".deck.json").ifBlank { "deck" }
+        targetFile.fileName.toString().let { deckJsonFileStem(it) ?: it }.ifBlank { "deck" }
 
     private const val RECOVERY_PATH_HASH_LENGTH = 8
 

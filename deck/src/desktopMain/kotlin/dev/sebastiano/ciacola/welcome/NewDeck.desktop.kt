@@ -23,6 +23,7 @@ import dev.sebastiano.ciacola.document.TextVerticalAligns
 import dev.sebastiano.ciacola.document.ciacolaAppVersion
 import dev.sebastiano.ciacola.document.isCiacolaDocument
 import dev.sebastiano.ciacola.document.setAsideOldEdits
+import dev.sebastiano.ciacola.isSameFile
 import dev.sebastiano.ciacola.readDeckIdAndTitle
 import dev.sebastiano.ciacola.sanitizeDeckId
 import dev.sebastiano.ciacola.studio.DECK_FILE_SUFFIX
@@ -141,7 +142,8 @@ internal fun newDeckThemes(): Map<String, DeckThemeSpec> {
  * [dialogConfirms] says that this system's dialog asks, and the name must be the one it returned.
  *
  * @param knownIds Ids that other decks have. The ids in the chosen folder and of the examples count too.
- * @param openFile The deck file that Studio has open. It is never replaced.
+ * @param openFile The deck file that Studio has open. It is never replaced. When it was deleted, no new deck takes its
+ *   place either: Studio would see the new deck as a change of the open one.
  * @param dataDir Where Studio keeps its unpacked documents. Edits there of an older document with the same path go to
  *   [recoveryRootDir], so that the new deck does not open with them.
  */
@@ -156,11 +158,9 @@ internal fun createNewDeck(
     val fileName = newDeckFileName(choice.name) ?: throw DeckFileException("the name is empty.")
     val folder = choice.folder.toAbsolutePath().normalize()
     val target = folder.resolve(fileName)
+    if (openFile != null && isPlaceOf(openFile, target)) throw DeckFileException("this deck is open. Choose another name.")
     val exists = Files.exists(target)
     if (exists) {
-        if (openFile != null && runCatching { Files.isSameFile(openFile, target) }.getOrDefault(false)) {
-            throw DeckFileException("this deck is open. Choose another name.")
-        }
         val confirmed = dialogConfirms && fileName == choice.name && Files.isRegularFile(target)
         if (!confirmed) throw DeckFileException("a file with this name already exists. Choose another name.")
     }
@@ -183,6 +183,15 @@ internal fun createNewDeck(
         throw DeckFileException(newDeckFailureReason(e, folder)).apply { initCause(e) }
     }
     return target
+}
+
+/** Whether [target] is the place of [openFile], also when [openFile] is not there any more. */
+private fun isPlaceOf(openFile: Path, target: Path): Boolean {
+    if (Files.exists(openFile)) return isSameFile(openFile, target)
+    val open = openFile.toAbsolutePath().normalize()
+    // Without the file, nothing says whether the disk ignores upper and lower case.
+    return isSameFile(open.parent ?: return false, target.parent) &&
+        open.fileName.toString().equals(target.fileName.toString(), ignoreCase = true)
 }
 
 /**

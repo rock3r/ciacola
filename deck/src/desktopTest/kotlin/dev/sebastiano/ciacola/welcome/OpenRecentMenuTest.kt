@@ -66,15 +66,16 @@ class OpenRecentMenuTest {
         )
         waitForIdle()
         val items = openRecent.items()
-        assertEquals(listOf("A (${displayFolder("/talks/a.deck.json")})", "B (${displayFolder("/talks/b.deck.json")})", "Clear Recent Decks"), items.map { it.text })
-        assertEquals(listOf(true, false, true), items.map { it.isEnabled })
+        assertEquals(listOf("A (${displayFolder("/talks/a.deck.json")})", "B (${displayFolder("/talks/b.deck.json")}) – File not found", "Clear Recent Decks"), items.map { it.text })
+        assertEquals(listOf(true, true, true), items.map { it.isEnabled }, "the missing file can be back")
 
         file.items()[0].doClick()
         file.items()[1].doClick()
-        items.first().doClick()
+        items[0].doClick()
+        items[1].doClick()
         items.last().doClick()
         waitForIdle()
-        assertEquals(listOf("new", "open", "recent A", "clear"), events)
+        assertEquals(listOf("new", "open", "recent A", "recent B", "clear"), events)
         assertTrue(bar.menuCount == 2)
     }
 }

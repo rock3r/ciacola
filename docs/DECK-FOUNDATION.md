@@ -150,7 +150,7 @@ The document is a zip file with another extension:
 | `brief.md` | `<deckId>.brief.md`, when there is one |
 
 - **Local state stays out.** Review comments, sync files, recovery copies and hidden files are never in
-  the document. Style guides belong to the app and not to a deck, so they are not in it either.
+  the document. Only a hidden image or font in the assets folder that the deck uses is stored. Style guides belong to the app and not to a deck, so they are not in it either.
 - **Versions.** `container` is not the `format` number of the deck JSON. This app reads version 1. It does
   not open a document with a newer version, and it never writes to one. Raise the version only when an
   older app would read the new layout wrongly. A new entry or a new manifest field needs no new version.

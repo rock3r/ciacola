@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
@@ -17,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.v2.runComposeUiTest
@@ -126,8 +128,6 @@ class WelcomeScreenTest {
     @Test
     fun aMissingDeckSaysSoAndCanBeRemoved() = runComposeUiTest {
         show()
-        row(latest).assertIsEnabled()
-        row(gone).assertIsNotEnabled()
         onNodeWithText(FILE_NOT_FOUND, useUnmergedTree = true).assertIsDisplayed()
 
         row(gone).performMouseInput { rightClick() }
@@ -137,6 +137,18 @@ class WelcomeScreenTest {
         waitForIdle()
         assertEquals(listOf("remove Gone"), events)
         row(gone).assertDoesNotExist()
+    }
+
+    /** The file can be back since the last look. The open looks again, and says when the file is still missing. */
+    @Test
+    fun aMissingDeckOpensInEveryWayAndSaysThatItCan() = runComposeUiTest {
+        show()
+        row(gone).assertIsEnabled()
+        row(gone).performSemanticsAction(SemanticsActions.OnClick)
+        row(gone).performMouseInput { doubleClick() }
+        waitForIdle()
+        press(Key.Enter)
+        assertEquals(List(3) { "recent Gone" }, events)
     }
 
     @Test

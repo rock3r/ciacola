@@ -12,6 +12,7 @@ import dev.sebastiano.ciacola.isSameFile
 import dev.sebastiano.ciacola.resolveDeckFilePath
 import dev.sebastiano.ciacola.review.ReviewCommentStatus
 import dev.sebastiano.ciacola.review.ReviewQueueFile
+import dev.sebastiano.ciacola.studio.deckFileStem
 import dev.sebastiano.ciacola.studio.reviewDirForDeckFile
 import dev.sebastiano.ciacola.studio.studioSessionStore
 import java.nio.file.Files
@@ -68,12 +69,12 @@ internal fun reviewDeckIdFor(deckArg: String): String {
         .getOrNull()
         ?.takeIf { it.isNotEmpty() }
     return fromFile
-        ?: file.fileName?.toString()?.removeSuffix(".deck.json")?.takeIf { it.isNotEmpty() }
+        ?: file.fileName?.toString()?.let { deckFileStem(it) ?: it }?.takeIf { it.isNotEmpty() }
         ?: error("Cannot work out a deck id from --deck='$deckArg'")
 }
 
 private fun looksLikeAPath(deckArg: String): Boolean =
-    deckArg.endsWith(".json") || deckArg.contains('/') || deckArg.contains('\\')
+    deckFileStem(deckArg) != null || deckArg.endsWith(".json", ignoreCase = true) || deckArg.contains('/') || deckArg.contains('\\')
 
 /**
  * The review folder of the deck [deckArg], the same one that Studio uses for that file (see

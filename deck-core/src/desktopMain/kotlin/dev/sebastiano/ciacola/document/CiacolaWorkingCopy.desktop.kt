@@ -213,10 +213,14 @@ internal class CiacolaWorkingCopy(
         if (expectedFingerprint != null && fingerprintOf(current) != expectedFingerprint) return false
 
         val next = TreeMap<String, Path>()
-        for ((name, file) in filesIn(incoming.deckFile.parent, incomingStem)) next[renamed(name, incomingStem, stem)] = file
+        // A document only holds a hidden file when its deck uses it, so none is left out here.
+        for ((name, file) in filesIn(incoming.deckFile.parent, incomingStem, withHidden = true)) {
+            next[renamed(name, incomingStem, stem)] = file
+        }
+        val counted = filesIn(incoming.deckFile.parent, incomingStem).keys.mapTo(HashSet()) { renamed(it, incomingStem, stem) }
         // The files of the deck are replaced. Anything else in the folder stays.
         val (old, others) = current.entries.partition { isPartOfDeck(it.key, stem) }
-        val fingerprint = fingerprintOf(others.associate { it.key to it.value } + next)
+        val fingerprint = fingerprintOf(others.associate { it.key to it.value } + next.filterKeys { it in counted })
         val done = WorkingCopyState(document.toString(), incoming.sha256, deckFile = deckName, fingerprint = fingerprint)
 
         val before = state ?: done
@@ -296,9 +300,10 @@ private fun isPartOfDeck(name: String, stem: String): Boolean {
 
 /**
  * The files in [folder] by their path relative to it, with `/`. It leaves out what a document never holds: hidden
- * files, but not those that belong to the deck [stem] or that are in its folder of unknown files.
+ * files, but not those that belong to the deck [stem] or that are in its folder of unknown files. An image or a font in
+ * an assets folder can have a hidden name too, and an edit of it counts. [withHidden] keeps all hidden files.
  */
-private fun filesIn(folder: Path, stem: String?): Map<String, Path> {
+private fun filesIn(folder: Path, stem: String?, withHidden: Boolean = false): Map<String, Path> {
     val files = TreeMap<String, Path>()
     if (!Files.isDirectory(folder)) return files
     val extras = folder.resolve("${stem.orEmpty()}$EXTRAS_FOLDER_SUFFIX")
@@ -307,7 +312,8 @@ private fun filesIn(folder: Path, stem: String?): Map<String, Path> {
         val name = path.fileName.toString()
         return when {
             name == ".DS_Store" -> true
-            path.parent.startsWith(extras) || !name.startsWith(".") -> false
+            withHidden || path.parent.startsWith(extras) || !name.startsWith(".") -> false
+            isImageOrFont(name) && isInAssetsFolder(folder.relativize(path)) -> false
             else -> path.parent != folder || stem == null || !name.startsWith(stem)
         }
     }
@@ -329,6 +335,16 @@ private fun filesIn(folder: Path, stem: String?): Map<String, Path> {
     )
     return files
 }
+
+private fun isInAssetsFolder(path: Path): Boolean =
+    path.nameCount > 1 && path.first().toString().endsWith(ASSETS_FOLDER_SUFFIX)
+
+/** A name such as `._photo.png` is a file that macOS makes beside another one, and no image. */
+private fun isImageOrFont(name: String): Boolean =
+    !name.startsWith("._") && name.substringAfterLast('.').lowercase() in IMAGE_AND_FONT_EXTENSIONS
+
+private val IMAGE_AND_FONT_EXTENSIONS =
+    setOf("png", "apng", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "ttf", "otf", "ttc", "otc")
 
 private fun fingerprintOf(files: Map<String, Path>): String {
     val text = StringBuilder()

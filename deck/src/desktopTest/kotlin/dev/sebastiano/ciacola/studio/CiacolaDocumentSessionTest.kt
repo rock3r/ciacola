@@ -13,15 +13,19 @@ import dev.sebastiano.ciacola.document.CloseFlushResult
 import dev.sebastiano.ciacola.document.DeckDecodeResult
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckLoadState
+import dev.sebastiano.ciacola.document.Fill
+import dev.sebastiano.ciacola.document.ImageFillSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SyncState
 import dev.sebastiano.ciacola.document.decodeDeckBytes
 import dev.sebastiano.ciacola.inspector.sync.DocumentSyncController
 import dev.sebastiano.ciacola.opensActiveDeck
+import java.awt.image.BufferedImage
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import javax.imageio.ImageIO
 import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.deleteRecursively
 import kotlin.test.AfterTest
@@ -50,7 +54,9 @@ class CiacolaDocumentSessionTest {
     fun cleanUp() {
         talks.toFile().setWritable(true)
         sessions.forEach { it.closeFiles() }
-        root.deleteRecursively()
+        // A background save can still write its last file when a test ends.
+        val deadline = System.nanoTime() + 10_000_000_000L
+        while (runCatching { root.deleteRecursively() }.isFailure && System.nanoTime() < deadline) Thread.sleep(50)
     }
 
     private fun writeDocument(title: String, file: Path = document, picture: String = "picture"): Path {
@@ -174,6 +180,48 @@ class CiacolaDocumentSessionTest {
     }
 
     @Test
+    fun `an imported image with a hidden name is still there on another computer`() {
+        writeDocument("Talk")
+        val picture = root.resolve("pictures/.photo.png")
+        Files.createDirectories(picture.parent)
+        ImageIO.write(BufferedImage(8, 8, BufferedImage.TYPE_INT_ARGB), "png", picture.toFile())
+
+        val session = open()
+        val source = assertIs<DeckSource.File>(session.source)
+        val assets = assertNotNull(source.assetsDir)
+        val imported = importImageAssetWithResult(picture, deckId = "talk", deckDir = source.file.parent, assetsDir = assets)
+        val src = assertNotNull(imported.relativeSrc, imported.errorMessage)
+        Files.writeString(assets.resolve(".DS_Store"), "junk")
+        save(session) { deck ->
+            deck.copy(slides = deck.slides.map { it.copy(background = Fill.Image(image = ImageFillSpec(src))) })
+        }
+        session.closeFiles()
+        CiacolaDocumentReader.open(document).use {
+            assertEquals(setOf("deck.json", "assets/a.png", "assets/$src"), it.entryNames.toSet())
+        }
+
+        // Another computer has no unpacked files yet.
+        dataDir.deleteRecursively()
+        val again = open()
+        val unpacked = assertNotNull(assertIs<DeckSource.File>(again.source).assetsDir).resolve(src)
+        assertContentEquals(Files.readAllBytes(picture), Files.readAllBytes(unpacked))
+        assertEquals(SyncState.Saved, runBlocking { assertNotNull(again.documentSync).checkNow() }, "opening it is no edit")
+
+        save(again) { it.copy(title = "New") }
+        assertEquals("New", titleIn())
+        CiacolaDocumentReader.open(document).use {
+            assertContentEquals(Files.readAllBytes(picture), it.readBytes("assets/$src"))
+        }
+    }
+
+    /** Edits the deck, and writes the document as a deck switch does. */
+    private fun save(session: ActiveDeckSession, edit: (DeckDocument) -> DeckDocument) = withController(session) { controller ->
+        val revision = session.store.revision
+        assertTrue(session.store.edit("Edit", transform = edit))
+        assertTrue(flushOutgoingBeforeSwap(controller, revision, dirtyAtSwitchStart = false))
+    }
+
+    @Test
     fun `a document that changes during a drag replaces no image`() {
         writeDocument("Old", picture = "mine")
         val session = open()
@@ -289,6 +337,7 @@ class CiacolaDocumentSessionTest {
         writeDocument("Talk")
         assertEquals(document.toString(), externalDeckEntryFor(document)?.externalFilePath)
         assertNotNull(externalDeckEntryFor(talks.resolve("loose.deck.json")))
+        assertEquals("loose", externalDeckEntryFor(talks.resolve("loose.DECK.JSON"))?.id)
         assertNull(externalDeckEntryFor(talks.resolve("notes.json")))
         assertNull(externalDeckEntryFor(talks.resolve(".ciacola")))
     }

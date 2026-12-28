@@ -694,7 +694,9 @@ class DeckReviewCliTest {
     @Test
     fun aDeckFileWithoutTheDeckSuffixIsAPathAndAStemFindsTheIdInsideTheFile() {
         // The other commands open any .json file, and the app then names the queue after its stem.
-        assertEquals("review-cli-no-such-talk", reviewDeckIdFor("review-cli-no-such-talk.json"))
+        for (ending in listOf(".json", ".DECK.JSON", ".ciacola")) {
+            assertEquals("review-cli-no-such-talk", reviewDeckIdFor("review-cli-no-such-talk$ending"), ending)
+        }
 
         // The other commands also accept the stem of a deck in the decks folder.
         val dir = Files.createTempDirectory("review-deck-stem")

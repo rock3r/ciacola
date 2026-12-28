@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.inspector.insights
 
+import dev.sebastiano.ciacola.core.paths.deckJsonFileStem
 import dev.sebastiano.ciacola.document.CanonicalJson
 import java.nio.charset.StandardCharsets
 import java.nio.file.AtomicMoveNotSupportedException
@@ -555,11 +556,7 @@ class InsightsIgnoreStore(
         fun sidecarPathForDeckFile(deckFile: Path): Path {
             val normalized = deckFile.toAbsolutePath().normalize()
             val fileName = normalized.fileName?.toString().orEmpty()
-            val stem = when {
-                fileName.endsWith(".deck.json") -> fileName.removeSuffix(".deck.json")
-                '.' in fileName -> fileName.substringBeforeLast('.')
-                else -> fileName
-            }.ifBlank { "deck" }
+            val stem = (deckJsonFileStem(fileName) ?: fileName.substringBeforeLast('.', fileName)).ifBlank { "deck" }
             return normalized.resolveSibling("$stem$INSIGHTS_IGNORES_FILE_SUFFIX")
         }
 

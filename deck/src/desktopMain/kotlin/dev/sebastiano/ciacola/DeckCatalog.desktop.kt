@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola
 
 import dev.sebastiano.ciacola.core.logging.CiacolaLoggers
+import dev.sebastiano.ciacola.core.paths.deckJsonFileStem
 import dev.sebastiano.ciacola.decks.AllDocumentDecks
 import dev.sebastiano.ciacola.decks.resolveDefaultDecksDirectory
 import dev.sebastiano.ciacola.document.CiacolaDocumentReader
@@ -278,7 +279,7 @@ internal fun discoverDocumentDeckEntries(
             stream.filter { p ->
                 p.isRegularFile() &&
                     !p.name.startsWith(".") &&
-                    p.name.endsWith(".deck.json")
+                    deckJsonFileStem(p.name) != null
             }.sorted(Comparator.comparing { it.name }).toList()
         }
     }.getOrDefault(emptyList())
@@ -330,11 +331,7 @@ private val OriginalDeckFileFirst: Comparator<FoundDeckFile> =
     compareBy<FoundDeckFile> { it.file.name != "${it.id}.deck.json" }.thenBy { it.file.name.length }.thenBy { it.file.name }
 
 private fun deckStemFromFileName(fileName: String): String =
-    if (fileName.endsWith(".deck.json")) {
-        fileName.removeSuffix(".deck.json")
-    } else {
-        fileName.substringBeforeLast('.', fileName)
-    }
+    deckJsonFileStem(fileName) ?: fileName.substringBeforeLast('.', fileName)
 
 /** The deck id inside [file], or null when the file has no valid id or cannot be read now. */
 internal fun declaredDeckId(file: Path): String? = readDeckIdAndTitle(file).first

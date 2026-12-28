@@ -124,6 +124,32 @@ class CiacolaDocumentFolderTest {
     }
 
     @Test
+    fun `a hidden image is packed only when the deck uses it from its assets folder`() {
+        file("talk.assets/.photo.png")
+        file("talk.assets/.other.png")
+        file("talk.assets/.DS_Store")
+        pack(deck(".photo.png"))
+        assertEquals(listOf("deck.json", "assets/.photo.png"), entryNames())
+        val out = root.resolve("out")
+        unpackDeck(document, out)
+        assertEquals("talk.assets/.photo.png", Files.readString(out.resolve("talk.assets/.photo.png")))
+
+        // Beside the deck file, such a name is more likely a private file.
+        file(".secret.png")
+        val error = assertFailsWith<CiacolaDocumentException> { pack(deck(".secret.png"), overwrite = true) }
+        assertEquals(Reason.MissingFiles, error.reason)
+    }
+
+    @Test
+    fun `the files beside a deck are found when its ending has capital letters`() {
+        file("copy.assets/photo.png")
+        file("copy.insights-ignores.json", "{}")
+        file("copy.extras/voice/take-1.bin")
+        pack(deck("photo.png"), name = "copy.DECK.JSON")
+        assertEquals(listOf("deck.json", "assets/photo.png", "insights-ignores.json", "voice/take-1.bin"), entryNames())
+    }
+
+    @Test
     fun `an image next to the deck file is packed and found after unpacking`() {
         file("pictures/photo.png")
         file("fonts/TalkSans.ttf")
