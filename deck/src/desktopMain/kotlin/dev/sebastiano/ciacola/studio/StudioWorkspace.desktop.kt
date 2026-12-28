@@ -521,9 +521,9 @@ class StudioWorkspaceController(
     }
 
     /** Shows [message] in the banner under the App Bar, replacing any earlier one. */
-    fun showNotice(message: String, kind: StudioNotice.Kind) {
+    fun showNotice(message: String, kind: StudioNotice.Kind, file: Path? = null) {
         noticeSeq += 1L
-        notice = StudioNotice(noticeSeq, message, kind)
+        notice = StudioNotice(noticeSeq, message, kind, file)
     }
 
     /** Removes the banner message [seq], or any message when [seq] is `null`. */
@@ -531,9 +531,9 @@ class StudioWorkspaceController(
         if (seq == null || notice?.seq == seq) notice = null
     }
 
-    /** Removes a message about an earlier edit (not an error), once a later edit, Undo or Redo makes it stale. */
+    /** Removes a message about an earlier edit (not an error or a file), once a later edit, Undo or Redo makes it stale. */
     internal fun dismissEditNotice() {
-        if (notice?.kind != StudioNotice.Kind.Error) notice = null
+        if (notice?.kind != StudioNotice.Kind.Error && notice?.file == null) notice = null
     }
 
     fun updateBindings(
