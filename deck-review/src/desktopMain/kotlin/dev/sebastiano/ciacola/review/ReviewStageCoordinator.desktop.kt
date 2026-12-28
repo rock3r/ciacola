@@ -673,9 +673,10 @@ class ReviewStageCoordinator : ReviewStageBridge {
     }
 
     val stageDecorator: ContentDecorator = ContentDecorator { content ->
-        // Esc Overview thumbnails and non-Story preview mounts must never take over
-        // (or, when they close, reset) the live stage's coordinates, capture layer, or popups.
-        if (LocalSceneMode.current != SceneMode.Story || LocalOverviewOpen.current) {
+        // Overview thumbnails and previews must never take over (or reset) the live stage. Read once: the live
+        // slide still fades out while the Overview opens, and to lay it out in another way then throws.
+        val inOverview = LocalOverviewOpen.current.let { open -> remember { open } }
+        if (LocalSceneMode.current != SceneMode.Story || inOverview) {
             content()
             return@ContentDecorator
         }
@@ -720,12 +721,12 @@ private fun ReviewStageLayer(
     }
 
     // When a popup (composer or pin) closes, give the keyboard back to the stage so ←/→ and Esc
-    // keep working without clicking the slide first. A text field keeps it: the click that closed the
-    // popup may have been on that field.
+    // keep working without clicking the slide first. A text field that the closing click hit keeps it.
     val popupOpen = coordinator.reviewPopupOpen
     var popupWasOpen by remember { mutableStateOf(false) }
+    val overviewOpen = LocalOverviewOpen.current // The Overview has the keyboard then.
     LaunchedEffect(popupOpen) {
-        if (!popupOpen && popupWasOpen) {
+        if (!popupOpen && popupWasOpen && !overviewOpen) {
             withFrameNanos { }
             if (!coordinator.isExternalTextInputActiveProvider()) {
                 runCatching { coordinator.stageFocusRequester.requestFocus() }

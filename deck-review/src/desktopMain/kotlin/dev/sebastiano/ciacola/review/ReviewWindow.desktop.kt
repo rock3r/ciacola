@@ -270,8 +270,9 @@ private fun ReviewOuterWindowOverlay(
         }
         lastStoryboard = animatic.storyboard
     }
-    // The Overview takes the stage away without a rebuild, and closes the composer.
+    // The Overview closes the composer and the open pin at once. The stage itself first fades out.
     if (overviewOpen) rebuildRestoredSelection = null
+    LaunchedEffect(overviewOpen) { if (overviewOpen) coordinator.dropPopupsWithStage() }
 
     val rawPending = coordinator.pendingSelection
     var prefilled: String? = null

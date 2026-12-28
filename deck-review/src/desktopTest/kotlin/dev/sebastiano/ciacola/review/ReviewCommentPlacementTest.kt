@@ -40,6 +40,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlinx.coroutines.CoroutineScope
@@ -633,5 +634,6 @@ class ReviewCommentPlacementTest {
 
         assertComposerClosed("it must not open over the Overview")
         assertEquals("placeholder", coordinator.composerDraftText)
+        assertFalse(coordinator.stageHasFocus, "the stage under the Overview does not take the keyboard")
     }
 }
