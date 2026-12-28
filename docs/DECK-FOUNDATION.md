@@ -28,20 +28,22 @@ no sidecar override JSON files for authored slide content, no bake/snippet gener
 slide DSL: `<deckId>.deck.json` is the single source of truth for slides, beats, speaker notes,
 themes, palettes, fonts, node trees, builds, transitions, and loop periods. Intentional Insights
 design suppressions travel beside the deck in `<deckId>.insights-ignores.json` (`InsightsIgnoreStore`
-in `:deck-core`). `.storyboard/` holds only the per-deck review queue (`deck-review`): comments,
+in `:deck-core`). `<dataDir>/reviews/` holds only the review queue of each deck (`deck-review`): comments,
 claims, captures and the agent heartbeat.
 
 Each deck file has its own review folder. `reviewDirForDeckFile` (`DeckReviewFolder.desktop.kt`) is
-the only function that chooses it. Studio and the review commands both use it:
+the only function that chooses it. Studio and the review commands both use it, so they agree from every
+launch folder. `<reviews>` is `<dataDir>/reviews`, or the folder that a command gets with `--storyboard-dir`:
 
 | Folder | Deck file |
 |---|---|
-| `.storyboard/decks/<deckId>/` (`.storyboard/` for `foundation`) | The file that owns the folder of the id. Also a built-in deck that Studio reads from the app itself. |
-| `.storyboard/decks/<deckId>@<hash>/` | Every other file with the same id, for example a copy made in Finder. The hash comes from the path at the first use. |
+| `<reviews>/decks/<deckId>/` (`<reviews>/` for `foundation`) | The file that owns the folder of the id. Also a built-in deck that Studio reads from the app itself. |
+| `<reviews>/decks/<deckId>@<hash>/` | Every other file with the same id, for example a copy made in Finder, or the same deck in another worktree. The hash comes from the path at the first use. |
 
 `review-owner.json` in each folder names the deck file. It also has the number of the file on its disk
-(the inode), which stays the same when the file is moved. A path inside the workspace is stored
-relative to it. The rules are:
+(the inode), which stays the same when the file is moved. The path is absolute in `<dataDir>/reviews`. In a
+folder from `--storyboard-dir`, a path inside the parent of that folder is stored relative to that parent.
+The rules are:
 
 - The first file that opens a folder without an owner gets it. If the folder has comments from an older
   release, it goes to the deck file that the comments name, while that file exists. If the comments
@@ -49,8 +51,23 @@ relative to it. The rules are:
 - When the owner no longer exists, a moved or renamed file gets the folder. Studio looks for the same
   file number first, and then for the same file name. If neither matches, the folder of the id goes to
   the first new file with that id.
+- In `<dataDir>/reviews`, `review-owner.json` also names the Git checkout of the deck file. When a checkout
+  is deleted, the same deck in another checkout does not get its comments. Only a file with the same file
+  number, or a file in the same checkout, can get them.
 - When the disk of the owner is not connected, or the owner is damaged, the folder keeps its owner.
 - Studio never deletes, moves or changes comments for this. It only writes `review-owner.json`.
+
+Earlier releases kept all of this in `.storyboard/`, in the workspace root or in the launch folder. When a
+deck opens, or when a review command runs for it, Ciacola looks for the old folder of that deck file there
+and copies it (`OldReviewFolders.desktop.kt`):
+
+- It adds the old comments to the new folder, with their claims, captures and review settings. A comment that
+  is in both places keeps its new state.
+- `<dataDir>/reviews/review-copied-folders.json` lists the old folders that were copied. Each one is copied
+  once, so a comment that you delete later does not come back.
+- It works under a lock, so two Studios can start at the same time. It never changes the old files.
+- An old file that cannot be read is not copied and not listed. The log has a warning, the deck opens, and the
+  next start tries again.
 
 Studio cannot always tell a renamed copy from a new copy. If you delete a copy that had comments and then
 make a new copy, the new one can show the comments of the deleted one.
@@ -71,14 +88,27 @@ that folder, marked as possibly from another deck, and no longer writes there. S
 copies in the folders of other paths when they have the id of the open deck. `.deck-path` in each
 folder has the path of its deck file, and `.seen-copies` names the copies that Studio no longer offers
 by itself. For a save that a crash stopped, Studio reads the time from the file's modification time: the
-time in a quarantine file name is the time when the deck was opened again. Studio keeps its
-session and layout preferences (`session.json`, `StudioSessionStore`) and the review settings
-(`review-config.json`, `ReviewCommentStore`) in `<configDir>/storyboards/<folder>-<hash>/`. There is
-one such folder for each `.storyboard/` folder, and one for each per-deck review folder, so two
-workspaces never share state. Earlier releases kept these two files in `.storyboard/`. On first
-read, Studio copies an old file to the new folder when the new file does not exist yet. It logs the
-two paths at INFO, never writes to the old file, and never deletes it. Insights stores
-provider/model settings in `<configDir>/insights.json`, disk-backed calibrated verdict cache entries
+time in a quarantine file name is the time when the deck was opened again.
+
+Ciacola never keeps state in the folder that it was launched from, also not in a checkout. This is where
+Studio keeps the rest of its state:
+
+| State | Place |
+|---|---|
+| Session and layout preferences (`StudioSessionStore`) | `<configDir>/session.json` |
+| Place and size of each window (`rememberWindowState`) | `<configDir>/windows/<window>.json` |
+| Review settings of each review folder (`ReviewCommentStore`) | `<configDir>/storyboards/<folder>-<hash>/review-config.json` |
+| Comments, claims, captures, agent heartbeat | `<dataDir>/reviews/` |
+
+A folder that a command gets with `--storyboard-dir` has its own session, in
+`<configDir>/storyboards/<folder>-<hash>/session.json`. Earlier releases had such a session for each
+workspace, and before that they kept these files in `.storyboard/`. Studio copies an old file when the new
+file does not exist yet. For the session, it takes the one of the workspace around the launch folder, or else
+the one that was saved last. It logs the two paths at INFO, never writes to the old file, and never
+deletes it. `StudioStateDirs.desktop.kt` has these rules. `:storyboard-easel` does not know the app
+folders: Studio gives it the window folder through `LocalStoryboardDir`.
+
+Insights stores provider/model settings in `<configDir>/insights.json`, disk-backed calibrated verdict cache entries
 in `<cacheDir>/insights-verdicts/`, and calibration/abstain logs in `<logDir>/insights.log`
 (credentials are resolved via loopback keyless mode, `op://`, key file paths, `!command`, or
 environment variables and never written to decks or logs). Overrides, highest

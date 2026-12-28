@@ -63,13 +63,16 @@ data class WorkspaceLayoutState(
  * When [sessionFile] does not exist yet and [legacySessionFile] (the `.storyboard/session.json` of
  * earlier releases) does, the first read copies it to [sessionFile]. Writes only ever go to
  * [sessionFile], and the legacy file is never deleted. An unreadable legacy file is not copied: the
- * store then starts from defaults, as it did before for an unreadable `session.json`. The first write
- * after that keeps the unreadable `session.json` as `session.corrupt.json`.
+ * first readable one of [otherLegacySessionFiles] is copied then. Without one, the store starts from
+ * defaults. The first write after an unreadable [sessionFile] keeps it as `session.corrupt.json`.
  */
 class StudioSessionStore(
     val sessionFile: Path,
     val legacySessionFile: Path? = null,
+    val otherLegacySessionFiles: List<Path> = emptyList(),
 ) {
+    private val legacyFiles: List<Path> = listOfNotNull(legacySessionFile) + otherLegacySessionFiles
+
     private val json = Json {
         prettyPrint = true
         ignoreUnknownKeys = true
@@ -91,15 +94,16 @@ class StudioSessionStore(
             next
         }
 
-    /** Whether a saved session exists, in [sessionFile] or in [legacySessionFile]. */
-    fun hasSavedSession(): Boolean =
-        Files.isRegularFile(sessionFile) || (legacySessionFile != null && Files.isRegularFile(legacySessionFile))
+    /** Whether a saved session exists, in [sessionFile] or in a legacy file. */
+    fun hasSavedSession(): Boolean = Files.isRegularFile(sessionFile) || legacyFiles.any { Files.isRegularFile(it) }
 
     private fun loadUnlocked(): StudioSessionState {
-        if (legacySessionFile != null) {
-            migrateLegacyStateFile(legacySessionFile, sessionFile, CiacolaLoggers.Deck) { raw ->
-                json.decodeFromString(StudioSessionState.serializer(), raw)
-                true
+        if (!Files.exists(sessionFile)) {
+            legacyFiles.any { legacyFile ->
+                migrateLegacyStateFile(legacyFile, sessionFile, CiacolaLoggers.Deck) { raw ->
+                    json.decodeFromString(StudioSessionState.serializer(), raw)
+                    true
+                }
             }
         }
         if (!Files.exists(sessionFile)) return StudioSessionState()

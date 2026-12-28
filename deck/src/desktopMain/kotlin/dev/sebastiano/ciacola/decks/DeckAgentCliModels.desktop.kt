@@ -324,7 +324,7 @@ internal fun printAgentCliUsage(out: PrintStream) {
           --delete-when-empty    Delete sidecar file when --insights-ignore-restore empties it
           --timeout=<30m|45s|ms> Deadline for --review-wait (default: 30m)
           --include-taken        Also list comments already taken (--review-export only)
-          --storyboard-dir=<dir> Override the .storyboard root holding the review queue
+          --storyboard-dir=<dir> Use this folder of review folders instead of the one Studio uses
           --resolution=<text>    Note written next to a resolved comment
           --review-status=<applied|failed|queued>  Verdict to write (default: applied)
 
@@ -350,9 +350,9 @@ internal fun printAgentCliUsage(out: PrintStream) {
           0 = pass (meaning preserved), 1 = fail (meaning drifted or error), 2 = abstain (uncertain)
 
         Review modes read review-comments.json in the review folder of the deck file, the queue the
-        deck writes on Queue. The folder is .storyboard/decks/<deckId>/, or
-        .storyboard/decks/<deckId>@<hash>/ for a copy with the same id. An id means the deck in the
-        decks folder: for a copy, give its file.
+        deck writes on Queue. The folder is reviews/decks/<deckId>/ in the app data folder, or
+        reviews/decks/<deckId>@<hash>/ for another file with the same id. An id means the deck
+        in the decks folder: for a copy, give its file.
         --review-wait blocks until a comment arrives, prints it and records it
         taken in review-agent-taken.json, exiting 3 on timeout so the caller can run it again;
         --review-export prints and returns;

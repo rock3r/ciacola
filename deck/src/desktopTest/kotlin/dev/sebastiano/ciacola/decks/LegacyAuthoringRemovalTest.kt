@@ -21,7 +21,7 @@ import kotlin.test.assertTrue
 /**
  * Verifies that all legacy override stores, bake/snippet machinery, MagicText v1 bindings, and
  * Kotlin slide-DSL symbols have been deleted from production source across the repository,
- * `.storyboard/` is referenced exclusively for session state and slide review comments, and
+ * `.storyboard/` is referenced only where the state of earlier releases is copied from it, and
  * `DeckSource` resolves writable file vs read-only classpath resources.
  */
 class LegacyAuthoringRemovalTest {
@@ -195,12 +195,8 @@ class LegacyAuthoringRemovalTest {
             }
 
             if (codeOnly.contains("\".storyboard\"")) {
-                val allowed = relPath.startsWith("deck-review/") ||
-                    relPath.contains("StudioSessionStore") ||
-                    relPath.endsWith("DeckSwitcherSupport.desktop.kt") ||
-                    relPath.endsWith("Main.kt")
-                if (!allowed) {
-                    violations += "$relPath references '.storyboard' outside session/review scope"
+                if (!relPath.endsWith("StudioStateDirs.desktop.kt")) {
+                    violations += "$relPath references '.storyboard', which only the copy of old state may read"
                 }
             }
         }

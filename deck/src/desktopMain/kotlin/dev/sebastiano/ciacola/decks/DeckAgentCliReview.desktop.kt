@@ -1,9 +1,10 @@
 package dev.sebastiano.ciacola.decks
 
-import dev.bnorm.storyboard.easel.resolveDefaultStoryboardDir
 import dev.bnorm.storyboard.easel.resolveStoryboardWorkspaceRoot
 import dev.sebastiano.ciacola.DeckCatalog
 import dev.sebastiano.ciacola.DeckEntry
+import dev.sebastiano.ciacola.core.paths.CiacolaAppPaths
+import dev.sebastiano.ciacola.core.paths.reviewsDir
 import dev.sebastiano.ciacola.declaredDeckId
 import dev.sebastiano.ciacola.document.StudioSessionState
 import dev.sebastiano.ciacola.forExternalFile
@@ -78,7 +79,7 @@ private fun looksLikeAPath(deckArg: String): Boolean =
  * The review folder of the deck [deckArg], the same one that Studio uses for that file (see
  * [reviewDirForDeckFile]).
  *
- * [storyboardDirArg] is the `.storyboard` root, not the directory holding `*.deck.json` files —
+ * [storyboardDirArg] is the folder of all review folders, not the directory holding `*.deck.json` files —
  * those are two different things and `--dir` means the latter. With [createFolder] false, the
  * command leaves no folder behind for a deck without comments.
  */
@@ -118,7 +119,7 @@ private fun reviewDeckFor(deckArg: String, session: StudioSessionState): Pair<St
 private fun storyboardRootFor(storyboardDirArg: String?): Path =
     storyboardDirArg?.takeIf { it.isNotEmpty() }
         ?.let { Path.of(it).toAbsolutePath().normalize() }
-        ?: resolveDefaultStoryboardDir()
+        ?: CiacolaAppPaths.current().reviewsDir
 
 /**
  * Why no deck can ever queue a comment for [deckArg], or `null` when one can. A deck without comments

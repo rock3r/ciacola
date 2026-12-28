@@ -25,7 +25,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Closeable JVM [WatchService] directory watcher for [targetDir] (the deck's `.storyboard/` dir).
+ * Closeable JVM [WatchService] directory watcher for [targetDir] (the deck's review folder).
  *
  * - Blocking [WatchService.take] runs on [Dispatchers.IO] so it never stalls the store's
  *   single-lane [ioDispatcher].
