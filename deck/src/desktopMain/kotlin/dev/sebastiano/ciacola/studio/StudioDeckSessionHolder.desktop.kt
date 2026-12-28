@@ -16,8 +16,10 @@ import dev.sebastiano.ciacola.decks.DeckSource
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckFileSync
 import dev.sebastiano.ciacola.document.render.DocumentAssetReloader
+import dev.sebastiano.ciacola.inspector.element.saveOpenTextEdits
 import dev.sebastiano.ciacola.inspector.sync.DocumentSyncController
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.Job
 
 /**
  * Owns the deck session that Studio shows, and the resources of that session.
@@ -139,4 +141,17 @@ internal fun rememberDocumentSyncController(
     DisposableEffect(controller) { onDispose { controller?.close() } }
     LaunchedEffect(controller) { controller?.findCopiesWithUnsavedEdits() }
     return controller
+}
+
+/**
+ * Opens the recovery picker from the menu bar once every text still being typed is in the document.
+ * Neither the system menu bar nor the picker's own window takes the keyboard from a field, so without
+ * this the text would still be open when a copy replaces the deck: Undo could not bring it back, and it
+ * would be saved into the copy instead. Does nothing without [sync] or while it runs another action.
+ */
+internal fun openRecoveryPickerWithTypedText(workspace: StudioWorkspaceController, sync: DocumentSyncController?): Job? {
+    if (sync == null || sync.isBusy) return null
+    workspace.elementController.saveOpenTextEdits()
+    workspace.pendingTextEdits.flushAll()
+    return sync.startOpenRecoveryPicker()
 }
