@@ -238,8 +238,16 @@ private fun textMorphFacts(
         captionBeat = captionBeat,
         hasMorph = text.morph != null,
         rollsDigits = rollsDigits(node, morphRef?.buildIndex),
-        hasDigits = text.value.plainText.any { it in '0'..'9' },
+        hasDigits = hasDigits(node),
     )
+}
+
+/** Whether [node] shows a number on any Build Step: a text can get its first number from a text change. */
+private fun hasDigits(node: NodeSpec): Boolean {
+    fun NodeSpec.showsDigit() = text?.value?.plainText.orEmpty().any { it in '0'..'9' }
+    return node.showsDigit() || node.builds.withIndex().any { (index, build) ->
+        build is Build.Change && "text" in build.set && JsonMergePatch.resolveNodeAfterBuild(node, index).showsDigit()
+    }
 }
 
 /** Keeps the Morph section's facts while only the text change's times differ. */
