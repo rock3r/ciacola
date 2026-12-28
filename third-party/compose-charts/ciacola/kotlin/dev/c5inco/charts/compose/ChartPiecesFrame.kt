@@ -40,8 +40,9 @@ public enum class PieceArrival {
 /**
  * [spec] built up piece by piece, for hosts that own the clock (see [ChartFrame]). Every guide,
  * mark and label belongs to the piece [pieceOf] names; each piece is drawn at its own
- * [progressOf] (0 hidden, 1 in place), arriving as [arrival] says. Pieces paint in the order they
- * first occur in the scene.
+ * [progressOf] (0 hidden, 1 in place), arriving as [arrival] says. Marks paint in the order of the
+ * scene, as in a [ChartFrame], so the last frame of a build is the chart at rest. In an area chart
+ * that keeps every line above every fill.
  *
  * [groupOf] names the marks that grow together. It is [pieceOf] unless pieces are split further, for
  * example to hide some of their marks.
@@ -72,6 +73,11 @@ public fun ChartPiecesFrame(
             BaseInputs.of(spec, size, metrics, texts, fonts)?.let { SceneInputs(it, null).compileHere() }
         }
         val pieces = remember(to, pieceOf, groupOf) { to?.let { splitPieces(it, pieceOf, ChartPieceStarts(it, groupOf)) }.orEmpty() }
+        val paintOrder = remember(to) {
+            val order = HashMap<String, Int>()
+            to?.marks?.forEachIndexed { index, node -> order.getOrPut(node.key) { index } }
+            order
+        }
         Spacer(
             Modifier
                 .fillMaxSize()
@@ -93,6 +99,7 @@ public fun ChartPiecesFrame(
                         marks += drawn.marks
                         labels += drawn.labels
                     }
+                    marks.sortBy { paintOrder[it.key] ?: Int.MAX_VALUE }
                     val frame = scene.copy(guides = guides, marks = marks, labels = labels, leavingMarks = 0)
                     with(painter) { paint(frame, style, { null }, texts) }
                 },
