@@ -15,13 +15,16 @@ import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Animated image checks that need the asset bytes: playback builds or clip fields on a missing or
- * non-animated source, and animations whose decode budget would leave only the first frame.
+ * Image checks that need the asset bytes: files that are not an image, playback builds or clip fields on a
+ * missing or non-animated source, and animations whose decode budget would leave only the first frame.
  */
 internal object DocumentClipLint {
     /** What lint knows about an image source. */
     sealed interface ClipSource {
         data object Missing : ClipSource
+
+        /** The file is there, but it does not decode, so the slide does not show it. */
+        data object Unreadable : ClipSource
         data object Still : ClipSource
         data class Animated(val info: AnimationInfo) : ClipSource
     }
@@ -44,7 +47,8 @@ internal object DocumentClipLint {
             val bytes = path?.let { runCatching { Files.readAllBytes(it) }.getOrNull() } ?: readClasspathAsset(deckId, src)
             val source = when {
                 bytes == null -> ClipSource.Missing
-                else -> probeAnimation(bytes)?.let(ClipSource::Animated) ?: ClipSource.Still
+                else -> probeAnimation(bytes)?.let(ClipSource::Animated)
+                    ?: if (isReadableImage(src, bytes)) ClipSource.Still else ClipSource.Unreadable
             }
             if (key != null && source != ClipSource.Missing) probeCache[key] = source
             source
@@ -57,9 +61,10 @@ internal object DocumentClipLint {
         out: MutableMap<String, DocumentLintIssue>,
         probe: (String) -> ClipSource,
     ) {
+        collectUnreadableImages(slide, slideIndex, out, probe)
         for (node in DocumentThemeResolver.flattenNodes(slide.nodes)) {
             val images = node.imageStates().mapNotNull { it.image }
-            // The deck only animates .gif/.webp sources, so nothing else is read.
+            // The deck only animates .gif/.webp sources, whatever the bytes of the others are.
             val sources = images.map { it.src }.distinct().associateWith { src ->
                 val animatable = src.endsWith(".gif", ignoreCase = true) || src.endsWith(".webp", ignoreCase = true)
                 if (animatable) probe(src) else ClipSource.Still
@@ -93,6 +98,8 @@ internal object DocumentClipLint {
                             "Node '${node.id}' has playback animations but '${image.src}' was not found.",
                         )
                     }
+                    // Reported once for the element, whatever its playback settings are.
+                    ClipSource.Unreadable -> Unit
                     ClipSource.Still -> {
                         // A swap keeps the clip fields, so they are fine as long as another image uses them.
                         val unusedClipFields = !everAnimated && image.copy(fit = null, tint = null) != ImagePayload(image.src)
