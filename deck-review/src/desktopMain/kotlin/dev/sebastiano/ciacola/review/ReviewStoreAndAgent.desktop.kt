@@ -35,15 +35,16 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 
 /**
- * The review queue of one deck, kept in [storyboardDir].
+ * The review queue of one deck, kept in [storyboardDir], the review folder of the deck file.
  *
  * The review settings ([configFile]) are app-scoped and live in the app config folder. When
  * [configFile] does not exist yet, the store copies the `review-config.json` that earlier releases
  * kept in [storyboardDir] ([legacyConfigFile]) on first read. It never writes or deletes that file.
  */
 class ReviewCommentStore(
-    val storyboardDir: Path = Path.of(".storyboard"),
-    val workspaceRoot: Path = Path.of("").toAbsolutePath(),
+    val storyboardDir: Path,
+    /** The folder where the agent's push command runs. */
+    val workspaceRoot: Path = storyboardDir.toAbsolutePath(),
     internal val envProvider: (String) -> String? = System::getenv,
     internal val systemPropertyProvider: (String) -> String? = System::getProperty,
     var defaultDeckId: String? = null,

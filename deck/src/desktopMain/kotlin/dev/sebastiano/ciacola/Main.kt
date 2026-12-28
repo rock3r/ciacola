@@ -97,12 +97,15 @@ import dev.sebastiano.ciacola.studio.requestCurrentSlideImageExport
 import dev.sebastiano.ciacola.studio.pickCodeSchemeFile
 import dev.sebastiano.ciacola.studio.pickDeckFileForCopyThemes
 import dev.sebastiano.ciacola.studio.pickDeckJsonFile
+import dev.sebastiano.ciacola.studio.agentWorkspaceFor
 import dev.sebastiano.ciacola.studio.preOpenDeckSession
+import dev.sebastiano.ciacola.studio.prepareStudioState
 import dev.sebastiano.ciacola.studio.prepareToLeaveDeck
 import dev.sebastiano.ciacola.studio.presentedDocumentSlideIndex
 import dev.sebastiano.ciacola.studio.presentedLocation
 import dev.sebastiano.ciacola.ui.StudioCompositionProbe
 import dev.sebastiano.ciacola.studio.PresentedLocationScope
+import dev.sebastiano.ciacola.studio.provideWindowStateDir
 import dev.sebastiano.ciacola.studio.rememberDeckMenuWindow
 import dev.sebastiano.ciacola.studio.ReviewQueueDeckErrorAgentHandoff
 import dev.sebastiano.ciacola.studio.rememberDocumentSyncController
@@ -173,7 +176,7 @@ fun main(args: Array<String>) {
     // live in the global snapshot, never be created mid-composition from another thread.
     val launch = if (smokeDirectory == null) {
         val workspaceRoot = resolveStoryboardWorkspaceRoot()
-        StudioLaunch.resolve(workspaceRoot, workspaceRoot.resolve(".storyboard"))
+        StudioLaunch.resolve(workspaceRoot, prepareStudioState())
             .also {
                 StartupTrace.mark(StartupTrace.LAUNCH_RESOLVED)
                 it.prewarmFontResolver()
@@ -204,7 +207,7 @@ private fun ciacolaApplication(smokeDirectory: String?, launch: StudioLaunch?) =
     // Log window crashes with their stack trace before Compose shows its error dialog.
     val windowExceptionHandlerFactory = remember { LoggingWindowExceptionHandlerFactory() }
     // Each Studio window turns LocalStudioReducedMotion into its StudioMotion values (#507).
-    CompositionLocalProvider(LocalWindowExceptionHandlerFactory provides windowExceptionHandlerFactory, LocalStudioReducedMotion provides effectiveReducedMotion) {
+    CompositionLocalProvider(LocalWindowExceptionHandlerFactory provides windowExceptionHandlerFactory, LocalStudioReducedMotion provides effectiveReducedMotion, provideWindowStateDir()) {
         DeckTextRendererProvider(DefaultMagicTextV2Renderer) {
             if (StudioHotReload.isActive && smokeDirectory == null) {
                 HotReloadCompositionWatchdog(StudioHotReload.supervisor)
@@ -288,7 +291,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         reviewDirForDeckFile(rootStoryboardDir, activeDeck.id, resolvedDeckFilePath?.let { java.nio.file.Path.of(it) })
     }
     val reviewStore = remember(deckStoryboardDir, workspaceRoot) {
-        ReviewCommentStore(deckStoryboardDir, workspaceRoot, defaultDeckId = activeDeck.id, defaultDeckFilePath = resolvedDeckFilePath)
+        ReviewCommentStore(deckStoryboardDir, agentWorkspaceFor(workspaceRoot, resolvedDeckFilePath), defaultDeckId = activeDeck.id, defaultDeckFilePath = resolvedDeckFilePath)
     }
     SideEffect {
         reviewStore.defaultDeckId = activeDeck.id

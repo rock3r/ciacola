@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.studio
 import dev.bnorm.storyboard.easel.resolveStoryboardWorkspaceRoot
 import dev.sebastiano.ciacola.DeckCatalog
 import dev.sebastiano.ciacola.core.logging.CiacolaLoggers
+import dev.sebastiano.ciacola.core.paths.CiacolaAppPaths
 import dev.sebastiano.ciacola.declaredDeckId
 import dev.sebastiano.ciacola.decks.DeckSource
 import dev.sebastiano.ciacola.decks.resolveDefaultDecksDirectory
@@ -46,33 +47,53 @@ const val REVIEW_OWNER_FILE_NAME = "review-owner.json"
  * 4. A single other folder of this id whose owner is gone goes to [deckFile]: a copy that was renamed.
  * 5. Any other file gets a new folder.
  *
- * It never deletes, moves or changes comments. It only writes owner files, under a lock, so two Studios
+ * Studio has one [storageRoot] for the whole app. It holds the decks of every checkout of a repository, and
+ * a checkout that was deleted is not a deck that was moved. So there, the comments of a file in a
+ * repository go only to the same file on disk or to another file in the same checkout.
+ *
+ * It never deletes, moves or changes comments. It writes owner files, under a lock, so two Studios
  * cannot both take a folder. When the lock does not come free in time, a folder without comments that
  * names no other file could go to another file at the same moment. Then [deckFile] gets a new folder of its
  * own. When it cannot write at all, it still answers with the folder it would claim.
  *
+ * Earlier releases kept the comments in `.storyboard` in the workspace or in [launchDir]. The first time
+ * that a deck opens, they are copied to its folder ([OldReviewFolders]).
+ *
  * [deckFile] is null for a built-in deck without a file. Such a deck uses the folder of its id. A file
- * that does not exist claims nothing. With [createFolder] false, a folder that does not exist yet is
- * not created. [listedDeck] is the deck that the catalog shows for this id.
+ * that does not exist claims nothing, unless it has old comments. With [createFolder] false, a folder
+ * that does not exist yet is created only for old comments. [listedDeck] is the deck that the catalog shows for this id.
  */
 internal fun reviewDirForDeckFile(
     storageRoot: Path,
     deckId: String,
     deckFile: Path?,
     createFolder: Boolean = true,
+    appPaths: CiacolaAppPaths = CiacolaAppPaths.current(),
+    launchDir: Path = launchFolder(),
     listedDeck: () -> ListedDeck? = { listedDeckFor(deckId) },
 ): Path {
     val idFolder = storyboardDirForDeck(storageRoot, deckId)
-    if (deckFile == null) return idFolder
-    val folders = DeckReviewFolders(storageRoot, deckId, idFolder, realPathOf(deckFile), listedDeck)
-    val found = folders.find()
-    if (!Files.isRegularFile(deckFile) || folders.isClaimed(found)) return found
-    if (!createFolder && !Files.isDirectory(found)) return found
+    val isForApp = isAppReviewsDir(storageRoot, appPaths)
+    val folders = deckFile?.let { DeckReviewFolders(storageRoot, deckId, realPathOf(it), isForApp, listedDeck) }
+    val old = if (isForApp) OldReviewFolders(appPaths, launchDir, deckId, deckFile, listedDeck) else null
+    val found = folders?.find() ?: idFolder
+    val isThere = deckFile != null && Files.isRegularFile(deckFile)
+    old?.copyMissingSettings(found)
+    if (old == null || old.toCopy().isEmpty()) {
+        if (folders == null || !isThere || folders.isClaimed(found)) return found
+        if (!createFolder && !Files.isDirectory(found)) return found
+    }
     return try {
         // Decided again under the lock: another Studio can have claimed a folder in the meantime.
-        ReviewQueueFile.withLock(folders.decksRoot, CLAIM_LOCK_WAIT) { folders.find().also(folders::claim) }
+        ReviewQueueFile.withLock(storageRoot.resolve("decks").normalize(), CLAIM_LOCK_WAIT) {
+            val dir = folders?.find() ?: idFolder
+            if (isThere) folders?.claim(dir)
+            // A deck file that is gone still gets its old comments, and then it owns the folder.
+            if (old?.copyTo(dir) == true && !isThere) folders?.claim(dir)
+            dir
+        }
     } catch (_: ReviewQueueFile.Busy) {
-        folders.findWithoutLock(createFolder)
+        if (folders != null && isThere) folders.findWithoutLock(createFolder) else found
     } catch (e: IOException) {
         CiacolaLoggers.Review.warn("Could not record the deck file of the review folder {}: {}", found, e.javaClass.simpleName)
         found
@@ -99,21 +120,24 @@ private fun listedDeckFor(deckId: String): ListedDeck? {
 }
 
 /** The review folders of [deckId], seen from the deck file [file]. */
-private class DeckReviewFolders(
+internal class DeckReviewFolders(
     storageRoot: Path,
     deckId: String,
-    private val idFolder: Path,
     private val file: Path,
+    isForApp: Boolean,
     private val listedDeck: () -> ListedDeck?,
 ) {
-    private class Owner(val text: String, val file: Path, val fileNumber: Long?)
+    private class OwnedFolder(val dir: Path, val owner: ReviewFolderOwner)
 
-    private class OwnedFolder(val dir: Path, val owner: Owner)
+    private val idFolder: Path = storyboardDirForDeck(storageRoot, deckId)
+    private val decksRoot: Path = storageRoot.resolve("decks").normalize()
 
-    val decksRoot: Path = storageRoot.resolve("decks").normalize()
-
-    /** Files in here are stored relative to it, so the folders still match when the workspace is moved or copied. */
-    private val workspace: Path? = storageRoot.toAbsolutePath().normalize().parent?.let(::realPathOf)
+    /**
+     * Files in here are stored relative to it, so the folders still match when the workspace is moved or
+     * copied. The folder of the app belongs to no workspace: every path in it is absolute.
+     */
+    private val workspace: Path? = if (isForApp) null else workspaceOf(storageRoot)
+    private val repository: Path? = if (isForApp) repositoryOf(file) else null
     private val safeId = sanitizeDeckId(deckId)
 
     fun find(): Path {
@@ -124,9 +148,11 @@ private class DeckReviewFolders(
         if (Files.notExists(file)) {
             return if (idOwner == null && fileForUnownedIdFolder() == file) idFolder else newFolder()
         }
-        val left = owned.filterNot { belongsTo(it.owner.file) }
+        val gone = owned.filterNot { belongsTo(it.owner.file) }
+        // The files of a deleted checkout were not moved to another one: each checkout has its own comments.
+        val left = gone.filter { it.owner.repository == null || it.owner.repository == repository }
         val number = fileNumberOf(file)
-        val moved = left.filter { number != null && it.owner.fileNumber == number }.singleOrNull()
+        val moved = gone.filter { number != null && it.owner.fileNumber == number }.singleOrNull()
             ?: left.filter { it.owner.file.fileName == file.fileName }.singleOrNull()
         return when {
             moved != null -> moved.dir
@@ -200,7 +226,7 @@ private class DeckReviewFolders(
     private fun commentedFiles(): List<Path> = runCatching {
         val comments = Json.parseToJsonElement(Files.readString(idFolder.resolve(COMMENTS_FILE_NAME))) as JsonArray
         comments.mapNotNull { comment -> (comment as? JsonObject)?.text("deckFilePath") }.distinct()
-            .mapNotNull { text -> runCatching { fileOf(text) }.getOrNull() }
+            .mapNotNull { text -> runCatching { fileOf(text) }.getOrNull()?.takeIf { it.isAbsolute } }
     }.getOrDefault(emptyList())
 
     private fun copyFolders(): List<Path> = runCatching {
@@ -223,25 +249,46 @@ private class DeckReviewFolders(
 
     private fun fileOf(text: String): Path = (workspace?.resolve(text) ?: Path.of(text)).normalize()
 
-    private fun readOwner(dir: Path): Owner? = runCatching {
-        val json = Json.parseToJsonElement(Files.readString(dir.resolve(REVIEW_OWNER_FILE_NAME))) as JsonObject
-        json.text("deckFile")?.let { Owner(it, fileOf(it), (json["fileNumber"] as? JsonPrimitive)?.longOrNull) }
-    }.getOrNull()
+    private fun readOwner(dir: Path): ReviewFolderOwner? = readReviewFolderOwner(dir, workspace)
 
     private fun writeOwner(dir: Path, owner: Path) {
         val json = buildJsonObject {
             put("deckFile", textOf(owner))
             fileNumberOf(owner)?.let { put("fileNumber", it) }
+            if (workspace == null) repositoryOf(owner)?.let { put("repository", it.toString()) }
         }
         ReviewQueueFile.writeAtomically(dir.resolve(REVIEW_OWNER_FILE_NAME), "$json\n")
     }
-
-    private fun JsonObject.text(key: String): String? =
-        (this[key] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
 }
 
+/** The deck file that a review folder belongs to. [repository] is the checkout with the file, in the folder of the app. */
+internal class ReviewFolderOwner(val text: String, val file: Path, val fileNumber: Long?, val repository: Path?)
+
+/** Reads who owns the review folder [dir]. A relative path is one in [workspace]. */
+internal fun readReviewFolderOwner(dir: Path, workspace: Path?): ReviewFolderOwner? = runCatching {
+    val json = Json.parseToJsonElement(Files.readString(dir.resolve(REVIEW_OWNER_FILE_NAME))) as JsonObject
+    json.text("deckFile")?.let { text ->
+        ReviewFolderOwner(
+            text = text,
+            file = (workspace?.resolve(text) ?: Path.of(text)).normalize(),
+            fileNumber = (json["fileNumber"] as? JsonPrimitive)?.longOrNull,
+            repository = json.text("repository")?.let { Path.of(it) },
+        )
+    }
+}.getOrNull()
+
+private fun JsonObject.text(key: String): String? =
+    (this[key] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+
+/** The workspace of a `.storyboard` folder. */
+internal fun workspaceOf(storyboardDir: Path): Path? = storyboardDir.toAbsolutePath().normalize().parent?.let(::realPathOf)
+
+/** The Git checkout that has [file], if any. In a worktree, `.git` is a file. */
+private fun repositoryOf(file: Path): Path? =
+    generateSequence(file.parent) { it.parent }.firstOrNull { Files.exists(it.resolve(".git")) }
+
 /** The path without links and, on macOS, with the letter case that the disk has. Also works for a missing file. */
-private fun realPathOf(path: Path): Path {
+internal fun realPathOf(path: Path): Path {
     val absolute = path.toAbsolutePath().normalize()
     return runCatching { absolute.toRealPath() }.getOrNull()
         ?: runCatching { absolute.parent.toRealPath().resolve(absolute.fileName) }.getOrNull()
@@ -271,4 +318,4 @@ private const val COMMENTS_FILE_NAME = "review-comments.json"
 private const val HASH_CHARS = 12
 
 /** Short, because Studio asks for the folder on the UI thread. */
-private val CLAIM_LOCK_WAIT: Duration = Duration.ofSeconds(1)
+internal val CLAIM_LOCK_WAIT: Duration = Duration.ofSeconds(1)

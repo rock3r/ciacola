@@ -12,14 +12,24 @@ import org.slf4j.Logger
 /** Folder under [CiacolaAppPaths.configDir] that holds Studio state for each workspace folder. */
 const val STORYBOARD_STATE_DIR_NAME: String = "storyboards"
 
+/**
+ * Holds the review folders of all decks: comments, claims, captures and the agent heartbeat. They are the
+ * work of the author and cannot be made again, so they are data and not cache.
+ */
+val CiacolaAppPaths.reviewsDir: Path get() = dataDir.resolve("reviews")
+
+/** Holds one small file for each Studio window, with its place and size. */
+val CiacolaAppPaths.windowStateDir: Path get() = configDir.resolve("windows")
+
 private const val HASH_HEX_CHARS = 16
 private const val MAX_HINT_CHARS = 40
 
 /**
- * The app-scoped folder for the Studio state that earlier releases kept in [storyboardDir], a
- * workspace-local `.storyboard/` folder or one of its per-deck sub-folders.
+ * The folder in the app config folder for the settings that belong to [storyboardDir]: the review
+ * folder of a deck, or a folder that a command names with `--storyboard-dir`. Earlier releases also kept
+ * the session of each workspace here, for its `.storyboard/` folder.
  *
- * Each [storyboardDir] gets its own folder, so two workspaces (or two decks) never share state. The
+ * Each [storyboardDir] gets its own folder, so two decks never share these settings. The
  * folder name is a readable hint plus a hash of the absolute path, for example
  * `<configDir>/storyboards/ciacola-1a2b3c4d5e6f7a8b`.
  */

@@ -16,7 +16,7 @@ Launch the desktop app from the repository root (Gradle auto-provisions JetBrain
 
 By default, Ciacola opens the **Ciacola Foundation** deck (`foundation`) in a 1280×720 window. The next start opens the deck that was open last.
 
-Studio saves what it remembers in `session.json` in the app config folder. It copies an older `.storyboard/session.json` there once. The file holds:
+Studio saves what it remembers in `session.json` in the app config folder. It is the same file from every folder that you start Ciacola from. The first time, Studio copies the file of an older version there. The file holds:
 
 - the deck that was open last, and its last slide and Build Step;
 - the theme that you pick for each deck;
@@ -25,7 +25,7 @@ Studio saves what it remembers in `session.json` in the app config folder. It co
 - the screens that you choose for the slides and for the presenter view;
 - whether Studio warms up the presentation in the background (`View ▸ Warm Up Presentation in Background`), and where its notice sits.
 
-The size and the position of the main window, and of tool windows such as the Timeline window, are in files of their own. Studio does not remember which tools were open, whether you hid the inspector, which inspector tab you used, or the height of the Timeline.
+The size and the position of the main window, and of tool windows such as the Timeline window, are in files of their own, in the `windows` folder next to `session.json`. Studio does not remember which tools were open, whether you hid the inspector, which inspector tab you used, or the height of the Timeline.
 
 Four canonical decks are included out of the box:
 
@@ -159,6 +159,7 @@ The Studio shell organizes deck editing around three modes in the centered App B
 - Progress shows in place. The pin changes state, and the agent status counts the request. Studio shows a banner along the top of the stage only when a send or a save fails.
 - Click a pin to see its status, your comment, and the agent's reply. The copy icon copies a prompt for the agent. The **More** menu holds the less common actions (Send now, Mark as applied, Take back from agent, Discard). A button appears only for the obvious next step: **Resolve** once a comment is applied, or **Retry** after a send failed. Each comment card in the Review panel follows the same rule, and the panel's toolbar holds **Send now** for every waiting comment. **Send now** and **Retry** appear only when Studio has the push command and a conversation ID. The agent's conversation ID is under the **Agent connection** toggle in the panel's toolbar.
 - Open the companion Review feed window with **`F4`** (`⌥⇧⌘C` on macOS, or **View ▸ Review Panel**) to triage comments, copy structured prompts, or dispatch them via `agentapi`.
+- Studio keeps the comments in the `reviews` folder of the app data folder (on macOS, `~/Library/Application Support/Ciacola/reviews`). An older version kept them in a `.storyboard` folder where you started it. Start Ciacola from that folder once and open the deck: Studio copies the comments, and the old files stay.
 - Each deck file has its own comments and its own agent connection. A copy of a deck starts without comments, and the original keeps its own. A deck that you move or rename keeps its comments. In a review command, `--deck=<deckId>` means the deck in the decks folder. For a copy, or for any other file with the same id, use `--deck=<file.deck.json>`. The prompts that Studio copies already name the file.
 - To delete every applied comment from the command line, run `scripts/ciacola-cli review-clear-applied --deck=<deckId>`. It does the same thing as the Review window's **Clear applied** button, including when Studio is open. It prints only the number of comments it deleted, such as `Cleared 3 applied comments`.
 

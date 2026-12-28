@@ -91,20 +91,21 @@ const val ACTIVE_DECK_SYSTEM_PROPERTY = "ciacola.deck"
 const val SESSION_FILE_NAME = "session.json"
 
 /**
- * Returns the [StudioSessionStore] for the workspace whose `.storyboard` folder is
- * [rootStoryboardDir]. The file lives in the app config folder ([storyboardStateDir]); the store
- * migrates `<rootStoryboardDir>/session.json` from earlier releases on first read.
+ * Returns the [StudioSessionStore] for [rootStoryboardDir], the folder with the review folders. For the
+ * one of Studio it is the session of the app ([appSessionStore]). A folder that a command names has a
+ * session of its own in the app config folder ([storyboardStateDir]), and the store migrates
+ * `<rootStoryboardDir>/session.json` from earlier releases on first read.
  */
 fun studioSessionStore(
     rootStoryboardDir: Path,
     appPaths: CiacolaAppPaths = CiacolaAppPaths.current(),
-): StudioSessionStore = StudioSessionStore(
+): StudioSessionStore = if (isAppReviewsDir(rootStoryboardDir, appPaths)) appSessionStore(appPaths) else StudioSessionStore(
     sessionFile = appPaths.storyboardStateDir(rootStoryboardDir).resolve(SESSION_FILE_NAME),
     legacySessionFile = rootStoryboardDir.resolve(SESSION_FILE_NAME),
 )
 
 /**
- * Resolves the `.storyboard` storage directory for [deckId] (used strictly for slide review
+ * Resolves the review folder of [deckId] in [rootStoryboardDir] (used strictly for slide review
  * comments; never stores authored deck content or overrides).
  *
  * Several files can have the same id. For the comments of a deck, use [reviewDirForDeckFile].

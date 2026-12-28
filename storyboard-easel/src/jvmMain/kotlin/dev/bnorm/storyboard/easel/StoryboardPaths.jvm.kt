@@ -13,7 +13,8 @@ private val REPOSITORY_ROOT_MARKERS = listOf(
 )
 
 /**
- * Optional override for the directory holding persisted `.storyboard/` JSON state files.
+ * Optional override for the directory holding the JSON files with window and animatic state. An app
+ * with a settings folder of its own provides that folder here, as Ciacola Studio does.
  * When `null` (the default), [resolveDefaultStoryboardDir] anchors `.storyboard/` at the
  * repository root discovered from `user.dir`.
  */
@@ -25,8 +26,8 @@ val LocalStoryboardDir = staticCompositionLocalOf<Path?> { null }
  * `settings.gradle`, `gradlew`, or `gradlew.bat`).
  *
  * When Ciacola is launched from a Gradle subproject directory such as `<repo>/deck` (the default
- * working directory of `./gradlew :deck:run`), this anchors `.storyboard/` state files and review
- * agent commands at `<repo>` so CLI runs and IDE runs share one directory. Falls back to
+ * working directory of `./gradlew :deck:run`), this anchors source lookups at `<repo>` so CLI runs
+ * and IDE runs share one directory. Falls back to
  * normalized [startDir] when launched outside a Gradle checkout.
  */
 fun resolveStoryboardWorkspaceRoot(
