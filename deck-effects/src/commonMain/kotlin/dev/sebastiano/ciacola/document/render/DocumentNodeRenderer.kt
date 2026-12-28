@@ -770,7 +770,7 @@ internal fun DocumentNodeItem(
     }
     // What the node draws past its frame (a centred stroke, a line head) stays in the offscreen
     // buffer that a translucent or filtered layer draws into.
-    val overflow = remember(settledNode, rawNode) { NodeVisualOverflow.acrossBuilds(rawNode, settledNode) }
+    val overflow = ctx.textReach.let { text -> remember(settledNode, rawNode, text) { NodeVisualOverflow.acrossBuilds(rawNode, settledNode, text) } }
 
     nodeModifier = nodeModifier.nodeMotionBlur(desc, evalCache, LocalLiveMotionBlurMs.current, overflow)
 

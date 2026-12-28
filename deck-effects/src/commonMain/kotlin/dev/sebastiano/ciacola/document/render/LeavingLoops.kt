@@ -104,7 +104,7 @@ internal fun Modifier.leavingLoopEffects(
     val fadesUnbounded = remember(node, rawNode) {
         containsParticles(node) || containsRepeater(rawNode) || containsRepeater(node) || containsGlassLoupe(node)
     }
-    val overflow = remember(node, rawNode) { NodeVisualOverflow.acrossBuilds(rawNode, node) }
+    val overflow = ctx.textReach.let { text -> remember(node, rawNode, text) { NodeVisualOverflow.acrossBuilds(rawNode, node, text) } }
     var modifier = applyDocumentLayerState(fadesUnbounded, overflow) { loop().layerState }
     if (usesRepeater(rawNode) || node.repeat != null) {
         modifier = modifier.documentRepeat(node.repeat, ctx.colorResolver) { loop().layerState.repeat }

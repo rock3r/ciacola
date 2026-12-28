@@ -166,7 +166,7 @@ private fun Rect.grownFor(corners: DoubleArray, size: Size, overflow: NodeVisual
     val width = hypot(corners[2] - corners[0], corners[3] - corners[1]).toFloat()
     val height = hypot(corners[6] - corners[0], corners[7] - corners[1]).toFloat()
     val scale = max(1f, max(width / max(size.width, 1f), height / max(size.height, 1f)))
-    return inflate(BOUNDS_MARGIN_PX + (overflow.px + blurPx * 3) * scale)
+    return inflate(BOUNDS_MARGIN_PX + (overflow.reachPx + blurPx * 3) * scale)
 }
 
 /** A `change` that gives a container other children can put them anywhere. */

@@ -467,7 +467,7 @@ private class StagePickSlideReader(private val slide: StagePickSlide, private va
         val stage = Rect(Offset.Zero, inner.size.toSize())
         val outside = DrawnQuad(stage) { root.localPositionOf(outer, it) }.toLocal(point)
         val inside = DrawnQuad(stage) { root.localPositionOf(inner, it) }.toLocal(point)
-        return layer.layer.clip.shows(stage.size, 0f, outside, inside) && inside != null && stage.holds(inside)
+        return layer.layer.clip.shows(stage.size, NodeVisualOverflow.None, outside, inside) && inside != null && stage.holds(inside)
     }
 
     /** Whether no clip of the element or of a container hides [point]. */
@@ -483,7 +483,7 @@ private class StagePickSlideReader(private val slide: StagePickSlide, private va
         val inside = quadOf(part, box).toLocal(point) ?: return@all false
         if (clip != EffectClip.None) {
             val outside = DrawnQuad(box) { toStage(containerOf(part), part.transformed!!, it) }.toLocal(point)
-            val overflow = NodeVisualOverflow.acrossBuilds(part.desc.rawNode, settled).px
+            val overflow = NodeVisualOverflow.acrossBuilds(part.desc.rawNode, settled, slide.ctx.textReach)
             if (!clip.shows(size, overflow, outside, inside)) return@all false
         }
         val frame = Rect(Offset.Zero, size)
@@ -641,14 +641,14 @@ private fun boundsOf(points: List<Offset>): Rect = Rect(
 )
 
 /** Whether this clip shows a point that is at [outside] before the clipped layer's own transform and at [inside] after it. */
-private fun EffectClip.shows(size: Size, overflowPx: Float, outside: Offset?, inside: Offset?): Boolean {
+private fun EffectClip.shows(size: Size, overflow: NodeVisualOverflow, outside: Offset?, inside: Offset?): Boolean {
     val rest = restBounds
     if (rest != null) {
         val bounds = Rect(-rest.padLeft, -rest.padTop, size.width + rest.padRight, size.height + rest.padBottom)
         if (outside == null || !bounds.holds(outside)) return false
     }
     return shapes.all { shape ->
-        inside != null && LayerEffects.buildClipPath(size, shape, overflowPx).asSkiaPath().contains(inside.x, inside.y)
+        inside != null && LayerEffects.buildClipPath(size, shape, overflow.px, overflow.reachPx).asSkiaPath().contains(inside.x, inside.y)
     }
 }
 

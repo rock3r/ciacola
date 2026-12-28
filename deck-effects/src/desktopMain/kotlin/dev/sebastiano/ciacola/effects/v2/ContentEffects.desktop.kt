@@ -136,8 +136,8 @@ fun Modifier.applyLayerState(
             val drawClipped: () -> Unit = {
                 when (val clip = state.clip) {
                     EffectClip.None, is EffectClip.RestBounds -> drawContent()
-                    is EffectClip.Combined -> drawContentInside(clip.shapes, overflow.px)
-                    is EffectClip.Shaped -> clipPath(LayerEffects.buildClipPath(size, clip, overflow.px)) {
+                    is EffectClip.Combined -> drawContentInside(clip.shapes, overflow.px, overflow.reachPx)
+                    is EffectClip.Shaped -> clipPath(LayerEffects.buildClipPath(size, clip, overflow.px, overflow.reachPx)) {
                         this@drawWithContent.drawContent()
                     }
                 }

@@ -624,8 +624,10 @@ object LayerEffects {
     /**
      * The clip [Path] of [clip] for a node with frame [size] that also draws [overflowPx] past it on
      * every side (a centred stroke, a line head), so the clip reveals that part with the rest.
+     *
+     * A wipe also shows text up to [reachPx] past the frame, without a change to its pace.
      */
-    fun buildClipPath(size: Size, clip: EffectClip.Shaped, overflowPx: Float): Path {
+    fun buildClipPath(size: Size, clip: EffectClip.Shaped, overflowPx: Float, reachPx: Float = overflowPx): Path {
         val o = overflowPx.coerceAtLeast(0f)
         val grown = Size(size.width + 2f * o, size.height + 2f * o)
         // The same point of the frame, as a fraction of the grown area.
@@ -638,7 +640,7 @@ object LayerEffects {
             )
         }
         val path = when (clip) {
-            is EffectClip.Wipe -> buildWipeClipPath(grown, clip)
+            is EffectClip.Wipe -> buildWipeClipPath(grown, clip, reachPx = (reachPx - o).coerceAtLeast(0f))
             is EffectClip.Iris -> buildIrisClipPath(grown, clip.copy(center = grownCenter(clip.center)))
             is EffectClip.Mask -> buildMaskClipPath(grown, clip.copy(center = grownCenter(clip.center)))
         }
@@ -648,16 +650,18 @@ object LayerEffects {
 
     /**
      * Constructs an exact clip [Path] for [EffectClip.Wipe] over [size] for all 8 cardinal and
-     * diagonal directions via Sutherland–Hodgman half-plane polygon clipping.
+     * diagonal directions via Sutherland–Hodgman half-plane polygon clipping. The clip also holds [reachPx]
+     * around [size], which the edge of the wipe passes at the same pace as [size] itself.
      */
-    fun buildWipeClipPath(size: Size, clip: EffectClip.Wipe): Path {
+    fun buildWipeClipPath(size: Size, clip: EffectClip.Wipe, reachPx: Float = 0f): Path {
         val path = Path()
         val w = size.width
         val h = size.height
         val reveal = clip.revealFraction.coerceIn(0f, 1f)
         if (w <= 0f || h <= 0f || reveal <= 0f) return path
+        val reached = Rect(0f, 0f, w, h).inflate(reachPx)
         if (reveal >= 1f) {
-            path.addRect(Rect(0f, 0f, w, h))
+            path.addRect(reached)
             return path
         }
 
@@ -677,18 +681,19 @@ object LayerEffects {
         }
         val span = projMax - projMin
         if (span <= 1e-6f) {
-            path.addRect(Rect(0f, 0f, w, h))
+            path.addRect(reached)
             return path
         }
+        val area = listOf(reached.topLeft, reached.topRight, reached.bottomRight, reached.bottomLeft)
 
         // Half-plane test: inside(p) == signedDist(p) <= 0
         val clipped = if (!clip.isExit) {
             val threshold = projMin + span * reveal
-            clipPolygonHalfPlane(corners) { p -> (p.x * u.x + p.y * u.y) - threshold }
+            clipPolygonHalfPlane(area) { p -> (p.x * u.x + p.y * u.y) - threshold }
         } else {
             // Exit: hidden region advances along u; visible region is p · u >= projMin + span * (1 - reveal)
             val threshold = projMin + span * (1f - reveal)
-            clipPolygonHalfPlane(corners) { p -> threshold - (p.x * u.x + p.y * u.y) }
+            clipPolygonHalfPlane(area) { p -> threshold - (p.x * u.x + p.y * u.y) }
         }
 
         if (clipped.size >= 3) {

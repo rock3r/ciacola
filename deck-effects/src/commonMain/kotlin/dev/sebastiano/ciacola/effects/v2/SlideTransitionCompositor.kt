@@ -934,7 +934,7 @@ fun Modifier.slideLayerTransform(layer: () -> LayerState): Modifier = this
                     this@drawWithContent.drawContent()
                 }
             }
-            is EffectClip.Combined -> drawContentInside(clip.shapes, overflowPx = 0f)
+            is EffectClip.Combined -> drawContentInside(clip.shapes, overflowPx = 0f, reachPx = 0f)
         }
     }
 

@@ -359,7 +359,7 @@ internal fun RenderTravellingChildEntry(
         containsParticles(settledNode) || containsRepeater(settledNode) || containsGlassLoupe(settledNode) ||
             (fromChild != null && (containsRepeater(fromChild) || containsGlassLoupe(fromChild)))
     }
-    val overflow = remember(settledNode, fromChild) { NodeVisualOverflow.of(settledNode, fromChild) }
+    val overflow = ctx.textReach.let { text -> remember(settledNode, fromChild, text) { NodeVisualOverflow.of(settledNode, fromChild, text = text) } }
     if (entry is TravellingChildEntry.Matched) {
         val ev = evalProvider!!
         childMod = childMod.graphicsLayer {
