@@ -70,6 +70,7 @@ import dev.sebastiano.ciacola.ui.rovingFocusItem
 import dev.sebastiano.ciacola.ui.studioScrollToItem
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.derivedStateOf
+import dev.sebastiano.ciacola.ui.accentInsensitiveMatcher
 import dev.sebastiano.ciacola.ui.speedSearchTypingKeys
 import dev.sebastiano.ciacola.ui.iconKey
 import dev.sebastiano.ciacola.ui.inspectorAccent
@@ -407,7 +408,7 @@ internal fun ReviewSidecarPanel(windowController: SlideReviewWindow) {
         } else {
             // Jewel speed search (#240): typing while the list has focus filters the comments to
             // those whose note matches and highlights the matches. The first Esc clears it.
-            val speedSearch = rememberSpeedSearchState()
+            val speedSearch = rememberSpeedSearchState(::accentInsensitiveMatcher)
             // Jewel opens the search field just above the list, over this header's row. While it
             // shows, the header keeps its space but draws nothing, so the field replaces it cleanly.
             Box(

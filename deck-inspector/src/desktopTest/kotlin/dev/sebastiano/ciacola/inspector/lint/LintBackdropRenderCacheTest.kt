@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.inspector.lint
 
 import androidx.compose.ui.geometry.Rect
+import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.Fill
@@ -141,6 +142,43 @@ class LintBackdropRenderCacheTest {
             assertEquals(hits, engine.renderCacheStats().hits, "a new photo is not served from the cache")
             val fresh = DocumentDeckLintEngine(renderCacheMaxBytes = 0L).use { it.check(deck("#FFFFFF"), deckDir) }
             assertEquals(fresh, again)
+        }
+    }
+
+    /** Runs [block] with an empty decks folder of the app, which holds files that a deck's own folder does not have. */
+    private fun withDecksFolder(block: suspend (assets: Path) -> Unit) = runBlocking {
+        val decks = Files.createTempDirectory("ciacola-render-cache-decks")
+        val before = System.setProperty("ciacola.decks.dir", decks.toString())
+        try {
+            block(Files.createDirectories(decks.resolve("render-cache-deck.assets")))
+        } finally {
+            if (before == null) System.clearProperty("ciacola.decks.dir") else System.setProperty("ciacola.decks.dir", before)
+        }
+    }
+
+    @Test
+    fun `an image in the decks folder of the app is not missing`() = withDecksFolder { assets ->
+        val deckDir = Files.createTempDirectory("ciacola-render-cache-deck")
+        writeSolidPng(assets.resolve("photo.png"), 0xFFF8F8F8.toInt())
+        DocumentDeckLintEngine().use { engine ->
+            assertTrue(engine.check(deck("#FFFFFF"), deckDir).lowContrast(), "white text on a bright photo")
+        }
+    }
+
+    @Test
+    fun `a changed font in the decks folder of the app is rendered again`() = withDecksFolder { assets ->
+        val deckDir = Files.createTempDirectory("ciacola-render-cache-deck")
+        writeSolidPng(Files.createDirectories(deckDir.resolve("render-cache-deck.assets")).resolve("photo.png"), 0xFFF8F8F8.toInt())
+        val font = assets.resolve("Face.ttf")
+        val document = deck("#FFFFFF").copy(fonts = listOf(DeckFontDeclaration(family = "Face", src = "Face.ttf")))
+        Files.write(font, Files.readAllBytes(Path.of("../deck/src/desktopMain/resources/fonts/Inter-Regular.ttf")))
+        DocumentDeckLintEngine().use { engine ->
+            engine.check(document, deckDir)
+            val rendered = engine.renderCacheStats()
+            assertTrue(rendered.misses > 0, "the slide was rendered")
+            Files.write(font, jetBrainsMonoBytes())
+            engine.check(document, deckDir)
+            assertTrue(engine.renderCacheStats().misses > rendered.misses, "the slide is rendered with the new font")
         }
     }
 

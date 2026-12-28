@@ -283,8 +283,9 @@ object DeckSlideEdits {
      * The elements keep their ids and `match` keys, so Magic Move pairs each one with its original, and
      * with the elements of the slide after the copy. The slide's loop settings are copied too.
      *
-     * The source slide stays as it is, with two exceptions. The last slide of a section gives its zoom
-     * out to the copy, which ends the section now (see [SectionZoomOuts]). And only the copy keeps the
+     * The source slide stays as it is, with three exceptions. The last slide of a section gives its zoom
+     * out to the copy, which ends the section now (see [SectionZoomOuts]). A hub gives its zoom in through
+     * a zoom node to the copy, which plays right before the section now. And only the copy keeps the
      * Magic Move paths of single elements: it leads to the slide that they were drawn for. The source
      * leads to the copy now. There an element that stays in place would follow the path away and back.
      *
@@ -305,12 +306,15 @@ object DeckSlideEdits {
         val loopConfigs = document.loopConfigs + document.loopConfigs.copiedLoops(slideId, newSlideId) { it }
 
         val slides = document.slides.toMutableList().apply {
-            this[index] = source.copy(transition = source.transition?.withoutElementPaths())
+            this[index] = source.copy(transition = source.transition?.takeUnless(::zoomsInThroughNode)?.withoutElementPaths())
             add(index + 1, copy)
         }
         val duplicated = document.copy(slides = slides, loopPeriodsMs = loopPeriods, loopConfigs = loopConfigs)
         return SectionZoomOuts.follow(before = document, after = duplicated) to newSlideId
     }
+
+    private fun zoomsInThroughNode(transition: TransitionSpec): Boolean =
+        transition.type == TransitionType.Zoom && transition.via != null && !ZoomNavigation.isZoomOut(transition)
 
     /** This transition with every element on the straight way. An element with nothing else of its own leaves the list. */
     private fun TransitionSpec.withoutElementPaths(): TransitionSpec =

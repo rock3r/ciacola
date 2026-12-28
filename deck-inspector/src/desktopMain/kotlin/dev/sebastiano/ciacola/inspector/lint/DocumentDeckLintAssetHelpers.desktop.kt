@@ -100,6 +100,11 @@ internal object DocumentDeckLintAssets {
                 add(deckDir.resolve("$deckId.assets").resolve(clean).normalize())
                 add(deckDir.resolve(clean).normalize())
             }
+            // The renderer looks here too, for images and for fonts.
+            System.getProperty("ciacola.decks.dir")?.takeIf { it.isNotBlank() }?.let(Path::of)?.let { decks ->
+                add(decks.resolve("$deckId.assets").resolve(clean).normalize())
+                add(decks.resolve(clean).normalize())
+            }
         }
         return candidates.firstOrNull { Files.isRegularFile(it) }
     }
