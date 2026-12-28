@@ -6,6 +6,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -201,26 +204,32 @@ internal fun BoxScope.ReviewActivityNoticeBar(
         .padding(horizontal = 12.dp, vertical = 8.dp)
         .widthIn(max = 720.dp)
         .testTag("ciacola-review-notice")
-    val links: BannerLinkActionScope.() -> Unit = { action("Open Review Panel", onOpenReviewPanel) }
+    // Jewel 0.42 remembers banner actions from the first composition only, so they read the latest callbacks.
+    val latestOnDismiss by rememberUpdatedState(onDismiss)
+    val latestOnOpenReviewPanel by rememberUpdatedState(onOpenReviewPanel)
+    val links: BannerLinkActionScope.() -> Unit = { action("Open Review Panel") { latestOnOpenReviewPanel() } }
     val icons: BannerIconActionScope.() -> Unit = {
-        iconAction(AllIconsKeys.General.Close, contentDescription = "Dismiss", tooltipText = "Dismiss", onClick = onDismiss)
+        iconAction(AllIconsKeys.General.Close, contentDescription = "Dismiss", tooltipText = "Dismiss") { latestOnDismiss() }
     }
-    if (notice.kind == ReviewNoticeKind.Failed) {
-        InlineErrorBanner(
-            text = notice.detail,
-            title = notice.title,
-            modifier = modifier,
-            linkActions = links,
-            iconActions = icons,
-        )
-    } else {
-        InlineWarningBanner(
-            text = notice.detail,
-            title = notice.title,
-            modifier = modifier,
-            linkActions = links,
-            iconActions = icons,
-        )
+    // A new notice is a new banner, even with the same text.
+    key(notice.id) {
+        if (notice.kind == ReviewNoticeKind.Failed) {
+            InlineErrorBanner(
+                text = notice.detail,
+                title = notice.title,
+                modifier = modifier,
+                linkActions = links,
+                iconActions = icons,
+            )
+        } else {
+            InlineWarningBanner(
+                text = notice.detail,
+                title = notice.title,
+                modifier = modifier,
+                linkActions = links,
+                iconActions = icons,
+            )
+        }
     }
 }
 

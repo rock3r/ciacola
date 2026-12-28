@@ -125,6 +125,49 @@ class ReviewConversationIdKeysTest {
         assertTrue(submitted.isEmpty(), "Enter does not send the comment")
     }
 
+    @Test
+    fun anOpenComposerDoesNotPutBackTheIdFromBeforeAChange() = runComposeUiTest {
+        val store = store(env = emptyMap())
+        store.saveConfig(store.config.copy(conversationId = "old"))
+        val submitted = mutableListOf<SlideReviewComment>()
+        val pending = PendingReviewSelection(
+            stageX = 100f,
+            stageY = 100f,
+            selectionBounds = null,
+            target = ReviewTargetHit(kind = "Text", label = "Title"),
+            sceneHeader = "",
+            stageFormatSize = IntSize(1280, 720),
+            capturedBitmap = null,
+        )
+        setContent {
+            val note = rememberTextFieldState("Bigger")
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(960.dp, 540.dp)) {
+                    AnchoredCommentComposerPopup(
+                        pending = pending,
+                        store = store,
+                        themePresetName = "Dark",
+                        outerBoundsInRoot = Rect(0f, 0f, 960f, 540f),
+                        stageBoundsInRoot = Rect(0f, 0f, 960f, 540f),
+                        noteState = note,
+                        onDismiss = {},
+                        onSubmit = { comment, _, _ -> submitted += comment },
+                    )
+                }
+            }
+        }
+        waitForIdle()
+
+        // What Save in the Review window does while the composer is open.
+        runOnIdle { store.saveConfig(store.config.copy(conversationId = "new")) }
+        waitForIdle()
+        onNodeWithTag("ciacola-review-queue-button").performClick()
+        waitForIdle()
+
+        assertEquals(1, submitted.size)
+        assertEquals("new", store.config.conversationId)
+    }
+
     private fun store(env: Map<String, String>) = reviewStores.track(
         ReviewCommentStore(
             storyboardDir = root.resolve("talk"),

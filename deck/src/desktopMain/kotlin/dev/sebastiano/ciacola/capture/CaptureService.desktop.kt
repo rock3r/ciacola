@@ -215,6 +215,7 @@ class CaptureService(
             for (frame in clip.frames) {
                 stage.frame = frame
                 val rgba = renderer.captureRgba(frame)
+                blendOverBlack(rgba)
                 runBlocking { sink.writeFrame(rgba) }
             }
             runBlocking { sink.finish() }
@@ -437,6 +438,22 @@ internal class CapturePlanner(
     }
 
     fun safe(id: String): String = id.replace(Regex("""[^A-Za-z0-9._-]"""), "_")
+}
+
+/**
+ * Draws the pixels of [rgba] (colours not multiplied by alpha) over black, in place. A video has no
+ * transparency: ffmpeg drops the alpha, and a see-through pixel would show its full colour. Present
+ * and `export-video` show black behind a slide with a see-through background.
+ */
+private fun blendOverBlack(rgba: ByteArray) {
+    for (pixel in rgba.indices step 4) {
+        val alpha = rgba[pixel + 3].toInt() and 0xFF
+        if (alpha == 0xFF) continue
+        for (channel in pixel until pixel + 3) {
+            rgba[channel] = (((rgba[channel].toInt() and 0xFF) * alpha + 127) / 255).toByte()
+        }
+        rgba[pixel + 3] = 0xFF.toByte()
+    }
 }
 
 private fun sha256Hex(bytes: ByteArray): String = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))

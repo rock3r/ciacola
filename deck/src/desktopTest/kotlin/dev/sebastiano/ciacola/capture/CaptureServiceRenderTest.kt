@@ -128,6 +128,54 @@ class CaptureServiceRenderTest {
     }
 
     @Test
+    fun `a video shows a see-through slide over black, and a picture keeps it see-through`() {
+        val dir = Files.createTempDirectory("ciacola-capture-see-through-")
+        val frames = mutableListOf<ByteArray>()
+        val service = CaptureService(checkFfmpeg = {}) { _, _, _, _ ->
+            object : VideoFrameSink {
+                override suspend fun writeFrame(rgbaBytes: ByteArray) {
+                    frames += rgbaBytes.copyOf()
+                }
+
+                override suspend fun finish() = Unit
+
+                override fun abort() = Unit
+            }
+        }
+        try {
+            val doc = DeckDocument(
+                id = "capture-see-through",
+                title = "Capture see-through",
+                slides = listOf(SlideSpec(id = "a", title = "Red", background = Fill.Solid("#80FF0000"))),
+            )
+            val deck = dir.resolve("capture-see-through.deck.json")
+            Files.writeString(deck, CanonicalJson.print(doc))
+            val result = service.capture(
+                CaptureRequest(
+                    deck = deck.toString(),
+                    frames = listOf(FrameTarget(slide = "a")),
+                    videos = listOf(VideoTarget(loopAt = SlideBeat("a"), loopDurationMs = 200, fps = 10)),
+                    width = 160,
+                    height = 90,
+                    outDir = dir.resolve("out").toString(),
+                ),
+            )
+
+            assertTrue(frames.isNotEmpty())
+            val middle = (45 * 160 + 80) * 4
+            for (frame in frames) {
+                val (red, green, blue, alpha) = List(4) { frame[middle + it].toInt() and 0xFF }
+                assertTrue(red in 126..130, "Half-transparent red over black is dark red, got $red")
+                assertEquals(listOf(0, 0, 255), listOf(green, blue, alpha))
+            }
+            val still = ImageIO.read(Path.of(result.files.single { it.kind == "png" }.path).toFile())
+            assertTrue((still.getRGB(80, 45) ushr 24) in 126..130, "The PNG lost its transparency")
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
     fun `a capture that stops halfway leaves no summary of an earlier one`() {
         val outDir = Files.createTempDirectory("ciacola-capture-halfway-")
         val service = CaptureService(checkFfmpeg = {}) { _, _, _, _ ->

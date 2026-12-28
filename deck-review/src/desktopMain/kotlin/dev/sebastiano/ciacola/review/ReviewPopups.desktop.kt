@@ -188,7 +188,9 @@ internal fun AnchoredCommentComposerPopup(
     val scope = rememberCoroutineScope()
     // Everything about a target conversation is push furniture; with nothing to push to it is a
     // field that cannot change any outcome.
-    val convIdState = rememberTextFieldState(initialText = store.effectiveConversationId())
+    // It starts empty: it only shows while no ID is known. The ID can change while the composer is
+    // open (in the Review window, or on disk), so a copy of it here could be an old one.
+    val convIdState = rememberTextFieldState()
     // Copy, Queue and Send use the same ID, so an agent can close the comment from a copied prompt.
     var commentId by remember(pending) { mutableStateOf(generateReviewCommentId()) }
     var submitting by remember(pending) { mutableStateOf(false) }
@@ -244,9 +246,10 @@ internal fun AnchoredCommentComposerPopup(
     )
 
     // Only an ID the author typed: a saved one wins over the detected one of every later session.
+    // An ID that became known after the author typed here is the newer one, and stays.
     fun saveTypedConversationId() {
         val typed = convIdState.text.toString().trim()
-        if (typed.isNotEmpty() && typed != store.effectiveConversationId()) {
+        if (typed.isNotEmpty() && store.effectiveConversationId().isBlank()) {
             store.saveConfig(store.config.copy(conversationId = typed))
         }
     }
@@ -257,8 +260,7 @@ internal fun AnchoredCommentComposerPopup(
             validationError = "Enter feedback before sending."
             return
         }
-        val enteredConv = convIdState.text.toString().trim()
-        val effectiveConv = enteredConv.ifEmpty { store.effectiveConversationId() }
+        val effectiveConv = store.effectiveConversationId().ifBlank { convIdState.text.toString().trim() }
         if (dispatchImmediate && effectiveConv.isBlank()) {
             validationError = "Enter the agent's conversation ID to send now, or click Queue to save it for later."
             runCatching { convIdFocusRequester.requestFocus() }
