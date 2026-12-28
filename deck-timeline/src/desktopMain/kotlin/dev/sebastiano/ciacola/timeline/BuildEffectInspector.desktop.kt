@@ -287,7 +287,7 @@ internal object BuildChangeEdits {
 
     fun withMorphBy(node: NodeSpec, buildIndex: Int, by: MorphBy): NodeSpec {
         val build = node.builds.getOrNull(buildIndex) as? Build.Change ?: return node
-        val updated = build.copy(morph = effectiveMorph(node, buildIndex).copy(by = by))
+        val updated = build.copy(morph = effectiveMorph(node, buildIndex).withUnit(by))
         return node.copy(builds = node.builds.toMutableList().also { it[buildIndex] = updated })
     }
 }

@@ -15,6 +15,7 @@ import dev.sebastiano.ciacola.document.MorphBy
 import dev.sebastiano.ciacola.document.MorphDigits
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.TextMorphSpec
+import dev.sebastiano.ciacola.timeline.DocumentTimelineMutationSupport.pruneIfDefault
 import dev.sebastiano.ciacola.ui.InspectorChoiceControl
 import dev.sebastiano.ciacola.ui.InspectorRow
 import dev.sebastiano.ciacola.ui.InspectorRowDefaults
@@ -40,8 +41,16 @@ internal enum class TextMorphByOption(val label: String, val by: MorphBy?) {
 }
 
 /**
+ * This morph cut into pieces by [by]. The hand-set starts of the old pieces go: their addresses name
+ * pieces that are gone, or by chance other ones, as the letter `a` for the word `a`. The rest stays.
+ */
+internal fun TextMorphSpec.withUnit(by: MorphBy): TextMorphSpec =
+    if (by == this.by) this else copy(by = by, stagger = stagger?.copy(manual = emptyMap())?.pruneIfDefault())
+
+/**
  * Sets how the text node [nodeId] on [slideId] morphs (`text.morph.by`), as one undo step. Whole
  * removes the morph. Another choice keeps the morph's stagger and phases and changes only its unit.
+ * The hand-set starts of the old pieces go ([withUnit]).
  *
  * Morph by is one value for the whole node, so the node's Build Steps stop overriding it: a
  * `set.text.morph.by` patch is dropped, and a Build Step's own morph takes the new unit. Without
@@ -53,11 +62,11 @@ internal fun DocumentTimelineController.setTextMorphBy(slideId: String, nodeId: 
     return applyDocumentMutation(label, useActiveGesture = false) { doc ->
         val updated = DocumentTimelineMutationSupport.updateNodeOnSlide(doc, slideId, nodeId) { node ->
             val text = node.text ?: return@updateNodeOnSlide node
-            val nextMorph = option.by?.let { by -> (text.morph ?: TextMorphSpec()).copy(by = by) }
+            val nextMorph = option.by?.let { by -> (text.morph ?: TextMorphSpec()).withUnit(by) }
             val nextBuilds = node.builds.map { build ->
                 if (build !is Build.Change) return@map build
                 // A Build Step's own morph always names a unit. Whole morphs by the default unit.
-                val buildMorph = build.morph?.copy(by = option.by ?: TextMorphSpec().by)
+                val buildMorph = build.morph?.withUnit(option.by ?: TextMorphSpec().by)
                 build.copy(set = withoutMorphOverride(build.set, whole = option.by == null), morph = buildMorph)
             }
             val next = node.copy(text = text.copy(morph = nextMorph), builds = nextBuilds)

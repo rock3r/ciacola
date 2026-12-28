@@ -23,7 +23,8 @@ private fun pairedTextMorph(doc: DeckDocument, fromSlideId: String, toSlideId: S
 /**
  * [after] with the new unit on every Magic Move text whose elements morph in another way than in [before].
  * A timing edit saves the whole morph on the transition, with the unit of that moment. That morph wins
- * over the elements' own ones, so it would keep the old unit. Its stagger and phases stay. Whether its
+ * over the elements' own ones, so it would keep the old unit. Its stagger and phases stay, but not the
+ * hand-set starts of the old pieces ([withUnit]). Whether its
  * digits roll changes only when that changed on the elements.
  */
 internal fun withTransitionMorphUnits(before: DeckDocument, after: DeckDocument): DeckDocument {
@@ -35,7 +36,7 @@ internal fun withTransitionMorphUnits(before: DeckDocument, after: DeckDocument)
             val old = pairedTextMorph(before, from.id, to.id, nodeId)
             if (own == old) return@mapValues morph
             val digits = if (own?.digits == old?.digits) morph.digits else own?.digits
-            morph.copy(by = (own ?: TextMorphSpec()).by, digits = digits)
+            morph.withUnit((own ?: TextMorphSpec()).by).copy(digits = digits)
         }
         if (next != saved) units[from.id] = next
     }
