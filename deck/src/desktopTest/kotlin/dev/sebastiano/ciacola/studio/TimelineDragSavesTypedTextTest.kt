@@ -136,9 +136,10 @@ class TimelineDragSavesTypedTextTest {
         assertEquals(before, ws.title, "the typed value is not confirmed yet")
     }
 
-    private fun ComposeUiTest.drag(tag: String) {
+    /** Drags the middle of [tag], or its right edge with [fromEnd]. */
+    private fun ComposeUiTest.drag(tag: String, fromEnd: Boolean = false) {
         onNodeWithTag(tag, useUnmergedTree = true).performTouchInput {
-            down(center)
+            down(if (fromEnd) centerRight - Offset(2f, 0f) else center)
             repeat(4) { moveBy(Offset(20f, 0f), delayMillis = 16L) }
             up()
         }
@@ -187,14 +188,15 @@ class TimelineDragSavesTypedTextTest {
         assertEquals(1, ws.store.undoHistoryLabels().size, "only the typed value is a step: ${ws.store.undoHistoryLabels()}")
     }
 
-    /** A drag of [handle] after [typed] ms is typed in [field], which showed [before] ms for each bar that [read] reads. */
+    /** A drag of [handle] after [typed] ms is typed in [field]. The typing alone adds [adds] ms to each time that [read] reads. */
     private class TimingDrag(
         val name: String,
         val builds: List<Build>,
         val field: String,
-        val before: List<Int>,
+        val adds: List<Int>,
         val typed: Int,
         val handle: String,
+        val fromEnd: Boolean = false,
         val select: DocumentTimelineController.() -> Unit = { selectTrack("$TRACK:0") },
         val read: (SlideSpec) -> List<Int?>,
     )
@@ -207,7 +209,7 @@ class TimelineDragSavesTypedTextTest {
             runOnUiThread { ws.timelineController.apply(case.select) }
             waitForIdle()
             if (type) type(ws, case.field, case.typed.toString())
-            drag(case.handle)
+            drag(case.handle, case.fromEnd)
             timings = case.read(ws.store.document.slides.single())
         }
         return timings.map { assertNotNull(it, "${case.name}: the drag sets a time") }
@@ -228,26 +230,33 @@ class TimelineDragSavesTypedTextTest {
             TimingDrag("length of one bar", listOf(pulse), "track-duration", listOf(500), 1_000, "ciacola-doc-track-resize-$TRACK:0") { s ->
                 s.builds.map { it.durationMs }
             },
-            TimingDrag("start of one bar", listOf(move), "track-delay", listOf(0), 400, "ciacola-doc-track-bar-$TRACK:0") { s ->
+            TimingDrag("start of one bar", listOf(move), "track-delay", listOf(400), 400, "ciacola-doc-track-bar-$TRACK:0") { s ->
                 // The drag keeps the bar's own delay and puts the rest on the build step.
                 s.builds.map { (it.delayMs ?: 0) + (s.beats[1].stagger?.manual?.get("title") ?: 0) }
             },
             TimingDrag(
-                "length of two bars", listOf(pulse, pulse.copy(durationMs = 300)), "multi-duration", listOf(500, 300), 1_000,
+                "length of two bars", listOf(pulse, pulse.copy(durationMs = 300)), "multi-duration", listOf(500, 700), 1_000,
                 "ciacola-doc-track-resize-$TRACK:0", select = { selectAllTracks(listOf("$TRACK:0", "$TRACK:1")) },
             ) { s -> s.builds.map { it.durationMs } },
-            TimingDrag("start of a phase", listOf(phased), enterDelay, listOf(200), 700, "ciacola-timeline-phase-bar-$TRACK:0-enter") { s ->
+            TimingDrag("start of a phase", listOf(phased), enterDelay, listOf(500), 700, "ciacola-timeline-phase-bar-$TRACK:0-enter") { s ->
                 listOf((s.builds.single() as Build.Change).morph?.phases?.enter?.delayMs)
             },
-            TimingDrag("start of a word", listOf(phased), enterDelay, listOf(200), 700, "ciacola-timeline-fragment-tick-again#0", expandWords) { s ->
+            TimingDrag("start of a word", listOf(phased), enterDelay, listOf(500), 700, "ciacola-timeline-fragment-tick-again#0", select = expandWords) { s ->
                 listOf((s.builds.single() as Build.Change).morph?.stagger?.manual?.values?.single())
+            },
+            // The delay of the animation moves its bar, and the phases under it, away from the pointer.
+            TimingDrag("start of a phase under a bar that moves", listOf(phased), "track-delay", listOf(0), 400, "ciacola-timeline-phase-bar-$TRACK:0-enter") { s ->
+                listOf((s.builds.single() as Build.Change).morph?.phases?.enter?.delayMs)
+            },
+            TimingDrag("length of a phase under a bar that moves", listOf(phased), "track-delay", listOf(0), 400, "ciacola-timeline-phase-bar-$TRACK:0-enter", fromEnd = true) { s ->
+                listOf((s.builds.single() as Build.Change).morph?.phases?.enter?.durationMs)
             },
         )
         for (case in cases) {
             val untyped = timingsAfter(case, type = false)
             val typed = timingsAfter(case, type = true)
-            untyped.zip(case.before).forEachIndexed { i, (dragged, before) ->
-                assertEquals((case.typed + dragged - before).toDouble(), typed[i].toDouble(), 1.0, "${case.name} ($i): $before becomes $dragged when nothing is typed")
+            untyped.zip(case.adds).forEachIndexed { i, (dragged, added) ->
+                assertEquals((dragged + added).toDouble(), typed[i].toDouble(), 1.0, "${case.name} ($i): $dragged when nothing is typed, and the typing adds $added")
             }
         }
     }
