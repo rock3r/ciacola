@@ -29,9 +29,9 @@ import kotlinx.serialization.json.JsonObject
  *
  * A graphics layer draws into an offscreen buffer the size of the node frame when it has an alpha
  * below 1 or a render effect. Everything past the frame is lost in that buffer: the outer half of a
- * centred stroke, a miter corner, a line head, the corner of a turned element in a group. Every layer
- * that a build or an opacity can promote to an offscreen buffer passes this overflow to [applyTo], so
- * the buffer grows by [px] on each side.
+ * centred stroke, a miter corner, a line head, the corner of a turned element in a group, the last lines
+ * of a text that is longer than its frame. Every layer that a build or an opacity can promote to an
+ * offscreen buffer passes this overflow to [applyTo], so the buffer grows by [reachPx] on each side.
  * The overflow does not change how the node draws at full opacity: an opaque layer draws straight
  * to its parent, without an offscreen buffer.
  *
@@ -39,19 +39,24 @@ import kotlinx.serialization.json.JsonObject
  * allocating.
  */
 @Stable
-class NodeVisualOverflow internal constructor(val px: Float) {
+class NodeVisualOverflow internal constructor(
+    /** What the node draws past its frame, without text. A wipe also travels over this part. */
+    val px: Float,
+    /** [px], or more when text runs past the frame. This part is a guess ([TextReach]), so it does not change the pace of a wipe. */
+    val reachPx: Float = px,
+) {
     private var cachedDensity: Float = Float.NaN
     private var cachedOutsets: LayerOutsets = LayerOutsets.Zero
 
     /** True when the node draws nothing past its frame. */
-    val isNone: Boolean get() = px <= 0f
+    val isNone: Boolean get() = reachPx <= 0f
 
-    /** The outsets for a layer drawn at [density]: [px] on each side. */
+    /** The outsets for a layer drawn at [density]: [reachPx] on each side. */
     fun outsets(density: Density): LayerOutsets {
         if (isNone) return LayerOutsets.Zero
         if (density.density != cachedDensity) {
             cachedDensity = density.density
-            cachedOutsets = LayerOutsets((px / density.density).dp)
+            cachedOutsets = LayerOutsets((reachPx / density.density).dp)
         }
         return cachedOutsets
     }
@@ -67,23 +72,20 @@ class NodeVisualOverflow internal constructor(val px: Float) {
         if (!isNone) scope.outsets = outsets(scope)
     }
 
-    override fun equals(other: Any?): Boolean = other is NodeVisualOverflow && other.px == px
+    override fun equals(other: Any?): Boolean = other is NodeVisualOverflow && other.px == px && other.reachPx == reachPx
 
-    override fun hashCode(): Int = px.hashCode()
+    override fun hashCode(): Int = 31 * px.hashCode() + reachPx.hashCode()
 
-    override fun toString(): String = "NodeVisualOverflow(px=$px)"
+    override fun toString(): String = "NodeVisualOverflow(px=$px, reachPx=$reachPx)"
 
     companion object {
         /** A node that draws nothing past its frame. */
         val None: NodeVisualOverflow = NodeVisualOverflow(0f)
 
         /** The overflow of the widest of [nodes] (for example a node at two beats). */
-        fun of(vararg nodes: NodeSpec?): NodeVisualOverflow {
-            var raw = 0f
-            for (node in nodes) {
-                if (node != null) raw = max(raw, nodeOverflowPx(node))
-            }
-            return fromRawPx(raw)
+        internal fun of(vararg nodes: NodeSpec?, text: TextReach? = null): NodeVisualOverflow {
+            fun widest(text: TextReach?): Float = nodes.maxOf { if (it == null) 0f else nodeOverflowPx(it, text) }
+            return fromRawPx(widest(null), if (text == null) 0f else widest(text))
         }
 
         /**
@@ -92,12 +94,17 @@ class NodeVisualOverflow internal constructor(val px: Float) {
          * inside it. While a change plays, the settled node is still the one before it, but the stroke
          * is already growing to the one after it.
          */
-        internal fun acrossBuilds(rawNode: NodeSpec, settledNode: NodeSpec): NodeVisualOverflow =
-            fromRawPx(max(max(nodeOverflowPx(rawNode), nodeOverflowPx(settledNode)), changedOverflowPx(rawNode)))
+        internal fun acrossBuilds(rawNode: NodeSpec, settledNode: NodeSpec, text: TextReach? = null): NodeVisualOverflow {
+            fun widest(text: TextReach?): Float =
+                max(max(nodeOverflowPx(rawNode, text), nodeOverflowPx(settledNode, text)), changedOverflowPx(rawNode, text))
+            return fromRawPx(widest(null), if (text == null) 0f else widest(text))
+        }
 
-        /** Rounds [raw] up to whole pixels and adds one pixel for antialiasing. */
-        internal fun fromRawPx(raw: Float): NodeVisualOverflow =
-            if (!(raw > 0f)) None else NodeVisualOverflow(ceil(raw) + ANTIALIAS_MARGIN_PX)
+        /** Rounds [raw] and [rawReach] up to whole pixels and adds one pixel for antialiasing. */
+        internal fun fromRawPx(raw: Float, rawReach: Float = raw): NodeVisualOverflow {
+            fun whole(value: Float): Float = if (value > 0f) ceil(value) + ANTIALIAS_MARGIN_PX else 0f
+            return if (raw > 0f || rawReach > 0f) NodeVisualOverflow(whole(raw), whole(max(raw, rawReach))) else None
+        }
     }
 }
 
@@ -119,9 +126,10 @@ private const val MIN_REACH_PX = 0.01
  * Raw overflow of [node] and its descendants, in drawing pixels. A child's overflow is counted as
  * if the child touched its parent's edge, so the result is safe for any layout. A child that is itself
  * partly outside its container, for example because it is turned, adds that part ([childReachPx]).
+ * With [text], the lines of a text that do not fit in its frame count as well.
  */
-internal fun nodeOverflowPx(node: NodeSpec): Float {
-    var raw = 0f
+internal fun nodeOverflowPx(node: NodeSpec, text: TextReach? = null): Float {
+    var raw = text?.pastFrame(node)?.coerceAtLeast(0f) ?: 0f
     node.shape?.let { shape ->
         raw = max(raw, strokeOverflowPx(shape.effectiveStroke, minStrokePx = 0.5f, geometry = shape.geometry, heads = shape.drawnHeads))
     }
@@ -137,8 +145,8 @@ internal fun nodeOverflowPx(node: NodeSpec): Float {
         raw = max(raw, bend + strokeOverflowPx(stroke, minStrokePx = 1f, geometry = null, heads = heads))
     }
     for (child in node.children) {
-        val childOverflow = nodeOverflowPx(child)
-        raw = max(raw, max(childOverflow, childReachPx(node, child, childOverflow)))
+        val childOverflow = nodeOverflowPx(child, text)
+        raw = max(raw, max(childOverflow, childReachPx(node, child, childOverflow, text)))
     }
     return raw
 }
@@ -148,9 +156,10 @@ internal fun nodeOverflowPx(node: NodeSpec): Float {
  * place, turn and scale count. A group keeps its size when the author turns or moves an element in it.
  *
  * A row, a column or an `align` places a child without a position, so only its own turn, scale and offset
- * count. A size that only layout knows is at most the room that is left in the container.
+ * count. A size that only layout knows is at most the room that is left in the container, and the lines of a
+ * text that need more run past it.
  */
-private fun childReachPx(parent: NodeSpec, child: NodeSpec, childOverflow: Float): Float {
+private fun childReachPx(parent: NodeSpec, child: NodeSpec, childOverflow: Float, text: TextReach?): Float {
     val container = parent.stack ?: parent.row ?: parent.column ?: return 0f
     // A connector and a mark follow other elements, and a loupe fills its container.
     if (container.clip || child.connector != null || child.mark != null || child.loupe != null) return 0f
@@ -166,7 +175,8 @@ private fun childReachPx(parent: NodeSpec, child: NodeSpec, childOverflow: Float
     val bottom = parentH.takeIf { position != null } ?: (y + h)
 
     val transform = CrossSlideGeometry.nodeLocalTransform(child, x, y, w, h)
-    val o = childOverflow.toDouble()
+    val moreLines = if (child.layoutFrameHeight == null && parentH != null) text?.naturalHeight(child, room = w)?.minus(h) ?: 0.0 else 0.0
+    val o = max(childOverflow.toDouble(), moreLines)
     var reach = 0.0
     for (cornerX in doubleArrayOf(-o, w + o)) for (cornerY in doubleArrayOf(-o, h + o)) {
         val corner = transform.mapPoint(cornerX, cornerY)
@@ -176,20 +186,20 @@ private fun childReachPx(parent: NodeSpec, child: NodeSpec, childOverflow: Float
 }
 
 /** Raw overflow of [node] and its descendants after each of their `change` builds that sets a stroke or a place. */
-private fun changedOverflowPx(node: NodeSpec): Float {
+private fun changedOverflowPx(node: NodeSpec, text: TextReach?): Float {
     var raw = 0f
     for ((index, build) in node.builds.withIndex()) {
         if (build !is Build.Change || !build.set.canReachFurther(node)) continue
         // A patch that does not decode is reported by the deck lint.
         val after = runCatching { JsonMergePatch.resolveNodeAfterBuild(node, index) }.getOrNull() ?: continue
-        raw = max(raw, nodeOverflowPx(after))
+        raw = max(raw, nodeOverflowPx(after, text))
     }
     for (child in node.children) {
-        raw = max(raw, changedOverflowPx(child))
+        raw = max(raw, changedOverflowPx(child, text))
         for ((index, build) in child.builds.withIndex()) {
             if (build !is Build.Change || PLACE_KEYS.none { it in build.set }) continue
             val after = runCatching { JsonMergePatch.resolveNodeAfterBuild(child, index) }.getOrNull() ?: continue
-            raw = max(raw, childReachPx(node, after, nodeOverflowPx(after)))
+            raw = max(raw, childReachPx(node, after, nodeOverflowPx(after, text), text))
         }
     }
     return raw
@@ -197,8 +207,8 @@ private fun changedOverflowPx(node: NodeSpec): Float {
 
 /** Whether a `change` patch can make [node] draw further past its frame. A smaller container leaves its children outside. */
 private fun JsonObject.canReachFurther(node: NodeSpec): Boolean =
-    "shape" in this || "connector" in this || values.any { it is JsonObject && "surface" in it } ||
-        ("frame" in this && node.children.isNotEmpty())
+    "shape" in this || "connector" in this || "text" in this || values.any { it is JsonObject && "surface" in it } ||
+        ("frame" in this && (node.children.isNotEmpty() || node.text != null))
 
 /** The heads this shape draws. A closed shape keeps its heads, but only a line or a path has ends to draw them on. */
 internal val ShapePayload.drawnHeads: LineHeads?

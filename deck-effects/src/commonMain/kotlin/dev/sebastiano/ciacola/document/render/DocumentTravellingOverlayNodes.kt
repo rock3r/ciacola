@@ -76,7 +76,7 @@ internal fun DocumentStaticRootOverlayNode(
     }
     val fadesUnbounded = holdsNestedParticles ||
         (node.particles == null && leavingLoopFadesUnbounded(node, rawNode, restingBeat, isFromSide))
-    val overflow = remember(node, rawNode) { NodeVisualOverflow.of(node, rawNode) }
+    val overflow = ctx.textReach.let { text -> remember(node, rawNode, text) { NodeVisualOverflow.of(node, rawNode, text = text) } }
     val isMark = node.kind == NodeKind.Mark
     val playsLoop = leavesWithLoop(rawNode, restingBeat, isFromSide)
     val rootMod = Modifier
@@ -216,7 +216,7 @@ internal fun DocumentTravellingOverlayNode(
                     containsGlassLoupe(pair.fromNode) || containsGlassLoupe(pair.toNode)
                 )
     }
-    val overflow = remember(pair) { NodeVisualOverflow.of(pair.fromNode, pair.toNode) }
+    val overflow = ctx.textReach.let { text -> remember(pair, text) { NodeVisualOverflow.of(pair.fromNode, pair.toNode, text = text) } }
     val shutterMs = LocalLiveMotionBlurMs.current
     val smearSource = remember(pair, evalProvider, evalNear, shutterMs, overflow, lookaheadStore, fromSlideId, toSlideId) {
         if (shutterMs <= 0f || containsLoupe(pair.fromNode) || containsLoupe(pair.toNode)) {
