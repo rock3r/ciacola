@@ -355,11 +355,12 @@ fun AdaptiveWireframePanesSpecimen(
     isInteractive: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
-    var userWidthOverride by remember { mutableStateOf<Float?>(null) }
+    // A new width in the inspector replaces the one that was picked on the stage.
+    var userWidthOverride by remember(widthFraction) { mutableStateOf<Float?>(null) }
 
     val t = loopProgress(loopMillis, periodMs)
-    val baseCenter = widthFraction.coerceIn(0.45f, 0.90f)
-    val sweep = (baseCenter + 0.28f * sin((t * 2f * PI) - PI / 4.0).toFloat()).coerceIn(0.36f, 0.96f)
+    val baseCenter = widthFraction.coerceIn(0.35f, 0.96f)
+    val sweep = (baseCenter + 0.28f * sin((t * 2f * PI) - PI / 4.0).toFloat()).coerceIn(0.35f, 0.96f)
     val activeFraction = userWidthOverride ?: sweep
 
     val breakpoint = when {

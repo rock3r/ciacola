@@ -755,7 +755,7 @@ private fun CodePayload.drawnPadding(default: PaddingSpec?): PaddingSpec? {
     return interpolateDocumentPadding(blend.from ?: default, blend.to ?: default, blend.share)
 }
 
-private fun computeFittedCodeStyle(
+internal fun computeFittedCodeStyle(
     diffList: List<DiffContents>,
     baseStyle: TextStyle,
     fit: String?,
@@ -781,11 +781,29 @@ private fun computeFittedCodeStyle(
     }
     val naturalMax = measureMaxRow(baseStyle)
     if (naturalMax <= innerMaxWidthPx || naturalMax <= 0) return baseStyle
-    val scale = (innerMaxWidthPx.toFloat() / naturalMax.toFloat()).coerceIn(0.6f, 1f)
-    val scaledSize = if (baseStyle.fontSize.isSp) (baseStyle.fontSize.value * scale).coerceAtLeast(6f).sp else baseStyle.fontSize
-    val scaledLineH = if (baseStyle.lineHeight.isSp) (baseStyle.lineHeight.value * scale).coerceAtLeast(8f).sp else baseStyle.lineHeight
-    return baseStyle.copy(fontSize = scaledSize, lineHeight = scaledLineH)
+    fun styleAt(scale: Float): TextStyle = baseStyle.copy(
+        fontSize = if (baseStyle.fontSize.isSp) (baseStyle.fontSize.value * scale).coerceAtLeast(6f).sp else baseStyle.fontSize,
+        lineHeight = if (baseStyle.lineHeight.isSp) (baseStyle.lineHeight.value * scale).coerceAtLeast(8f).sp else baseStyle.lineHeight,
+    )
+    var scale = (innerMaxWidthPx.toFloat() / naturalMax.toFloat()).coerceIn(MIN_FITTED_CODE_SCALE, 1f)
+    // The width of each token rounds up to a whole pixel, so a row of many tokens can still be a few pixels too wide.
+    repeat(MAX_FIT_CORRECTIONS) {
+        if (scale <= MIN_FITTED_CODE_SCALE) return styleAt(scale)
+        val drawn = measureMaxRow(styleAt(scale))
+        if (drawn <= innerMaxWidthPx) return styleAt(scale)
+        scale = (scale * minOf(innerMaxWidthPx.toFloat() / drawn, FIT_CORRECTION_STEP)).coerceAtLeast(MIN_FITTED_CODE_SCALE)
+    }
+    return styleAt(scale)
 }
+
+/** Code with the `shrinkToWidth` fit never gets smaller than this part of its size. */
+private const val MIN_FITTED_CODE_SCALE = 0.6f
+
+/** Each correction of a size that is still too wide takes off at least 0.5%: a smaller one can round to the same pixels. */
+private const val FIT_CORRECTION_STEP = 0.995f
+
+/** How often a `shrinkToWidth` size that is still too wide is corrected. One or two times are enough for most code. */
+private const val MAX_FIT_CORRECTIONS = 8
 
 private fun collectStableKeys(diff: DiffContents): Set<String> {
     val keys = HashSet<String>()
@@ -815,10 +833,10 @@ private fun collectKeyTokenMap(diff: DiffContents): Map<String, Token> {
     return map
 }
 
-private fun Token.docStyleIn(palette: DeckCodePalette): SpanStyle = palette.styleForWarpScope(scope)
+internal fun Token.docStyleIn(palette: DeckCodePalette): SpanStyle = palette.styleForWarpScope(scope)
 
 /** The token that colours this one. A word that stays takes the colour it has in the code it goes to. */
-private fun WarpTokenState.docResolveColorToken(): Token = when (this) {
+internal fun WarpTokenState.docResolveColorToken(): Token = when (this) {
     is WarpTokenState.Match -> current
     is WarpTokenState.Insert -> token
     is WarpTokenState.Delete -> token

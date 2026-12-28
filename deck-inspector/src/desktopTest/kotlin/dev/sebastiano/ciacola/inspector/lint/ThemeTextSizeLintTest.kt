@@ -6,8 +6,10 @@ import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.PaddingSpec
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.SurfaceSpec
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TextStyleOverride
 import kotlin.test.Test
@@ -68,8 +70,8 @@ class ThemeTextSizeLintTest {
         // Ten lines are 720 units high, or 520 in compact code, plus the padding of the card.
         val issues = flagged(
             "CODE_NATURAL_SIZE_EXCEEDS_BOX",
-            code("code", x = 100.0, h = 620.0),
-            code("compact", x = 1000.0, h = 620.0, fit = "compact"),
+            code("code", x = 100.0, h = 700.0),
+            code("compact", x = 1000.0, h = 700.0, fit = "compact"),
         )
         assertEquals(listOf<String?>("code"), issues)
     }
@@ -88,6 +90,24 @@ class ThemeTextSizeLintTest {
         )
     }
 
+    private fun codeLine(columns: Int, w: Double, padding: Double? = null) = NodeSpec(
+        id = "line",
+        frame = FrameSpec(x = 100.0, y = 100.0, w = w, h = 400.0),
+        code = CodePayload(value = "val answer = " + "1".repeat(columns - 13), surface = padding?.let { SurfaceSpec(padding = PaddingSpec(it)) }),
+    )
+
+    @Test
+    fun `code that the padding of its card pushes out of the frame is found`() {
+        // 20 columns are about 650 units wide, and the default card has 72 units of padding on each side.
+        assertEquals(listOf<String?>("line"), flagged("CODE_NATURAL_SIZE_EXCEEDS_BOX", codeLine(columns = 20, w = 760.0)))
+    }
+
+    @Test
+    fun `code that fits its frame with a little room is not flagged`() {
+        // 40 columns are about 1300 units wide, plus 48 of padding.
+        assertEquals(emptyList(), flagged("CODE_NATURAL_SIZE_EXCEEDS_BOX", codeLine(columns = 40, w = 1375.0, padding = 24.0)))
+    }
+
     @Test
     fun `the line endings of code do not change its size`() {
         fun size(lineEnd: String): Pair<Double, Double> {
@@ -102,6 +122,6 @@ class ThemeTextSizeLintTest {
     fun `a size that the theme sets does not keep the line height of the preset`() {
         val typography = mapOf("body" to TextStyleOverride(size = 28.0), "code" to TextStyleOverride(size = 20.0))
         assertEquals(emptyList(), flagged("STAGE_OUT_OF_BOUNDS", text("body", y = 1030.0, style = "body"), typography = typography))
-        assertEquals(emptyList(), flagged("CODE_NATURAL_SIZE_EXCEEDS_BOX", code("code", x = 100.0, h = 400.0), typography = typography))
+        assertEquals(emptyList(), flagged("CODE_NATURAL_SIZE_EXCEEDS_BOX", code("code", x = 100.0, h = 440.0), typography = typography))
     }
 }

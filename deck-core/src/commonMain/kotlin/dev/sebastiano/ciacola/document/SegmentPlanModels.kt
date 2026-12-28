@@ -239,7 +239,7 @@ internal object SlidePlanCacheKeys {
         val images = zoomed.flatMapTo(slide.imageSources().toMutableSet()) { it.imageSources() }
         val extra = buildString {
             append(baseKey).append('|').append(fontResolverTag)
-            for (asset in images.sorted()) {
+            for (asset in (images + document.fonts.mapNotNull { it.src }).sorted()) {
                 append('|').append(asset).append('=').append(assetFingerprints[asset].orEmpty())
             }
             for (target in zoomed) append("|zoom:").append(zoomedSlideKey(document, target, specimens))

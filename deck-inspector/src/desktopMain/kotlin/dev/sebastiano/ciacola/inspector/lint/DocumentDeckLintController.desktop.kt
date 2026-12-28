@@ -17,6 +17,7 @@ import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.DocumentIssue
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeKeyEdits
+import dev.sebastiano.ciacola.document.render.DocumentFontFilesRevision
 import dev.sebastiano.ciacola.document.render.DocumentImageReloads
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreDecodeResult
@@ -457,11 +458,13 @@ class DocumentDeckLintController(
         val specimensEpoch: Long,
         val gestureOpen: Boolean,
         val imageReloads: Int,
+        val fontFiles: Int,
     )
 
     /**
-     * Checks slide [slideIndex] now, then again after every edit and every image reloaded from disk,
-     * until cancelled. Only does the checks when [enabled]. The Issues panel runs this for the current slide.
+     * Checks slide [slideIndex] now, then again after every edit, every image reloaded from disk
+     * and every font file put back, until cancelled. Only does the checks when [enabled]. The Issues
+     * panel runs this for the current slide.
      *
      * A check waits until no gesture is open (a drag, a scrub, a live text edit). After an edit it
      * also waits until the edits pause for [autoCheckSettleMs], so a burst of edits costs one check
@@ -469,14 +472,19 @@ class DocumentDeckLintController(
      */
     suspend fun followSlide(slideIndex: Int, enabled: Boolean, themeNames: () -> List<String>) {
         if (lastObservedSpecimensEpoch == null) lastObservedSpecimensEpoch = specimensEpoch
-        var lastContent: Pair<Long, Int>? = null
-        snapshotFlow { AutoCheckTrigger(store.revision, isPaused, specimensEpoch, store.hasOpenTransaction, DocumentImageReloads.count) }
+        var lastContent: Triple<Long, Int, Int>? = null
+        snapshotFlow {
+            AutoCheckTrigger(
+                store.revision, isPaused, specimensEpoch, store.hasOpenTransaction,
+                DocumentImageReloads.count, DocumentFontFilesRevision.current,
+            )
+        }
             .collectLatest { trigger ->
                 val epochChanged = trigger.specimensEpoch != lastObservedSpecimensEpoch
                 lastObservedSpecimensEpoch = trigger.specimensEpoch
-                // Only an edit or a reloaded image waits for more of them to settle; opening the panel,
+                // Only an edit or a reloaded file waits for more of them to settle; opening the panel,
                 // a slide change or a resume checks at once.
-                val content = trigger.revision to trigger.imageReloads
+                val content = Triple(trigger.revision, trigger.imageReloads, trigger.fontFiles)
                 val settle = lastContent != null && content != lastContent
                 lastContent = content
                 if (!enabled || trigger.isPaused || trigger.gestureOpen) return@collectLatest
