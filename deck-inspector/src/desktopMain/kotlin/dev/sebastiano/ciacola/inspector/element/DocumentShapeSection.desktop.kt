@@ -316,7 +316,8 @@ private fun withDefaultStrokeWidth(
 /**
  * Removes the stroke of each shape in [at], in one undo step. A later build that changes only the
  * width or the cap of that stroke loses it too: without a colour it is no stroke, and the store
- * refuses it. A later build with a colour of its own keeps its stroke.
+ * refuses it. A later build with a colour of its own keeps its stroke as it was, also the width and the
+ * dash that it took from the removed one.
  */
 internal fun DocumentElementInspectorController.clearShapeStroke(
     label: String,
@@ -343,7 +344,12 @@ private fun withoutStroke(node: NodeSpec, at: NodeEditTarget, anchorBeats: Set<I
         // Read as JSON: a stroke without a colour does not decode.
         val shape = JsonMergePatch.resolveNodeJsonAtBeat(result, beat)["shape"] as? JsonObject
         val stroke = shape?.get("stroke") as? JsonObject
-        if (stroke == null || "color" in stroke) result else JsonMergePatch.applyEditAtBeat(result, beat, clear, anchorBeats)
+        if (stroke == null) return@fold result
+        if ("color" !in stroke) return@fold JsonMergePatch.applyEditAtBeat(result, beat, clear, anchorBeats)
+        val was = JsonMergePatch.resolveNodeAtBeat(node, beat).shape?.stroke
+        val now = JsonMergePatch.resolveNodeAtBeat(result, beat).shape?.stroke
+        if (was == null || now == null || now == was) return@fold result
+        JsonMergePatch.applyEditAtBeat(result, beat, JsonMergePatch.nestedPatch(listOf("shape", "stroke"), changedStrokeFields(now, was)), anchorBeats)
     }
 }
 

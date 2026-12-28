@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ParticleEmitterSpec
 import dev.sebastiano.ciacola.document.ParticleFieldSpec
@@ -37,6 +38,9 @@ import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.InspectorNumberFormat
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorSecondaryTextColor
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import org.jetbrains.jewel.ui.component.CheckboxRow
 import org.jetbrains.jewel.ui.component.OutlinedButton
 import org.jetbrains.jewel.ui.component.Text
@@ -45,7 +49,9 @@ import org.jetbrains.jewel.ui.component.Text
  * Rewrites the payload of the particles node [target] with [transform], as one undo step (or as part
  * of the active slider gesture). [target] is the node the section shows, which is not always the
  * primary selection: that one can be absent on this build. Simulation settings belong to the whole slide, not to a beat: a beat
- * changes what the system does through `sim` builds, so these edits always write the base node.
+ * changes what the system does through `sim` builds, so these edits write the base node. A `change` in the
+ * deck file can still set some of them. On a later build the edit then goes to every build, so that it also
+ * shows there. On the first build it leaves the later builds alone, as every edit there does.
  */
 internal fun DocumentElementInspectorController.editParticles(
     label: String,
@@ -55,14 +61,24 @@ internal fun DocumentElementInspectorController.editParticles(
 ): Boolean {
     if (target == null || target.nodeIds.isEmpty()) return false
     return applyMutation(label, useActiveGesture) { doc ->
+        val slide = doc.slides.firstOrNull { it.id == target.slideId }
+        val onlyBeat = 0.takeIf { target.beat == 0 }
         target.nodeIds.fold(doc) { acc, id ->
+            val anchorBeats = slide?.let { JsonMergePatch.referencedNodeAnchorBeats(it, id) }.orEmpty()
             DocumentThemeResolver.updateNodeInSlide(acc, target.slideId, id) { node ->
                 val particles = node.particles ?: return@updateNodeInSlide node
-                node.copy(particles = transform(particles))
+                if (node.hasChangeOf("particles", onlyBeat)) {
+                    editPayloadOnBuilds(node, "particles", onlyBeat, anchorBeats, { particlesJson(it.particles) }) { particlesJson(it.particles?.let(transform)) }
+                } else {
+                    node.copy(particles = transform(particles))
+                }
             }
         }
     }
 }
+
+private fun particlesJson(particles: ParticlesPayload?): JsonObject? =
+    particles?.let { Json.encodeToJsonElement(ParticlesPayload.serializer(), it).jsonObject }
 
 /** Replaces the emitter [id] of the payload with [transform] applied to it. */
 internal fun ParticlesPayload.withEmitter(id: String, transform: (ParticleEmitterSpec) -> ParticleEmitterSpec): ParticlesPayload =
@@ -83,7 +99,7 @@ internal fun DocumentParticlesSection(controller: DocumentElementInspectorContro
     val particles = node.particles ?: return
     val defaults = ParticlesPayload()
     // The number fields write here, not to whatever is selected when a typed edit is saved.
-    // Only this node: the section shows one system. The build does not matter (base node).
+    // Only this node: the section shows one system. The settings are those of the whole slide.
     val target = controller.nodeEditTarget(listOf(node.id))
 
     @Composable

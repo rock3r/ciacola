@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RepeatColorRamp
 import dev.sebastiano.ciacola.document.RepeatDefaults
@@ -33,6 +34,9 @@ import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.InspectorNumberFormat
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorSecondaryTextColor
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import org.jetbrains.jewel.ui.component.CheckboxRow
 import org.jetbrains.jewel.ui.component.Text
 
@@ -46,8 +50,11 @@ internal val DefaultRepeat: RepeatSpec = RepeatSpec(
 /**
  * Rewrites the `repeat` of [target] with [transform] (`null` removes it), as one undo step or as part
  * of the active slider gesture. [target] is the node the section shows, which is not always the
- * primary selection: that one can be absent on this build. The repeat belongs to the node, not to a beat: builds
- * animate it through the repeater presets, so these edits always write the base node.
+ * primary selection: that one can be absent on this build.
+ *
+ * The repeat belongs to the node, not to a beat: builds animate it through the repeater presets, so these
+ * edits write the base node. But when a `change` sets the repeat that the build shows, the base
+ * is not what the author sees. Then the edit goes to this build, or to every build with **All builds**.
  */
 internal fun DocumentElementInspectorController.editRepeat(
     label: String,
@@ -56,12 +63,24 @@ internal fun DocumentElementInspectorController.editRepeat(
     transform: (RepeatSpec?) -> RepeatSpec?,
 ): Boolean {
     if (target == null || target.nodeIds.isEmpty()) return false
-    return applyMutation(label, useActiveGesture) { doc ->
+    return applyMutation(label, useActiveGesture, at = target) { doc ->
+        val slide = doc.slides.firstOrNull { it.id == target.slideId }
+        val onlyBeat = target.beat.takeUnless { target.allBuilds }
         target.nodeIds.fold(doc) { acc, id ->
-            DocumentThemeResolver.updateNodeInSlide(acc, target.slideId, id) { node -> node.copy(repeat = transform(node.repeat)) }
+            val anchorBeats = slide?.let { JsonMergePatch.referencedNodeAnchorBeats(it, id) }.orEmpty()
+            DocumentThemeResolver.updateNodeInSlide(acc, target.slideId, id) { node ->
+                if (node.hasChangeOf("repeat", onlyBeat)) {
+                    editPayloadOnBuilds(node, "repeat", onlyBeat, anchorBeats, { repeatJson(it.repeat) }) { repeatJson(transform(it.repeat)) }
+                } else {
+                    node.copy(repeat = transform(node.repeat))
+                }
+            }
         }
     }
 }
+
+private fun repeatJson(repeat: RepeatSpec?): JsonObject? =
+    repeat?.let { Json.encodeToJsonElement(RepeatSpec.serializer(), it).jsonObject }
 
 /** The size [node] has on the stage, before any container scales or turns it. `null` when the stage has not measured it. */
 private fun DocumentElementInspectorController.measuredNodeSize(node: NodeSpec): Size? {
@@ -82,7 +101,7 @@ private fun DocumentElementInspectorController.measuredNodeSize(node: NodeSpec):
 internal fun DocumentRepeatSection(controller: DocumentElementInspectorController, node: NodeSpec) {
     val repeat = node.repeat
     // The number fields write here, not to whatever is selected when a typed edit is saved.
-    // Only this node: the section shows one node's repeat. The build does not matter (base node).
+    // Only this node: the section shows one node's repeat.
     val target = controller.nodeEditTarget(listOf(node.id))
     // The document keeps no colours for a ramp that is off: the last ones shown here come back with it.
     var lastColors by remember(target?.slideId, node.id) { mutableStateOf(DefaultRepeat.colors) }

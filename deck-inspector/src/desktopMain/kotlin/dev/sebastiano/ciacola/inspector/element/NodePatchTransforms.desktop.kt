@@ -35,12 +35,13 @@ fun DocumentElementInspectorController.patchNodesTransform(
             val patched = DocumentThemeResolver.updateNodeInSlide(acc, slideId, id) { node ->
                 // One value in the surface of code would hide the rest of its default card, so the card is stored first.
                 val start = if (editsCodeSurface(patch)) withStoredCodeCard(node, card, beat.takeUnless { allBuilds }, anchorBeats) else node
-                val edited = when {
+                val patchedNode = when {
                     !isPatchCompatible(node, patch.keys) -> node
                     allBuilds -> JsonMergePatch.applyToAllBeats(start, patch, anchorBeats)
                     beat == 0 -> JsonMergePatch.applyEditAtBeat(start, beat, patch, anchorBeats)
                     else -> JsonMergePatch.applyEditAtBeat(start, beat, patch, anchorBeats).takeUnless { showsTheSame(start, it, beat) } ?: start
                 }
+                val edited = if (allBuilds) patchedNode else withLaterFills(start, patchedNode, beat)
                 if (start !== node && drawsTheSameCard(node, edited, card)) return@updateNodeInSlide node
                 if (start !== node) stored = start
                 edited
