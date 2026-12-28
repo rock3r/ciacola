@@ -84,6 +84,10 @@ data class PairFontsState(
     /**
      * The next Shuffle round: every open-role companion in [shown] joins [history], so the next
      * suggestions leave them out. The first kit of the new round is selected.
+     *
+     * A companion that is already in [history] is shown again only when Shuffle ran out of companions
+     * and started again. The history then starts again too. Otherwise, every later round would run out
+     * again and show the same kits.
      */
     fun shuffled(shown: List<PairingKit>): PairFontsState {
         if (shown.isEmpty()) return this
@@ -94,8 +98,13 @@ data class PairFontsState(
                 added.getOrPut(role) { mutableListOf() } += choice.candidate.key
             }
         }
+        val startedAgain = added.any { (role, keys) ->
+            val seen = history.shownFor(role)
+            keys.any { it in seen }
+        }
+        val earlier = if (startedAgain) PairingHistory.Empty else history
         val shownByRole = FontRole.entries.associateWith { role ->
-            (history.shownFor(role) + added[role].orEmpty()).distinct()
+            (earlier.shownFor(role) + added[role].orEmpty()).distinct()
         }.filterValues { it.isNotEmpty() }
         return copy(history = PairingHistory(shownByRole, history.rounds + 1), selected = 0, picked = emptyMap())
     }

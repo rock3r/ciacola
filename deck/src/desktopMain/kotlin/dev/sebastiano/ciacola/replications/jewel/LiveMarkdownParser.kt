@@ -662,85 +662,32 @@ fun parseMarkdownInlines(
 
         // 3. CommonMark angle-bracket autolink (<https://...>, <mailto:...>)
         if (ch == '<') {
-            val close = text.indexOf('>', i + 1)
-            if (close > i + 1) {
-                val candidate = text.substring(i + 1, close)
-                if ((candidate.startsWith("http://") || candidate.startsWith("https://") || candidate.startsWith("mailto:")) &&
-                    candidate.none { it.isWhitespace() || it == '<' }
-                ) {
-                    flushPlain()
-                    val display = candidate.removePrefix("mailto:")
-                    result += MarkdownInline.Link(
-                        label = display,
-                        url = candidate,
-                        children = listOf(MarkdownInline.Plain(display)),
-                    )
-                    i = close + 1
-                    continue
-                }
+            val close = findAngleAutolinkEnd(text, i)
+            if (close > i) {
+                flushPlain()
+                val url = text.substring(i + 1, close)
+                val display = url.removePrefix("mailto:")
+                result += MarkdownInline.Link(label = display, url = url, children = listOf(MarkdownInline.Plain(display)))
+                i = close + 1
+                continue
             }
         }
 
         // 4. Inline & reference links: [label](url "title"), [label][ref], [label][], [label]
         if (ch == '[') {
-            val closeBracket = findMatchingBracket(text, i)
-            if (closeBracket > i) {
-                val rawLabel = text.substring(i + 1, closeBracket)
-                val nextIdx = closeBracket + 1
-                // 4a. Inline link [label](dest)
-                if (nextIdx < text.length && text[nextIdx] == '(') {
-                    val parsedDest = parseInlineLinkDestination(text, nextIdx)
-                    if (parsedDest != null) {
-                        val (url, afterParen) = parsedDest
-                        flushPlain()
-                        val labelChildren = parseMarkdownInlines(rawLabel, linkRefs)
-                        result += MarkdownInline.Link(
-                            label = plainTextOf(labelChildren),
-                            url = url,
-                            children = labelChildren,
-                        )
-                        i = afterParen
-                        continue
-                    }
-                }
-                // 4b. Full or collapsed reference link [label][ref] / [label][]
-                if (nextIdx < text.length && text[nextIdx] == '[') {
-                    val closeRef = findMatchingBracket(text, nextIdx)
-                    if (closeRef > nextIdx) {
-                        val refKeyRaw = text.substring(nextIdx + 1, closeRef).ifEmpty { rawLabel }
-                        val resolvedUrl = linkRefs[normalizeRefLabel(refKeyRaw)]
-                        if (resolvedUrl != null) {
-                            flushPlain()
-                            val labelChildren = parseMarkdownInlines(rawLabel, linkRefs)
-                            result += MarkdownInline.Link(
-                                label = plainTextOf(labelChildren),
-                                url = resolvedUrl,
-                                children = labelChildren,
-                            )
-                            i = closeRef + 1
-                            continue
-                        }
-                    }
-                }
-                // 4c. Shortcut reference link [label]
-                val shortcutUrl = linkRefs[normalizeRefLabel(rawLabel)]
-                if (shortcutUrl != null) {
-                    flushPlain()
-                    val labelChildren = parseMarkdownInlines(rawLabel, linkRefs)
-                    result += MarkdownInline.Link(
-                        label = plainTextOf(labelChildren),
-                        url = shortcutUrl,
-                        children = labelChildren,
-                    )
-                    i = closeBracket + 1
-                    continue
-                }
+            val link = findLink(text, i, linkRefs)
+            if (link != null) {
+                flushPlain()
+                val labelChildren = parseMarkdownInlines(link.rawLabel, linkRefs)
+                result += MarkdownInline.Link(label = plainTextOf(labelChildren), url = link.url, children = labelChildren)
+                i = link.end
+                continue
             }
         }
 
         // 5. GFM strikethrough ~~...~~
         if (ch == '~' && text.startsWith("~~", i)) {
-            val close = findClosingDelimiter(text, i + 2, '~', 2, enforceFlanking = false)
+            val close = findClosingDelimiter(text, i + 2, '~', 2, linkRefs, enforceFlanking = false)
             if (close > i + 2) {
                 flushPlain()
                 result += MarkdownInline.Strike(parseMarkdownInlines(text.substring(i + 2, close), linkRefs))
@@ -754,38 +701,20 @@ fun parseMarkdownInlines(
             var runLen = 0
             while (i + runLen < text.length && text[i + runLen] == ch) runLen++
             if (canOpenEmphasis(text, i, i + runLen, ch)) {
-                var matched = false
-                if (runLen >= 3) {
-                    val close3 = findClosingDelimiter(text, i + 3, ch, 3, enforceFlanking = true)
-                    if (close3 > i + 3) {
-                        flushPlain()
-                        val inner = parseMarkdownInlines(text.substring(i + 3, close3), linkRefs)
-                        result += MarkdownInline.Bold(listOf(MarkdownInline.Italic(inner)))
-                        i = close3 + 3
-                        matched = true
+                val opener = DelimiterRun(ch, runLen, runLen, both = canCloseEmphasis(text, i, i + runLen, ch))
+                val match = findEmphasisClose(text, i, ch, opener, linkRefs)
+                if (match != null) {
+                    val (count, close) = match
+                    flushPlain()
+                    val inner = parseMarkdownInlines(text.substring(i + count, close), linkRefs)
+                    result += when (count) {
+                        3 -> MarkdownInline.Bold(listOf(MarkdownInline.Italic(inner)))
+                        2 -> MarkdownInline.Bold(inner)
+                        else -> MarkdownInline.Italic(inner)
                     }
+                    i = close + count
+                    continue
                 }
-                if (!matched && runLen >= 2) {
-                    val close2 = findClosingDelimiter(text, i + 2, ch, 2, enforceFlanking = true)
-                    if (close2 > i + 2) {
-                        flushPlain()
-                        val inner = parseMarkdownInlines(text.substring(i + 2, close2), linkRefs)
-                        result += MarkdownInline.Bold(inner)
-                        i = close2 + 2
-                        matched = true
-                    }
-                }
-                if (!matched) {
-                    val close1 = findClosingDelimiter(text, i + 1, ch, 1, enforceFlanking = true)
-                    if (close1 > i + 1) {
-                        flushPlain()
-                        val inner = parseMarkdownInlines(text.substring(i + 1, close1), linkRefs)
-                        result += MarkdownInline.Italic(inner)
-                        i = close1 + 1
-                        matched = true
-                    }
-                }
-                if (matched) continue
             }
             // Did not open a valid emphasis span — emit the entire delimiter run literally
             plain.append(text, i, i + runLen)
@@ -794,28 +723,13 @@ fun parseMarkdownInlines(
         }
 
         // 7. GFM bare URL autolink (https://... or http://...)
-        if ((text.startsWith("https://", i) || text.startsWith("http://", i)) &&
-            (i == 0 || text[i - 1].isWhitespace() || text[i - 1] in "([<")
-        ) {
-            var end = i
-            while (end < text.length && !text[end].isWhitespace() && text[end] !in "<>\"'") end++
-            while (end > i && text[end - 1] in ".,;:!?") end--
-            // Trim unbalanced trailing ')'
-            var candidate = text.substring(i, end)
-            while (candidate.endsWith(")") && candidate.count { it == ')' } > candidate.count { it == '(' }) {
-                candidate = candidate.dropLast(1)
-                end--
-            }
-            if (candidate.length > "https://".length) {
-                flushPlain()
-                result += MarkdownInline.Link(
-                    label = candidate,
-                    url = candidate,
-                    children = listOf(MarkdownInline.Plain(candidate)),
-                )
-                i = end
-                continue
-            }
+        val bareUrlEnd = findBareUrlEnd(text, i)
+        if (bareUrlEnd > i) {
+            flushPlain()
+            val url = text.substring(i, bareUrlEnd)
+            result += MarkdownInline.Link(label = url, url = url, children = listOf(MarkdownInline.Plain(url)))
+            i = bareUrlEnd
+            continue
         }
 
         plain.append(ch)
@@ -895,6 +809,58 @@ private fun findMatchingBracket(text: String, openIndex: Int): Int {
         j++
     }
     return -1
+}
+
+/** The index of the `>` that ends the autolink (`<https://...>` or `<mailto:...>`) at [openIndex], or `-1`. */
+private fun findAngleAutolinkEnd(text: String, openIndex: Int): Int {
+    val close = text.indexOf('>', openIndex + 1)
+    if (close <= openIndex + 1) return -1
+    val url = text.substring(openIndex + 1, close)
+    val isLink = listOf("http://", "https://", "mailto:").any(url::startsWith) && url.none { it.isWhitespace() || it == '<' }
+    return if (isLink) close else -1
+}
+
+/**
+ * The index after the bare URL that starts at [start], or `-1`. As in GFM, punctuation, emphasis marks and
+ * an unbalanced `)` at its end are not part of it, so `**https://example.com**` is a bold link.
+ */
+private fun findBareUrlEnd(text: String, start: Int): Int {
+    if (!text.startsWith("https://", start) && !text.startsWith("http://", start)) return -1
+    if (start > 0 && !text[start - 1].isWhitespace() && text[start - 1] !in "([<*_~") return -1
+    var end = start
+    while (end < text.length && !text[end].isWhitespace() && text[end] !in "<>\"'") end++
+    while (end > start) {
+        val url = text.substring(start, end)
+        val unbalanced = url.last() == ')' && url.count { it == ')' } > url.count { it == '(' }
+        if (!unbalanced && url.last() !in ".,;:!?*_~") break
+        end--
+    }
+    return if (end - start > "https://".length) end else -1
+}
+
+/** A link with its label still as Markdown. [end] is the index after the link. */
+private class LinkSource(val rawLabel: String, val url: String, val end: Int)
+
+/** The inline link, or the reference link that [linkRefs] knows, whose label opens at [openIndex]. */
+private fun findLink(text: String, openIndex: Int, linkRefs: Map<String, String>): LinkSource? {
+    val closeBracket = findMatchingBracket(text, openIndex)
+    if (closeBracket <= openIndex) return null
+    val rawLabel = text.substring(openIndex + 1, closeBracket)
+    val next = closeBracket + 1
+    // [label](dest)
+    if (next < text.length && text[next] == '(') {
+        parseInlineLinkDestination(text, next)?.let { (url, end) -> return LinkSource(rawLabel, url, end) }
+    }
+    // [label][ref] or [label][]
+    if (next < text.length && text[next] == '[') {
+        val closeRef = findMatchingBracket(text, next)
+        if (closeRef > next) {
+            val key = text.substring(next + 1, closeRef).ifEmpty { rawLabel }
+            linkRefs[normalizeRefLabel(key)]?.let { return LinkSource(rawLabel, it, closeRef + 1) }
+        }
+    }
+    // [label]
+    return linkRefs[normalizeRefLabel(rawLabel)]?.let { LinkSource(rawLabel, it, next) }
 }
 
 private fun parseInlineLinkDestination(text: String, openParenIndex: Int): Pair<String, Int>? {
@@ -980,13 +946,50 @@ private fun canCloseEmphasis(text: String, start: Int, end: Int, ch: Char): Bool
     return !left || isMarkdownPunctuation(after)
 }
 
+/** A run of [length] marks of the kind [mark], of which [open] are not closed yet. [both] marks a run that can open and close. */
+private data class DelimiterRun(val mark: Char, val length: Int, val open: Int, val both: Boolean) {
+    /** CommonMark's "multiple of 3" rule, so `*foo**bar*` keeps its inner marks as text. */
+    fun pairsWith(closerLength: Int, closerCanOpen: Boolean): Boolean =
+        !(both || closerCanOpen) || (length + closerLength) % 3 != 0 || (length % 3 == 0 && closerLength % 3 == 0)
+}
+
+/**
+ * The number of marks that the run at [start] opens emphasis with, and where its closing marks start.
+ *
+ * It first looks for a close that leaves nested emphasis whole, as in `*a **b** c*`. Text with
+ * marks that do not pair up, such as `*a *b*`, has none, and closes at the first marks that can.
+ */
+private fun findEmphasisClose(
+    text: String,
+    start: Int,
+    delim: Char,
+    opener: DelimiterRun,
+    linkRefs: Map<String, String>,
+): Pair<Int, Int>? {
+    for (outer in listOf(opener, null)) {
+        for (count in minOf(opener.length, 3) downTo 1) {
+            val close = findClosingDelimiter(text, start + count, delim, count, linkRefs, enforceFlanking = true, opener = outer)
+            if (close > start + count) return count to close
+        }
+    }
+    return null
+}
+
+/**
+ * The index of the next [requiredCount] closing [delim] marks from [fromIndex] on, or `-1`. With an
+ * [opener], marks that close emphasis or strikethrough opened after it are skipped, and what is still open
+ * inside such a pair is text. Marks in a link belong to the link.
+ */
 private fun findClosingDelimiter(
     text: String,
     fromIndex: Int,
     delim: Char,
     requiredCount: Int,
+    linkRefs: Map<String, String>,
     enforceFlanking: Boolean,
+    opener: DelimiterRun? = null,
 ): Int {
+    val nested = ArrayDeque<DelimiterRun>()
     var j = fromIndex
     while (j < text.length) {
         val c = text[j]
@@ -1001,20 +1004,39 @@ private fun findClosingDelimiter(
             j = if (close >= 0) close + ticks else j + ticks
             continue
         }
-        if (c == delim) {
+        val linkEnd = when (c) {
+            '[' -> findLink(text, j, linkRefs)?.end
+            '<' -> findAngleAutolinkEnd(text, j).takeIf { it > 0 }?.plus(1)
+            else -> findBareUrlEnd(text, j).takeIf { it > 0 }
+        }
+        if (linkEnd != null) {
+            j = linkEnd
+            continue
+        }
+        if (c == delim || (opener != null && c in "*_~")) {
             var run = 0
-            while (j + run < text.length && text[j + run] == delim) run++
-            if (run >= requiredCount) {
-                val closeStart = j + run - requiredCount
-                val valid = if (!enforceFlanking) {
-                    true
-                } else {
-                    canCloseEmphasis(text, j, j + run, delim)
-                }
-                if (valid && closeStart > fromIndex) {
-                    return closeStart
-                }
+            while (j + run < text.length && text[j + run] == c) run++
+            if (c == '~' && c != delim && run != 2) {
+                j += run
+                continue
             }
+            val flanks = if (c == delim) enforceFlanking else c != '~'
+            val canClose = !flanks || canCloseEmphasis(text, j, j + run, c)
+            val canOpen = opener != null && (!flanks || canOpenEmphasis(text, j, j + run, c))
+            var left = run
+            while (opener != null && canClose && left > 0) {
+                val index = nested.indexOfLast { it.mark == c && it.pairsWith(run, canOpen) }
+                if (index < 0) break
+                while (nested.lastIndex > index) nested.removeLast()
+                val inner = nested.removeLast()
+                val closed = minOf(inner.open, left)
+                left -= closed
+                if (inner.open > closed) nested.addLast(inner.copy(open = inner.open - closed))
+            }
+            val closeStart = j + run - requiredCount
+            val closesOpener = c == delim && canClose && (opener == null || opener.pairsWith(run, canOpen))
+            if (closesOpener && left >= requiredCount && closeStart > fromIndex) return closeStart
+            if (canOpen && left > 0) nested.addLast(DelimiterRun(c, run, left, both = canClose))
             j += run
             continue
         }

@@ -172,6 +172,32 @@ class FontSheetsStateTest {
     }
 
     @Test
+    fun `Shuffle goes on to new companions after it has shown them all and started again`() {
+        val suggester = PairFontsSuggester(pairing)
+        val families = mapOf(FontRole.Display to "Fraunces", FontRole.Body to "Inter", FontRole.Code to "JetBrains Mono")
+        var state = PairFontsState.initial(families).toggleLock(FontRole.Body)
+        fun codeFonts() = suggester.suggest(state).kits.map { it[FontRole.Code].candidate.key }
+
+        val first = codeFonts()
+        val seen = first.toMutableSet()
+        var startedAgain = false
+        for (round in 1..100) {
+            state = state.shuffled(suggester.suggest(state).kits)
+            val shown = codeFonts()
+            startedAgain = shown.any { it in seen }
+            if (startedAgain) break
+            seen += shown
+        }
+        assertTrue(startedAgain, "Shuffle never ran out of code fonts")
+        assertEquals(first, codeFonts())
+
+        state = state.shuffled(suggester.suggest(state).kits)
+        val next = codeFonts()
+        assertTrue(next.isNotEmpty())
+        assertTrue(next.none { it in first }, "Shuffle shows the same code fonts again: $next")
+    }
+
+    @Test
     fun `prefer variable fonts puts kits with variable companions first`() {
         val suggester = PairFontsSuggester(pairing)
         val state = PairFontsState.initial(mapOf(FontRole.Display to "Fraunces", FontRole.Body to "Inter", FontRole.Code to "JetBrains Mono"))
