@@ -21,9 +21,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -32,6 +35,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.SlotPhase
+import dev.sebastiano.ciacola.document.Timing
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import org.jetbrains.jewel.ui.component.Text
@@ -45,6 +49,17 @@ internal val DOC_PHASE_ROW_BAR_HEIGHT_DP = 14.dp
 
 private val PHASE_LANE_HEIGHT_DP = 10.dp
 private val PHASE_LANE_GAP_DP = 1.dp
+
+/** Where a layout is now. It is read in gestures only, so it is no state. */
+private class PlacedLayout {
+    var coordinates: LayoutCoordinates? = null
+}
+
+private fun ResolvedPhaseTimings.timingOf(phase: SlotPhase): Timing = when (phase) {
+    SlotPhase.Exit -> exit
+    SlotPhase.Move -> move
+    SlotPhase.Enter -> enter
+}
 
 /** Whether [ref] is a text morph whose Exit, Move and Enter bars the timeline row shows. */
 internal fun isTextMorphPhaseHost(ref: DocumentTimelineTrackRef?): Boolean = when (ref) {
@@ -115,18 +130,16 @@ internal fun TextMorphPhaseLanes(
     val handlePx = with(density) { 6.dp.toPx() }
     val resizeCursor = StudioPointerIcons.HorizontalResize
 
-    Column(modifier = modifier.fillMaxWidth()) {
+    // [modifier] puts the lanes where the bar is. What is outside it stays in place when the bar moves.
+    val rowArea = remember { PlacedLayout() }
+    Column(modifier = Modifier.onPlaced { rowArea.coordinates = it }.then(modifier).fillMaxWidth()) {
         for (phase in SlotPhase.entries) {
             if (phase != SlotPhase.Exit) Spacer(Modifier.height(PHASE_LANE_GAP_DP))
             if (slots.none { it == phase }) {
                 Spacer(Modifier.height(PHASE_LANE_HEIGHT_DP))
                 continue
             }
-            val timing = when (phase) {
-                SlotPhase.Exit -> phases.exit
-                SlotPhase.Move -> phases.move
-                SlotPhase.Enter -> phases.enter
-            }
+            val timing = phases.timingOf(phase)
             val delayMs = timing.delayMs ?: 0
             val durationMs = effectiveTimingDurationMs(timing)
             val resizable = timing.curve !is Curve.Spring
@@ -136,12 +149,21 @@ internal fun TextMorphPhaseLanes(
             val latestDurationMs by rememberUpdatedState(durationMs)
             val latestResizable by rememberUpdatedState(resizable)
 
-            // The drag sits on the stationary lane, so the moving bar never shifts the pointer's frame.
+            // The drag sits on the lane, which stays in place while the phase bar moves. The lane itself moves with
+            // the morph's bar, for example when text typed for that bar is saved, so the drag measures in the row.
+            val lane = remember { PlacedLayout() }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(PHASE_LANE_HEIGHT_DP)
+                    .onPlaced { lane.coordinates = it }
                     .pointerInput(trackId, phase, surface) {
+                        /** The time under the pointer, on the scale of the whole row. */
+                        fun timeAt(position: Offset): Float? {
+                            val from = lane.coordinates?.takeIf { it.isAttached } ?: return null
+                            val row = rowArea.coordinates?.takeIf { it.isAttached } ?: return null
+                            return controller.viewport.timeForX(row.localPositionOf(from, position).x, surface)
+                        }
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             if (currentEvent.keyboardModifiers.isMultiSelectClick()) return@awaitEachGesture
@@ -149,9 +171,8 @@ internal fun TextMorphPhaseLanes(
                             val right = left + phaseWidthPx(latestDurationMs)
                             if (down.position.x !in (left - 3f)..(right + 3f)) return@awaitEachGesture
                             down.consume()
+                            val downMs = timeAt(down.position) ?: return@awaitEachGesture
                             val resize = latestResizable && down.position.x >= right - handlePx
-                            val baseDelay = latestDelayMs
-                            val baseDuration = latestDurationMs
 
                             fun select() {
                                 controller.selectTrack(trackId)
@@ -160,7 +181,7 @@ internal fun TextMorphPhaseLanes(
                             }
 
                             var started = false
-                            var startX = down.position.x
+                            var start = down.position
                             while (!started) {
                                 val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
                                 change.consume()
@@ -168,15 +189,19 @@ internal fun TextMorphPhaseLanes(
                                     select()
                                     return@awaitEachGesture
                                 }
-                                startX = change.position.x
-                                started = abs(startX - down.position.x) >= dragSlopPx
+                                start = change.position
+                                started = abs(start.x - down.position.x) >= dragSlopPx
                             }
                             select()
+                            if (!controller.saveTypingBeforeBarDrag(trackId)) return@awaitEachGesture
+                            val base = lanes?.second?.timingOf(phase) ?: return@awaitEachGesture
+                            val baseDelay = base.delayMs ?: 0
+                            val baseDuration = effectiveTimingDurationMs(base)
                             if (!controller.beginGesture("Adjust text morph ${phase.name.lowercase()} phase")) return@awaitEachGesture
 
-                            /** Writes the phase timing for the pointer at [x]; `false` when the track is gone. */
-                            fun applyAt(x: Float): Boolean {
-                                val deltaMs = ((x - down.position.x) / controller.viewport.pxPerMs(surface)).roundToInt()
+                            /** Writes the phase timing for the pointer at [position] in the lane; `false` when the track is gone. */
+                            fun applyAt(position: Offset): Boolean {
+                                val deltaMs = ((timeAt(position) ?: return false) - downMs).roundToInt()
                                 val current = controller.snapshot.trackRefsByTrackId[trackId] ?: return false
                                 if (deltaMs == 0) {
                                     controller.restoreGestureStart()
@@ -202,8 +227,8 @@ internal fun TextMorphPhaseLanes(
                             var abandoned = false
                             try {
                                 // The move that crossed the drag threshold already counts.
-                                var lastX = startX
-                                if (applyAt(lastX)) {
+                                var last = start
+                                if (applyAt(last)) {
                                     while (true) {
                                         val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
                                         change.consume()
@@ -211,9 +236,9 @@ internal fun TextMorphPhaseLanes(
                                         // open gesture each move would be saved as an undo step of its own.
                                         if (!abandoned && !controller.hasActiveGesture) abandoned = true
                                         // The release can carry the last bit of movement: apply it before committing.
-                                        if (!abandoned && change.position.x != lastX) {
-                                            lastX = change.position.x
-                                            if (!applyAt(lastX)) break
+                                        if (!abandoned && change.position.x != last.x) {
+                                            last = change.position
+                                            if (!applyAt(last)) break
                                         }
                                         if (!change.pressed) {
                                             completed = true

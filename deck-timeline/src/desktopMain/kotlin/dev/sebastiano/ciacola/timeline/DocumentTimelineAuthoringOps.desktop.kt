@@ -352,6 +352,22 @@ internal fun DocumentTimelineController.saveTypingBeforeBuildEdits(places: List<
 }
 
 /**
+ * Saves text typed elsewhere before a pointer drag on a bar of [trackId]: the store refuses that text
+ * while a gesture is open. The text can be a timing of the bar, so the drag reads the timings it starts
+ * from after this call. A track id holds the index of its animation. So `false`, for a drag that must
+ * not start, when the saved text moved that index, for the bar or for another selected one.
+ */
+internal fun DocumentTimelineController.saveTypingBeforeBarDrag(trackId: String): Boolean {
+    val ids = if (hasMultiRowSelection) (selectedTrackIds + trackId).distinct() else listOf(trackId)
+    val places = ids.mapNotNull { id ->
+        (snapshot.trackRefsByTrackId[id] as? DocumentTimelineTrackRef.SlideBuildTrack)?.let { BuildPlace(it.slideId, it.nodeId, it.buildIndex) }
+    }
+    val unmoved = saveTypingBeforeBuildEdits(places) == places
+    refreshSnapshot()
+    return unmoved
+}
+
+/**
  * The index in [after] of the build at [index] in [before], when a property edit added or removed Changes.
  * Such an edit can also rewrite a later Change, for example the end of its motion path, but it keeps the
  * order. So a build that has no match is the one of its kind and step between its matched neighbours. That is

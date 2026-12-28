@@ -313,11 +313,6 @@ internal fun DocumentTrackRowItem(
                             }
                             if (dragMode == 0) return@awaitEachGesture
 
-                            val baseStartMs = b.startMs
-                            val baseBeatOriginMs = b.startMs - b.delayMs
-                            val actualRightPx = controller.viewport.xForTime((b.startMs + b.durationMs).toFloat(), surface)
-                            val grabOffsetFromLeftPx = down.position.x - left
-                            val grabOffsetFromRightPx = actualRightPx - down.position.x
                             val dragCursor = if (dragMode == 2) resizeCursor else PointerIcon.Hand
 
                             // Wait for a small desktop threshold (3dp) without discarding the initial travel.
@@ -344,7 +339,15 @@ internal fun DocumentTrackRowItem(
                             }
 
                             // A bar whose start playback ignores is selected, and its drag does nothing more.
-                            val drags = dragMode != BAR_SELECT_ONLY
+                            val drags = dragMode != BAR_SELECT_ONLY && controller.saveTypingBeforeBarDrag(b.trackId)
+                            // The saved text can move the bar away from the pointer. The offsets are taken from
+                            // where it is now, so the bar moves by the pointer's travel and does not jump.
+                            val base = liveRows.row(rowId)?.blocks?.firstOrNull { it.id == b.id } ?: b
+                            val baseStartMs = base.startMs
+                            val baseBeatOriginMs = base.startMs - base.delayMs
+                            val grabOffsetFromLeftPx = down.position.x - controller.viewport.xForTime(base.startMs.toFloat(), surface)
+                            val grabOffsetFromRightPx =
+                                controller.viewport.xForTime((base.startMs + base.durationMs).toFloat(), surface) - down.position.x
                             if (drags) {
                                 activeDragMode = dragMode
                                 latestOnDragCursorChange(dragCursor)
@@ -367,7 +370,7 @@ internal fun DocumentTrackRowItem(
                                         controller.viewport.timeForX(pointerX - grabOffsetFromLeftPx, surface).roundToInt() - baseStartMs
                                     } else {
                                         controller.viewport.timeForX(pointerX + grabOffsetFromRightPx, surface).roundToInt() -
-                                            (baseStartMs + b.durationMs)
+                                            (baseStartMs + base.durationMs)
                                     }
                                     group.apply(controller, deltaMs)
                                 } else if (dragMode == 1) {
@@ -634,10 +637,6 @@ internal fun TextFragmentSubRows(
                                     val right = left + widthPx()
                                     if (down.position.x !in (left - 4f)..(right + 4f)) return@awaitEachGesture
 
-                                    val s = latestSlot
-                                    val baseOriginMs = trackAbsStartMs()
-                                    val grabOffsetFromLeftPx = down.position.x - left
-
                                     var started = false
                                     var lastX = down.position.x
                                     while (!started) {
@@ -654,8 +653,13 @@ internal fun TextFragmentSubRows(
                                     }
 
                                     latestOnDragCursorChange(PointerIcon.Hand)
-                                    controller.selectedFragmentAddress = s.address
-                                    gestureOpen = controller.beginGesture("Drag text fragment")
+                                    controller.selectedFragmentAddress = latestSlot.address
+                                    val saved = controller.saveTypingBeforeBarDrag(trackId)
+                                    val s = words?.first?.firstOrNull { it.address == latestSlot.address } ?: latestSlot
+                                    val baseOriginMs = trackAbsStartMs()
+                                    val grabOffsetFromLeftPx =
+                                        down.position.x - viewport.xForTime((baseOriginMs + s.startMs).toFloat(), surface)
+                                    gestureOpen = saved && controller.beginGesture("Drag text fragment")
 
                                     fun applyAt(pointerX: Float) {
                                         val targetLeftPx = pointerX - grabOffsetFromLeftPx
