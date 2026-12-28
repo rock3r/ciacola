@@ -838,7 +838,13 @@ class DocumentElementInspectorController(
     /** Plain display name for undo labels (`Move “Hello stage world”`), never the raw node id. */
     internal fun displayNameOf(nodeId: String): String {
         val node = activeSlide()?.let { DocumentThemeResolver.findNode(it.nodes, nodeId) } ?: return "element"
-        return InspectorDisplayNames.nodeDisplayName(JsonMergePatch.resolveNodeAtBeat(node, activeBeat))
+        return displayNameOf(node)
+    }
+
+    /** The name the Layers list shows for [node] on the active build step: its text there, and a specimen's label. */
+    internal fun displayNameOf(node: NodeSpec): String {
+        val resolved = JsonMergePatch.resolveNodeAtBeat(node, activeBeat)
+        return InspectorDisplayNames.nodeDisplayName(resolved, resolved.specimen?.ref?.let { specimens.find(it)?.label })
     }
 
     /** Begins a proportional resize of the whole multi-selection from its union handles (1 undo step). */

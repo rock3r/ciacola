@@ -742,7 +742,8 @@ fun JewelMarkdownSplitWindow(
                     )
                 }
 
-                // Subtle deterministic scrollbar indicator on right edge
+                // Scrollbar indicator on the right edge. It follows the loop until the user edits the text:
+                // from then on the loop no longer moves the preview, and only the user scrolls it.
                 Canvas(
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
@@ -751,7 +752,12 @@ fun JewelMarkdownSplitWindow(
                         .padding(vertical = 8.dp, horizontal = 1.dp),
                 ) {
                     val thumbH = (size.height * 0.32f).coerceAtLeast(20f)
-                    val thumbY = (size.height - thumbH) * scrollPhase
+                    val scrolled = if (userEditedText == null) {
+                        scrollPhase
+                    } else {
+                        rightScroll.value.toFloat() / rightScroll.maxValue.coerceAtLeast(1)
+                    }
+                    val thumbY = (size.height - thumbH) * scrolled
                     drawLine(
                         color = (if (isDark) Color(0xFF5A5D66) else Color(0xFFC4C8D0)),
                         start = Offset(size.width / 2f, thumbY),

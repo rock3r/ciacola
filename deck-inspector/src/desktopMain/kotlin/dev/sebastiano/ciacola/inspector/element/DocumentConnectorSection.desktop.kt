@@ -133,7 +133,7 @@ internal fun DocumentConnectorSection(controller: DocumentElementInspectorContro
                     labelContent = {
                         val target = ends.firstOrNull { it.id == current }
                         Text(
-                            target?.let { InspectorDisplayNames.nodeDisplayName(it) } ?: "$current (missing)",
+                            target?.let { controller.displayNameOf(it) } ?: "$current (missing)",
                             style = inspectorBodyStyle(),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -149,7 +149,7 @@ internal fun DocumentConnectorSection(controller: DocumentElementInspectorContro
                                 selected = target.id == current,
                                 // This connector only: its ends are its own.
                                 onClick = { controller.setConnectorField(listOf(end), JsonPrimitive(target.id), "Edit connector end", nodeId = node.id) },
-                            ) { Text(InspectorDisplayNames.nodeDisplayName(target), style = inspectorBodyStyle()) }
+                            ) { Text(controller.displayNameOf(target), style = inspectorBodyStyle()) }
                         }
                     },
                 )
