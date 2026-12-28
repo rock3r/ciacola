@@ -115,7 +115,7 @@ object AppCommandClient {
                     steps = decision.steps,
                     environment = environment,
                 )
-                send(entry, request, out, err, timeouts)
+                send(entry, request, invocations.flatMap { it.warnings }, out, err, timeouts)
             }
         }
     }
@@ -190,6 +190,7 @@ object AppCommandClient {
     private fun send(
         entry: AppCommandRegistryEntry,
         request: AppCommandRequest,
+        warnings: List<String>,
         out: PrintStream,
         err: PrintStream,
         timeouts: AppTimeouts,
@@ -218,6 +219,8 @@ object AppCommandClient {
                 )
                 return FALLBACK
             }
+            // Only now: when the command falls back, the direct runner prints them.
+            warnings.forEach(err::println)
             return stream(connection, entry, out, err, timeouts)
         }
     }

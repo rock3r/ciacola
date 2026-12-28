@@ -74,6 +74,16 @@ class CaptureServiceRenderTest {
     }
 
     @Test
+    fun `a video that starts after the end of the deck names the start that was asked for`() {
+        val request = CaptureRequest(
+            deck = "foundation",
+            videos = listOf(VideoTarget(fromMs = 90_000_000, toMs = 90_001_000)),
+        )
+        val error = assertFailsWith<CaptureException> { CaptureService(checkFfmpeg = {}).capture(request) }
+        assertTrue("90000000 ms is not before the end of the deck" in error.message.orEmpty(), error.message)
+    }
+
+    @Test
     fun `a beat range video gets one frame per step plus the last moment`() {
         val outDir = Files.createTempDirectory("ciacola-capture-video-")
         var written = 0

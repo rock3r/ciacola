@@ -84,15 +84,20 @@ internal object DeckAgentCliCapture {
         if (requestFile != null) {
             require(requestFile.isNotEmpty()) { "Missing path in $REQUEST_PREFIX<file.json>" }
             val path = Path.of(requestFile)
+            val unused = flags.keys.map { "--$it" } + listOfNotNull(LOOP_SEAMS_FLAG.takeIf { loopSeams })
+            require(unused.isEmpty()) {
+                val verb = if (unused.size == 1) "does" else "do"
+                "${unused.joinToString(" and ")} $verb not work with a request file. Set everything in the file."
+            }
             require(Files.isRegularFile(path)) { "Request file not found: ${path.toAbsolutePath().normalize()}" }
-            return CaptureJson.decodeRequest(Files.readString(path, StandardCharsets.UTF_8))
+            val request = CaptureJson.decodeRequest(Files.readString(path, StandardCharsets.UTF_8))
+            return if (request.decksDir.isNullOrBlank()) request.copy(decksDir = configuredDecksDir()) else request
         }
 
         val deck = flags["deck"]?.takeIf { it.isNotEmpty() }
             ?: System.getProperty("ciacola.deck")?.trim()?.takeIf { it.isNotEmpty() }
             ?: error("Missing --deck=<id|path> (or -Pciacola.deck=<id|path>)")
-        val dir = flags["dir"]?.takeIf { it.isNotEmpty() }
-            ?: System.getProperty(DECKS_DIR_SYSTEM_PROPERTY)?.trim()?.takeIf { it.isNotEmpty() }
+        val dir = flags["dir"]?.takeIf { it.isNotEmpty() } ?: configuredDecksDir()
         val size = flags["size"]?.let(DeckAgentCli::parseSize)
         val base = CaptureRequest(
             deck = deck,
@@ -113,6 +118,10 @@ internal object DeckAgentCliCapture {
         sheet.problem(base.width, base.height)?.let { throw IllegalArgumentException(it) }
         return base.copy(sheets = listOf(sheet))
     }
+
+    /** The decks folder set with `-Dciacola.decks.dir`, for a capture that names none itself. */
+    private fun configuredDecksDir(): String? =
+        System.getProperty(DECKS_DIR_SYSTEM_PROPERTY)?.trim()?.takeIf { it.isNotEmpty() }
 
     private fun frameTargets(flags: Map<String, String>): List<FrameTarget> {
         for (name in VIDEO_ONLY_FLAGS) require(name !in flags) { "--$name only works with $VIDEO_FLAG" }

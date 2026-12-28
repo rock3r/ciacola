@@ -152,6 +152,21 @@ class AppCommandServerTest {
     }
 
     @Test
+    fun `a property the command does not read is reported when the app runs the command`() {
+        val warning = "lintDeck does not read -Pciacola.typo; ignoring it."
+        val server = server()
+        val ran = client("lintDeck", "-Pciacola.deck=talk", "-Pciacola.typo=1")
+        assertEquals(0, ran.code, ran.err)
+        assertTrue(warning in ran.err, ran.err)
+
+        // The direct runner prints it when the command falls back, so the client must not.
+        server.state = AppCommandAppState(deckPath = canonicalDeckPath(deckFile.path), presenting = true)
+        val fallback = client("lintDeck", "-Pciacola.deck=talk", "-Pciacola.typo=1")
+        assertEquals(AppCommandClient.FALLBACK, fallback.code)
+        assertFalse(warning in fallback.err, fallback.err)
+    }
+
+    @Test
     fun `a different build stamp falls back`() {
         server(stamp = "stamp-2")
         val result = client("lint", "--deck=talk")
