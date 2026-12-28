@@ -110,8 +110,8 @@ class TableTrackHandoverTest {
         beats = 3,
         fromBeat = 1,
         before = listOf(on, on, on),
-        start = listOf(on, off, off),
-        middle = listOf(on, off, off),
+        start = listOf(on, on, on),
+        middle = listOf(on, some, some),
         rest = listOf(on, off, off),
     )
 

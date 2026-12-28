@@ -26,6 +26,9 @@ import dev.sebastiano.ciacola.document.ScaleValue
 import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.document.StrokeSpec
 import dev.sebastiano.ciacola.document.SurfaceSpec
+import dev.sebastiano.ciacola.document.TableBlend
+import dev.sebastiano.ciacola.document.TableChange
+import dev.sebastiano.ciacola.document.TablePayload
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TrackPlan
 import dev.sebastiano.ciacola.document.TransitionSpec
@@ -40,7 +43,8 @@ import kotlin.math.roundToInt
 
 /**
  * Pure property-interpolation helpers used by [DocumentMotionEvaluator] for intra-slide `change`
- * builds and cross-slide `magicMove` travelling nodes and descendants.
+ * builds and cross-slide `magicMove` travelling nodes and descendants. With [blendTable] the table of
+ * the result says how far it is between both ([TablePayload.blend]); without it, it is the one of [to].
  */
 internal fun interpolateDocumentNodeProperties(
     from: NodeSpec,
@@ -48,6 +52,7 @@ internal fun interpolateDocumentNodeProperties(
     t: Float,
     colorResolver: DocumentColorResolver,
     interpolateFramePosition: Boolean = true,
+    blendTable: Boolean = false,
 ): NodeSpec {
     if (t <= 0f || t >= 1f) {
         val end = if (t <= 0f) from else to
@@ -273,9 +278,16 @@ internal fun interpolateDocumentNodeProperties(
         connector = connector,
         loupe = loupe,
         mark = mark,
-        // A table has no in-between state: it shows the target cells as soon as the change starts.
-        table = to.table,
+        table = if (blendTable) blendedTable(from, to, clampedT) else to.table,
     )
+}
+
+/** The table of [to], with how far it is from the one of [from] when they differ. */
+private fun blendedTable(from: NodeSpec, to: NodeSpec, share: Float): TablePayload? {
+    val a = from.table
+    val b = to.table
+    if (a == null || b == null || a == b) return b
+    return b.copy(blend = TableBlend(TableChange(a, b, from.frame, to.frame), share))
 }
 
 /**

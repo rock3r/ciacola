@@ -143,14 +143,14 @@ class TableRenderTest {
     }
 
     @Test
-    fun `a change shows its new cells as soon as it starts, also when another build makes the step longer`() {
+    fun `a change ends after its own time, also when another build makes the step longer`() {
         val builds = """[{ "kind": "change", "beat": 1, "durationMs": 400, "set": { "table": { "rows": [["Head A", "Head B", "Head C"], ["", "", ""], ["", "WWWW", ""]] } } }]"""
         // An empty 1x1 table that enters over 2 s makes the step run long after the change.
         val longer = """{ "id": "pad", "frame": { "x": 0, "y": 0, "w": 1, "h": 1 }, "table": { "rows": [[""]] }, "builds": [{ "kind": "enter", "beat": 1, "effect": "dissolve", "durationMs": 2000 }] }, """
         val doc = assertIs<DeckDecodeResult.Success>(DeckDocumentCodec.decode(deck("#000000", "#FFFFFF", """{ "rows": $cells }""", builds, extraNodes = longer))).document
         DocumentStageHarness(doc).use { h ->
             val early = h.seekSegment(h.valueStateIndex(0, 0), 0.25f)
-            assertEquals(0, early.count(0, 100, 160, 175, white), "the change has started at 500 ms, so the first body cell is already empty")
+            assertEquals(0, early.count(0, 100, 160, 175, white), "the change has ended at 500 ms, so the first body cell is empty")
         }
     }
 
@@ -192,13 +192,16 @@ class TableRenderTest {
     }
 
     @Test
-    fun `a change switches the cells 10 percent in, with a linear and with an eased curve`() {
+    fun `a change follows its curve, with a linear and with an eased one`() {
         for (curve in listOf("linear", "easeInOut")) {
             val builds = """[{ "kind": "change", "beat": 1, "durationMs": 400, "curve": "$curve", "set": { "table": { "rows": [["Head A", "Head B", "Head C"], ["", "", ""], ["", "WWWW", ""]] } } }]"""
             val doc = assertIs<DeckDecodeResult.Success>(DeckDocumentCodec.decode(deck("#000000", "#FFFFFF", """{ "rows": $cells }""", builds))).document
             DocumentStageHarness(doc).use { h ->
-                val early = h.seekSegment(h.valueStateIndex(0, 0), 0.1f)
-                assertEquals(0, early.count(0, 100, 160, 175, white), "$curve: 40 ms into the change, the first body cell is already empty")
+                val step = h.valueStateIndex(0, 0)
+                val early = h.seekSegment(step, 0.1f)
+                assertTrue(early.count(0, 100, 160, 175, white) > 50, "$curve: 40 ms into the change, the old text still shows")
+                val late = h.seekSegment(step, 0.9f)
+                assertEquals(0, late.count(0, 100, 160, 175, white), "$curve: 40 ms before the end, the old text is almost gone")
             }
         }
     }

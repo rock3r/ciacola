@@ -37,8 +37,8 @@ A table is a list of rows. Each row is a list of cell strings.
 | `lineColor` | `border` | The rules between rows and after the header |
 
 Like every payload, `table` can change on a later beat with a `change` build that sets `table`. The
-patch is a merge patch, so a change replaces the whole `rows` list. The table shows the new cells
-when the change starts.
+patch is a merge patch, so a change replaces the whole `rows` list. [Changes](#changes) says how the
+table moves from the old cells to the new ones.
 
 ## Rendering
 
@@ -68,6 +68,36 @@ follows a theme or slide palette change:
 | Header fill | `surface` |
 | Band fill | `surface`, at half opacity |
 | Rules | `border` |
+
+## Changes
+
+A `change` build that sets `table` moves the table from its old state to its new one. It follows the
+time and the curve of the build.
+
+- **Table look.** The text size, the column widths, the row heights and the colours change smoothly.
+- **New rows and columns** fade in while the table makes room for them. Rows and columns that go away
+  fade out while their room closes.
+- **A cell whose text stays** is drawn once and stays solid. When its text breaks into other lines,
+  the lines change halfway through the build.
+- **A cell whose text changes** fades from the old text to the new one in its place. A cell that
+  becomes a header, or stops being one, fades between regular and bold text in the same way.
+
+Ciacola pairs the old and the new rows in this order:
+
+1. Rows with the same cells.
+2. Between those rows, rows with the same first cell. This is usually the name of the row.
+3. Between those rows, rows by position, from the top.
+
+A row without a pair is new or goes away. Pairs keep their order. So a row that moves past another
+row fades out in its old place and fades in at its new one. Columns pair in the same way: by the
+cells they have in the paired rows, then by their top cell, then by position.
+
+The table is composed once when the change starts and once when it ends. The text is laid out once for
+each end. Each frame then places and draws the cells. The text is laid out again during the change
+only when a container, and not the `frame` of the table, changes the size of the table.
+
+A Magic Move does not use these rules. It fades from the old table to the new one while the table
+travels.
 
 ## Lint
 
@@ -140,7 +170,7 @@ So Ciacola follows Keynote, and uses the same rules as chart delivery wherever K
   whole table, and a `perBeat` build fades each beat's piece in.
 - **Determinism.** Every frame is a function of the deck clock and the build's plan, so scrubbing,
   stepping back, stills and export repeat the same frames.
-- **Cost.** The table is composed once per build step. Each cell reads the clock only in its own
+- **Cost.** A table that only comes in or goes out is composed once per build step. Each cell reads the clock only in its own
   graphics layer, so a build changes layers, not the layout, on each frame.
 
 ### Choices the sources leave open

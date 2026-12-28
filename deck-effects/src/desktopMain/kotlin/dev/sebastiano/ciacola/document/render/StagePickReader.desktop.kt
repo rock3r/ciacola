@@ -262,7 +262,7 @@ private class StagePickSlideReader(private val slide: StagePickSlide, private va
         NodeKind.Connector -> connectorColor(eval.resolvedNode.connector?.stroke).alpha > 0f
         NodeKind.Text -> textPaints(this)
         NodeKind.Image -> eval.resolvedNode.image?.let(::imagePaints) == true
-        NodeKind.Table -> eval.resolvedNode.table?.let(::tablePaints) == true
+        NodeKind.Table -> eval.resolvedNode.table?.let { tablePaints(it) || it.blend?.change?.from?.let(::tablePaints) == true } == true
         NodeKind.Mark -> eval.resolvedNode.mark?.let { MarkLook(it, colors) }?.let { it.style != null && it.opacity * it.color.alpha > 0f } == true
         else -> true
     }

@@ -260,6 +260,7 @@ object DocumentMotionEvaluator {
                             t = easedP,
                             colorResolver = colorResolver,
                             interpolateFramePosition = true,
+                            blendTable = true,
                         )
                         placementBlend = PlacementBlend.between(fromNode, finalTarget, easedP)
                         if (placedByFrame && placementBlend == null) placeFraction = changePlaceFraction(fromNode, finalTarget, resolvedNode, easedP)
@@ -316,6 +317,7 @@ object DocumentMotionEvaluator {
                             // When a motion path drives translation, hold pre-change (x, y) and apply
                             // changePathOffset once so the node does not move by 2Δ!
                             interpolateFramePosition = !hasMotionPath,
+                            blendTable = true,
                         )
                         placementBlend = PlacementBlend.between(currentState, targetAfterThis, if (hasMotionPath) 0f else easedP)
                         shapeRefSize = resolveChangeShapeReferenceSize(
@@ -1070,12 +1072,14 @@ object DocumentMotionEvaluator {
         t: Float,
         colorResolver: DocumentColorResolver,
         interpolateFramePosition: Boolean = true,
+        blendTable: Boolean = false,
     ): NodeSpec = interpolateDocumentNodeProperties(
         from = from,
         to = to,
         t = t,
         colorResolver = colorResolver,
         interpolateFramePosition = interpolateFramePosition,
+        blendTable = blendTable,
     )
 
     internal fun interpolatePadding(a: PaddingSpec?, b: PaddingSpec?, t: Double): PaddingSpec =

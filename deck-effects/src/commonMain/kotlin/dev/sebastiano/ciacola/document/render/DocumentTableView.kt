@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -20,6 +21,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -49,7 +51,43 @@ internal data class TableLook(
     val bandFill: Color,
     val line: Color,
     val padding: Float,
-)
+) {
+    fun fillOf(isHeader: Boolean, isBanded: Boolean): Color = when {
+        isHeader -> headerFill
+        isBanded -> bandFill
+        else -> Color.Transparent
+    }
+}
+
+/** The text size in slide units. A size that is not a positive number counts as not set. */
+internal val TablePayload.drawnTextSize: Double
+    get() = textSize?.takeIf { it.isFinite() && it > 0.0 } ?: TablePayload.DEFAULT_TEXT_SIZE
+
+/** Whether [row] is one of the body rows that `banded` fills. */
+internal fun TablePayload.isBanded(row: Int): Boolean {
+    val bodyRow = row - headerRows.coerceIn(0, rows.size)
+    return banded && bodyRow >= 0 && bodyRow % 2 == 1
+}
+
+/** The width of the rule below [row]: none below the last one, and a thick one below the header rows. */
+internal fun TablePayload.bottomRule(row: Int): Float = when (row) {
+    rows.size - 1 -> 0f
+    headerRows.coerceIn(0, rows.size) - 1 -> RULE_WIDTH * 2
+    else -> RULE_WIDTH
+}
+
+/** The width of the rule after [column]: only the last header column has one, unless the table ends there. */
+internal fun TablePayload.endRule(column: Int): Float {
+    val columns = columnCount
+    return if (column == headerColumns.coerceIn(0, columns) - 1 && column < columns - 1) RULE_WIDTH * 2 else 0f
+}
+
+internal val TableAlign.textAlign: TextAlign
+    get() = when (this) {
+        TableAlign.Start -> TextAlign.Start
+        TableAlign.Center -> TextAlign.Center
+        TableAlign.End -> TextAlign.End
+    }
 
 /**
  * The look of [table] in [theme]: every colour defaults to a theme role (text `foreground`, header
@@ -64,7 +102,7 @@ internal fun tableLook(table: TablePayload, theme: DeckTheme, colors: DocumentCo
     val surface = colors.resolveToken("surface") ?: c.surface
     val border = colors.resolveToken("border") ?: c.border
     val textColor = colors.resolve(table.textColor, foreground)
-    val size = table.textSize?.takeIf { it.isFinite() && it > 0.0 } ?: TablePayload.DEFAULT_TEXT_SIZE
+    val size = table.drawnTextSize
     // Slide units are layout pixels: divide by density and font scale so the text is `size` px
     // and one line is `size * LINE_HEIGHT_FACTOR` px on every display.
     val unit = density.density * density.fontScale
@@ -116,6 +154,9 @@ internal fun tableRowHeights(rows: Int, height: Int): IntArray {
  * its text. Cell text uses the deck's text drawing (so PDF export keeps it as text). Only a
  * [payloadProvider] reads the clock, so a table at rest never recomposes.
  *
+ * While a `change` build animates the table, its payload has a [TablePayload.blend] and
+ * [TableChangeGrid] draws it. That composes once when the change starts and once when it ends.
+ *
  * A build `by: row`, `column` or `cell` gives each cell the layer of its piece
  * ([tablePieceLayers]). Cells read the clock in their layer only, so a build does not recompose
  * the table on each frame. [resolvedNodeProvider] gives the node as its evaluator resolves it, after
@@ -132,9 +173,12 @@ internal fun DocumentTablePayloadView(
     stageTravelProvider: (() -> StageTravel?)? = null,
 ) {
     val density = LocalDensity.current
-    // During a `change` that sets `table`, the live payload switches when the change starts. The
-    // derived state recomposes only when the payload itself changes, not on every frame.
-    val live by remember(payload, payloadProvider) { derivedStateOf { payloadProvider?.invoke() ?: payload } }
+    // During a `change` that sets `table`, the live payload has a new share on every frame. These states
+    // leave the share out, so they recompose only when a change starts or ends.
+    val live by remember(payload, payloadProvider) {
+        derivedStateOf { (payloadProvider?.invoke() ?: payload).let { it.blend?.change?.to ?: it } }
+    }
+    val change by remember(payloadProvider) { derivedStateOf { payloadProvider?.invoke()?.blend?.change } }
     val look = remember(live, ctx.theme, ctx.colorResolver, density) { tableLook(live, ctx.theme, ctx.colorResolver, density) }
     val layers = remember(
         rawNode,
@@ -153,7 +197,20 @@ internal fun DocumentTablePayloadView(
     val cellLayer = remember(layers, ctx.clockProvider) {
         layers?.let { l -> TableCellLayer { row, column -> l.layer(row, column, ctx.clockProvider().t) } }
     }
-    TableGrid(live, look, modifier.testTag("doc-table-${rawNode.id}"), cellLayer)
+    val gridModifier = modifier.testTag("doc-table-${rawNode.id}")
+    val playing = change
+    if (playing == null || payloadProvider == null) {
+        TableGrid(live, look, gridModifier, cellLayer)
+        return
+    }
+    val measurer = rememberTextMeasurer(cacheSize = 0)
+    val scene = remember(playing, look, ctx.theme, ctx.colorResolver, density, measurer) {
+        TableChangeScene(playing, tableLook(playing.from, ctx.theme, ctx.colorResolver, density), look, measurer)
+    }
+    // Without a blend the change has just ended, at one of its ends.
+    val share = { payloadProvider().let { it.blend?.share ?: if (it == playing.from) 0f else 1f } }
+    // A new scene has other cells, so the ones of the change before it are not kept.
+    key(scene) { TableChangeGrid(scene, share, gridModifier, cellLayer) }
 }
 
 /** The layer of the cell at a row and column, read when the cell draws. */
@@ -166,27 +223,21 @@ internal fun TableGrid(table: TablePayload, look: TableLook, modifier: Modifier,
     val rows = table.rows.size
     val columns = table.columnCount
     if (rows == 0 || columns == 0) return
-    val lastHeaderRow = table.headerRows.coerceIn(0, rows) - 1
-    val lastHeaderColumn = table.headerColumns.coerceIn(0, columns) - 1
+    val endRules = FloatArray(columns) { table.endRule(it) }
     val paddingDp = with(LocalDensity.current) { look.padding.toDp() }
     Layout(
         modifier = modifier,
         content = {
             for (i in 0 until rows) {
-                val bodyRow = i - (lastHeaderRow + 1)
-                val banded = table.banded && bodyRow >= 0 && bodyRow % 2 == 1
+                val banded = table.isBanded(i)
                 for (j in 0 until columns) {
                     TableCell(
                         text = table.cell(i, j),
                         header = table.isHeader(i, j),
                         banded = banded,
                         align = table.columnAlign.getOrNull(j) ?: TableAlign.Start,
-                        bottomRule = when {
-                            i == rows - 1 -> 0f
-                            i == lastHeaderRow -> RULE_WIDTH * 2
-                            else -> RULE_WIDTH
-                        },
-                        endRule = if (j == lastHeaderColumn && j < columns - 1) RULE_WIDTH * 2 else 0f,
+                        bottomRule = table.bottomRule(i),
+                        endRule = endRules[j],
                         look = look,
                         padding = paddingDp,
                         modifier = if (cellLayer == null) Modifier else Modifier.applyDocumentLayerState { cellLayer.layer(i, j) },
@@ -228,11 +279,7 @@ private fun TableCell(
     padding: androidx.compose.ui.unit.Dp,
     modifier: Modifier,
 ) {
-    val fill = when {
-        header -> look.headerFill
-        banded -> look.bandFill
-        else -> Color.Transparent
-    }
+    val fill = look.fillOf(header, banded)
     Box(
         contentAlignment = when (align) {
             TableAlign.Start -> Alignment.CenterStart
@@ -248,13 +295,7 @@ private fun TableCell(
         if (text.isNotEmpty()) {
             BasicText(
                 text = text,
-                style = (if (header) look.headerText else look.text).copy(
-                    textAlign = when (align) {
-                        TableAlign.Start -> TextAlign.Start
-                        TableAlign.Center -> TextAlign.Center
-                        TableAlign.End -> TextAlign.End
-                    },
-                ),
+                style = (if (header) look.headerText else look.text).copy(textAlign = align.textAlign),
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = padding.coerceAtLeast(0.dp)),
             )
