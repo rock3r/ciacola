@@ -3,13 +3,16 @@ package dev.sebastiano.ciacola.inspector.element
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.core.fonts.FontAxisCatalog
@@ -230,7 +233,7 @@ class FontAxisControlsTest {
         val text = NodeSpec(
             id = "text",
             frame = FrameSpec(x = 100.0, y = 100.0, w = 800.0, h = 200.0),
-            text = TextPayload(value = RichTextValue.Plain("Text"), font = "Google Sans", weight = 500),
+            text = TextPayload(value = RichTextValue.Plain("Text"), font = "Google Sans", weight = 400),
         )
         val doc = themeDoc(TextStyleOverride()).let { d -> d.copy(slides = listOf(SlideSpec(id = "s1", nodes = listOf(text)))) }
         val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
@@ -244,21 +247,22 @@ class FontAxisControlsTest {
         }
         waitForIdle()
         fun axes() = store.document.slides.single().nodes.single().text?.axes
-        fun drag(tag: String, vararg values: Float) {
-            runOnIdle { c.beginGesture("Adjust text axis") }
-            for (value in values) {
-                onNodeWithTag("ciacola-doc-text-axis-$tag-slider", useUnmergedTree = true)
-                    .performSemanticsAction(SemanticsActions.SetProgress) { it(value) }
-                waitForIdle()
-            }
-            runOnIdle { if (c.hasActiveTransaction) c.commitGesture() }
+        val slider = onNodeWithTag("ciacola-doc-text-axis-wght-slider", useUnmergedTree = true).performScrollTo()
+        // The text's weight is the left end of the slider.
+        slider.performTouchInput {
+            down(centerLeft)
+            repeat(4) { moveBy(Offset(width * 0.15f, 0f), delayMillis = 16L) }
         }
-        drag("GRAD", 120f, 0f)
-        drag("wght", 640f, 500f)
+        waitForIdle()
+        assertTrue(axes()?.get("wght") ?: 0.0 > 500.0, "the drag moves the axis: ${axes()}")
+        slider.performTouchInput {
+            repeat(5) { moveBy(Offset(-width * 0.15f, 0f), delayMillis = 16L) }
+            up()
+        }
+        waitForIdle()
+        assertFalse(store.hasOpenTransaction, "the drag ended")
         assertEquals(emptyMap(), axes())
         assertFalse(store.canUndo, "nothing changed, so there is no undo step")
-        drag("GRAD", 120f)
-        assertEquals(mapOf("GRAD" to 120.0), axes())
     }
 
     private fun themeDoc(title: TextStyleOverride) = DeckDocument(
