@@ -19,6 +19,7 @@ import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.document.snapHalfUnit
 import dev.sebastiano.ciacola.ui.InspectorChoiceControl
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
+import dev.sebastiano.ciacola.ui.LocalPendingTextEdits
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.rememberInspectorRowSegmentedStyle
 import kotlin.math.PI
@@ -233,12 +234,17 @@ internal fun TextLayoutControls(controller: DocumentElementInspectorController, 
     val enabled = LocalInspectorEnabled.current
     val segmentStyle = rememberInspectorRowSegmentedStyle()
     val boxProblem = controller.textBoxProblem()
+    val typing = LocalPendingTextEdits.current
     InspectorLabeledRow("Layout") {
         InspectorChoiceControl(
             options = listOf(true, false),
             selected = texts.mapNotNull { it.resolved.text?.isTextBox }.distinct().singleOrNull(),
             label = { box -> if (box) "Text box" else "Text area" },
-            onSelect = { box -> controller.switchTextLayout(toBox = box) },
+            onSelect = { box ->
+                // The click takes no focus. The switch can move the frame, and a typed Y saved later would undo that.
+                typing?.flushAll()
+                controller.switchTextLayout(toBox = box)
+            },
             modifier = Modifier.weight(1f),
             enabled = enabled,
             tag = { box -> if (box) "ciacola-doc-text-layout-box" else "ciacola-doc-text-layout-area" },

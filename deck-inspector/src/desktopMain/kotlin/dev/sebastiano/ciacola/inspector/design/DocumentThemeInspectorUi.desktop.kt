@@ -2,6 +2,7 @@
 
 package dev.sebastiano.ciacola.inspector.design
 
+import dev.sebastiano.ciacola.ui.LocalPendingTextEdits
 import dev.sebastiano.ciacola.ui.clipDisabledFilter
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
@@ -1067,6 +1068,7 @@ internal enum class ThemePreviewMode(val label: String) {
  */
 @Composable
 private fun ThemePreviewSwitch(controller: DocumentThemeInspectorController, light: Boolean) {
+    val typing = LocalPendingTextEdits.current
     Row(
         modifier = Modifier.height(InspectorTokens.RowHeight),
         verticalAlignment = Alignment.CenterVertically,
@@ -1077,7 +1079,10 @@ private fun ThemePreviewSwitch(controller: DocumentThemeInspectorController, lig
             options = ThemePreviewMode.entries,
             selected = if (light) ThemePreviewMode.Light else ThemePreviewMode.Dark,
             label = { it.label },
-            onSelect = { controller.selectPreview(light = it == ThemePreviewMode.Light) },
+            onSelect = {
+                typing?.flushAll() // A segment takes no focus, so a typed colour is still unsaved. It belongs to this theme.
+                controller.selectPreview(light = it == ThemePreviewMode.Light)
+            },
             // Switching the previewed theme is not an edit, so it works in a read-only deck too.
             enabled = true,
             controlTag = "ciacola-doc-theme-preview",

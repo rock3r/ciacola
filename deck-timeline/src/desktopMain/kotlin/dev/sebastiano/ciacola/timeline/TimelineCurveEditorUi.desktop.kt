@@ -2,6 +2,7 @@
 
 package dev.sebastiano.ciacola.timeline
 
+import dev.sebastiano.ciacola.ui.LocalPendingTextEdits
 import dev.sebastiano.ciacola.ui.shortcut.HeldKeyLatch
 import dev.sebastiano.ciacola.ui.shortcut.plainShortcutText
 import dev.sebastiano.ciacola.ui.shortcut.releasesHeldKey
@@ -114,7 +115,11 @@ fun DocumentTimelineCurveEditor(
     onBeginNudge: (burst: Any) -> Unit = { onBeginGesture() },
     onPresetPicked: () -> Unit = {},
 ) {
+    val typing = LocalPendingTextEdits.current
     fun pickPreset(preset: Curve) {
+        // A quick curve takes no focus. A value typed for the old curve is saved first: saved later, it
+        // would bring that curve back.
+        typing?.flushAll()
         onCurveChanged(preset, false)
         onPresetPicked()
     }
