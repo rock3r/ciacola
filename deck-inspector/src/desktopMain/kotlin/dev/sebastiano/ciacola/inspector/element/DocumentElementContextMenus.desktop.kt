@@ -12,6 +12,7 @@ import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.InsertElementKind
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.MarkStyles
+import dev.sebastiano.ciacola.document.NodeGroupEdits
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ParamSpec
@@ -608,6 +609,64 @@ internal object DocumentElementAuthoringOps {
         }
     }
 
+    /** Whether the selection can go into one group that looks the same on every step; see [NodeGroupEdits.group]. */
+    fun canGroupSelectedNodes(controller: DocumentElementInspectorController, overrideTargetIds: Set<String>? = null): Boolean {
+        if (controller.store.isReadOnly) return false
+        val slide = controller.activeSlide() ?: return false
+        val targetIds = resolveTargetIds(controller, overrideTargetIds)
+        if (targetIds.size < 2) return false
+        return NodeGroupEdits.canGroup(controller.store.document, slide.id, targetIds.toSet(), drawnFramesOf(controller, slide, targetIds))
+    }
+
+    /** Whether every selected element is a group that can be taken apart; see [NodeGroupEdits.ungroup]. */
+    fun canUngroupSelectedNodes(controller: DocumentElementInspectorController, overrideTargetIds: Set<String>? = null): Boolean {
+        if (controller.store.isReadOnly) return false
+        val slide = controller.activeSlide() ?: return false
+        val targetIds = resolveTargetIds(controller, overrideTargetIds)
+        return NodeGroupEdits.canUngroup(controller.store.document, slide.id, targetIds.toSet(), drawnFramesOf(controller, slide, childIdsOf(slide, targetIds)))
+    }
+
+    private fun childIdsOf(slide: SlideSpec, nodeIds: Collection<String>): List<String> {
+        fun find(nodes: List<NodeSpec>): List<String> =
+            nodes.flatMap { node -> node.children.map { it.id }.takeIf { node.id in nodeIds }.orEmpty() + find(node.children) }
+        return find(slide.nodes)
+    }
+
+    /** Puts the selection into a new group and selects the group. */
+    fun groupSelectedNodes(controller: DocumentElementInspectorController, overrideTargetIds: Set<String>? = null): Boolean {
+        if (!canGroupSelectedNodes(controller, overrideTargetIds)) return false
+        val targetIds = saveTypedValues(controller, resolveTargetIds(controller, overrideTargetIds))
+        val slide = controller.activeSlide() ?: return false
+        val drawnFrames = drawnFramesOf(controller, slide, targetIds)
+        val reservedIds = reservedIds(controller, slide.id)
+        var groupId: String? = null
+        val ok = controller.applyMutation("Group", useActiveGesture = false) { doc ->
+            val (updated, id) = NodeGroupEdits.group(doc, slide.id, targetIds.toSet(), drawnFrames, reservedIds) ?: return@applyMutation doc
+            groupId = id
+            updated
+        }
+        val created = groupId?.takeIf { ok } ?: return false
+        controller.selectNode(created)
+        return true
+    }
+
+    /** Takes the selected groups apart and selects the elements that were in them. */
+    fun ungroupSelectedNodes(controller: DocumentElementInspectorController, overrideTargetIds: Set<String>? = null): Boolean {
+        if (!canUngroupSelectedNodes(controller, overrideTargetIds)) return false
+        val targetIds = saveTypedValues(controller, resolveTargetIds(controller, overrideTargetIds))
+        val slide = controller.activeSlide() ?: return false
+        val drawnFrames = drawnFramesOf(controller, slide, childIdsOf(slide, targetIds))
+        var childIds: List<String> = emptyList()
+        val ok = controller.applyMutation("Ungroup", useActiveGesture = false) { doc ->
+            val (updated, ids) = NodeGroupEdits.ungroup(doc, slide.id, targetIds.toSet(), drawnFrames) ?: return@applyMutation doc
+            childIds = ids
+            updated
+        }
+        if (!ok || childIds.isEmpty()) return false
+        controller.selectNodes(childIds.toSet(), primaryId = childIds.first())
+        return true
+    }
+
     /**
      * Cut, Duplicate and Delete act on [editedNodeIds], the other commands on [targetNodeIds]. Their keys
      * leave an element alone that the active build does not show, so they have no shortcut on such elements.
@@ -690,6 +749,14 @@ internal object DocumentElementAuthoringOps {
         } else {
             emptyList()
         }
+        val groupSection = buildList {
+            if (canGroupSelectedNodes(controller, targetNodeIds)) {
+                add(CiacolaContextMenuEntry.Action("Group") { groupSelectedNodes(controller, targetNodeIds) })
+            }
+            if (canUngroupSelectedNodes(controller, targetNodeIds)) {
+                add(CiacolaContextMenuEntry.Action("Ungroup") { ungroupSelectedNodes(controller, targetNodeIds) })
+            }
+        }
         val authoringSection = if (!readOnly) {
             buildList {
                 if (singleTextId != null) {
@@ -731,7 +798,7 @@ internal object DocumentElementAuthoringOps {
         val askIds = listOfNotNull(primaryId) + targetNodeIds.filter { it != primaryId }
         val agentSection = listOfNotNull(askAgentContextMenuEntry(callbacks?.onAskAgent, askIds))
 
-        return joinContextMenuSections(listOf(clipboardSection, lifecycleSection, orderSection, authoringSection, agentSection))
+        return joinContextMenuSections(listOf(clipboardSection, lifecycleSection, orderSection, groupSection, authoringSection, agentSection))
     }
 
     fun buildCanvasContextMenuEntries(
