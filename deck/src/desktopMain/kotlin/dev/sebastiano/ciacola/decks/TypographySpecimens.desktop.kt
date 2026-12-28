@@ -51,7 +51,7 @@ fun buildTypographySpecimens(): DeckSpecimenRegistry = deckSpecimens {
                     fontFamilyName = font(),
                     fontSize = sizeUnits().toStageSp(LocalDensity.current),
                     axes = mapOf("wght" to 400.0, "wdth" to 100.0),
-                    color = theme.colors.foreground,
+                    color = palette?.ink ?: theme.colors.foreground,
                     perCharacterAxes = { index, _ ->
                         val s = sin(phase - index * step).toDouble()
                         mapOf("wght" to 500.0 + 300.0 * s, "wdth" to 87.5 + 12.5 * s)

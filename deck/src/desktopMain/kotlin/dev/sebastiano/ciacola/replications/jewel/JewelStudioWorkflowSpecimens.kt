@@ -527,7 +527,7 @@ fun AddDeviceDialogSpecimen(
         DEVICE_PROFILES.filter { row ->
             row.formFactor == activeFormFactor &&
                 (typedSearch.isBlank() || row.name.contains(typedSearch, ignoreCase = true))
-        }.ifEmpty { DEVICE_PROFILES.filter { it.formFactor == "Phone" } }
+        }
     }
 
     val scriptedSelected = when {
@@ -537,8 +537,11 @@ fun AddDeviceDialogSpecimen(
         t >= 0.36f -> filteredDevices.firstOrNull { it.name == "Pixel 8 Pro" } ?: filteredDevices.firstOrNull()
         else -> filteredDevices.firstOrNull { it.name == "Pixel 9 Pro" } ?: filteredDevices.firstOrNull()
     }
-    val selectedDevice = userSelectedName?.let { name -> DEVICE_PROFILES.firstOrNull { it.name == name } }
-        ?: scriptedSelected
+    // A picked device counts only while its own form factor is listed.
+    val userSelected = userSelectedName
+        ?.let { name -> DEVICE_PROFILES.firstOrNull { it.name == name } }
+        ?.takeIf { step == 1 || it.formFactor == activeFormFactor }
+    val selectedDevice = userSelected ?: scriptedSelected
 
     JewelWindowFrame(
         title = "Add Device",
@@ -755,7 +758,13 @@ fun AddDeviceDialogSpecimen(
                 ) { Text("Previous", fontSize = 11.sp) }
                 if (step == 0) {
                     DefaultButton(
-                        onClick = { if (isInteractive) userStepOverride = 1 },
+                        onClick = {
+                            if (isInteractive) {
+                                // The next page shows the device that is selected here, also one the user did not click.
+                                userSelectedName = selectedDevice?.name
+                                userStepOverride = 1
+                            }
+                        },
                         enabled = selectedDevice != null,
                     ) { Text("Next", fontSize = 11.sp) }
                     OutlinedButton(onClick = {}, enabled = false) { Text("Finish", fontSize = 11.sp) }
