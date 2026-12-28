@@ -26,6 +26,8 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.TransitionSpec
+import dev.sebastiano.ciacola.document.TransitionType
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.test.Test
@@ -260,5 +262,42 @@ class MotionPathStageEditorTest {
         assertTrue(controller.hasSelectedMotionPathPoint(setOf("a")), "the new point is selected")
         assertTrue(controller.deleteSelectedMotionPathPoint(setOf("a")))
         assertEquals(1 + 1, MotionPath.parse(store.document.path("a")!!)!!.segments.size, "Delete joins it again")
+    }
+
+    @Test
+    fun `a Magic Move bar of a pair with two ids shows its path while the start element is selected`() = runComposeUiTest {
+        fun box(id: String, x: Double, y: Double, match: String? = null) =
+            NodeSpec(id = id, match = match, frame = FrameSpec(x, y, 80.0, 40.0), shape = ShapePayload(geometry = ShapeGeometry.Rect))
+        val paired = doc().copy(
+            slides = listOf(
+                SlideSpec(
+                    id = "s0",
+                    transition = TransitionSpec(type = TransitionType.MagicMove, durationMs = 600),
+                    nodes = listOf(box("logo", 100.0, 100.0, match = "brand"), box("other", 100.0, 600.0)),
+                ),
+                SlideSpec(id = "s1", nodes = listOf(box("mark", 500.0, 100.0, match = "brand"))),
+            ),
+        )
+        val store = DeckDocumentStore(paired, initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentTimelineController(store = store)
+        controller.updatePresentedLocation("s0", 0, 0)
+        val bar = controller.snapshot.trackRefsByTrackId.values.mapNotNull { it.magicMoveElement() }.single()
+        controller.selectTrack(bar.trackId)
+        val selection = mutableStateOf(setOf("other"))
+        setContent {
+            Box(Modifier.size(960.dp, 540.dp)) { MotionPathStageEditor(controller, selection.value) }
+        }
+        waitForIdle()
+        fun ownPath() = store.document.slides.first().transition?.elements?.get("mark")?.path
+        // The bend handle: halfway along the straight move, from (140, 120) to (540, 120) on the stage.
+        val size = overlaySize()
+        val mid = Offset(size.width * 340f / 1920f, size.height * 120f / 1080f)
+        overlayDrag(mid, Offset(0f, 60f))
+        assertNull(ownPath(), "another element is selected: no handles")
+
+        selection.value = setOf("logo")
+        waitForIdle()
+        overlayDrag(mid, Offset(0f, 60f))
+        assertNotNull(ownPath(), "the selected element is the start of this move, so its path has handles")
     }
 }

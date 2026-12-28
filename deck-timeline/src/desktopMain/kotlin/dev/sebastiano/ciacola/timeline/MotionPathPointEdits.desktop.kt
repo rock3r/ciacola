@@ -27,16 +27,21 @@ internal data class MagicMovePathRef(val fromSlideId: String, val toSlideId: Str
 
 /**
  * The Magic Move element the stage edits: the selected timeline row is a Magic Move bar of the
- * slide on stage (as its start or its end), and the stage selects nothing or only that element.
+ * slide on stage (as its start or its end), and the stage selects nothing or only that element. A
+ * `match` key can pair two ids: on the first slide the element then has the id of its start.
  */
 internal fun magicMoveEditRef(
+    doc: DeckDocument,
     presentedSlideId: String,
     selectedTrack: DocumentTimelineTrackRef?,
     stageSelectedNodeIds: Set<String>,
 ): MagicMovePathRef? {
     val bar = selectedTrack?.magicMoveElement() ?: return null
     if (presentedSlideId != bar.fromSlideId && presentedSlideId != bar.toSlideId) return null
-    if (stageSelectedNodeIds.isNotEmpty() && stageSelectedNodeIds != setOf(bar.nodeId)) return null
+    if (stageSelectedNodeIds.isNotEmpty()) {
+        val start = if (presentedSlideId == bar.fromSlideId) MagicMovePathPresets.pair(doc, bar.fromSlideId, bar.toSlideId, bar.nodeId) else null
+        if (stageSelectedNodeIds != setOf(start?.fromNodeId ?: bar.nodeId)) return null
+    }
     return MagicMovePathRef(bar.fromSlideId, bar.toSlideId, bar.nodeId)
 }
 

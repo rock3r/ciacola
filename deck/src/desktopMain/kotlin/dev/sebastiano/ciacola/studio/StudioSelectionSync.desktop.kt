@@ -17,6 +17,9 @@ import dev.sebastiano.ciacola.document.presentedStageIndex
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.timeline.DocumentTimelineTrackRef
+import dev.sebastiano.ciacola.timeline.clearMotionPathPointSelection
+import dev.sebastiano.ciacola.timeline.hasMotionPathPointSelection
+import dev.sebastiano.ciacola.timeline.hasSelectedMotionPathPoint
 import dev.sebastiano.ciacola.timeline.reconcileRowsWithStageSelection
 import kotlinx.coroutines.launch
 
@@ -87,6 +90,7 @@ private class SelectionSyncGuard {
  * Bidirectional stage ⇄ timeline selection sync + `Go to Build N` beat navigation:
  * - selecting a node on the stage or in `Design` invokes [DocumentTimelineController.selectTracksForNode];
  * - selecting a node's track in the timeline invokes `elementController.selectNode(nodeId)`;
+ * - a selected motion path point is dropped when the stage stops showing its path;
  * - clicking `Go to Build N` on a dimmed/not-present node jumps [animatic] to `(currentScene, beat)`.
  */
 @Composable
@@ -127,6 +131,15 @@ internal fun StudioSelectionSyncEffect(
                 }
             }
         }
+    }
+
+    // Otherwise the point would be selected again when the element is, and take Delete and the arrows
+    // from it. A drag can hide a point for a moment, so an open gesture keeps it.
+    LaunchedEffect(element, timeline) {
+        snapshotFlow {
+            timeline.hasMotionPathPointSelection && !timeline.hasActiveGesture &&
+                !timeline.hasSelectedMotionPathPoint(element.selectedNodeIds)
+        }.collect { lostItsPath -> if (lostItsPath) timeline.clearMotionPathPointSelection() }
     }
 
     DisposableEffect(element, timeline, guard) {
