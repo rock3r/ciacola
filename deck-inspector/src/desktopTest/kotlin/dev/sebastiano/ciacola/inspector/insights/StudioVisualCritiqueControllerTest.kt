@@ -28,7 +28,11 @@ import dev.sebastiano.ciacola.inspector.visual.critique.VisualFixtureStillSource
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Base64
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CopyOnWriteArraySet
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.deleteRecursively
 import kotlin.test.Test
@@ -37,6 +41,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -97,6 +102,10 @@ class StudioVisualCritiqueControllerTest {
         private val gate: CompletableDeferred<Unit>,
         private val deckHasProblems: Boolean,
     ) : SystemOneDecisionClient {
+        @Volatile
+        var closed = false
+            private set
+
         override suspend fun ask(config: InsightsConfig, request: SystemOneRequest): SystemOneResponse {
             val (checkId, _) = request.questions.entries.single()
             val check = battery.checkById(checkId)!!
@@ -122,7 +131,9 @@ class StudioVisualCritiqueControllerTest {
             samples: Int,
         ): AveragedAnswer = error("Visual critique must send images through ask()")
 
-        override fun close() = Unit
+        override fun close() {
+            closed = true
+        }
     }
 
     /** Insights at `All` with a fake model, and the critique controller attached to it. */
@@ -131,6 +142,8 @@ class StudioVisualCritiqueControllerTest {
         gate: CompletableDeferred<Unit>,
         renderer: RecordingRenderer,
         deckHasProblems: Boolean = false,
+        clients: MutableList<GatedClient> = CopyOnWriteArrayList(),
+        assetFingerprints: (DeckDocument, Int) -> Map<String, String> = { _, _ -> emptyMap() },
     ): Triple<DocumentDeckLintController, StudioInsightsController, StudioVisualCritiqueController> {
         val paths = CiacolaAppPaths(
             configDir = root.resolve("config"),
@@ -149,13 +162,17 @@ class StudioVisualCritiqueControllerTest {
 
         val visual = StudioVisualCritiqueController(
             insights = insights,
-            coordinator = SlideStillCaptureCoordinator(VisualCaptureStore(paths, doc.id), renderer),
+            coordinator = SlideStillCaptureCoordinator(
+                store = VisualCaptureStore(paths, doc.id),
+                rendererFactory = renderer,
+                assetFingerprints = assetFingerprints,
+            ),
             specimens = DeckSpecimenRegistry.Empty,
             deckFileProvider = { null },
             themeNameProvider = { "light" },
             evaluatorFactory = { p, _ ->
                 VisualCritiqueEvaluator(
-                    client = GatedClient(gate, deckHasProblems),
+                    client = GatedClient(gate, deckHasProblems).also { clients += it },
                     fixtureStills = VisualFixtureStillSource { b, _ -> b.referencedSlideIds.associateWith { it.toByteArray() } },
                     battery = battery,
                     verdictCache = InsightsVerdictCache(p),
@@ -331,6 +348,57 @@ class StudioVisualCritiqueControllerTest {
                 lint.close()
             }
         } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    /**
+     * Studio closes the controller when the author opens another deck. A second critique has all its
+     * pictures already, so it reads the image files and goes on to the model without a point where the
+     * cancel stops it. An evaluator made then has a network client that nothing closes.
+     */
+    @Test
+    fun `a critique that runs while its deck closes leaves no open client`() {
+        val root = Files.createTempDirectory("visual-critique-close")
+        val reading = CountDownLatch(1)
+        val goOn = CountDownLatch(1)
+        val holdReads = AtomicBoolean(false)
+        val clients = CopyOnWriteArrayList<GatedClient>()
+        try {
+            runBlocking {
+                val (lint, insights, visual) = controllers(
+                    root = root,
+                    gate = CompletableDeferred(Unit),
+                    renderer = RecordingRenderer(),
+                    clients = clients,
+                    assetFingerprints = { _, _ ->
+                        if (holdReads.get()) {
+                            reading.countDown()
+                            goOn.await(30, TimeUnit.SECONDS)
+                        }
+                        emptyMap()
+                    },
+                )
+                visual.start(this)
+                withTimeout(30_000) { while (visual.isRunning) delay(10) }
+                assertIs<VisualCritiqueRunState.Completed>(visual.state)
+                assertEquals(1, clients.size)
+
+                holdReads.set(true)
+                // The scope ends only when the cancelled run is really over.
+                coroutineScope {
+                    visual.start(this)
+                    withTimeout(30_000) { while (reading.count > 0) delay(10) }
+                    visual.close()
+                    goOn.countDown()
+                }
+                assertEquals(emptyList(), clients.filterNot { it.closed }, "clients that nothing closed")
+
+                insights.close()
+                lint.close()
+            }
+        } finally {
+            goOn.countDown()
             root.deleteRecursively()
         }
     }
