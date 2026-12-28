@@ -14,14 +14,14 @@ Launch the desktop app from the repository root (Gradle automatically provisions
 ./gradlew :deck:run
 ```
 
-The app opens **Ciacola Foundation** (`foundation`) by default and remembers window geometry, open panels, and slide position in the app config folder. Four canonical decks are included out of the box:
+The app starts with a welcome window, where you create a deck, open a deck file or a recent deck, or open an example. It remembers the recent decks, the window geometry and the slide position in the app config folder. Four example decks are included:
 
 - `foundation` — 5-slide sandbox exercising core typography, shaders, code morphs, and transitions
 - `shaders-quickie-2025` — 48 slides with live interactive SkSL teaching shaders
 - `jewel-talk-2024` — 75 slides with live JetBrains Jewel UI & Swing Bridge specimens
 - `not-just-plain-text-2024` — 136 slides exploring typography morphs, text effects, and Markdown
 
-Pass `-Pciacola.deck=<id>` (for example `./gradlew :deck:run -Pciacola.deck=shaders-quickie-2025`), use the App Bar switcher (`Open .deck.json…` for external files), or press `⌘⌥1`..`⌘⌥4` to switch decks.
+To go straight to a deck, pass `-Pciacola.deck=<id>` (for example `./gradlew :deck:run -Pciacola.deck=shaders-quickie-2025`). In Studio, use the App Bar switcher or press `⌘⌥1`..`⌘⌥4` to switch decks.
 
 For live Kotlin specimen editing without restarting the app:
 

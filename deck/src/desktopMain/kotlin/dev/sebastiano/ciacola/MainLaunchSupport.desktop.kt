@@ -19,9 +19,12 @@ import dev.sebastiano.ciacola.studio.openInitialDeckSession
 import dev.sebastiano.ciacola.studio.resolveDeckFontsDir
 import dev.sebastiano.ciacola.studio.resolveInitialDeck
 import dev.sebastiano.ciacola.studio.studioSessionStore
+import dev.sebastiano.ciacola.studio.preOpenDeckSession
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.concurrent.thread
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 internal fun buildPdfExportStoryboard(frozenDoc: DeckDocument, stillConfig: DocumentRenderConfig): Storyboard =
     buildDocumentStoryboard(session = RenderSession.forStill(documentSnapshot = frozenDoc), config = stillConfig)
@@ -66,6 +69,8 @@ internal class StudioLaunch(
     val initialSession: ActiveDeckSession,
     /** The decks outside the catalog that were opened in this run. The deck list shows them too. */
     val openedExternalDecks: MutableList<DeckEntry>,
+    /** Whether the user chose the first deck in this run. Studio then remembers it, as it does after a switch. */
+    val firstDeckWasChosen: Boolean = false,
 ) {
     /** The active deck session. It outlives any one composition of the Studio window. */
     val sessions = StudioDeckSessionHolder(initialSession)
@@ -98,10 +103,14 @@ internal class StudioLaunch(
     }
 
     companion object {
-        fun resolve(workspaceRoot: Path, rootStoryboardDir: Path): StudioLaunch {
+        fun resolve(
+            workspaceRoot: Path,
+            rootStoryboardDir: Path,
+            chooseDeck: (opened: MutableList<DeckEntry>) -> DeckEntry = { resolveInitialDeck(rootStoryboardDir, opened = it) },
+        ): StudioLaunch {
             val recoveryRootDir = resolveAppDataRecoveryRoot()
             val openedExternalDecks = mutableStateListOf<DeckEntry>()
-            val initialEntry = resolveInitialDeck(rootStoryboardDir, opened = openedExternalDecks)
+            val initialEntry = chooseDeck(openedExternalDecks)
             return StudioLaunch(
                 workspaceRoot = workspaceRoot,
                 rootStoryboardDir = rootStoryboardDir,
@@ -109,6 +118,19 @@ internal class StudioLaunch(
                 initialSession = openInitialDeckSession(initialEntry, recoveryRootDir),
                 openedExternalDecks = openedExternalDecks,
             )
+        }
+
+        /**
+         * Opens [chosen], a deck that the user chose while no deck was open. Call it from a coroutine,
+         * never while composing: the deck's snapshot state must live in the global snapshot.
+         */
+        suspend fun openChosen(workspaceRoot: Path, rootStoryboardDir: Path, chosen: DeckEntry): StudioLaunch {
+            val recoveryRootDir = resolveAppDataRecoveryRoot()
+            val openedExternalDecks = mutableStateListOf<DeckEntry>()
+            val listed = withContext(Dispatchers.IO) { listFirstDeck(chosen, openedExternalDecks) }
+            // It releases the file lock itself when this is cancelled, so nothing may suspend after it.
+            val session = preOpenDeckSession(listed, recoveryRootDir, loadToken = 0)
+            return StudioLaunch(workspaceRoot, rootStoryboardDir, recoveryRootDir, session, openedExternalDecks, firstDeckWasChosen = true)
         }
     }
 }

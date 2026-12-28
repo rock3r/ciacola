@@ -211,6 +211,18 @@ internal fun listChosenDeck(
 }
 
 /**
+ * [listChosenDeck] for a deck chosen while no deck is open: a file that is in the catalog opens as the
+ * catalog deck, and any other file as itself. An entry without a file of its own is the answer as it is.
+ */
+internal fun listFirstDeck(
+    chosen: DeckEntry,
+    opened: MutableList<DeckEntry>,
+    catalog: List<DeckEntry> = DeckCatalog.entries,
+    decksDirProperty: String? = System.getProperty(DECKS_DIR_SYSTEM_PROPERTY),
+): DeckEntry =
+    if (!chosen.isExternalFile) chosen else listChosenDeck(chosen, open = chosen, catalog, opened, decksDirProperty)
+
+/**
  * Keeps the open deck when the user chooses it again, and returns true. A switch to another deck that
  * is still loading then stops: its token gets old, and [stopSwitch] cancels it. [fromFilePicker] says
  * that the choice came from Open…, which tries a read-only deck again (see [opensActiveDeck]).

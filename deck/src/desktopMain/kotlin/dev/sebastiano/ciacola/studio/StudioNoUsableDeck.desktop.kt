@@ -109,7 +109,10 @@ val StudioNoUsableDeck.reason: String
 private val CommandsWithoutADeck: Set<JewelAction> = buildSet {
     addAll(
         listOf(
+            StudioActions.NewDeck,
             StudioActions.OpenDeck,
+            StudioActions.ClearRecentDecks,
+            StudioActions.CloseDeck,
             StudioActions.OpenRecoveryCopy,
             StudioActions.EditMode,
             StudioActions.KeyboardShortcuts,

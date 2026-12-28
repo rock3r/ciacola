@@ -259,13 +259,14 @@ private fun MenuScope.detailLine(text: String, tag: String, warning: Boolean = f
 private val osName: String = System.getProperty("os.name").orEmpty().lowercase()
 
 /** The platform's name for showing a file in its folder. */
-internal fun revealInFileManagerLabel(): String = when {
+fun revealInFileManagerLabel(): String = when {
     "mac" in osName -> "Show in Finder"
     "win" in osName -> "Show in Explorer"
     else -> "Show in Files"
 }
 
-private fun revealInFileManager(file: Path) {
+/** Shows [file] in the file manager. Does nothing when it is not there or the system has no way to show it. */
+fun revealInFileManager(file: Path) {
     if (!Desktop.isDesktopSupported() || !Files.exists(file)) return
     val desktop = Desktop.getDesktop()
     runCatching {

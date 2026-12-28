@@ -1,0 +1,217 @@
+package dev.sebastiano.ciacola.welcome
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
+import dev.sebastiano.ciacola.DeckCatalog
+import dev.sebastiano.ciacola.DeckEntry
+import dev.sebastiano.ciacola.StudioLaunch
+import dev.sebastiano.ciacola.cachedEntries
+import dev.sebastiano.ciacola.decks.DeckSource
+import dev.sebastiano.ciacola.decks.resolveDeckSource
+import dev.sebastiano.ciacola.inspector.design.revealInFileManager
+import dev.sebastiano.ciacola.inspector.lint.closeSharedDeckCheckScenes
+import dev.sebastiano.ciacola.listFirstDeck
+import dev.sebastiano.ciacola.studio.ActiveDeckSession
+import dev.sebastiano.ciacola.studio.StudioHotReload
+import dev.sebastiano.ciacola.studio.deckOpenFailedMessage
+import dev.sebastiano.ciacola.studio.externalDeckEntryFor
+import dev.sebastiano.ciacola.studio.prepareStudioState
+import dev.sebastiano.ciacola.studio.resolveInitialDeck
+import dev.sebastiano.ciacola.studio.studioSessionStore
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** Why a deck did not open or was not created. [seq] tells two messages with the same text apart. */
+@Immutable
+internal data class WelcomeProblem(val seq: Int, val message: String)
+
+/**
+ * What the app shows: Studio with the deck of [launch], or the welcome window while [launch] is `null`.
+ *
+ * `main` creates it outside composition and closes it after the last window. It opens a deck in its
+ * own [scope], so the deck's snapshot state is created in the global snapshot, never while composing.
+ * The scope is not one of the application's either: the application waits for its own effects when it
+ * quits, and a file on a disk that does not answer must not hold that up.
+ */
+@Stable
+internal class StudioAppHost(
+    initialLaunch: StudioLaunch?,
+    val recentDecks: RecentDecks,
+    private val scope: CoroutineScope,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+    private val openLaunch: suspend (DeckEntry) -> StudioLaunch,
+) {
+    var launch: StudioLaunch? by mutableStateOf(initialLaunch)
+        private set
+
+    /** The name of the deck that is opening, until Studio shows it or [problem] says why not. */
+    var openingDeck: String? by mutableStateOf(null)
+        private set
+
+    var problem: WelcomeProblem? by mutableStateOf(null)
+        private set
+
+    private var openJob: Job? = null
+    private var attempt = 0
+
+    /** Opens the deck in [file] from the welcome window. */
+    fun openFile(file: Path, name: String = file.fileName?.toString().orEmpty(), rememberedId: String? = null) =
+        open(name, { deckOpenFailedMessage(name, it) }) { withContext(io) { deckEntryToOpen(file, rememberedId) } }
+
+    fun openRecent(item: RecentDeckItem) {
+        val file = pathOrNull(item.deck.path) ?: return
+        openFile(file, item.deck.title, rememberedId = item.deck.id)
+    }
+
+    fun openExample(example: DeckEntry) = open(example.title, { deckOpenFailedMessage(example.title, it) }) { example }
+
+    /** Creates the deck that [choice] asks for and opens it. */
+    fun createDeck(choice: NewDeckChoice) =
+        open(choice.name, { newDeckFailedMessage(choice, it) }) { createDeckFile(choice, openFile = null) }
+
+    /** Creates the deck that [choice] asks for and returns its entry. [openFile] is never replaced. */
+    suspend fun createDeckFile(choice: NewDeckChoice, openFile: Path?): DeckEntry {
+        val knownIds = recentDecks.items.mapTo(HashSet()) { it.deck.id }
+        return withContext(io) { deckEntryToOpen(createNewDeck(choice, knownIds, openFile)) }
+    }
+
+    /** The entry of a recent deck that the user chose while Studio is open. */
+    suspend fun entryOf(item: RecentDeckItem): DeckEntry = withContext(io) {
+        deckEntryToOpen(pathOrNull(item.deck.path) ?: throw DeckFileException(FILE_IS_GONE), item.deck.id)
+    }
+
+    private fun open(name: String, describe: (Throwable) -> String, entry: suspend () -> DeckEntry) {
+        if (launch != null) return
+        // A deck on a disk that does not answer must not keep the user from choosing another one.
+        openJob?.cancel()
+        val current = ++attempt
+        problem = null
+        openingDeck = name
+        openJob = scope.launch {
+            try {
+                val opened = openLaunch(entry())
+                opened.prewarmFontResolver()
+                Snapshot.withMutableSnapshot {
+                    openingDeck = null
+                    launch = opened
+                }
+            } catch (c: CancellationException) {
+                throw c
+            } catch (t: Throwable) {
+                if (current != attempt) return@launch
+                openingDeck = null
+                problem = WelcomeProblem(current, describe(t))
+                // A file that is gone shows so in the list.
+                recentDecks.refresh()
+            }
+        }
+    }
+
+    fun dismissProblem() {
+        problem = null
+    }
+
+    fun reveal(item: RecentDeckItem) {
+        scope.launch(io) { pathOrNull(item.deck.path)?.let(::revealInFileManager) }
+    }
+
+    /** A deck reached the screen without a load error. A deck with a file goes on the recent list. */
+    fun onDeckLoaded(entry: DeckEntry, session: ActiveDeckSession) {
+        val file = (session.source as? DeckSource.File)?.file ?: return
+        recentDecks.recordOpened(file, entry.id, entry.title)
+    }
+
+    /**
+     * Leaves Studio for the welcome window. Everything must be saved before. The file lock is free when
+     * this returns, so the same deck can open again at once.
+     */
+    fun closeDeck() {
+        val closing = launch ?: return
+        Snapshot.withMutableSnapshot {
+            problem = null
+            launch = null
+        }
+        closing.sessions.close()
+    }
+
+    /** Closes what outlives the windows, when the app quits. [launch] stays, for a restart to read. */
+    fun close() {
+        scope.cancel()
+        launch?.close() ?: closeSharedDeckCheckScenes()
+    }
+
+    /** What a restarted app must show again. */
+    val restart: StudioRestart get() = StudioRestart.of(launch?.sessions?.active?.entry)
+
+    /**
+     * Keeps the application running while one window closes and the next one opens: an application ends
+     * when it has no window and no running effect.
+     */
+    @Composable
+    fun KeepApplicationRunning() {
+        LaunchedEffect(Unit) { awaitCancellation() }
+    }
+
+    companion object {
+        /** Decides what to show first, and opens the deck for it if there is one. Call it before any composition. */
+        fun start(workspaceRoot: Path): StudioAppHost {
+            val storyboardDir = prepareStudioState()
+            val session = studioSessionStore(storyboardDir)
+            val start = chooseStudioStart(StudioHotReload.isActive) { session.load().activeDeckId != null }
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+            return StudioAppHost(
+                initialLaunch = openFirstDeck(start, workspaceRoot, storyboardDir),
+                recentDecks = RecentDecks(RecentDecksStore.forApp(session, ::fileOfCatalogDeck), scope),
+                scope = scope,
+                openLaunch = { StudioLaunch.openChosen(workspaceRoot, storyboardDir, it) },
+            )
+        }
+    }
+}
+
+/** The launch for [start], or `null` for the welcome window. */
+internal fun openFirstDeck(start: StudioStart, workspaceRoot: Path, storyboardDir: Path): StudioLaunch? = when (start) {
+    StudioStart.Welcome -> null
+    StudioStart.NamedOrLastDeck -> StudioLaunch.resolve(workspaceRoot, storyboardDir)
+    is StudioStart.Reopen -> StudioLaunch.resolve(workspaceRoot, storyboardDir) { opened ->
+        val external = start.file?.let(::pathOrNull)?.let { externalDeckEntryFor(it, rememberedId = start.deckId) }
+        if (external != null) listFirstDeck(external, opened) else resolveInitialDeck(storyboardDir, start.deckId, opened = opened)
+    }
+}
+
+/** The examples of the welcome window: the decks that come with the app. */
+internal fun exampleDecks(): List<DeckEntry> = DeckCatalog.cachedEntries().filterNot { it.isExternalFile }
+
+/** The file of the deck [id] in the decks folder, or `null` when there is none, as for an example. */
+private fun fileOfCatalogDeck(id: String): Path? =
+    DeckCatalog.byIdOrNull(id)?.let { (resolveDeckSource(it) as? DeckSource.File)?.file }
+
+/** The entry for the deck in [file]. Throws [DeckFileException] when it is gone or is no deck file. */
+internal fun deckEntryToOpen(file: Path, rememberedId: String? = null): DeckEntry {
+    if (!Files.isRegularFile(file)) throw DeckFileException(FILE_IS_GONE)
+    return externalDeckEntryFor(file, rememberedId = rememberedId?.takeIf { it.isNotBlank() })
+        ?: throw DeckFileException("the name of a deck file ends in .deck.json.")
+}
+
+internal fun newDeckFailedMessage(choice: NewDeckChoice, error: Throwable): String {
+    val reason = (error as? DeckFileException)?.message ?: "${error::class.simpleName}."
+    return "Could not create “${choice.name}”: $reason"
+}
+
+private const val FILE_IS_GONE = "the file is not there any more."

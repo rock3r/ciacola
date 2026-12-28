@@ -14,11 +14,28 @@ Launch the desktop app from the repository root (Gradle auto-provisions JetBrain
 ./gradlew :deck:run
 ```
 
-By default, Ciacola opens the **Ciacola Foundation** deck (`foundation`) in a 1280×720 window. The next start opens the deck that was open last.
+Ciacola starts with the welcome window. There you can create a deck, open a deck file, or open an example. Closing the welcome window quits the app. To go straight to a deck, name it when you start the app, as shown below.
+
+### The welcome window
+
+- **`New Deck…`** (`⌘N`) asks for a name and a folder. It creates `<name>.deck.json` there, with a dark theme, a light theme and one title slide, and opens it. Images that you add go into the folder `<name>.assets` beside the deck file. If the deck cannot be created, the window says why. On Linux, choose a name that is not in use: Ciacola does not replace a file there.
+- **`Open…`** (`⌘O`) opens a `.deck.json` file from any folder.
+- **Recent** lists the last 20 deck files that you opened, with the latest one first. Each row shows the title, the folder, and when you opened the deck. The latest deck is selected, so `Enter` opens it. Use the arrow keys to move, and `Enter` or a double click to open.
+- **Examples** lists the decks that come with the app. An example opens read-only and does not go on the recent list, unless its file is in the decks folder on your disk.
+
+A recent deck whose file is gone stays in the list and says `File not found`. Right-click a recent deck, or press `⇧F10`, to show its file in the file manager or to choose **`Remove from Recent`**. This does not delete the file.
+
+### Creating, opening and closing decks in Studio
+
+The **File** menu has the same commands. **`New Deck…`**, **`Open…`** and **`Open Recent`** save the open deck first. **`Open Recent ▸ Clear Recent Decks`** empties the list and leaves the files where they are. **`Close Deck`** (`⌘W`) saves the open deck and goes back to the welcome window. It is not available while you present.
+
+### What Studio remembers
+
+The recent decks are in `recent-decks.json` in the app config folder. All workspaces share this list.
 
 Studio saves what it remembers in `session.json` in the app config folder. It is the same file from every folder that you start Ciacola from. The first time, Studio copies the file of an older version there. The file holds:
 
-- the deck that was open last, and its last slide and Build Step;
+- the deck that was open last, and its last slide and Build Step. A run under Compose Hot Reload opens this deck again;
 - the theme that you pick for each deck;
 - the width of the inspector, the height of the Speaker Notes in it, and the sections that you collapsed;
 - the size of the notes text in the presenter view;
@@ -27,7 +44,9 @@ Studio saves what it remembers in `session.json` in the app config folder. It is
 
 The size and the position of the main window, and of tool windows such as the Timeline window, are in files of their own, in the `windows` folder next to `session.json`. Studio does not remember which tools were open, whether you hid the inspector, which inspector tab you used, or the height of the Timeline.
 
-Four canonical decks are included out of the box:
+### Examples
+
+Four decks come with the app:
 
 | Deck ID | Slides | Summary |
 |---|---|---|
@@ -38,7 +57,7 @@ Four canonical decks are included out of the box:
 
 Switch decks at any time using any of these:
 - **Launch flag:** `./gradlew :deck:run -Pciacola.deck=<deck-id>` (e.g. `shaders-quickie-2025`)
-- **App Bar switcher:** click the leftmost deck selector in the Studio top bar (`Open .deck.json…` loads any external deck file, and the next start opens that same file again). When several files in the decks folder have the same deck id, for example after you copy a deck, the list shows one: the file named `<id>.deck.json`, or else the one with the shortest name. Use `Open .deck.json…` for the others
+- **App Bar switcher:** click the leftmost deck selector in the Studio top bar (`Open…` opens a deck file from any folder). When several files in the decks folder have the same deck id, for example after you copy a deck, the list shows one: the file named `<id>.deck.json`, or else the one with the shortest name. Use `Open…` for the others
 - **Menu bar / shortcuts:** **Deck** menu or `⌥⌘1`..`⌥⌘4` / `Ctrl+Alt+1`..`Ctrl+Alt+4` (up to `9` when additional `.deck.json` files are discovered in `-Dciacola.decks.dir=<path>`)
 
 ### Compose Hot Reload
@@ -130,7 +149,7 @@ The Studio shell organizes deck editing around three modes in the centered App B
 - **Trend since last check:** every full-deck **`Check deck`** at `Structure` or `All` that finishes cleanly saves a small snapshot (per-slide content hashes and the open findings, not the slide text) under the app data folder's `insights-history/<deckId>/`, keeping the latest 30 and always the newest of each kind of check. From the second check on, the Insights popup shows a quiet line under **`Check deck`** such as `3 resolved · 1 new since last check`. Visual critique and playback performance findings are left out of the snapshots, and cancelled, paused or failed checks (including `All` checks without a usable model) record nothing.
 
 ### Deck Theme & Motion (`F7`)
-- **`Deck Theme` (`F7`):** opens the Deck Theme dialog, a window of its own, to switch themes (e.g. Dark / Light), edit semantic theme colors and typography roles (including per-role variable font axes), configure theme motion defaults, manage slide palettes, or copy themes from another `.deck.json`. Studio remembers the theme that you pick for each deck. A copy that you open with `Open .deck.json…` keeps its own pick. Until you pick one, the deck opens with its default theme.
+- **`Deck Theme` (`F7`):** opens the Deck Theme dialog, a window of its own, to switch themes (e.g. Dark / Light), edit semantic theme colors and typography roles (including per-role variable font axes), configure theme motion defaults, manage slide palettes, or copy themes from another `.deck.json`. Studio remembers the theme that you pick for each deck. A copy that you open with `Open…` keeps its own pick. Until you pick one, the deck opens with its default theme.
 - **Copying themes from another deck:** a copied theme replaces the theme of this deck that has the same name. A copied palette never replaces one: when this deck has another palette with that name, the copy gets a new name, such as `Paper 2`, so slides that use this deck's palette do not change. The dialog names the replaced themes and the renamed palettes.
 - **Deck ▸ Theme ▸ Motion menu:** choose **`Follow System`**, **`Always Full Motion`** or **`Always Reduced Motion`** (also controllable on launch via `CIACOLA_REDUCE_MOTION=true|false`). **View ▸ Reduced Motion** switches between the two `Always` choices. Reduced motion changes only how slides play: the Timeline and the `Animate` inspector still show and edit the timing saved in the deck. A video export always has full motion. **View ▸ Pause Ambient Loops** pauses ambient loops.
 - **Font of compact code:** code with the `Compact` fit uses the font and the variable axes of the `Code` role until `Code Compact` sets its own. The `Type` tab shows that font, and the font menu marks it `(from Code)`. The size never comes from `Code`. A font pairing sets the font of `Code` and leaves `Code Compact` without its own font. It sets both only when a text in the deck uses the `Code Compact` style.
@@ -144,7 +163,7 @@ The Studio shell organizes deck editing around three modes in the centered App B
 ### Undo / Redo & Live File Sync
 - **`⌘Z` / `⇧⌘Z`** (`Ctrl+Z` / `Ctrl+Shift+Z` or `Ctrl+Y`): unified undo/redo across stage edits, Timeline changes, and Deck Theme changes (yields automatically while typing in a text input). When the deck has more than one theme, Undo and Redo name the theme that a Deck Theme change belongs to, because they do not switch the stage to it.
 - **Refused edits:** Studio checks every edit before it applies it. When the result would not load (for example two elements on one slide with the same id), Studio keeps the deck as it was and shows a red banner above the stage. The banner names the edit and a short reason; hover it for the full list. It goes away with the next edit, undo or redo, or when you dismiss it. The app log gets one warning line with the error codes only.
-- When running against a writable `-Dciacola.decks.dir` folder (the default for `:deck:run`), edits save safely back to `<deckId>.deck.json` and external edits hot-reload cleanly. If you rename, move or delete the deck file while it is open, Studio shows a banner after your next edit. **`Retry`** then saves the deck as a new file in the old place. Studio never does this by itself. External format versions or classpath-only resources open read-only. So does a deck file that is locked, has no write permission, or is open in another Studio. When you can write to the file again, choose **File ▸ Open .deck.json…** and the same file to edit it.
+- When running against a writable `-Dciacola.decks.dir` folder (the default for `:deck:run`), edits save safely back to `<deckId>.deck.json` and external edits hot-reload cleanly. If you rename, move or delete the deck file while it is open, Studio shows a banner after your next edit. **`Retry`** then saves the deck as a new file in the old place. Studio never does this by itself. External format versions or classpath-only resources open read-only. So does a deck file that is locked, has no write permission, or is open in another Studio. When you can write to the file again, choose **File ▸ Open…** and the same file to edit it.
 - **Recovery copies:** when Studio cannot save your edits, or when you choose one version of a deck over another, it can keep the other version as a recovery copy. **File ▸ Open Recovery Copy…** lists the copies of the open deck. Copies made before you renamed or moved the deck file come last. If a copy has edits that the deck file does not have, Studio says so once the deck is open. In a read-only deck a copy opens for viewing only, and **`Back to Deck File`** in the banner shows the deck again.
 
 ---
@@ -171,7 +190,7 @@ The menu bar shows each command with its shortcut. The menus are, in order:
 
 | Menu | What it holds |
 |---|---|
-| **File** | Open a deck, **Open Recovery Copy…**, and **Export ▸ PDF…** / **Video (MP4)…** / **Current Slide as Image…** |
+| **File** | **New Deck…**, **Open…**, **Open Recent**, **Close Deck**, **Open Recovery Copy…**, and **Export ▸ PDF…** / **Video (MP4)…** / **Current Slide as Image…** |
 | **Edit** | Undo and Redo; Cut, Copy, Paste, Duplicate, Delete and Select All; the **Arrange** submenu; Add Build Step, Add Animation…, Add Transition…, Add Highlight and Add Underline; Ask Agent…; the **Slide** submenu |
 | **View** | Edit, Review and Present modes; the Timeline, detached Timeline, Inspector, Deck Theme, Issues and Overview; Presenter View, Switch Between Review and Edit, and Review Panel; Fullscreen and Scale; Reduced Motion, Pause Ambient Loops and Warm Up Presentation in Background |
 | **Deck** | Switch decks, Insights Settings…, and the **Theme**, **Linter** and **Review Comments** submenus |
@@ -184,7 +203,9 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 <!-- shortcuts:begin (generated from StudioShortcutReference; see ShortcutDocsTest) -->
 | Context | Action | macOS | Linux / Windows |
 |---|---|---|---|
-| File | Open .deck.json | `⌘O` | `Ctrl+O` |
+| File | New Deck | `⌘N` | `Ctrl+N` |
+| File | Open | `⌘O` | `Ctrl+O` |
+| File | Close Deck | `⌘W` | `Ctrl+W` |
 | Edit | Undo | `⌘Z` | `Ctrl+Z` |
 | Edit | Redo | `⇧⌘Z` | `Ctrl+Shift+Z` / `Ctrl+Y` |
 | Edit | Add Build Step | `⇧⌘B` | `Ctrl+Shift+B` |

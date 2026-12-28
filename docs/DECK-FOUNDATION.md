@@ -96,6 +96,7 @@ Studio keeps the rest of its state:
 | State | Place |
 |---|---|
 | Session and layout preferences (`StudioSessionStore`) | `<configDir>/session.json` |
+| Recent decks, one list for the app (`RecentDecksStore`) | `<configDir>/recent-decks.json` |
 | Place and size of each window (`rememberWindowState`) | `<configDir>/windows/<window>.json` |
 | Review settings of each review folder (`ReviewCommentStore`) | `<configDir>/storyboards/<folder>-<hash>/review-config.json` |
 | Comments, claims, captures, agent heartbeat | `<dataDir>/reviews/` |
