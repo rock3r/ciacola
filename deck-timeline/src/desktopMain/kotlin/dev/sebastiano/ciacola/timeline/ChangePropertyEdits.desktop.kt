@@ -104,19 +104,20 @@ internal object ChangePropertyEdits {
         displayValues(JsonMergePatch.resolveNodeAfterBuild(node, buildIndex), property)
 
     /**
-     * [node] with build [buildIndex] adding [property] at the value the element has before the
+     * [node] with build [buildIndex] adding [property] at the exact value the element has before the
      * build, so adding a property moves nothing until the author edits it.
      */
     fun withAdded(node: NodeSpec, buildIndex: Int, property: Property): NodeSpec {
         val before = JsonMergePatch.resolveNodeBeforeBuild(node, buildIndex)
-        return updateChange(node, buildIndex) { set -> write(set, property, displayValues(before, property), before) }
+        return updateChange(node, buildIndex) { set -> write(set, property, storedValues(before, property), before) }
     }
 
     /** [node] with build [buildIndex] setting value [index] of [property] to the display value [value]. */
     fun withValue(node: NodeSpec, buildIndex: Int, property: Property, index: Int, value: Double): NodeSpec {
-        val current = values(node, buildIndex, property).toMutableList()
+        val current = storedValues(JsonMergePatch.resolveNodeAfterBuild(node, buildIndex), property).toMutableList()
         if (index !in current.indices) return node
-        current[index] = value.coerceIn(property.range)
+        // Only the typed value is rounded, as the field shows it. The other value of a pair stays as it is.
+        current[index] = round(value.coerceIn(property.range) / displayFactor(property), storedDecimals(property))
         val before = JsonMergePatch.resolveNodeBeforeBuild(node, buildIndex)
         return updateChange(node, buildIndex) { set -> write(set, property, current, before) }
     }
@@ -154,12 +155,26 @@ internal object ChangePropertyEdits {
         else -> set.containsKey(property.key)
     }
 
-    private fun displayValues(node: NodeSpec, property: Property): List<Double> = when (property) {
-        Property.Opacity -> listOf(node.opacity * 100.0)
+    private fun displayValues(node: NodeSpec, property: Property): List<Double> =
+        storedValues(node, property).map { it * displayFactor(property) }
+
+    /** Opacity and scale show in percent. */
+    private fun displayFactor(property: Property): Double =
+        if (property == Property.Opacity || property == Property.Scale) 100.0 else 1.0
+
+    private fun storedDecimals(property: Property): Int = when (property) {
+        Property.Opacity -> 2
+        Property.Scale -> 4
+        else -> 1
+    }
+
+    /** The values of [property] in the document's own units. */
+    private fun storedValues(node: NodeSpec, property: Property): List<Double> = when (property) {
+        Property.Opacity -> listOf(node.opacity)
         Property.Rotation -> listOf(node.rotation)
         Property.X, Property.Y, Property.Width, Property.Height -> listOf(frameField(node, property.fields.single()) ?: 0.0)
         Property.Offset -> listOf(node.offset?.x ?: 0.0, node.offset?.y ?: 0.0)
-        Property.Scale -> (node.scale ?: ScaleValue.Identity).let { listOf(it.scaleX * 100.0, it.scaleY * 100.0) }
+        Property.Scale -> (node.scale ?: ScaleValue.Identity).let { listOf(it.scaleX, it.scaleY) }
     }
 
     private fun frameField(node: NodeSpec, field: String): Double? = node.frame?.let {
@@ -177,24 +192,23 @@ internal object ChangePropertyEdits {
         JsonObject(FRAME_FIELDS.mapNotNull { f -> frameField(node, f)?.let { f to JsonPrimitive(it) } }.toMap())
 
     /**
-     * [set] with [property] written from its display [values]: stored units, rounded as the field
-     * shows them. [before] is the element before the build: a frame field added to a frame reset
-     * keeps the other fields reset instead of bringing back their earlier values.
+     * [set] with [property] set to [values], in the document's own units. [before] is the element
+     * before the build: a frame field added to a frame reset keeps the other fields reset instead of
+     * bringing back their earlier values.
      */
     private fun write(set: JsonObject, property: Property, values: List<Double>, before: NodeSpec): JsonObject {
         val next = LinkedHashMap(set)
         when (property) {
-            Property.Opacity -> next[property.key] = JsonPrimitive(round(values[0] / 100.0, 2))
-            Property.Rotation -> next[property.key] = JsonPrimitive(round(values[0], 1))
+            Property.Opacity -> next[property.key] = JsonPrimitive(values[0])
+            Property.Rotation -> next[property.key] = JsonPrimitive(values[0])
             Property.X, Property.Y, Property.Width, Property.Height -> {
-                val delta = JsonObject(mapOf(FRAME to JsonObject(mapOf(property.fields.single() to JsonPrimitive(round(values[0], 1))))))
+                val delta = JsonObject(mapOf(FRAME to JsonObject(mapOf(property.fields.single() to JsonPrimitive(values[0])))))
                 val prior = JsonObject(mapOf(FRAME to priorFrame(before)))
                 return JsonMergePatch.composeSetPatch(set, delta, priorState = prior)
             }
-            Property.Offset -> next[property.key] = pair(round(values[0], 1), round(values[1], 1))
+            Property.Offset -> next[property.key] = pair(values[0], values[1])
             Property.Scale -> {
-                val x = round(values[0] / 100.0, 4)
-                val y = round(values[1] / 100.0, 4)
+                val (x, y) = values
                 // A uniform scale stays one number, as an author would write it.
                 next[property.key] = if (x == y) JsonPrimitive(x) else pair(x, y)
             }

@@ -97,6 +97,29 @@ class FontAxisControlsTest {
     }
 
     @Test
+    fun `a theme axis dragged away and back in one drag stays unset`() {
+        val store = DeckDocumentStore(
+            themeDoc(TextStyleOverride(font = "Google Sans", weight = 500)),
+            initialLoad = DeckLoadState.Loaded,
+        )
+        val controller = DocumentThemeInspectorController(store).apply { fontAxisCatalog = catalog }
+        fun drag(tag: String, vararg values: Double) {
+            controller.beginGesture("Adjust")
+            for (value in values) controller.updateTypographyRole("title", useActiveGesture = true) { it.copy(axes = it.axes + (tag to value)) }
+            controller.commitGesture()
+        }
+        fun axes() = store.document.themes.getValue("dark").typography.getValue("title").axes
+
+        drag("GRAD", 120.0, 0.0) // The font's default.
+        drag("wght", 640.0, 500.0) // The weight of the role.
+        assertEquals(emptyMap(), axes())
+        assertFalse(store.canUndo, "nothing changed, so there is nothing to undo")
+
+        drag("GRAD", 120.0)
+        assertEquals(mapOf("GRAD" to 120.0), axes())
+    }
+
+    @Test
     fun `theme Type section shows no axis controls for a static font`() = runComposeUiTest {
         val store = DeckDocumentStore(
             themeDoc(TextStyleOverride(font = "Static Sans")),
