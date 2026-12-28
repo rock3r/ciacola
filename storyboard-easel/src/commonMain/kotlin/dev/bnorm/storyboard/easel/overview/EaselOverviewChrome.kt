@@ -26,6 +26,9 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import dev.bnorm.storyboard.easel.isEnterKey
 import dev.bnorm.storyboard.easel.toMainKeyboardKey
 import dev.bnorm.storyboard.text.Text
@@ -73,6 +76,7 @@ import androidx.compose.ui.unit.dp
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.SceneMode
 import dev.bnorm.storyboard.easel.ScenePreview
+import kotlinx.coroutines.flow.collectLatest
 
 /**
  * Overview chrome bar: slide/build status on the left; `Strip | Grid` segmented control and the
@@ -414,6 +418,20 @@ internal fun BoxScope.OverviewGridView(
         snapshotFlow { gridState.layoutInfo }.collect { drag.retarget(gridState) }
     }
 
+    // A card held near the top or bottom edge scrolls the grid, also under a pointer that stands still.
+    val density = LocalDensity.current
+    LaunchedEffect(gridState, drag, density) {
+        snapshotFlow { drag.edgeScrollSpeed(gridState, density) != 0f }.collectLatest { scrolls ->
+            if (!scrolls) return@collectLatest
+            var last = withFrameNanos { it }
+            while (true) {
+                val now = withFrameNanos { it }
+                gridState.dispatchRawDelta(drag.edgeScrollSpeed(gridState, density) * (now - last) / 1e9f)
+                last = now
+            }
+        }
+    }
+
     if (columns.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(
@@ -428,7 +446,7 @@ internal fun BoxScope.OverviewGridView(
     LazyVerticalGrid(
         columns = GridCells.Fixed(gridColumnCount),
         state = gridState,
-        contentPadding = PaddingValues(start = 20.dp, top = 16.dp, end = 28.dp, bottom = 20.dp),
+        contentPadding = PaddingValues(start = GRID_START_PADDING, top = 16.dp, end = 28.dp, bottom = 20.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
         modifier = Modifier
@@ -573,8 +591,8 @@ internal class OverviewCardDrag {
     var from: Int? by mutableStateOf(null)
     var to: Int? by mutableStateOf(null)
 
-    /** The pointer in the grid's coordinates. */
-    var pointer: Offset = Offset.Zero
+    /** The pointer in the coordinates of the grid's card offsets. */
+    var pointer: Offset by mutableStateOf(Offset.Zero)
 
     fun reset() {
         from = null
@@ -585,6 +603,34 @@ internal class OverviewCardDrag {
     fun retarget(gridState: LazyGridState) {
         if (from != null) to = gridState.cardAt(pointer) ?: to
     }
+}
+
+private val GRID_START_PADDING = 20.dp
+
+/** How close to the top or bottom edge of the grid a dragged card scrolls it. */
+private val EDGE_SCROLL_ZONE = 64.dp
+
+/** The scroll speed of a card dragged to the very edge, per second. */
+private val EDGE_SCROLL_MAX_SPEED = 1_200.dp
+
+/**
+ * How fast this drag scrolls the grid, in pixels per second: negative near the top edge, positive near the bottom
+ * one, and faster the nearer the pointer is. 0 away from the edges, outside the grid, and where the grid ends.
+ */
+private fun OverviewCardDrag.edgeScrollSpeed(gridState: LazyGridState, density: Density): Float = with(density) {
+    if (from == null) return 0f
+    val info = gridState.layoutInfo
+    // The card offsets, and so the pointer, count from inside the padding of the grid.
+    val fromLeft = pointer.x + GRID_START_PADDING.toPx()
+    val fromTop = pointer.y - info.viewportStartOffset
+    val fromBottom = info.viewportEndOffset - pointer.y
+    if (fromLeft < 0f || fromLeft > info.viewportSize.width || fromTop < 0f || fromBottom < 0f) return 0f
+    val zone = minOf(EDGE_SCROLL_ZONE.toPx(), info.viewportSize.height / 4f)
+    when {
+        fromTop < zone && gridState.canScrollBackward -> -(1f - fromTop / zone)
+        fromBottom < zone && gridState.canScrollForward -> 1f - fromBottom / zone
+        else -> 0f
+    } * EDGE_SCROLL_MAX_SPEED.toPx()
 }
 
 /** The position in the grid of the visible card at [point], in the grid's coordinates. */

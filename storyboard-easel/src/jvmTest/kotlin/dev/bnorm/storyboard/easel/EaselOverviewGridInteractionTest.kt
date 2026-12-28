@@ -19,8 +19,10 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.percentOffset
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.overview.EaselOverview
@@ -79,6 +81,40 @@ class EaselOverviewGridInteractionTest {
         waitForIdle()
     }
 
+    /**
+     * Presses [card] and moves the pointer to its column, [fromEdge] above the bottom of the grid or below its
+     * top, without a release. The clock then stands still: [hold] moves it on.
+     */
+    private fun ComposeUiTest.dragToEdge(card: Int, bottom: Boolean, fromEdge: Dp = 8.dp) {
+        val start = card(card).getUnclippedBoundsInRoot()
+        val view = grid().getUnclippedBoundsInRoot()
+        val y = if (bottom) view.bottom - fromEdge else view.top + fromEdge
+        mainClock.autoAdvance = false
+        card(card).performMouseInput {
+            moveTo(center)
+            press()
+            moveBy(Offset(0f, (y - (start.top + start.bottom) / 2).toPx()))
+        }
+        pointerY = y
+    }
+
+    private var pointerY = 0.dp
+
+    private fun ComposeUiTest.hold(millis: Long) = mainClock.advanceTimeBy(millis)
+
+    private fun ComposeUiTest.topOf(index: Int): Dp = card(index).getUnclippedBoundsInRoot().top
+
+    /** Drops the card and returns where it went, which must be the card at the pointer, or the last one before a gap. */
+    private fun ComposeUiTest.dropFrom(card: Int): Int {
+        grid().performMouseInput { release() }
+        hold(100)
+        val (from, to) = moves.single()
+        assertEquals(card, from)
+        val target = card(to).getUnclippedBoundsInRoot()
+        assertTrue(pointerY > target.top - 20.dp && pointerY < target.bottom + 20.dp, "card $to is at the pointer")
+        return to
+    }
+
     private fun ComposeUiTest.release() {
         grid().performMouseInput { release() }
         settle()
@@ -126,6 +162,83 @@ class EaselOverviewGridInteractionTest {
         onRoot().performKeyInput { pressKey(Key.Escape) }
         settle()
         assertEquals(false, visibility.isVisible, "the next Esc closes the overview")
+    }
+
+    @Test
+    fun `holding a card at the bottom edge scrolls to slides that were not visible`() = runComposeUiTest {
+        showGrid()
+        dragToEdge(card = 1, bottom = true)
+        hold(1_500)
+        val to = dropFrom(card = 1)
+        assertTrue(to >= 20, "row 5 starts below the grid, and the card went to $to")
+        assertEquals(1, to % 4, "it stays in its column")
+    }
+
+    @Test
+    fun `holding a card at the top edge scrolls back to slides that were not visible`() = runComposeUiTest {
+        showGrid()
+        grid().performScrollToIndex(40)
+        settle()
+        dragToEdge(card = 45, bottom = false)
+        hold(1_500)
+        val to = dropFrom(card = 45)
+        assertTrue(to < 36, "row 8 starts above the grid, and the card went to $to")
+    }
+
+    @Test
+    fun `the grid scrolls faster nearer to the edge, and stops when the pointer leaves it`() {
+        fun scrolled(fromEdge: Dp): Dp {
+            var distance = 0.dp
+            runComposeUiTest {
+                showGrid()
+                dragToEdge(card = 1, bottom = true, fromEdge = fromEdge)
+                val before = topOf(12)
+                hold(320)
+                distance = before - topOf(12)
+
+                for ((place, x, y) in listOf(Triple("in the middle", 0.5f, 0.5f), Triple("below the grid", 0.5f, 1.02f), Triple("beside the grid", -0.02f, 0.98f))) {
+                    grid().performMouseInput { moveTo(percentOffset(x, y)) }
+                    hold(50)
+                    val left = topOf(12)
+                    hold(320)
+                    assertEquals(left, topOf(12), "the pointer is $place")
+                }
+            }
+            return distance
+        }
+        val near = scrolled(fromEdge = 4.dp)
+        val far = scrolled(fromEdge = 40.dp)
+        assertTrue(far > 0.dp && near > far * 1.5f, "near the edge $near, further away $far")
+        assertEquals(0.dp, scrolled(fromEdge = 120.dp), "away from the edge")
+    }
+
+    @Test
+    fun `the scroll of a drag ends at the last slide`() = runComposeUiTest {
+        showGrid()
+        dragToEdge(card = 1, bottom = true)
+        mainClock.autoAdvance = true
+        // Idle only once nothing scrolls anymore.
+        waitForIdle()
+        val last = card(59).getUnclippedBoundsInRoot()
+        assertTrue(last.bottom <= grid().getUnclippedBoundsInRoot().bottom, "the last row shows completely")
+        assertEquals(57, dropFrom(card = 1))
+    }
+
+    @Test
+    fun `Esc stops the scroll of a drag and moves nothing`() = runComposeUiTest {
+        showGrid()
+        dragToEdge(card = 1, bottom = true)
+        val before = topOf(12)
+        hold(320)
+        assertTrue(topOf(12) < before, "the grid scrolls")
+        onRoot().performKeyInput { pressKey(Key.Escape) }
+        hold(50)
+        val stopped = topOf(12)
+        hold(320)
+        assertEquals(stopped, topOf(12), "the grid stands still")
+        grid().performMouseInput { release() }
+        hold(100)
+        assertEquals(emptyList(), moves)
     }
 
     @Test
