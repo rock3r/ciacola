@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.lerp
 import dev.sebastiano.ciacola.document.ChartPayload
 import dev.sebastiano.ciacola.document.ChartSeries
 import dev.sebastiano.ciacola.document.ChartType
+import dev.sebastiano.ciacola.document.CodePayload
 import dev.sebastiano.ciacola.document.ContainerPayload
 import dev.sebastiano.ciacola.document.CrossSlideGeometry
 import dev.sebastiano.ciacola.document.Curve
@@ -16,6 +17,7 @@ import dev.sebastiano.ciacola.document.GradientStop
 import dev.sebastiano.ciacola.document.MarkPayload
 import dev.sebastiano.ciacola.document.MarkStyles
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.PaddingSpec
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.document.ShapePayload
@@ -200,6 +202,21 @@ class MagicMovePaletteColorTest {
         for (node in listOf(pie(), inStack(pie()))) {
             assertBlends(deck(listOf(node)), "chart in ${node.id}", crossFades = true) { it.pixelColor(200, 120) }
         }
+    }
+
+    @Test
+    fun `a code card in a stack blends from the old palette to the new one`() {
+        val code = NodeSpec(
+            id = "code",
+            frame = FrameSpec(0.0, 0.0, 200.0, 100.0),
+            code = CodePayload(
+                value = "x",
+                fit = "fillWidth",
+                surface = SurfaceSpec(fill = Fill.Solid("accent"), padding = PaddingSpec(30.0, 30.0, 30.0, 30.0)),
+            ),
+        )
+        // The pixel is in the padding at the lower right, away from the code.
+        assertBlends(deck(listOf(inStack(code))), "code card") { it.pixelColor(185, 85) }
     }
 
     @Test
