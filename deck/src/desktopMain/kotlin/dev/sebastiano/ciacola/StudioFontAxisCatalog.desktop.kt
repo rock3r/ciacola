@@ -47,7 +47,7 @@ internal fun WireStudioFontAxisCatalog(
     element.fontAxisCatalog = catalog
     element.drawnFontWeights = remember(store) { documentDrawnFontWeights({ store.document }, fontsPath) }
     theme.fontAxisCatalog = catalog
-    theme.deckFontFaces = remember(store) { documentDeckFontFaces({ store.document }, fontsPath) }
+    theme.deckFontFaces = remember(store) { documentDeckFontFaces({ store.document }, fontsPath, inDocument = { deckFile?.document != null }) }
     // Copy themes from another deck puts the themes' font files next to this deck.
     theme.deckDir = remember(store) { { deckDir } }
     theme.assetsDir = remember(store) { { deckFile?.assetsDir } }

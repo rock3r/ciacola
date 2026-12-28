@@ -60,6 +60,9 @@ interface DeckFontFaces {
     /** The files on disk that [family]'s faces load from; empty for built-in and system fonts. */
     fun files(family: String): List<Path>
 
+    /** Whether the author can work with [files] in their folder. Not for a document: they are Studio's unpacked copies. */
+    val canRevealFiles: Boolean get() = true
+
     /** Why text in [family] draws in another font, or `null` when the font loads. */
     fun problem(family: String): String? = null
 
@@ -77,10 +80,17 @@ interface DeckFontFaces {
 
 /**
  * [DeckFontFaces] backed by the renderer's shared font resolver for the document [document] returns
- * and the folder [deckDir] returns (the one that holds the `.deck.json`). Both are read on every
- * lookup, so the list follows font edits and deck switches.
+ * and the folder [deckDir] returns (the one that holds the `.deck.json`). [inDocument] says whether
+ * the deck comes from a `.ciacola` document. All are read on every lookup, so the list follows font
+ * edits and deck switches.
  */
-fun documentDeckFontFaces(document: () -> DeckDocument, deckDir: () -> Path?): DeckFontFaces = object : DeckFontFaces {
+fun documentDeckFontFaces(
+    document: () -> DeckDocument,
+    deckDir: () -> Path?,
+    inDocument: () -> Boolean = { false },
+): DeckFontFaces = object : DeckFontFaces {
+    override val canRevealFiles: Boolean get() = !inDocument()
+
     override fun fontFamily(family: String): FontFamily? =
         createDocumentFontResolver(document(), deckDir()?.toString())?.resolveFamily(family)
             ?.takeIf { it.origin != FontOrigin.DefaultFallback }
@@ -217,14 +227,16 @@ private fun MenuScope.deckFontDetails(
         }
     }
     separator()
-    selectableItem(
-        selected = false,
-        enabled = files.isNotEmpty(),
-        onClick = {
-            close()
-            files.firstOrNull()?.let(::revealInFileManager)
-        },
-    ) { Text(revealInFileManagerLabel(), style = inspectorBodyStyle(), modifier = Modifier.testTag("$tag-reveal")) }
+    if (controller.deckFontFaces.canRevealFiles) {
+        selectableItem(
+            selected = false,
+            enabled = files.isNotEmpty(),
+            onClick = {
+                close()
+                files.firstOrNull()?.let(::revealInFileManager)
+            },
+        ) { Text(revealInFileManagerLabel(), style = inspectorBodyStyle(), modifier = Modifier.testTag("$tag-reveal")) }
+    }
     val inUse = controller.isDeckFontInUse(family)
     deckFontUseSummary(controller.store.document, family, inUse)?.let { uses ->
         detailLine(uses, "$tag-in-use", warning = true)

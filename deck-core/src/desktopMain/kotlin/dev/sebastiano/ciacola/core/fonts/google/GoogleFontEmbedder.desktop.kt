@@ -187,7 +187,7 @@ class GoogleFontEmbedder(private val cache: GoogleFontsCache) {
         }
         folder ?: throw GoogleFontsException(
             GoogleFontsException.Reason.Disk,
-            "Could not find a free folder for ${cached.family.family} in $fontsRoot. Remove unused font folders and try again.",
+            "Could not find a free folder for ${cached.family.family} in the deck. Remove unused font folders and try again.",
         )
         val target = GoogleFontsPathGuard.resolveInside(fontsRoot, folder)
 
@@ -208,7 +208,7 @@ class GoogleFontEmbedder(private val cache: GoogleFontsCache) {
             try {
                 Files.move(staging, target, StandardCopyOption.ATOMIC_MOVE)
             } catch (error: IOException) {
-                throw diskError("Could not move the new files into $target.", error)
+                throw diskError("Could not move the new font files into the deck.", error)
             }
             return Install(EmbeddedGoogleFont(cached.family, target, declarationsFor(cached, folder), cached.fromNetwork), created = target, createdRoots = missingRoots)
         } catch (error: Throwable) {
