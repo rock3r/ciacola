@@ -601,6 +601,8 @@ internal fun RenderTravellingChildEntry(
                     reducedMotion = ctx.reducedMotion,
                     modifier = childMod,
                     fontResolverHandle = ctx.fontResolverHandle,
+                    // The code itself is the same on both slides. The card differs when its colours come from another palette.
+                    resolvedNodeProvider = if (entry.fromNode.code != entry.toNode.code) resolvedNodeProvider else null,
                 )
                 NodeKind.Specimen -> {
                     val payload = settledNode.specimen!!
