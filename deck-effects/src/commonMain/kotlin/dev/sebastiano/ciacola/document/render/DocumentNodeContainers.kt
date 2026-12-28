@@ -610,7 +610,8 @@ fun clipRetainKey(slideId: String, nodeId: String, image: ImagePayload): String 
 /**
  * Playback for an image drawn by a magicMove overlay: in show mode it shows the frame the node's
  * clip on [slideId] is on, elsewhere its poster frame. [outgoing] is the image that the node has on
- * [slideId], when it moves to a node with [image].
+ * [slideId], when it moves to a node with [image]. With [arrives], [slideId] is the slide that comes in,
+ * and its clip has not started: it waits on its poster, also when an earlier visit left a playhead.
  */
 internal fun overlayImagePlayback(
     ctx: DocumentNodeRenderContext,
@@ -618,6 +619,7 @@ internal fun overlayImagePlayback(
     nodeId: String,
     image: ImagePayload,
     outgoing: ImagePayload? = null,
+    arrives: Boolean = false,
 ) =
     DocumentImagePlayback(
         payload = image,
@@ -629,5 +631,6 @@ internal fun overlayImagePlayback(
         present = true,
         scrubbable = false,
         mirrorOf = if (ctx.isAnimatedMount && ctx.session.purpose == RenderPurpose.Present) ctx.session else ctx.session.clipMirrorSource,
+        waitsOnPoster = arrives,
         change = imageChange(outgoing, image, slideId, nodeId, incomingArrives = true),
     )

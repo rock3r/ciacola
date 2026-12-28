@@ -237,7 +237,8 @@ internal fun RenderStaticOverlaySubtree(
                 tint = img.tint?.let { ctx.colorResolver.resolveOrNull(it) },
                 assetsRootDir = ctx.config.assetsRootDir,
                 modifier = effectiveMod,
-                playback = overlayImagePlayback(ctx, slide.id, node.id, img),
+                // A reprise does not start its clips: it arrives with them as its hub left them.
+                playback = overlayImagePlayback(ctx, slide.id, node.id, img, arrives = !isFromSide && slide.settledFromBeat == null),
             )
         }
         NodeKind.Connector -> DocumentConnectorPayloadView(
