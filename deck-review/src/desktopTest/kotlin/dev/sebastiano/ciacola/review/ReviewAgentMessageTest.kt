@@ -68,6 +68,17 @@ class ReviewAgentMessageTest {
             assertTrue(prompt.contains("DeckFileSync"), prompt)
             assertTrue(prompt.contains("Edit `$deckFile` directly"), prompt)
             assertTrue(prompt.contains("./gradlew :deck:lintDeck -Pciacola.deck=$deckFile"), prompt)
+            // A copy of the deck has the same id, so the review commands must name the file.
+            assertTrue(prompt.contains(":deck:reviewResolve -Pciacola.deck=$deckFile "), prompt)
+            assertTrue(store.agentSetupPrompt().contains(":deck:reviewWait -Pciacola.deck=$deckFile "))
+            // The comment was made before the deck was moved: the prompt names the file that is open now.
+            val moved = store.formatAgentMessage(listOf(comment.copy(deckFilePath = "$tempRoot/old/my-talk.deck.json")))
+            assertTrue(moved.contains("Edit `$deckFile` directly"), moved)
+            // A new copy at the old place is another deck: no line of the prompt may name it.
+            val copy = tempRoot.resolve("talks/copy.deck.json").also { Files.writeString(it, "{}") }.toAbsolutePath().toString()
+            val withCopy = store.formatAgentMessage(listOf(comment.copy(deckFilePath = copy)))
+            assertTrue(withCopy.contains("Edit `$deckFile` directly"), withCopy)
+            assertFalse(withCopy.contains(copy), withCopy)
         } finally {
             reviewStores.closeAll()
             tempRoot.toFile().deleteRecursively()

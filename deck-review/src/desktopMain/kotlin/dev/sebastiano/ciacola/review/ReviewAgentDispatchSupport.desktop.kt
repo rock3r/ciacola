@@ -287,33 +287,55 @@ internal fun ReviewCommentStore.warmAgentMessagePathCacheInternal(items: List<Sl
     }
 }
 
+/** The first of [paths] that names an existing file. */
+private fun ReviewCommentStore.firstExistingDeckFile(vararg paths: String?): String? {
+    val absWorkspace = workspaceRoot.toAbsolutePath()
+    return paths.firstNotNullOfOrNull { path ->
+        path?.trim()?.takeIf(String::isNotEmpty)?.takeIf { pathText ->
+            val candidate = runCatching { Path.of(pathText) }.getOrNull() ?: return@takeIf false
+            val resolved = (if (candidate.isAbsolute) candidate else absWorkspace.resolve(candidate)).normalize()
+            existingDeckFileCache[resolved] ?: Files.isRegularFile(resolved).also {
+                existingDeckFileCache[resolved] = it
+            }
+        }
+    }
+}
+
+/**
+ * What a prompt gives as the deck of a review command: the file of the open deck, because a copy of the
+ * deck has the same id and other comments. It is the id for a deck without a file.
+ */
+internal fun ReviewCommentStore.reviewCommandDeckArg(items: List<SlideReviewComment> = emptyList()): String =
+    firstExistingDeckFile(defaultDeckFilePath, *items.map { it.deckFilePath }.toTypedArray())
+        ?: items.firstNotNullOfOrNull { it.deckId?.trim()?.takeIf(String::isNotEmpty) }
+        ?: defaultDeckId?.trim()?.takeIf(String::isNotEmpty)
+        ?: "<deckId>"
+
 internal fun ReviewCommentStore.formatAgentMessageInternal(items: List<SlideReviewComment>, inQueue: Boolean): String {
     val absWorkspace = workspaceRoot.toAbsolutePath()
     val absComments = commentsFile.toAbsolutePath()
     val isolatedGradleHome = absWorkspace.resolve(".gradle-agent-home")
-    fun isExistingFile(pathText: String): Boolean {
-        val candidate = runCatching { Path.of(pathText) }.getOrNull() ?: return false
-        val resolved = (if (candidate.isAbsolute) candidate else absWorkspace.resolve(candidate)).normalize()
-        return existingDeckFileCache[resolved] ?: Files.isRegularFile(resolved).also {
-            existingDeckFileCache[resolved] = it
+    // The comments of the open deck belong to its file, also when the deck was moved after a comment was
+    // made. The old path in the comment can then be another copy, so it is only the second choice.
+    fun deckFileOf(comment: SlideReviewComment): String? {
+        val deckId = comment.deckId?.trim()?.takeIf(String::isNotEmpty)
+        val isOfOpenDeck = deckId == null || deckId == defaultDeckId?.trim()
+        return if (isOfOpenDeck) {
+            firstExistingDeckFile(defaultDeckFilePath, comment.deckFilePath)
+        } else {
+            firstExistingDeckFile(comment.deckFilePath, defaultDeckFilePath)
         }
     }
     val resolvedDeckIds = items.mapNotNull { it.deckId?.trim()?.takeIf(String::isNotEmpty) }.distinct()
     val primaryDeckId = resolvedDeckIds.firstOrNull()
         ?: defaultDeckId?.trim()?.takeIf(String::isNotEmpty)
         ?: "<deckId>"
-    val primaryDeckFile = (
-        items.firstNotNullOfOrNull { it.deckFilePath?.trim()?.takeIf(String::isNotEmpty) }
-            ?: defaultDeckFilePath?.trim()?.takeIf(String::isNotEmpty)
-        )?.takeIf(::isExistingFile)
+    val primaryDeckFile = items.firstNotNullOfOrNull(::deckFileOf) ?: firstExistingDeckFile(defaultDeckFilePath)
     val distinctTargets = items.map { c ->
         val itemDeckId = c.deckId?.trim()?.takeIf(String::isNotEmpty)
             ?: defaultDeckId?.trim()?.takeIf(String::isNotEmpty)
             ?: "<deckId>"
-        val itemDeckFile = (
-            c.deckFilePath?.trim()?.takeIf(String::isNotEmpty)
-                ?: defaultDeckFilePath?.trim()?.takeIf(String::isNotEmpty)
-            )?.takeIf(::isExistingFile)
+        val itemDeckFile = deckFileOf(c)
         val itemEditPath = itemDeckFile ?: "deck/src/desktopMain/resources/decks/$itemDeckId.deck.json"
         val itemLintArg = itemDeckFile ?: itemDeckId
         itemEditPath to itemLintArg
@@ -350,10 +372,7 @@ internal fun ReviewCommentStore.formatAgentMessageInternal(items: List<SlideRevi
         for (c in items) {
             val itemDeckId = c.deckId?.trim()?.takeIf(String::isNotEmpty)
                 ?: defaultDeckId?.trim()?.takeIf(String::isNotEmpty)
-            val itemDeckFile = (
-                c.deckFilePath?.trim()?.takeIf(String::isNotEmpty)
-                    ?: defaultDeckFilePath?.trim()?.takeIf(String::isNotEmpty)
-                )?.takeIf(::isExistingFile)
+            val itemDeckFile = deckFileOf(c)
             val itemNodeId = c.nodeId?.trim()?.takeIf(String::isNotEmpty)
                 ?: c.target.nodeId?.trim()?.takeIf(String::isNotEmpty)
 
@@ -434,7 +453,7 @@ internal fun ReviewCommentStore.formatAgentMessageInternal(items: List<SlideRevi
         // it — the race this whole file's locking exists to close.
         appendLine(
             "3. Close each comment with `$gradlePrefix :deck:reviewResolve " +
-                "-Pciacola.deck=${shellQuote(primaryDeckId)} -Pciacola.comment=<commentId> " +
+                "-Pciacola.deck=${shellQuote(reviewCommandDeckArg(items))} -Pciacola.comment=<commentId> " +
                 "-Pciacola.resolution=\"<what you changed>\"`, which takes the queue lock and " +
                 "turns the live viewer's pin green. Do not edit `$absComments` by hand: that " +
                 "bypasses the lock and can erase a comment queued at the same moment."

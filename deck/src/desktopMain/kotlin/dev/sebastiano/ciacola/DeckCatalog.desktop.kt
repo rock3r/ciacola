@@ -334,6 +334,9 @@ private fun deckStemFromFileName(fileName: String): String =
         fileName.substringBeforeLast('.', fileName)
     }
 
+/** The deck id inside [file], or null when the file has no valid id or cannot be read now. */
+internal fun declaredDeckId(file: Path): String? = readDeckIdAndTitle(file).first
+
 private fun readDeckIdAndTitle(file: Path): Pair<String?, String?> {
     val abs = file.toAbsolutePath().normalize()
     val modified = runCatching { Files.getLastModifiedTime(abs) }.getOrNull()

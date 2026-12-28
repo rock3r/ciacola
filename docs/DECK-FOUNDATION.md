@@ -31,6 +31,30 @@ design suppressions travel beside the deck in `<deckId>.insights-ignores.json` (
 in `:deck-core`). `.storyboard/` holds only the per-deck review queue (`deck-review`): comments,
 claims, captures and the agent heartbeat.
 
+Each deck file has its own review folder. `reviewDirForDeckFile` (`DeckReviewFolder.desktop.kt`) is
+the only function that chooses it. Studio and the review commands both use it:
+
+| Folder | Deck file |
+|---|---|
+| `.storyboard/decks/<deckId>/` (`.storyboard/` for `foundation`) | The file that owns the folder of the id. Also a built-in deck that Studio reads from the app itself. |
+| `.storyboard/decks/<deckId>@<hash>/` | Every other file with the same id, for example a copy made in Finder. The hash comes from the path at the first use. |
+
+`review-owner.json` in each folder names the deck file. It also has the number of the file on its disk
+(the inode), which stays the same when the file is moved. A path inside the workspace is stored
+relative to it. The rules are:
+
+- The first file that opens a folder without an owner gets it. If the folder has comments from an older
+  release, it goes to the deck file that the comments name, while that file exists. If the comments
+  name no such file, it goes to the deck in the decks folder.
+- When the owner no longer exists, a moved or renamed file gets the folder. Studio looks for the same
+  file number first, and then for the same file name. If neither matches, the folder of the id goes to
+  the first new file with that id.
+- When the disk of the owner is not connected, or the owner is damaged, the folder keeps its owner.
+- Studio never deletes, moves or changes comments for this. It only writes `review-owner.json`.
+
+Studio cannot always tell a renamed copy from a new copy. If you delete a copy that had comments and then
+make a new copy, the new one can show the comments of the deleted one.
+
 App-wide state lives outside the workspace in OS-native directories resolved by `CiacolaAppPaths`
 (`:deck-core`, IntelliJ-style layout). Directories are resolved, not created, until first write:
 
