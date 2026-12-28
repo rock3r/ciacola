@@ -278,7 +278,7 @@ class GoogleFontEmbedderTest {
         assertFailsWith<GoogleFontsException> { embedder().embed(store, location, listOf(serif.family, mono.family)) }
 
         assertEquals(deck(), store.document)
-        assertEquals(emptyList(), location.assetsDir.resolve("fonts").listDirectoryEntries())
+        assertFalse(Files.exists(location.assetsDir))
     }
 
     @Test
@@ -362,6 +362,18 @@ class GoogleFontEmbedderTest {
 
         assertFalse(Files.exists(deckFontDir("testserif")))
         assertEquals(deck(), store.document)
+    }
+
+    @Test
+    fun `discard removes the folders that prepare made and keeps the ones that were there`() {
+        val fake = variableFamily()
+        fake.serveFrom(transport, "jsdelivr")
+        embedder().prepare(location, listOf(fake.family)).discard()
+        assertFalse(Files.exists(location.assetsDir), "nothing is left in the deck folder")
+
+        Files.createDirectories(location.assetsDir.resolve("fonts"))
+        embedder().prepare(location, listOf(fake.family)).discard()
+        assertEquals(emptyList(), location.assetsDir.resolve("fonts").listDirectoryEntries())
     }
 
     @Test

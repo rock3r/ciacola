@@ -376,6 +376,7 @@ object DeckAgentCli {
 
         val resolvedMode = mode ?: error(MISSING_MODE_MESSAGE)
         DeckCliCommands.all.first { it.name == resolvedMode.command }.unusedOptionsError(args.toList())?.let(::error)
+        emptyOptionError(args)?.let(::error)
         // Every deck-scoped mode needs to be told which deck, the review ones included: they pick
         // a .storyboard/decks/<id>/ folder, and quietly defaulting to one means an agent that
         // forgot the flag waits half an hour on a queue nobody is writing to.

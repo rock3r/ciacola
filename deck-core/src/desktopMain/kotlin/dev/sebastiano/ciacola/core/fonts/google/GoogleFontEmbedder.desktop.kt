@@ -162,6 +162,8 @@ class GoogleFontEmbedder(private val cache: GoogleFontsCache) {
         val slug = GoogleFontsPathGuard.requireSlug(cached.family.slug)
         val deckDir = createDirectories(location.deckDir)
         val assets = GoogleFontsPathGuard.resolveInside(deckDir, location.assetsDirName)
+        // The innermost folder comes first, so it is empty when the one around it is removed.
+        val missingRoots = listOf(assets.resolve(FONTS_DIR_NAME), assets).filterNot { Files.exists(it) }
         val fontsRoot = GoogleFontsPathGuard.resolveInside(createDirectories(assets), FONTS_DIR_NAME)
         createDirectories(fontsRoot)
         val wanted = cached.manifest.fonts + cached.manifest.license
@@ -176,7 +178,7 @@ class GoogleFontEmbedder(private val cache: GoogleFontsCache) {
         for (name in candidates) {
             val dir = GoogleFontsPathGuard.resolveInside(fontsRoot, name)
             if (Files.isDirectory(dir) && holdsExactly(dir)) {
-                return Install(EmbeddedGoogleFont(cached.family, dir, declarationsFor(cached, name), cached.fromNetwork), created = null)
+                return Install(EmbeddedGoogleFont(cached.family, dir, declarationsFor(cached, name), cached.fromNetwork), created = null, createdRoots = emptyList())
             }
             if (!Files.exists(dir, LinkOption.NOFOLLOW_LINKS)) {
                 folder = name
@@ -208,9 +210,10 @@ class GoogleFontEmbedder(private val cache: GoogleFontsCache) {
             } catch (error: IOException) {
                 throw diskError("Could not move the new files into $target.", error)
             }
-            return Install(EmbeddedGoogleFont(cached.family, target, declarationsFor(cached, folder), cached.fromNetwork), created = target)
+            return Install(EmbeddedGoogleFont(cached.family, target, declarationsFor(cached, folder), cached.fromNetwork), created = target, createdRoots = missingRoots)
         } catch (error: Throwable) {
             runCatching { staging.deleteRecursively() }
+            deleteEmpty(missingRoots)
             throw error
         }
     }
@@ -222,17 +225,24 @@ class GoogleFontEmbedder(private val cache: GoogleFontsCache) {
             declarationFor(cached.family.family, "$FONTS_DIR_NAME/$folder/${entry.name}", bytes, cached.manifest.faces[entry.name])
         }
 
-    /** A folder this embed put in the deck ([created]), or `null` when it reused one, until the edit is done. */
+    /**
+     * A folder this embed put in the deck ([created]), or `null` when it reused one, until the edit is done.
+     * [createdRoots] are the folders around it that it had to make, innermost first.
+     */
     @OptIn(ExperimentalPathApi::class)
-    internal class Install(val font: EmbeddedGoogleFont, private val created: Path?) {
+    internal class Install(val font: EmbeddedGoogleFont, private val created: Path?, private val createdRoots: List<Path>) {
         fun rollBack() {
             created?.let { runCatching { it.deleteRecursively() } }
+            deleteEmpty(createdRoots)
         }
     }
 
     companion object {
         /** The folder inside `<deckId>.assets/` that holds one folder per family. */
         const val FONTS_DIR_NAME: String = "fonts"
+
+        /** Deletes [folders] in order. One that holds something by now stays. */
+        private fun deleteEmpty(folders: List<Path>) = folders.forEach { runCatching { Files.deleteIfExists(it) } }
 
         private const val REVISION_SUFFIX_LENGTH = 8
         private const val MAX_FOLDER_ATTEMPTS = 50
