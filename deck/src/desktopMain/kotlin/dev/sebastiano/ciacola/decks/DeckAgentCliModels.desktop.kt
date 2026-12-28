@@ -281,7 +281,8 @@ internal fun printAgentCliUsage(out: PrintStream) {
           --check-only           With --export-video: look for quick flashes and write no files
           --motion-blur[=<2-32>] With --export-video: blur what moves, from this many pictures per frame
                                  (default: 8). Moving frames take that many times longer to draw
-          --size=<WxH>           Pixel resolution (default: 1280x720)
+          --size=<WxH>           Pixel resolution (default: the shape of the stage, inside 1280x720;
+                                 always 1280x720 for --playback-check)
           --theme=<name>         Theme override (e.g. dark or light)
           --json                 Machine-readable JSON report (--lint, --verify-rewrite,
                                  --insights-ignore-*, --review-export, --style-guides)

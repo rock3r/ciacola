@@ -14,6 +14,7 @@ import dev.bnorm.storyboard.easel.export.OffscreenSceneFailure
 import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
 import dev.bnorm.storyboard.easel.export.VideoMotionBlur
 import dev.bnorm.storyboard.easel.rememberAnimatic
+import dev.sebastiano.ciacola.capture.defaultPictureSize
 import dev.sebastiano.ciacola.theme.DeckHostTheme
 import dev.sebastiano.ciacola.DeckCatalog
 import dev.sebastiano.ciacola.DeckEntry
@@ -121,7 +122,7 @@ object DeckAgentCli {
                     frameBudgetMs = parsed.frameBudgetMs,
                     playbackBackend = parsed.playbackBackend,
                     playbackFps = parsed.fps ?: 60,
-                    playbackSize = parsed.size,
+                    playbackSize = parsed.size ?: IntSize(1280, 720),
                 ),
             )
             CliMode.StyleGuides -> DeckStyleGuidesCli.run(
@@ -219,7 +220,7 @@ object DeckAgentCli {
         val backward: Boolean = false,
         val checkOnly: Boolean = false,
         val motionBlur: VideoMotionBlur? = null,
-        val size: IntSize,
+        val size: IntSize?,
         val theme: String?,
         val jsonOutput: Boolean,
         val failOn: LintFailThreshold,
@@ -264,7 +265,7 @@ object DeckAgentCli {
         var backward = false
         var checkOnly = false
         var motionBlur: VideoMotionBlur? = null
-        var size = IntSize(1280, 720)
+        var size: IntSize? = null
         var theme: String? = null
         var jsonOutput = false
         var failOn = LintFailThreshold.Error
@@ -684,6 +685,7 @@ object DeckAgentCli {
             System.err.println("Deck '${doc.id}' has no non-skipped slides to render.")
             return 1
         }
+        val size = options.size ?: defaultPictureSize(doc.stage)
 
         val selectedIndices0 = if (options.slideRanges1Based != null) {
             val set = LinkedHashSet<Int>()
@@ -756,8 +758,8 @@ object DeckAgentCli {
             lateinit var scopeRef: CoroutineScope
             val sceneFailure = OffscreenSceneFailure()
             val scene = ImageComposeScene(
-                width = options.size.width,
-                height = options.size.height,
+                width = size.width,
+                height = size.height,
                 density = storyboard.format.density,
                 coroutineContext = OffscreenSceneThread.dispatcher + sceneFailure,
             ) {
@@ -767,7 +769,7 @@ object DeckAgentCli {
                 Easel(animatic, mode = SceneMode.Preview)
             }
 
-            val info = ImageInfo(options.size.width, options.size.height, ColorType.RGBA_8888, ColorAlphaType.UNPREMUL)
+            val info = ImageInfo(size.width, size.height, ColorType.RGBA_8888, ColorAlphaType.UNPREMUL)
             val bitmap = Bitmap().apply { allocPixels(info) }
             var tick = 0L
             fun nextNanos(): Long = (tick++) * 16_000_000L
@@ -810,9 +812,9 @@ object DeckAgentCli {
                             check(skiaImage.readPixels(bitmap, 0, 0)) {
                                 "Failed to read pixels for slide ${slide.id} beat $beatIdx"
                             }
-                            val rgba = bitmap.readPixels(info, options.size.width * 4, 0, 0)
+                            val rgba = bitmap.readPixels(info, size.width * 4, 0, 0)
                                 ?: error("Failed to extract RGBA bytes for slide ${slide.id} beat $beatIdx")
-                            SkiaImage.makeRaster(info, rgba, options.size.width * 4).use { raster ->
+                            SkiaImage.makeRaster(info, rgba, size.width * 4).use { raster ->
                                 raster.encodeToData(EncodedImageFormat.PNG)?.bytes
                                     ?: error("Failed to encode PNG for slide ${slide.id} beat $beatIdx")
                             }
@@ -857,13 +859,13 @@ object DeckAgentCli {
             deckId = doc.id,
             title = doc.title.ifBlank { resolved.entry.title },
             theme = themeName,
-            width = options.size.width,
-            height = options.size.height,
+            width = size.width,
+            height = size.height,
             slides = manifestSlides,
             byKey = byKey,
         )
         Files.writeString(manifestPath, prettyJson.encodeToString(manifest) + "\n", StandardCharsets.UTF_8)
-        println("Rendered ${byKey.size} PNG(s) for '${doc.id}' (${options.size.width}x${options.size.height}) -> $manifestPath")
+        println("Rendered ${byKey.size} PNG(s) for '${doc.id}' (${size.width}x${size.height}) -> $manifestPath")
         olderRendersNote(outDir, manifestSlides)?.let(System.err::println)
         return 0
     }
@@ -895,6 +897,7 @@ object DeckAgentCli {
             System.err.println("Deck '${rawDoc.id}' has no non-skipped slides to export.")
             return 1
         }
+        val size = options.size ?: defaultPictureSize(rawDoc.stage)
 
         val (mp4Path, spansTsvPath) = defaultVideoOutPaths(rawDoc.id, options.outArg)
         if (!options.checkOnly) {
@@ -929,7 +932,7 @@ object DeckAgentCli {
         val exporter = videoExporterFactory(
             exportFps,
             { idx -> exportHoldDurationInternal(prepared.document, idx, backward = options.backward) },
-            options.size,
+            size,
             { span ->
                 val slideInfo = prepared.slides.getOrNull(span.index.sceneIndex)
                 val slideId = slideInfo?.slide?.id ?: "s${span.index.sceneIndex + 1}"
@@ -952,7 +955,7 @@ object DeckAgentCli {
         println(
             (if (options.checkOnly) "Checking" else "Exporting") +
                 " '${rawDoc.id}' (${prepared.slides.size} slide(s), ${storyboard.indices.size} beat(s), " +
-                "${options.size.width}x${options.size.height} @ ${exportFps}fps" +
+                "${size.width}x${size.height} @ ${exportFps}fps" +
                 (if (options.backward) ", backward" else "") +
                 options.motionBlur?.let { ", motion blur with ${it.samples} samples" }.orEmpty() + ")" + if (options.checkOnly) "" else " -> $mp4Path",
         )

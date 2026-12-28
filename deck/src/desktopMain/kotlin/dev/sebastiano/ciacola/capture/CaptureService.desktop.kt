@@ -54,6 +54,8 @@ class CaptureService(
                     dec.errors.joinToString("\n") { "  [${it.severity}] ${it.code} @ ${it.address}: ${it.message}" },
             )
         }
+        val size = request.frameSize(doc.stage)
+        for (s in request.sheets) s.problem(size)?.let { throw CaptureException(it) }
         val slides = doc.slides.filterNot { it.skipped }
         if (slides.isEmpty()) throw CaptureException("Deck '${doc.id}' has no slides that are not skipped")
         val themeName = request.theme?.let { theme ->
@@ -112,7 +114,7 @@ class CaptureService(
         // The frame being rendered. Loop origins key on its stage position, so they stay fixed
         // while the frame's loop clock runs past the slide on stage.
         val stage = StageFrame()
-        CaptureRenderer(storyboard(doc, stage) { loopId, frame -> timeline.loopOriginMs(loopId, frame) }, request.width, request.height, picker).use { renderer ->
+        CaptureRenderer(storyboard(doc, stage) { loopId, frame -> timeline.loopOriginMs(loopId, frame) }, size.width, size.height, picker).use { renderer ->
             for (still in plan.stills) {
                 val path = outDir.resolve(still.fileName)
                 stage.frame = still.frame
@@ -172,14 +174,14 @@ class CaptureService(
         }
 
         val loopSeams = request.loopSeams?.let {
-            LoopSeamCheck(doc, slides, documentTimeline, timeline, planner, request.width, request.height, ::storyboard).run(it, outDir)
+            LoopSeamCheck(doc, slides, documentTimeline, timeline, planner, size.width, size.height, ::storyboard).run(it, outDir)
         }
 
         val result = CaptureResult(
             deckId = doc.id,
             theme = themeName,
-            width = request.width,
-            height = request.height,
+            width = size.width,
+            height = size.height,
             outDir = outDir.toString(),
             manifest = manifest.toString(),
             timelineDurationMs = timeline.totalDurationMs,
@@ -194,8 +196,8 @@ class CaptureService(
             plan.strips.size,
             plan.clips.size,
             doc.id,
-            request.width,
-            request.height,
+            size.width,
+            size.height,
             outDir,
             CiacolaLoggers.elapsedMs(startNanos),
         )
@@ -227,12 +229,12 @@ class CaptureService(
             if (!ok) throw CaptureException(message())
         }
         check(request.deck.isNotBlank()) { "The request names no deck" }
-        check(request.width > 0 && request.height > 0) { "Size must be positive, got ${request.width}x${request.height}" }
+        request.givenSize?.let { check(it.width > 0 && it.height > 0) { "Size must be positive, got ${it.width}x${it.height}" } }
         val targets = listOf(request.frames, request.videos, request.sheets, request.strips)
         check(targets.any { it.isNotEmpty() } || request.loopSeams != null) {
             "The request asks for no frames, no contact sheets, no motion strips, no videos and no loop check"
         }
-        for (s in request.sheets) s.problem(request.width, request.height)?.let { throw CaptureException(it) }
+        for (s in request.sheets) s.problem(request.givenSize)?.let { throw CaptureException(it) }
         for (s in request.strips) s.problem()?.let { throw CaptureException(it) }
         for (f in request.frames) {
             check((f.timeMs != null) != (f.slide != null)) { "Give each frame either a slide or a deck time, not both or neither" }
@@ -318,7 +320,8 @@ internal class CapturePlanner(
             part = name
         }
         val name = String.format(Locale.US, "sheet-%02d-%s.png", i + 1, part)
-        return PlannedSheet(name, SheetLayout(times.size, target.tileWidth, request.width, request.height), times.map { frameAt(it) })
+        val size = request.frameSize(document.stage)
+        return PlannedSheet(name, SheetLayout(times.size, target.tileWidth, size.width, size.height), times.map { frameAt(it) })
     }
 
     private fun planStrip(i: Int, target: StripTarget, request: CaptureRequest): PlannedStrip {
@@ -338,7 +341,8 @@ internal class CapturePlanner(
             }
             part = name
         }
-        val sampler = StripSampler(target.line, document.stage, request.width, request.height)
+        val size = request.frameSize(document.stage)
+        val sampler = StripSampler(target.line, document.stage, size.width, size.height)
         return PlannedStrip.plan(String.format(Locale.US, "strip-%02d-%s.png", i + 1, part), target, sampler, times) { frameAt(it) }
     }
 

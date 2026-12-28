@@ -165,7 +165,7 @@ class ContactSheetTest {
         rejects("2 to 64 tiles, got 65", frames, "--around=5", "--tiles=65")
         rejects("240 to 1280 pixels wide, got 10", frames, "--around=5", "--tile-width=10")
         rejects("240 to 1280 pixels wide, got 5000", frames, "--around=5", "--tile-width=5000")
-        rejects("too large", frames, "--around=5", "--tiles=64", "--tile-width=1280")
+        rejects("too large", frames, "--around=5", "--tiles=64", "--tile-width=1280", "--size=1280x720")
         rejects("too large", frames, "--around=5", "--size=1x2000000000")
         rejects("not both", frames, "--around=5", "--sheet=beat", "--slide=1")
         rejects("takes no --slide or --beat", frames, "--around=5", "--slide=1")
