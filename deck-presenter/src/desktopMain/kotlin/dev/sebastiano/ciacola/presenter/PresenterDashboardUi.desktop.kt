@@ -13,6 +13,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,10 +43,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
@@ -386,20 +389,22 @@ private fun PresenterPreviewColumn(
                     borderColor = frameBorder,
                     testTag = "ciacola-presenter-current-preview",
                 ) {
-                    val customCurrentSb = controller.previewStoryboardProvider?.invoke()
-                    if (customCurrentSb != null) {
-                        ScenePreview(
-                            storyboard = customCurrentSb,
-                            index = controller.currentIndex,
-                            sceneMode = SceneMode.Preview,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    } else {
-                        Easel(
-                            animatic = controller.animatic,
-                            mode = SceneMode.Preview,
-                            modifier = Modifier.fillMaxSize(),
-                        )
+                    LookOnlySlide {
+                        val customCurrentSb = controller.previewStoryboardProvider?.invoke()
+                        if (customCurrentSb != null) {
+                            ScenePreview(
+                                storyboard = customCurrentSb,
+                                index = controller.currentIndex,
+                                sceneMode = SceneMode.Preview,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            Easel(
+                                animatic = controller.animatic,
+                                mode = SceneMode.Preview,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
                     }
                     // Subtle themed transition progress track at the bottom of the preview frame.
                     val barColor = if (isTransitioning) palette.transitioning else palette.ready
@@ -433,13 +438,15 @@ private fun PresenterPreviewColumn(
                             borderColor = globalColors.borders.normal,
                             testTag = "ciacola-presenter-next-preview",
                         ) {
-                            ScenePreview(
-                                storyboard = controller.nextPreviewStoryboardProvider?.invoke()
-                                    ?: controller.animatic.storyboard,
-                                index = nextIdx,
-                                sceneMode = SceneMode.Preview,
-                                modifier = Modifier.fillMaxSize(),
-                            )
+                            LookOnlySlide {
+                                ScenePreview(
+                                    storyboard = controller.nextPreviewStoryboardProvider?.invoke()
+                                        ?: controller.animatic.storyboard,
+                                    index = nextIdx,
+                                    sceneMode = SceneMode.Preview,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -516,6 +523,25 @@ private fun PresenterPreviewFrame(
         contentAlignment = contentAlignment,
         content = content,
     )
+}
+
+/**
+ * A slide to look at, not to use. Its live controls would change only this preview, not the slide the
+ * audience sees, and a control with focus would keep the keys that step the slides.
+ */
+@Composable
+private fun LookOnlySlide(content: @Composable () -> Unit) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            // Tab and focus requests pass over the slide's controls.
+            .focusProperties { onEnter = { cancelFocusChange() } }
+            .focusGroup(),
+    ) {
+        content()
+        // On top of the slide, so its controls get no pointer events.
+        Box(Modifier.matchParentSize().pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } })
+    }
 }
 
 /** The one caption style shared by the Current and Next preview headers. */
