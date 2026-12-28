@@ -66,6 +66,17 @@ class StudioImageImportTest {
         assertContentEquals(Files.readAllBytes(chosen), Files.readAllBytes(assets.resolve("hero-2.png")))
     }
 
+    /** Without the check, this fails only on a disk that keeps upper and lower case apart, as on Linux. */
+    @Test
+    fun importNeverAddsANameThatDiffersOnlyByCase() {
+        val assets = deckDir.resolve("talk.assets")
+        png(assets.resolve("Logo.png"), 8)
+        val chosen = png(outside.resolve("logo.png"), 16)
+
+        assertEquals("logo-2.png", importImage(chosen, assetsDir = assets).relativeSrc)
+        assertEquals(listOf("Logo.png", "logo-2.png"), assets.toFile().list().orEmpty().sorted())
+    }
+
     @Test
     fun importOfTheImageBesideTheDeckFileKeepsItsName() {
         val beside = png(deckDir.resolve("hero.png"), 8)

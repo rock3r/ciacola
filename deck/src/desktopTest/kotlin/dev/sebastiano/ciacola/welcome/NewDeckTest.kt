@@ -6,10 +6,13 @@ import dev.sebastiano.ciacola.document.DeckDocumentCodec
 import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.CanonicalJson
 import dev.sebastiano.ciacola.document.CiacolaDocumentReader
+import dev.sebastiano.ciacola.document.CloseFlushResult
+import dev.sebastiano.ciacola.document.SyncState
 import dev.sebastiano.ciacola.document.isCiacolaDocument
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintEngine
 import dev.sebastiano.ciacola.isValidDeckId
 import dev.sebastiano.ciacola.studio.preOpenDeckSession
+import dev.sebastiano.ciacola.studio.saveForClose
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.ExperimentalPathApi
@@ -119,6 +122,37 @@ class NewDeckTest {
         } finally {
             session.closeFiles()
         }
+    }
+
+    @Test
+    fun aNewDeckDoesNotOpenWithTheEditsOfADeletedOne() {
+        val talks = Files.createDirectory(root.resolve("talks"))
+        val dataDir = root.resolve("data")
+        val recovery = root.resolve("recovery")
+        fun create() = createNewDeck(NewDeckChoice(talks, "Talk"), dataDir = dataDir, recoveryRootDir = recovery)
+        fun open(file: Path) =
+            runBlocking { preOpenDeckSession(deckEntryToOpen(file), recoveryRootDir = recovery, loadToken = 0, dataDir = dataDir) }
+
+        val file = create()
+        val old = open(file)
+        try {
+            old.store.edit { it.copy(title = "Old talk") }
+            Files.delete(file)
+            // The document is gone, so the edit stays in Studio's own folder.
+            assertIs<CloseFlushResult.HeldWriteFailed>(runBlocking { old.saveForClose() })
+        } finally {
+            old.closeFiles()
+        }
+
+        val new = open(create())
+        try {
+            assertEquals("Talk", new.store.document.title)
+            assertEquals(SyncState.Saved, new.documentSync?.sync)
+        } finally {
+            new.closeFiles()
+        }
+        val copies = Files.walk(recovery).use { all -> all.filter { isCiacolaDocument(it) }.toList() }
+        assertEquals(listOf("Old talk"), copies.map { decode(it).document.title })
     }
 
     @Test

@@ -5,6 +5,7 @@ import dev.sebastiano.ciacola.document.CiacolaDocumentException.Reason
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.UUID
 import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.deleteRecursively
 
@@ -68,6 +69,57 @@ fun openCiacolaDocument(
     } finally {
         if (!keepsLock) copy.close()
     }
+}
+
+/**
+ * Call this after a new document was written at [document]. An older document with this path can have left edits in
+ * [dataDir], for example when it was deleted while Studio had it open. They do not belong to the new one, so they go
+ * into a full copy in [recoveryRootDir], and the next open reads the new document.
+ *
+ * Returns the copy, or `null` when there were no such edits. When the copy cannot be made, or another Studio has the
+ * document open, everything stays as it is. Reads and writes whole files: never call it on the UI thread.
+ */
+fun setAsideOldEdits(
+    document: Path,
+    dataDir: Path,
+    recoveryRootDir: Path,
+    options: CiacolaDocumentSyncOptions = CiacolaDocumentSyncOptions(),
+): Path? {
+    val shown = document.toAbsolutePath().normalize()
+    val real = realDocumentPath(shown)
+    val folder = workingCopyFolder(dataDir, real)
+    if (!Files.isDirectory(folder)) return null
+    return try {
+        CiacolaWorkingCopy(real, folder, options.fileOps).use { copy ->
+            if (lockWithin(copy, options.lockWaitMs)) setAsideEditsOf(copy, shown, recoveryRootDir, options) else null
+        }
+    } catch (e: IOException) {
+        CiacolaLoggers.Deck.warn("Could not set the old edits of {} aside: {}", shown, e::class.simpleName)
+        null
+    }
+}
+
+private fun setAsideEditsOf(
+    copy: CiacolaWorkingCopy,
+    document: Path,
+    recoveryRootDir: Path,
+    options: CiacolaDocumentSyncOptions,
+): Path? {
+    val stored = copy.loadState()
+    if (stored == null || stored.replacing || !copy.hasLocalEdits()) return null
+    // Taken before the copy: a file that changes after this still counts as an edit.
+    val fingerprint = copy.fingerprint()
+    val bytes = Files.readAllBytes(copy.deckFile)
+    val deck = (decodeDeckBytes(bytes) as? DeckDecodeResult.Success)?.document ?: throw IOException("The deck is not valid")
+
+    val recoveryDir = Files.createDirectories(SyncFilesHelper.deckRecoveryDir(recoveryRootDir, document))
+    storeDeckPath(recoveryDir, document)
+    val name = "${options.clock.wallTimeMillis()}-replaced-${UUID.randomUUID().toString().take(8)}"
+    val target = recoveryDir.resolve(name + CiacolaDocumentFormat.EXTENSION)
+    packDeck(copy.deckFile, bytes, deck, target, allowMissing = true, writer = CiacolaDocumentWriter(fileOps = options.fileOps))
+    // Without edits and with an unknown document, the next open unpacks the new one.
+    copy.saveState(stored.copy(sha256 = null, notWrittenBack = false, writingSha256 = null, fingerprint = fingerprint))
+    return target
 }
 
 /** A Studio that closes the document at this moment releases the lock soon. */

@@ -326,6 +326,15 @@ class CiacolaDocumentTest {
     }
 
     @Test
+    fun `a document with a very long name is written and replaced`() {
+        val long = root.resolve("a".repeat(220) + ".ciacola")
+        write(text("brief.md", "one"), target = long)
+        write(text("brief.md", "two"), target = long, overwrite = true)
+        CiacolaDocumentReader.open(long).use { assertEquals("two", it.readBytes("brief.md").decodeToString()) }
+        assertEquals(listOf(long.fileName.toString()), filesInRoot())
+    }
+
+    @Test
     fun `a failed write leaves the old document and no other file`() {
         write(text("brief.md", "one"))
         val before = Files.readAllBytes(document)

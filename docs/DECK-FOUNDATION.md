@@ -195,6 +195,8 @@ folder, because it can hold the only copy of an edit.
   it for the recent decks, messages and stored state. `source.file` is the file to edit. Only the code that edits
   the deck and the prompts for coding agents may use it. `documentOfWorkingFile` goes from an unpacked file back
   to its document.
+- **New Deck.** When an older document with the same path left edits here, New Deck first puts them into the
+  recovery folder as a complete `.ciacola` file. Then the new document opens without a conflict.
 - **Limits.** Studio does not delete the folder of a document that is gone. When a document is renamed after a
   crash, Studio does not find the edits in the folder of the old name.
 

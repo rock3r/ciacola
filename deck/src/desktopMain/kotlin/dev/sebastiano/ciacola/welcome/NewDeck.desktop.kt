@@ -4,6 +4,7 @@ import dev.sebastiano.ciacola.DeckEntry
 import dev.sebastiano.ciacola.core.paths.CiacolaAppPaths
 import dev.sebastiano.ciacola.decks.AllDocumentDecks
 import dev.sebastiano.ciacola.decks.openReadOnlyResourceDeckStore
+import dev.sebastiano.ciacola.decks.resolveAppDataRecoveryRoot
 import dev.sebastiano.ciacola.document.CanonicalJson
 import dev.sebastiano.ciacola.document.CiacolaDocumentEntry
 import dev.sebastiano.ciacola.document.CiacolaDocumentException
@@ -21,6 +22,7 @@ import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TextVerticalAligns
 import dev.sebastiano.ciacola.document.ciacolaAppVersion
 import dev.sebastiano.ciacola.document.isCiacolaDocument
+import dev.sebastiano.ciacola.document.setAsideOldEdits
 import dev.sebastiano.ciacola.readDeckIdAndTitle
 import dev.sebastiano.ciacola.sanitizeDeckId
 import dev.sebastiano.ciacola.studio.DECK_FILE_SUFFIX
@@ -140,12 +142,16 @@ internal fun newDeckThemes(): Map<String, DeckThemeSpec> {
  *
  * @param knownIds Ids that other decks have. The ids in the chosen folder and of the examples count too.
  * @param openFile The deck file that Studio has open. It is never replaced.
+ * @param dataDir Where Studio keeps its unpacked documents. Edits there of an older document with the same path go to
+ *   [recoveryRootDir], so that the new deck does not open with them.
  */
 internal fun createNewDeck(
     choice: NewDeckChoice,
     knownIds: Set<String> = emptySet(),
     openFile: Path? = null,
     dialogConfirms: Boolean = saveDialogAsksBeforeReplacing(),
+    dataDir: Path = CiacolaAppPaths.current().dataDir,
+    recoveryRootDir: Path = resolveAppDataRecoveryRoot(),
 ): Path {
     val fileName = newDeckFileName(choice.name) ?: throw DeckFileException("the name is empty.")
     val folder = choice.folder.toAbsolutePath().normalize()
@@ -169,6 +175,7 @@ internal fun createNewDeck(
                 listOf(CiacolaDocumentEntry.ofBytes(CiacolaDocumentFormat.DECK_ENTRY, text.toByteArray(StandardCharsets.UTF_8))),
                 overwrite = exists,
             )
+            setAsideOldEdits(target, dataDir, recoveryRootDir)
         } else {
             writeNewDeck(target, text, replace = exists)
         }
