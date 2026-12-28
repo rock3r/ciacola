@@ -472,13 +472,15 @@ internal fun TimelineHeaderBand(
         // 1. Slide clips (meeting at transition midpoints) + Premiere-style straddling transitions + playhead.
         // Right-clicking a slide clip opens the host's slide menu for that slide.
         var slideMenuPointerX by remember { mutableFloatStateOf(0f) }
+        val slideMenu = remember { ContextMenuState() }
+        val slideMenuSlideId = rememberOpenMenuSlide(controller, slideMenu) {
+            val ms = viewport.timeForX(slideMenuPointerX, surface).roundToInt()
+            val liveSlides = live().slides
+            (liveSlides.lastOrNull { ms >= it.startMs } ?: liveSlides.firstOrNull())?.slideId
+        }
         CiacolaContextMenuArea(
-            entries = {
-                val ms = viewport.timeForX(slideMenuPointerX, surface).roundToInt()
-                val liveSlides = live().slides
-                val slide = liveSlides.lastOrNull { ms >= it.startMs } ?: liveSlides.firstOrNull()
-                slide?.let { TimelineSlideMenus.entriesFor(controller, it.slideId) }.orEmpty()
-            },
+            state = slideMenu,
+            entries = { slideMenuSlideId?.let { TimelineSlideMenus.entriesFor(controller, it) }.orEmpty() },
         ) {
         Canvas(
             modifier = Modifier
