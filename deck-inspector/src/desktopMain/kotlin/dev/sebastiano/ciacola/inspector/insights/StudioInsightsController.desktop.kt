@@ -148,6 +148,9 @@ class StudioInsightsController(
     private var copyRunId: Long = 0L
     private var hasPausedCopyCheck: Boolean = false
     private var pausedCopyScope: PendingCopyRun? = null
+
+    /** The deck that the running copy check reads. */
+    private var copyRunDocument: DeckDocument? = null
     private var trendRunId: Long = 0L
 
     /** Model names the provider offers, suggested by the Model field when listing works. */
@@ -425,7 +428,7 @@ class StudioInsightsController(
         if (expectsCopy) {
             startCopyCheck(
                 scope = scope,
-                spec = PendingCopyRun(fullDeck = true, slideIndex = 0, themeNames = themeNames),
+                requested = PendingCopyRun(fullDeck = true, slideIndex = 0, themeNames = themeNames),
             )
         } else {
             skipCopyCheck()
@@ -495,10 +498,11 @@ class StudioInsightsController(
         if (level == InsightsLevel.All && hasConfiguredModelAndEndpoint()) {
             startCopyCheck(
                 scope = scope,
-                spec = PendingCopyRun(fullDeck = false, slideIndex = slideIndex, themeNames = themeNames),
+                requested = PendingCopyRun(fullDeck = false, slideIndex = slideIndex, themeNames = themeNames),
             )
         } else {
-            skipCopyCheck()
+            val slideId = lintController.store.document.slides.getOrNull(slideIndex)?.id
+            skipCopyCheck(keep = copyInsightsOutside(slideId))
         }
     }
 
@@ -539,12 +543,17 @@ class StudioInsightsController(
         }
     }
 
-    private fun startCopyCheck(scope: CoroutineScope, spec: PendingCopyRun) {
+    private fun startCopyCheck(scope: CoroutineScope, requested: PendingCopyRun) {
+        // A check of the whole deck that still runs or waits also covers a slide, so a slide never replaces it.
+        val unfinishedDeckRun = pausedCopyScope?.takeIf { it.fullDeck && (isRunningCopyInsights || hasPausedCopyCheck) }
+        val spec = if (requested.fullDeck) requested else unfinishedDeckRun ?: requested
         if (isPaused || lintController.isPaused || closed || credentialGate.isPresenting) {
             pausedCopyScope = spec
             hasPausedCopyCheck = true
             return
         }
+        // It only has to start again when it reads an older version of the deck.
+        if (spec !== requested && isRunningCopyInsights && copyRunDocument === lintController.store.committedSnapshot().first) return
         cancelCopyCheck()
         val runId = ++copyRunId
         pausedCopyScope = spec
@@ -553,6 +562,7 @@ class StudioInsightsController(
         val activeConfig = config.normalized()
         val expectedConfigKey = credentialCacheKeyFor(activeConfig)
         val (doc, _) = lintController.store.committedSnapshot()
+        copyRunDocument = doc
         val activeThemeName = DocumentThemeResolver.resolveActiveThemeName(
             document = doc,
             requestedTheme = spec.themeNames.firstOrNull(),
@@ -587,13 +597,7 @@ class StudioInsightsController(
                     if (spec.fullDeck) {
                         lintController.replaceCopyInsights(collected)
                     } else {
-                        val targetSlideId = doc.slides.getOrNull(spec.slideIndex)?.id
-                        val existingOther = lintController.allIssues.filter {
-                            it.severity == LintSeverity.Insight &&
-                                it.source == DocumentLintSource.CopyInsight &&
-                                it.slideId != targetSlideId
-                        }
-                        lintController.replaceCopyInsights(existingOther + collected)
+                        lintController.replaceCopyInsights(copyInsightsOutside(doc.slides.getOrNull(spec.slideIndex)?.id) + collected)
                     }
                     cacheEntryCount = entryCount
                     if (expectedConfigKey != null) recordCredentialAvailability(expectedConfigKey, CredentialResolution.Keyless)
@@ -623,13 +627,7 @@ class StudioInsightsController(
                     if (spec.fullDeck) {
                         lintController.replaceCopyInsights(emptyList())
                     } else {
-                        val targetSlideId = doc.slides.getOrNull(spec.slideIndex)?.id
-                        val existingOther = lintController.allIssues.filter {
-                            it.severity == LintSeverity.Insight &&
-                                it.source == DocumentLintSource.CopyInsight &&
-                                it.slideId != targetSlideId
-                        }
-                        lintController.replaceCopyInsights(existingOther)
+                        lintController.replaceCopyInsights(copyInsightsOutside(doc.slides.getOrNull(spec.slideIndex)?.id))
                     }
                     withContext(backgroundDispatcher) {
                         evaluator.logger.warn("Insights copy check stopped: $msg")
@@ -638,6 +636,7 @@ class StudioInsightsController(
             } finally {
                 if (copyRunId == runId) {
                     copyJob = null
+                    copyRunDocument = null
                     isRunningCopyInsights = false
                     if (!hasPausedCopyCheck) pausedCopyScope = null
                 }
@@ -657,7 +656,13 @@ class StudioInsightsController(
         copyJob = null
         hasPausedCopyCheck = false
         pausedCopyScope = null
+        copyRunDocument = null
         isRunningCopyInsights = false
+    }
+
+    /** The copy findings that a check of slide [slideId] leaves as they are. */
+    private fun copyInsightsOutside(slideId: String?): List<DocumentLintIssue> = lintController.allIssues.filter {
+        it.severity == LintSeverity.Insight && it.source == DocumentLintSource.CopyInsight && it.slideId != slideId
     }
 
     private fun persistConfig(next: InsightsConfig) {
@@ -701,13 +706,13 @@ class StudioInsightsController(
     private fun isPromptingSpec(spec: String?): Boolean =
         spec?.trim()?.let(InsightsCredentialResolver::isPromptingCredentialSpec) == true
 
-    /** Clears copy findings for a check that did not start, and says why when the key is the reason. */
-    private fun skipCopyCheck() {
+    /** Clears copy findings, except [keep], for a check that did not start, and says why when the key is the reason. */
+    private fun skipCopyCheck(keep: List<DocumentLintIssue> = emptyList()) {
         val key = credentialCacheKeyFor(config)
         val keyFailed = level == InsightsLevel.All && key != null &&
             resolvedCredentialConfigKey == key && !resolvedCredentialValid
         copyInsightsError = if (keyFailed) "Copy checks skipped: the API key could not be read. Use Test connection to retry." else null
-        lintController.replaceCopyInsights(emptyList())
+        lintController.replaceCopyInsights(keep)
     }
 
     /**

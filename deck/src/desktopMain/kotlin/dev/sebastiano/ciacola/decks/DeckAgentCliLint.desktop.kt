@@ -152,7 +152,7 @@ internal object DeckAgentCliLint {
             )
         }
 
-        val copyInsights: List<DocumentLintIssue> = if (request.insightsLevel == InsightsLevel.All) {
+        val allCopyInsights: List<DocumentLintIssue> = if (request.insightsLevel == InsightsLevel.All) {
             val insightsConfig = runCatching { resolveInsightsConfig() }.getOrElse { err ->
                 return emitLintCliError(
                     request = request,
@@ -168,7 +168,6 @@ internal object DeckAgentCliLint {
                             config = insightsConfig,
                             evaluator = evaluator,
                             slideIndices = selectedIndices,
-                            ignoreStore = ignoreStore,
                         )
                     }
                 }
@@ -193,6 +192,12 @@ internal object DeckAgentCliLint {
             }
         } else {
             emptyList()
+        }
+
+        val copyInsights = if (ignoreStore == null || allCopyInsights.isEmpty()) {
+            allCopyInsights
+        } else {
+            ignoreStore.filterUnignored(allCopyInsights, ruleOf = { it.code }, slideIdOf = { it.slideId }, nodeIdOf = { it.nodeId })
         }
 
         val playbackProfile: PlaybackProfileResult? = if (request.playbackCheck) {
@@ -249,7 +254,8 @@ internal object DeckAgentCliLint {
                         document = doc,
                         themeName = request.theme?.let { themeNames.firstOrNull() },
                         config = resolveInsightsConfig(),
-                        mechanicalIssues = report.issues + copyInsights,
+                        // Hidden findings count too: the critique must not repeat them in other words.
+                        mechanicalIssues = report.issues + report.hiddenInsights + allCopyInsights,
                         slideIndices0Based = selectedIndices,
                         styleGuide = styleGuide,
                         ignoreStore = ignoreStore,
@@ -386,6 +392,7 @@ internal object DeckAgentCliLint {
         includeStructuralInsights: Boolean = true,
     ): DocumentLintReport {
         val mergedIssues = LinkedHashMap<String, DocumentLintIssue>()
+        val hiddenInsights = LinkedHashMap<String, DocumentLintIssue>()
         var totalBeats = 0
         var totalMs = 0.0
         for (docSlideIdx in selectedIndices) {
@@ -401,9 +408,11 @@ internal object DeckAgentCliLint {
             totalBeats += r.stats.beatsAudited
             totalMs += r.stats.totalDurationMs
             r.issues.forEach { mergedIssues.putIfAbsent(it.id, it) }
+            r.hiddenInsights.forEach { hiddenInsights.putIfAbsent(it.id, it) }
         }
         return DocumentLintReport(
             issues = mergedIssues.values.toList(),
+            hiddenInsights = hiddenInsights.values.toList(),
             stats = DocumentDeckLintStats(
                 slidesAudited = selectedIndices.size,
                 beatsAudited = totalBeats,

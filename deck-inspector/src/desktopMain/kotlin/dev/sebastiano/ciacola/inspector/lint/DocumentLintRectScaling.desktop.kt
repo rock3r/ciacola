@@ -28,6 +28,14 @@ internal fun LaidOutNode.drawnBounds(): Rect = drawnBox { it.rotation % 360.0 !=
  */
 internal fun LaidOutNode.overlapBounds(): Rect = drawnBox { it.rotation % 360.0 != 0.0 && it.rotation % 90.0 == 0.0 }
 
+/** The box around [content], which is inside these containers, as they draw it. */
+internal fun List<TransformedContainer>.drawnBounds(content: Rect): Rect {
+    if (isEmpty()) return content
+    var corners = listOf(content.topLeft, content.topRight, content.bottomLeft, content.bottomRight)
+    for (container in asReversed()) corners = corners.map { it.drawnWith(container.node, container.bounds, turned = true) }
+    return Rect(corners.minOf { it.x }, corners.minOf { it.y }, corners.maxOf { it.x }, corners.maxOf { it.y })
+}
+
 /**
  * How much taller or shorter than its font size this node's text is drawn, with its own scale and those
  * of its containers. With unequal scales the height of the letters counts, as it does for a font size:
