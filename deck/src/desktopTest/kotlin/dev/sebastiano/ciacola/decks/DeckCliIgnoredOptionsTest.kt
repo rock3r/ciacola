@@ -123,6 +123,23 @@ class DeckCliIgnoredOptionsTest {
     }
 
     @Test
+    fun `an option with an empty value is an error, not a missing option`() {
+        val commands = listOf(
+            listOf("style-guides", "--import="),
+            listOf("lint", "--deck=foundation", "--slides="),
+            listOf("lintDeck", "-Pciacola.deck=foundation", "-Pciacola.theme="),
+            listOf("capture-frames", "--deck=foundation", "--time-ms=0", "--slide= "),
+            listOf("magic-move-pairs", "--deck=foundation", "--dir="),
+        )
+        val flags = listOf("--import", "--slides", "--theme", "--slide", "--dir")
+        for ((command, flag) in commands.zip(flags)) {
+            val result = cli(*command.toTypedArray())
+            assertEquals(1, result.code, "$command: ${result.out}")
+            assertTrue("$flag needs a value: $flag=<value>" in result.err, "$command: ${result.err}")
+        }
+    }
+
+    @Test
     fun `the font tools print help`() = assertPrintsHelp("font-search", "font-pair", "font-embed")
 
     @Test

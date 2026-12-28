@@ -61,6 +61,7 @@ internal object DeckAgentCliCapture {
 
     /** Builds a [CaptureRequest] from command-line flags. */
     fun parseRequest(args: Array<String>): CaptureRequest {
+        emptyOptionError(args)?.let(::error)
         val flags = LinkedHashMap<String, String>()
         var frames = false
         var video = false

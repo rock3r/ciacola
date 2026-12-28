@@ -111,6 +111,7 @@ import org.jetbrains.jewel.foundation.shortcut.shortcut
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.Icon
 import org.jetbrains.jewel.ui.component.ProvideSearchMatchState
+import dev.sebastiano.ciacola.ui.accentInsensitiveMatcher
 import dev.sebastiano.ciacola.ui.speedSearchTypingKeys
 import org.jetbrains.jewel.ui.component.SpeedSearchArea
 import org.jetbrains.jewel.ui.component.SpeedSearchState
@@ -354,7 +355,7 @@ internal fun DocumentLayersTree(
     ) {
         // Snap to whole rows so the list never cuts a row mid-text.
         val treeHeight = layersTreeHeightDp(rows.size)
-        val speedSearch = rememberSpeedSearchState()
+        val speedSearch = rememberSpeedSearchState(::accentInsensitiveMatcher)
         SpeedSearchArea(
             state = speedSearch,
             modifier = Modifier.fillMaxWidth().height(treeHeight.dp).testTag("ciacola-doc-layers-tree"),

@@ -131,7 +131,8 @@ private fun extractReferenceDefinitions(
             kept += line
             continue
         }
-        val m = linkRefDefRegex.matchEntire(line)
+        // From four columns on, a line is indented code.
+        val m = if (leadingColumnIndent(line) > 3) null else linkRefDefRegex.matchEntire(line)
         if (m != null) {
             val key = normalizeRefLabel(m.groupValues[1])
             val dest = m.groupValues[2].ifEmpty { m.groupValues[3] }
@@ -351,6 +352,28 @@ private fun isEscapedAt(text: String, index: Int): Boolean {
     return (backslashes % 2) == 1
 }
 
+/** Whether [line] starts a block of its own, so it does not continue the text above it. */
+private fun startsOtherBlock(line: String, following: String?): Boolean =
+    parseOpeningFence(line) != null ||
+        isThematicBreak(line) ||
+        parseAtxHeading(line) != null ||
+        isBlockQuoteLine(line) ||
+        parseListMarker(line) != null ||
+        (line.contains('|') && following != null && parseTableDelimiterAlignments(following) != null)
+
+/**
+ * Joins the lines of one text with a space. Two spaces or a backslash at the end of a line make a line
+ * break; the backslash stays, because in a code span it is text.
+ */
+private fun joinTextLines(lines: List<String>): String = buildString {
+    val kept = lines.filter { it.isNotBlank() }
+    kept.forEachIndexed { index, line ->
+        val text = line.trim()
+        append(text)
+        if (index < kept.lastIndex) append(if (line.endsWith("  ") || isEscapedAt(text, text.length)) '\n' else ' ')
+    }
+}
+
 private fun parseMarkdownBlocks(
     lines: List<String>,
     linkRefs: Map<String, String>,
@@ -517,8 +540,14 @@ private fun parseMarkdownBlocks(
                     }
                     val nextIndent = leadingColumnIndent(next)
                     if (nextIndent > baseIndent) {
-                        val strip = minOf(nextIndent, childStripCols)
-                        childLines += stripLeadingColumns(next, strip)
+                        val stripped = stripLeadingColumns(next, minOf(nextIndent, childStripCols))
+                        // Indented code cannot interrupt a text, but it can be the first block of an empty item.
+                        val hasText = primaryLines.any { it.isNotBlank() }
+                        val continuesText = childLines.isEmpty() &&
+                            (hasText || leadingColumnIndent(stripped) < 4) &&
+                            !startsOtherBlock(marker.content, following = null) &&
+                            !startsOtherBlock(stripped, lines.getOrNull(i + 1))
+                        if (continuesText) primaryLines += next else childLines += stripped
                         i++
                         continue
                     }
@@ -533,14 +562,14 @@ private fun parseMarkdownBlocks(
                     }
                     // Lazy paragraph continuation if no child blocks have started yet
                     if (childLines.isEmpty()) {
-                        primaryLines += next.trim()
+                        primaryLines += next
                         i++
                     } else {
                         break
                     }
                 }
 
-                val parsedInlines = parseMarkdownInlines(primaryLines.joinToString(" "), linkRefs)
+                val parsedInlines = parseMarkdownInlines(joinTextLines(primaryLines), linkRefs)
                 val parsedChildren = if (childLines.any { it.isNotBlank() }) {
                     parseMarkdownBlocks(childLines, linkRefs)
                 } else {
@@ -573,8 +602,7 @@ private fun parseMarkdownBlocks(
         var setextLevel: Int? = null
         while (i < lines.size) {
             val candidate = lines[i]
-            val ct = candidate.trim()
-            if (ct.isEmpty()) break
+            if (candidate.isBlank()) break
             if (paraLines.isNotEmpty()) {
                 val setext = setextHeadingRegex.matchEntire(candidate)
                 if (setext != null) {
@@ -583,20 +611,12 @@ private fun parseMarkdownBlocks(
                     break
                 }
             }
-            if (parseOpeningFence(candidate) != null ||
-                isThematicBreak(candidate) ||
-                parseAtxHeading(candidate) != null ||
-                isBlockQuoteLine(candidate) ||
-                parseListMarker(candidate) != null ||
-                (ct.contains('|') && i + 1 < lines.size && parseTableDelimiterAlignments(lines[i + 1]) != null)
-            ) {
-                break
-            }
-            paraLines += ct
+            if (startsOtherBlock(candidate, lines.getOrNull(i + 1))) break
+            paraLines += candidate
             i++
         }
         if (paraLines.isNotEmpty()) {
-            val inlines = parseMarkdownInlines(paraLines.joinToString(" "), linkRefs)
+            val inlines = parseMarkdownInlines(joinTextLines(paraLines), linkRefs)
             if (setextLevel != null) {
                 blocks += MarkdownBlock.Heading(level = setextLevel, inlines = inlines)
             } else {
@@ -628,8 +648,8 @@ fun parseMarkdownInlines(
     while (i < text.length) {
         val ch = text[i]
 
-        // 1. CommonMark backslash escape of ASCII punctuation
-        if (ch == '\\' && i + 1 < text.length && text[i + 1] in ASCII_PUNCTUATION) {
+        // 1. CommonMark backslash escape of ASCII punctuation, or a line break
+        if (ch == '\\' && i + 1 < text.length && (text[i + 1] in ASCII_PUNCTUATION || text[i + 1] == '\n')) {
             plain.append(text[i + 1])
             i += 2
             continue

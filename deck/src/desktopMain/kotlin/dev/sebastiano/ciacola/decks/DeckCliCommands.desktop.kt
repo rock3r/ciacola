@@ -44,6 +44,14 @@ internal data class DeckCliCommand(
     }
 }
 
+/** Options that can be empty: a text to compare, or one whose own error says what it needs. */
+private val optionsThatCanBeEmpty = setOf("--before", "--after", "--review-resolve", "--capture-request", "--pick", "--strip")
+
+/** The error for the first option in [args] with nothing after its `=`, or null when there is none. */
+internal fun emptyOptionError(args: Array<String>): String? =
+    args.firstOrNull { '=' in it && it.substringAfter('=').isBlank() && it.substringBefore('=') !in optionsThatCanBeEmpty }
+        ?.substringBefore('=')?.let { "$it needs a value: $it=<value>" }
+
 internal object DeckCliCommands {
     private fun value(flag: String) = DeckCliProperty.Value(flag)
     private fun switch(flag: String) = DeckCliProperty.Switch(flag)

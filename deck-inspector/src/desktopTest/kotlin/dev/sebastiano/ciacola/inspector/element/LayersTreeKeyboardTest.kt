@@ -230,6 +230,17 @@ class LayersTreeKeyboardTest {
     }
 
     @Test
+    fun `typing finds a layer whose name has accents`() = runComposeUiTest {
+        val slide = SlideSpec(id = "s1", nodes = listOf(text("a", "Title"), text("b", "Perché Compose"), text("c", "Perche\u0301 no")))
+        show(DeckDocument(id = "d", title = "d", slides = listOf(slide)))
+        focusList()
+        press(Key.P.keyCode, Key.E.keyCode, Key.R.keyCode, Key.C.keyCode, Key.H.keyCode, Key.E.keyCode)
+        assertEquals("Perché Compose, 2 of 3", highlighted())
+        press(Key.DirectionDown.keyCode)
+        assertEquals("Perche\u0301 no, 3 of 3", highlighted())
+    }
+
+    @Test
     fun `a held Esc clears the search and keeps the selection until the key-up`() = runComposeUiTest {
         val cancels = AtomicInteger()
         val controller = show(groupDoc(), outerCancels = cancels)

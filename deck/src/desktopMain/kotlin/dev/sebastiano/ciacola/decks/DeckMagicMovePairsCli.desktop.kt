@@ -32,6 +32,7 @@ internal object DeckMagicMovePairsCli {
         val unknown = args.firstOrNull { it != FLAG && !it.startsWith("--deck=") && !it.startsWith("--dir=") }
         return when {
             unknown != null -> "Unknown flag: $unknown. $FLAG takes --deck=<id|path> and --dir=<decks folder>"
+            emptyOptionError(args) != null -> emptyOptionError(args)
             deckArgs(args).first.isNullOrBlank() -> "$FLAG needs --deck=<id|path>"
             else -> null
         }
