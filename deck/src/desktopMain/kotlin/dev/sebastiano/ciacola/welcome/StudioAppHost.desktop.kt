@@ -33,6 +33,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -56,6 +57,8 @@ internal class StudioAppHost(
     val recentDecks: RecentDecks,
     private val scope: CoroutineScope,
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    /** The files that the system asks the app to open, also the ones from before this host. */
+    val openRequests: OpenFileRequests = OpenFileRequests(),
     private val openLaunch: suspend (DeckEntry) -> StudioLaunch,
 ) {
     var launch: StudioLaunch? by mutableStateOf(initialLaunch)
@@ -68,12 +71,24 @@ internal class StudioAppHost(
     var problem: WelcomeProblem? by mutableStateOf(null)
         private set
 
+    /** What Studio says once it shows the deck that opened from the welcome window. */
+    private var openedNotice: String? = null
+
     private var openJob: Job? = null
     private var attempt = 0
 
     /** Opens the deck in [file] from the welcome window. */
     fun openFile(file: Path, name: String = file.fileName?.toString().orEmpty(), rememberedId: String? = null) =
         open(name, { deckOpenFailedMessage(name, it) }) { withContext(io) { deckEntryToOpen(file, rememberedId) } }
+
+    /** Opens the first file of [request] from the welcome window. With a deck open, Studio takes the request. */
+    fun openRequested(request: OpenFileRequest) {
+        if (launch != null || !openRequests.take(request)) return
+        open(request.name, request::failedMessage, openedNotice = request.othersNotice) { entryOf(request.file) }
+    }
+
+    /** What Studio says about the deck that opened from the welcome window, once, or `null`. */
+    fun takeOpenedNotice(): String? = openedNotice.also { openedNotice = null }
 
     fun openRecent(item: RecentDeckItem) {
         val file = pathOrNull(item.deck.path) ?: return
@@ -89,15 +104,36 @@ internal class StudioAppHost(
     /** Creates the deck that [choice] asks for and returns its entry. [openFile] is never replaced. */
     suspend fun createDeckFile(choice: NewDeckChoice, openFile: Path?): DeckEntry {
         val knownIds = recentDecks.items.mapTo(HashSet()) { it.deck.id }
-        return withContext(io) { deckEntryToOpen(createNewDeck(choice, knownIds, openFile)) }
+        return onDisk { deckEntryToOpen(createNewDeck(choice, knownIds, openFile)) }
     }
 
     /** The entry of a recent deck that the user chose while Studio is open. */
-    suspend fun entryOf(item: RecentDeckItem): DeckEntry = withContext(io) {
+    suspend fun entryOf(item: RecentDeckItem): DeckEntry = onDisk {
         deckEntryToOpen(pathOrNull(item.deck.path) ?: throw DeckFileException(FILE_IS_GONE), item.deck.id)
     }
 
-    private fun open(name: String, describe: (Throwable) -> String, entry: suspend () -> DeckEntry) {
+    /** The entry of the deck in [file], for Studio to open. */
+    suspend fun entryOf(file: Path): DeckEntry = onDisk { deckEntryToOpen(file) }
+
+    /**
+     * Runs [block] in [scope], also for a caller in the application's scope. Cancelling cannot interrupt a
+     * disk that does not answer, and the application would wait for the call before it quits.
+     */
+    private suspend fun <T> onDisk(block: () -> T): T {
+        val work = scope.async(io) { block() }
+        try {
+            return work.await()
+        } finally {
+            work.cancel()
+        }
+    }
+
+    private fun open(
+        name: String,
+        describe: (Throwable) -> String,
+        openedNotice: String? = null,
+        entry: suspend () -> DeckEntry,
+    ) {
         if (launch != null) return
         // A deck on a disk that does not answer must not keep the user from choosing another one.
         openJob?.cancel()
@@ -108,6 +144,7 @@ internal class StudioAppHost(
             try {
                 val opened = openLaunch(entry())
                 opened.prewarmFontResolver()
+                this@StudioAppHost.openedNotice = openedNotice
                 Snapshot.withMutableSnapshot {
                     openingDeck = null
                     launch = opened
@@ -171,7 +208,7 @@ internal class StudioAppHost(
 
     companion object {
         /** Decides what to show first, and opens the deck for it if there is one. Call it before any composition. */
-        fun start(workspaceRoot: Path): StudioAppHost {
+        fun start(workspaceRoot: Path, openRequests: OpenFileRequests): StudioAppHost {
             val storyboardDir = prepareStudioState()
             val session = studioSessionStore(storyboardDir)
             val start = chooseStudioStart(StudioHotReload.isActive) { session.load().activeDeckId != null }
@@ -180,6 +217,7 @@ internal class StudioAppHost(
                 initialLaunch = openFirstDeck(start, workspaceRoot, storyboardDir),
                 recentDecks = RecentDecks(RecentDecksStore.forApp(session, ::fileOfCatalogDeck), scope),
                 scope = scope,
+                openRequests = openRequests,
                 openLaunch = { StudioLaunch.openChosen(workspaceRoot, storyboardDir, it) },
             )
         }

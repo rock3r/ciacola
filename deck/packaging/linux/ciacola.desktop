@@ -2,8 +2,9 @@
 Type=Application
 Name=Ciacola
 Comment=Presentation deck
-Exec=ciacola
+Exec=ciacola %f
 Icon=ciacola
 Terminal=false
+MimeType=application/vnd.ciacola.deck+zip;
 Categories=Office;Presentation;
 StartupWMClass=dev-sebastiano-ciacola-MainKt

@@ -46,6 +46,16 @@ each download against that file before you take its SHA-256.
 | Windows | `deck/packaging/windows/Ciacola.ico` | rcedit v2.0.0 (downloaded by `:deck:downloadRcedit` and checked against a pinned SHA-256) writes every frame of the `.ico` into `ciacola.exe`. This keeps the hand-made 16 to 32 px frames. Construo's own icon option is not used, because it decodes only the largest image (256 px) and scales it down. |
 | Linux | `deck/packaging/linux/` | Construo has no Linux icon option, so the zip carries the hicolor PNGs (`icons/hicolor/<size>/apps/ciacola.png`), a `ciacola.desktop` entry and `install-desktop-entry.sh`. The entry sets `StartupWMClass=dev-sebastiano-ciacola-MainKt`, the AWT window class, so the desktop can match the running window to the entry. Run `sh install-desktop-entry.sh` in the unpacked folder to add Ciacola to the application menu of the current user. |
 
+### File type of `.ciacola` documents
+
+| Platform | How the system learns that Ciacola opens `.ciacola` files |
+|---|---|
+| macOS | `deck/packaging/macos/Info-additions.xml` declares the type. Construo adds the entries of this file to `Info.plist` and drops its comments. |
+| Linux | `install-desktop-entry.sh` installs `ciacola-mime.xml`, and `ciacola.desktop` names the type in `MimeType`. |
+| Windows | Nothing. The package is a zip without an installer, so there is no step that can write to the registry. |
+
+The launch checks of the macOS and Linux packages fail when these entries are missing.
+
 The Windows and Linux icons are those of the launcher and the menu entry. The icon of the app
 window is set by the app itself, not by the package.
 
