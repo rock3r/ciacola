@@ -21,8 +21,9 @@ object MarkEdits {
      * the glyphs. The other styles
      * go after the element, and after the highlighters of this text that follow it, so they draw over
      * both. Where a later step changes the text, the mark gets a `change` build that keeps it on the
-     * same words ([followTextChanges]). Returns the new document and the mark's id, or `null` when
-     * [textNodeId] is not a text node there.
+     * same words ([followTextChanges]). A range over the whole text, or no [end], covers new text at the
+     * end too. Returns the new document and the mark's id, or `null` when [textNodeId] is not a text
+     * node there.
      */
     fun addMark(
         document: DeckDocument,
@@ -41,7 +42,8 @@ object MarkEdits {
         val shown = if (beat > 0) JsonMergePatch.resolveNodeAtBeat(textNode, beat).text ?: textNode.text!! else textNode.text!!
         val length = shown.value.plainText.length
         val s = start.coerceIn(0, length)
-        val e = end?.coerceIn(s, length)?.takeIf { it < length }
+        // Only a mark over the whole text has an open end. On the last words, an open end would take in new words after them.
+        val e = end?.coerceIn(s, length)?.takeUnless { s == 0 && it == length }
         val used = HashSet<String>().also { ids -> collectIds(slide.nodes, ids) }
         val base = "$textNodeId-${if (style == MarkStyles.HIGHLIGHTER) "highlight" else style}"
         val id = if (base !in used) base else generateSequence(2) { it + 1 }.map { "$base-$it" }.first { it !in used }

@@ -86,7 +86,7 @@ class InPlaceTextMarksSpectreTest {
             openMarksMenu()
             saveCrop(themeName, "1-marks-open", titleBounds, "$TOOLBAR-marks-popup")
             automator.click(menuItem("Box"))
-            val box = MarkPayload(anchor = TITLE_ID, start = TITLE.length - WORD.length, end = null, style = MarkStyles.BOX)
+            val box = MarkPayload(anchor = TITLE_ID, start = TITLE.length - WORD.length, end = TITLE.length, style = MarkStyles.BOX)
             automator.waitUntil(description = "a box covers the word", timeout = 5.seconds) {
                 marks().toSet() == before.toSet() + box
             }

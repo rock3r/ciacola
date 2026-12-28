@@ -201,7 +201,7 @@ class StageTextMarksTest {
         openEditor(controller)
         select(8, 13)
         toggleFromMenu(MarkStyles.UNDERLINE)
-        assertEquals(listOf(MarkPayload(anchor = HEADLINE, start = 8, end = null, style = MarkStyles.UNDERLINE)), controller.marks())
+        assertEquals(listOf(MarkPayload(anchor = HEADLINE, start = 8, end = 13, style = MarkStyles.UNDERLINE)), controller.marks())
 
         select(0, 0)
         type("An ") // Before: the mark moves right.
@@ -210,12 +210,12 @@ class StageTextMarksTest {
         select(10, 10)
         type("!") // Before again, between the words.
         assertEquals("An Initial! woorld", controller.headlineText())
-        assertEquals(listOf(MarkPayload(anchor = HEADLINE, start = 12, end = null, style = MarkStyles.UNDERLINE)), controller.marks())
+        assertEquals(listOf(MarkPayload(anchor = HEADLINE, start = 12, end = 18, style = MarkStyles.UNDERLINE)), controller.marks())
 
         keys { pressKey(Key.Escape) }
         assertNull(controller.inlineEditingNodeId)
         assertEquals("An Initial! woorld", controller.headlineText())
-        assertEquals(listOf(MarkPayload(anchor = HEADLINE, start = 12, end = null, style = MarkStyles.UNDERLINE)), controller.marks(), "the saved mark is where the stage showed it")
+        assertEquals(listOf(MarkPayload(anchor = HEADLINE, start = 12, end = 18, style = MarkStyles.UNDERLINE)), controller.marks(), "the saved mark is where the stage showed it")
     }
 
     @Test
@@ -242,6 +242,24 @@ class StageTextMarksTest {
         }, "the mark, then each typing burst")
         assertEquals(emptyList(), controller.marks())
         assertEquals("Initial world", controller.headlineText())
+    }
+
+    @Test
+    fun aMarkOnTheLastWordStaysOnItWhenTypingGoesOnAfterIt() = runComposeUiTest {
+        val controller = controller()
+        openEditor(controller)
+        select(8, 13)
+        toggleFromMenu(MarkStyles.HIGHLIGHTER)
+        keys { pressKey(Key.MoveEnd) }
+        type(" again")
+        assertEquals("Initial world again", controller.headlineText())
+        val onTheWord = listOf(MarkPayload(anchor = HEADLINE, start = 8, end = 13))
+        assertEquals(onTheWord, controller.marks(), "the stage shows the highlight on the word only")
+
+        keys { pressKey(Key.Escape) }
+        assertNull(controller.inlineEditingNodeId)
+        assertEquals("Initial world again", controller.headlineText())
+        assertEquals(onTheWord, controller.marks())
     }
 
     @Test
@@ -291,7 +309,7 @@ class StageTextMarksTest {
         openEditor(controller)
         select(8, 13)
         keys { withKeyDown(PrimaryModifierKey) { withKeyDown(Key.ShiftLeft) { withKeyDown(Key.AltLeft) { pressKey(Key.H) } } } }
-        assertEquals(listOf(MarkPayload(anchor = HEADLINE, start = 8, end = null)), controller.marks())
+        assertEquals(listOf(MarkPayload(anchor = HEADLINE, start = 8, end = 13)), controller.marks())
         assertEquals(HEADLINE, controller.inlineEditingNodeId, "the key keeps the edit open")
         keys { withKeyDown(PrimaryModifierKey) { withKeyDown(Key.ShiftLeft) { withKeyDown(Key.AltLeft) { pressKey(Key.H) } } } }
         assertEquals(emptyList(), controller.marks(), "the same key turns it off")

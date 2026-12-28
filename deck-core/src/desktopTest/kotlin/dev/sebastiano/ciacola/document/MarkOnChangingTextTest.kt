@@ -96,6 +96,14 @@ class MarkOnChangingTextTest {
     }
 
     @Test
+    fun `a mark on the last word does not take in words added after it`() {
+        val textFirst = deck("fast builds", words(1, "fast builds win"), words(2, "Our fast builds win")).marked(5, 11)
+        assertEquals(List(steps) { "builds" }, textFirst.markedWords(), "a later step already has more words")
+        val markFirst = deck("fast builds").marked(5, 11).typed(1, "fast builds win")
+        assertEquals(List(steps) { "builds" }, markFirst.markedWords(), "typed on a later step after the mark was added")
+    }
+
+    @Test
     fun `a mark is back on its words when the text comes back`() {
         val d = deck("fast builds", words(1, "builds"), words(2, "fast builds")).marked(0, 4)
         assertEquals(listOf("fast", "", "fast", "fast"), d.markedWords())
