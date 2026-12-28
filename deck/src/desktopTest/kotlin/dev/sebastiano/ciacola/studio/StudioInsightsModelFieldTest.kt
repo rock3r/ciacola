@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.studio
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.getValue
@@ -8,10 +9,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
@@ -20,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import org.jetbrains.jewel.ui.component.TextField
 
 @OptIn(ExperimentalTestApi::class)
 class StudioInsightsModelFieldTest {
@@ -49,6 +54,50 @@ class StudioInsightsModelFieldTest {
         waitForIdle()
         onNodeWithTag("Jewel.ComboBox.TextField", useUnmergedTree = true).assertExists()
         assertEquals("jev-1.14.0", state.text.toString())
+    }
+
+    @Test
+    fun modelsThatArriveWhileTheUserTypesKeepTheKeyboardInTheField() = runComposeUiTest {
+        val state = TextFieldState("")
+        val other = TextFieldState("")
+        val commits = mutableListOf<String>()
+        var suggestions by mutableStateOf(emptyList<String>())
+        setContent {
+            CiacolaJewelTheme(isDark = false) {
+                Column(Modifier.size(360.dp, 320.dp)) {
+                    InsightsModelField(
+                        state = state,
+                        saved = "",
+                        placeholder = "clef-flash",
+                        suggestions = suggestions,
+                        onCommit = { commits += it },
+                    )
+                    TextField(state = other, modifier = Modifier.testTag("other-field"))
+                }
+            }
+        }
+        waitForIdle()
+        onNodeWithTag("ciacola-insights-model-field").performClick()
+        waitForIdle()
+        onNode(isFocused()).performTextInput("my-")
+        waitForIdle()
+        commits.clear()
+
+        // The provider answers in the middle of the name.
+        suggestions = listOf("jev-1.12.0", "jev-1.14.0")
+        waitForIdle()
+        onNode(isFocused()).assertExists("the field keeps the keyboard")
+        onNode(isFocused()).performTextInput("model")
+        waitForIdle()
+        assertEquals("my-model", state.text.toString())
+        assertEquals(emptyList(), commits, "half a name is not saved")
+
+        // Leaving the field saves the name, and the suggestions are there.
+        onNodeWithTag("other-field").performClick()
+        waitForIdle()
+        assertEquals("my-model", commits.last())
+        onNodeWithTag("Jewel.ComboBox.TextField", useUnmergedTree = true).assertExists()
+        assertEquals("my-model", state.text.toString())
     }
 
     @Test

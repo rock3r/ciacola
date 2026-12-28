@@ -5,7 +5,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.testTag
@@ -32,6 +36,9 @@ private const val MODEL_SUGGESTION_MAX_ROWS = 10
  * accepts any typed name. [onCommit] receives the text when focus leaves the field, on `Enter`,
  * and when a suggestion is picked. `Esc` puts the [saved] name back.
  *
+ * The models can arrive while the user types here. The field then changes only when focus leaves it:
+ * the two controls are different, and a change would take the keyboard away in the middle of a name.
+ *
  * Jewel's `EditableListComboBox` keeps its text state private and resets it to the selected item
  * when the popup closes, so a free-text model name would be lost. This field therefore uses
  * `EditableComboBox` with the caller's [state] and a Jewel `SelectableLazyColumn` popup.
@@ -45,15 +52,21 @@ internal fun InsightsModelField(
     onCommit: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var focused by remember { mutableStateOf(false) }
+    var withList by remember { mutableStateOf(suggestions.isNotEmpty()) }
+    LaunchedEffect(focused, suggestions.isEmpty()) {
+        if (!focused) withList = suggestions.isNotEmpty()
+    }
     val fieldModifier = modifier
         .fillMaxWidth()
         .trackAuthoringTextInputFocus()
         .onFocusChanged { focus ->
+            focused = focus.hasFocus
             if (!focus.hasFocus) onCommit(state.text.toString())
         }
         .testTag("ciacola-insights-model-field")
 
-    if (suggestions.isEmpty()) {
+    if (!withList) {
         TextField(
             state = state,
             placeholder = {
