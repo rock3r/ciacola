@@ -10,6 +10,7 @@ import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
 import dev.sebastiano.ciacola.document.render.buildDocumentStoryboard
 import dev.sebastiano.ciacola.document.render.createDocumentFontResolver
 import dev.sebastiano.ciacola.inspector.lint.closeSharedDeckCheckScenes
+import dev.sebastiano.ciacola.review.ReviewCommentStore
 import dev.sebastiano.ciacola.studio.ActiveDeckSession
 import dev.sebastiano.ciacola.studio.DeckSessionNavigationController
 import dev.sebastiano.ciacola.studio.StudioDeckSessionHolder
@@ -56,6 +57,16 @@ internal fun resolveDeckFilePath(deckSource: DeckSource, workspaceRoot: Path): S
             ?.normalize()
             ?.toString()
     }
+
+/**
+ * Tells this store which deck is open. Its prompts for an agent then name the file to edit, or say why there is none.
+ * [deckFilePath] is the result of [resolveDeckFilePath] for [source].
+ */
+internal fun ReviewCommentStore.followOpenDeck(deckId: String, source: DeckSource, deckFilePath: String?) {
+    defaultDeckId = deckId
+    defaultDeckFilePath = deckFilePath
+    viewedDocument = (source as? DeckSource.File)?.takeIf { it.isView }?.document
+}
 
 internal class VideoExportSessionHolder {
     @Volatile

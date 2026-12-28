@@ -2,7 +2,6 @@ package dev.sebastiano.ciacola.review
 
 import androidx.compose.runtime.snapshots.Snapshot
 import dev.sebastiano.ciacola.core.logging.CiacolaLoggers
-import dev.sebastiano.ciacola.document.documentOfWorkingFile
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import androidx.compose.ui.graphics.ImageBitmap
@@ -94,6 +93,7 @@ internal suspend fun ReviewCommentStore.dispatchItemsToAgent(
     // Every notice from here on describes what this dispatch actually owns: another one may
     // already be sending the rest, and naming those would report its progress as ours.
     val numbers = displayNumbersOf(mine)
+    warmAgentMessagePathCacheInternal(mine)
     val message = formatAgentMessage(mine)
     postNotice(
         kind = ReviewNoticeKind.Sending,
@@ -287,7 +287,7 @@ internal fun ReviewCommentStore.warmAgentMessagePathCacheInternal(items: List<Sl
 }
 
 /** The first of [paths] that names an existing file. */
-private fun ReviewCommentStore.firstExistingDeckFile(vararg paths: String?): String? {
+internal fun ReviewCommentStore.firstExistingDeckFile(vararg paths: String?): String? {
     val absWorkspace = workspaceRoot.toAbsolutePath()
     return paths.firstNotNullOfOrNull { path ->
         path?.trim()?.takeIf(String::isNotEmpty)?.takeIf { pathText ->
@@ -313,25 +313,8 @@ internal fun ReviewCommentStore.reviewCommandDeckArg(items: List<SlideReviewComm
 internal fun ReviewCommentStore.formatAgentMessageInternal(items: List<SlideReviewComment>, inQueue: Boolean): String {
     val absWorkspace = workspaceRoot.toAbsolutePath()
     val absComments = commentsFile.toAbsolutePath()
-    // The comments of the open deck belong to its file, also when the deck was moved after a comment was
-    // made. The old path in the comment can then be another copy, so it is only the second choice.
-    fun deckFileOf(comment: SlideReviewComment): String? {
-        val deckId = comment.deckId?.trim()?.takeIf(String::isNotEmpty)
-        val isOfOpenDeck = deckId == null || deckId == defaultDeckId?.trim()
-        return if (isOfOpenDeck) {
-            firstExistingDeckFile(defaultDeckFilePath, comment.deckFilePath)
-        } else {
-            firstExistingDeckFile(comment.deckFilePath, defaultDeckFilePath)
-        }
-    }
-    fun deckIdOf(comment: SlideReviewComment): String =
-        comment.deckId?.trim()?.takeIf(String::isNotEmpty)
-            ?: defaultDeckId?.trim()?.takeIf(String::isNotEmpty)
-            ?: "<deckId>"
-    // Each deck once: its id, and its file when it has one.
-    val decks = items.map { deckIdOf(it) to deckFileOf(it) }
-        .distinctBy { (id, file) -> file ?: id }
-        .ifEmpty { listOf((defaultDeckId?.trim()?.takeIf(String::isNotEmpty) ?: "<deckId>") to firstExistingDeckFile(defaultDeckFilePath)) }
+    // Each deck once.
+    val decks = items.map { promptDeckOf(it) }.distinctBy { it.file ?: it.id }.ifEmpty { listOf(promptDeckOf()) }
 
     return buildString {
         appendLine(
@@ -344,7 +327,7 @@ internal fun ReviewCommentStore.formatAgentMessageInternal(items: List<SlideRevi
         for (c in items) {
             val itemDeckId = c.deckId?.trim()?.takeIf(String::isNotEmpty)
                 ?: defaultDeckId?.trim()?.takeIf(String::isNotEmpty)
-            val itemDeckFile = deckFileOf(c)
+            val itemDeckFile = promptDeckOf(c).file
             val itemNodeId = c.nodeId?.trim()?.takeIf(String::isNotEmpty)
                 ?: c.target.nodeId?.trim()?.takeIf(String::isNotEmpty)
 
@@ -412,9 +395,11 @@ internal fun ReviewCommentStore.formatAgentMessageInternal(items: List<SlideRevi
         // Never tell an agent to edit the queue by hand. That write would miss
         // review-queue.lock, and the author queueing a comment at the same moment would lose
         // it — the race this whole file's locking exists to close.
+        val nothingCanChange = decks.all { it.file == null }
         appendLine(
-            "${steps.size + 1}. Close each comment with `${resolveCommand(items)}`, which takes the queue lock and " +
-                "turns the live viewer's pin green. Do not edit `$absComments` by hand: that " +
+            "${steps.size + 1}. Close each comment with `${resolveCommand(items, nothingCanChange)}`, which takes the queue lock and " +
+                (if (nothingCanChange) "shows me your answer in Studio. " else "turns the live viewer's pin green. ") +
+                "Do not edit `$absComments` by hand: that " +
                 "bypasses the lock and can erase a comment queued at the same moment."
         )
         // The author can still queue the note after copying it, or never do so.
@@ -429,12 +414,10 @@ internal fun ReviewCommentStore.formatAgentMessageInternal(items: List<SlideRevi
     }
 }
 
-/** What to do with [decks], pairs of an id and a file, before the comments are closed. */
-private fun ReviewCommentStore.deckSteps(decks: List<Pair<String, String?>>): List<String> = buildList {
+/** What to do with [decks] before the comments are closed. */
+private fun ReviewCommentStore.deckSteps(decks: List<PromptDeck>): List<String> = buildList {
     val absWorkspace = workspaceRoot.toAbsolutePath()
-    // A package has no sources, so a deck without a file is an example inside the app.
-    val editable = if (command.isPackaged) decks.filter { (_, file) -> file != null } else decks
-    val paths = editable.map { (id, file) -> file ?: "deck/src/desktopMain/resources/decks/$id.deck.json" }.distinct()
+    val paths = decks.mapNotNull { it.file }.distinct()
     val place = if (command.isPackaged) "" else " in `$absWorkspace`"
     val reload = "(Studio loads the change by itself)."
     val documents = paths.mapNotNull { path -> documentRule(path) }.joinToString("") { " $it" }
@@ -443,31 +426,35 @@ private fun ReviewCommentStore.deckSteps(decks: List<Pair<String, String?>>): Li
         1 -> add("Edit `${paths.single()}` directly$place $reload$documents")
         else -> add("Edit each target deck file (${paths.joinToString(", ") { "`$it`" }}) directly$place $reload$documents")
     }
-    for ((id, _) in decks - editable.toSet()) {
-        add("The deck `$id` is an example inside the app and has no file to edit. Tell me what you would change.")
+    for (rule in decks.mapNotNull { it.whyReadOnly }) {
+        // The other comments are closed as done, so say here that these are not.
+        add(if (paths.isEmpty()) rule else "$rule Add `$NOT_DONE_OPTION` when you close its comments.")
     }
-    if (editable.isNotEmpty()) {
-        val lints = editable.map { (id, file) -> "lint ${command.option("deck", file ?: id)}" }.distinct()
+    if (paths.isNotEmpty()) {
+        val lints = paths.map { path -> "lint ${command.option("deck", path)}" }
         val noun = if (lints.size == 1) "deck" else "decks"
         // One command for all decks: not every shell knows `&&`.
         add("Validate the updated $noun via `${command.line(lints.joinToString(" --then "))}`.")
     }
 }
 
-/**
- * What an agent must know when [deckFile] is the unpacked deck of a `.ciacola` document that Studio has
- * open, or null for a deck file of its own.
- */
-internal fun documentRule(deckFile: String): String? {
-    val document = runCatching { documentOfWorkingFile(Path.of(deckFile)) }.getOrNull() ?: return null
-    return "This file belongs to the document `$document`, and Studio writes that document itself: " +
-        "do not run `pack` on it while Studio has it open."
-}
+/** Closes a comment without a change to the deck. Studio then shows the answer, and no green pin. */
+private const val NOT_DONE_OPTION = "--review-status=failed"
 
-/** The command that closes a comment, with placeholders for the id and the note. */
-internal fun ReviewCommentStore.resolveCommand(items: List<SlideReviewComment> = emptyList()): String = command.line(
+/**
+ * The command that closes a comment, with placeholders for the id and the note. With [nothingCanChange], the
+ * comment is for a read-only deck, so the command must not say that the change was made.
+ */
+internal fun ReviewCommentStore.resolveCommand(
+    items: List<SlideReviewComment> = emptyList(),
+    nothingCanChange: Boolean = false,
+): String = command.line(
     "review-resolve <commentId> ${command.option("deck", reviewCommandDeckArg(items))} " +
-        command.placeholderOption("resolution", "<what you changed>"),
+        if (nothingCanChange) {
+            command.placeholderOption("resolution", "<the change that you would make>") + " $NOT_DONE_OPTION"
+        } else {
+            command.placeholderOption("resolution", "<what you changed>")
+        },
 )
 
 /** The units of the stage position of [comment]: the size of its stage, when the comment has it. */

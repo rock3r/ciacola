@@ -59,6 +59,12 @@ class ReviewCommentStore(
     /** How the prompts for an agent run a Ciacola command. */
     internal val command: CiacolaCommand = CiacolaCommand.current(),
 ) : AutoCloseable {
+    /**
+     * The `.ciacola` document of the open deck when Studio only shows it, or `null`. [defaultDeckFilePath] is then a
+     * temporary copy: the review commands take it, but what an agent writes there is lost.
+     */
+    var viewedDocument: Path? = null
+
     internal val json = Json {
         prettyPrint = true
         ignoreUnknownKeys = true
@@ -722,7 +728,8 @@ class ReviewCommentStore(
             screenshotPath = savedScreenshotPath,
             deliveryError = null,
             deckId = comment.deckId ?: defaultDeckId,
-            deckFilePath = comment.deckFilePath ?: defaultDeckFilePath,
+            // The temporary copy of a viewed document is gone soon, and nobody may edit it.
+            deckFilePath = if (viewedDocument != null) null else comment.deckFilePath ?: defaultDeckFilePath,
             nodeId = comment.nodeId ?: comment.target.nodeId,
         )
         // On ioDispatcher, not the caller's dispatcher: this takes a cross-process lock, and the

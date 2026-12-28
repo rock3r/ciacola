@@ -120,6 +120,11 @@ class ReviewAgentMessageTest {
                 "Expected shell-quoted deck path, got:\n$quotedMsg",
             )
 
+            // An example deck in a checkout of the repository.
+            tempRoot.resolve("deck/src/desktopMain/resources/decks/foundation.deck.json").also {
+                Files.createDirectories(it.parent)
+                Files.writeString(it, "{}")
+            }
             val resourceOnlyComment = comment.copy(deckId = "foundation", deckFilePath = null)
             val fallbackMsg = store.formatAgentMessage(listOf(resourceOnlyComment))
             assertTrue(
@@ -316,6 +321,10 @@ class ReviewAgentMessageTest {
     fun thePromptOfANoteOutsideTheQueueSaysSo() {
         val tempRoot = Files.createTempDirectory("review-agent-msg-unsaved")
         try {
+            tempRoot.resolve("deck/src/desktopMain/resources/decks/my-talk.deck.json").also {
+                Files.createDirectories(it.parent)
+                Files.writeString(it, "{}")
+            }
             val copied = mutableListOf<String>()
             val store = reviewStores.track(ReviewCommentStore(
                 storyboardDir = Files.createDirectories(tempRoot.resolve(".storyboard")),

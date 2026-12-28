@@ -68,6 +68,9 @@ class RepoRootWorkingDirTest {
         fakeRepoRoot.resolve("gradlew").writeText("#!/bin/sh\n")
         val fakeDeckSubdir = Files.createDirectories(fakeRepoRoot.resolve("deck/src/desktopMain"))
 
+        val decks = Files.createDirectories(fakeRepoRoot.resolve("deck/src/desktopMain/resources/decks"))
+        decks.resolve("foundation.deck.json").writeText("{}")
+
         val resolvedRoot = resolveStoryboardWorkspaceRoot(fakeDeckSubdir)
         val resolvedStoryboard = resolveDefaultStoryboardDir(fakeDeckSubdir)
         assertEquals(fakeRepoRoot, resolvedRoot)
@@ -76,6 +79,7 @@ class RepoRootWorkingDirTest {
         val store = reviewStores.track(ReviewCommentStore(
             storyboardDir = resolvedStoryboard,
             workspaceRoot = resolvedRoot,
+            defaultDeckId = "foundation",
         ))
         val msg = store.formatAgentMessage(
             listOf(

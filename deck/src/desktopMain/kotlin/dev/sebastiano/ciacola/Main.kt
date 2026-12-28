@@ -308,8 +308,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         ReviewCommentStore(deckStoryboardDir, agentWorkspaceFor(workspaceRoot, resolvedDeckFilePath), defaultDeckId = activeDeck.id, defaultDeckFilePath = resolvedDeckFilePath)
     }
     SideEffect {
-        reviewStore.defaultDeckId = activeDeck.id
-        reviewStore.defaultDeckFilePath = resolvedDeckFilePath
+        reviewStore.followOpenDeck(activeDeck.id, deckSource, resolvedDeckFilePath)
     }
     DisposableEffect(reviewStore) {
         launch.safeExit.reviewStore = reviewStore

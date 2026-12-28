@@ -167,9 +167,32 @@ class ReviewPackagedPromptTest {
     fun `an example inside the app has no file, so the prompt does not invent one`() {
         val prompt = store(mac, null).formatAgentMessage(listOf(comment("rc-1", null, deckId = "foundation")))
         assertNeedsNoCheckout(prompt)
-        assertTrue("1. The deck `foundation` is an example inside the app and has no file to edit." in prompt, prompt)
+        assertTrue("1. The deck `foundation` is read-only. It is an example that comes with Ciacola, and it has no file." in prompt, prompt)
         assertTrue("\n2. Close each comment with" in prompt, prompt)
         assertFalse(" lint " in prompt, prompt)
+    }
+
+    @Test
+    fun `a deck file that is gone is not a file to edit`() {
+        val gone = deckFile("talk.deck.json").also { Files.delete(Path.of(it)) }
+        for (command in listOf(mac, CiacolaCommand.of("/jbr/bin/java", "/", HostOs.MacOs))) {
+            val store = store(command, gone)
+            for (prompt in listOf(store.formatAgentMessage(listOf(comment("rc-1", gone))), store.agentSetupPrompt())) {
+                assertTrue("Studio cannot find the file of the deck `talk`: `$gone`. Do not create a file." in prompt, prompt)
+                assertFalse(" lint " in prompt, prompt)
+                assertFalse("Edit " in prompt, prompt)
+            }
+        }
+    }
+
+    @Test
+    fun `a prompt about two decks says which one is read-only`() {
+        val other = deckFile("other.deck.json")
+        val prompt = store(mac, null).formatAgentMessage(listOf(comment("rc-1", null), comment("rc-2", other, deckId = "other")))
+        assertTrue("1. Edit `$other` directly" in prompt, prompt)
+        assertTrue("2. The deck `talk` is read-only." in prompt, prompt)
+        assertTrue("Add `--review-status=failed` when you close its comments." in prompt, prompt)
+        assertTrue("3. Validate the updated deck via `$macProgram lint --deck=$other`." in prompt, prompt)
     }
 
     @Test
