@@ -249,14 +249,14 @@ object ParamResolver {
         if (str == null) {
             return ParamResolution(
                 value = spec.defaultValue,
-                diagnostic = ParamDiagnostic(spec.name, ParamDiagnosticKind.WrongType, "Expected colour string for '${spec.name}', got $raw."),
+                diagnostic = ParamDiagnostic(spec.name, ParamDiagnosticKind.WrongType, "Expected color string for '${spec.name}', got $raw."),
             )
         }
         val parsed = colorResolver(str)
         if (parsed == null) {
             return ParamResolution(
                 value = spec.defaultValue,
-                diagnostic = ParamDiagnostic(spec.name, ParamDiagnosticKind.WrongType, "Invalid colour '$str' for '${spec.name}'."),
+                diagnostic = ParamDiagnostic(spec.name, ParamDiagnosticKind.WrongType, "Invalid color '$str' for '${spec.name}'."),
             )
         }
         return ParamResolution(parsed)

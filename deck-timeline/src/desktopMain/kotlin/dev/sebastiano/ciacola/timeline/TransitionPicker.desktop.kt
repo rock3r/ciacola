@@ -128,7 +128,7 @@ internal object TransitionCatalog {
         TransitionType.Reveal -> "This slide moves away to show the next"
         TransitionType.Wipe -> "An edge wipes across"
         TransitionType.Iris -> "A circle opens or closes"
-        TransitionType.FadeThroughColor -> "Fades out to a colour, then in"
+        TransitionType.FadeThroughColor -> "Fades out to a color, then in"
         TransitionType.Split -> "Opens from a centre seam"
         TransitionType.Scale -> "The next slide grows in"
         TransitionType.Flip -> "Turns over like a card"

@@ -198,7 +198,7 @@ internal fun DocumentRepeatSection(controller: DocumentElementInspectorControlle
             r.copy(opacity = RepeatRamp(from = r.opacity?.from, to = v))
         }
         RepeatCheckRow("Color ramp", "colors", repeat.colors != null) { on ->
-            controller.editRepeat("Toggle repeat colours", target = target) { it?.copy(colors = if (on) lastColors else null) }
+            controller.editRepeat("Toggle repeat colors", target = target) { it?.copy(colors = if (on) lastColors else null) }
         }
         repeat.colors?.let { colors ->
             Text(

@@ -101,7 +101,7 @@ object FillSerializer : KSerializer<Fill> {
         val json = jsonDecoder.json
         return when (val el = jsonDecoder.decodeJsonElement()) {
             is JsonPrimitive -> {
-                if (!el.isString) throw SerializationException("Solid fill must be a colour string, got $el")
+                if (!el.isString) throw SerializationException("Solid fill must be a color string, got $el")
                 Fill.Solid(el.content)
             }
             is JsonObject -> {
@@ -118,7 +118,7 @@ object FillSerializer : KSerializer<Fill> {
                     else -> throw SerializationException("Unknown fill key: ${el.keys.first()}")
                 }
             }
-            else -> throw SerializationException("Fill must be a colour string or {gradient|image}, got $el")
+            else -> throw SerializationException("Fill must be a color string or {gradient|image}, got $el")
         }
     }
 }

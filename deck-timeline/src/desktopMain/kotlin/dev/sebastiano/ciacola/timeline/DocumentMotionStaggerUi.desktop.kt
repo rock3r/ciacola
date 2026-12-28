@@ -860,7 +860,7 @@ private fun TransitionColorRow(controller: DocumentTimelineController, fromSlide
 
 /** Sets the colour a `fadeThroughColor` transition fades through (`null` is black). */
 internal fun DocumentTimelineController.updateTransitionColor(fromSlideId: String, color: String?): Boolean =
-    applyDocumentMutation("Change transition colour", useActiveGesture = false) { doc ->
+    applyDocumentMutation("Change transition color", useActiveGesture = false) { doc ->
         DocumentTimelineMutationSupport.updateSlideTransition(doc, activeThemeName, fromSlideId) { tr -> tr.copy(color = color) }
     }
 

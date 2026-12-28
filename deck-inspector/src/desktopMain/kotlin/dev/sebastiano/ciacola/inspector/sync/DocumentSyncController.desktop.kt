@@ -283,8 +283,8 @@ class DocumentSyncController(
         return try {
             val result = fileSync.overwriteExternalInvalid()
             result.onSuccess { recoveryPath ->
-                // The write itself can still fail: then the banner says so, and nothing was overwritten.
-                if (store.sync is SyncState.WriteFailed) return@onSuccess
+                // The write itself can still fail, or meet a newer version from another app: then the banner says so.
+                if (store.sync is SyncState.WriteFailed || store.sync is SyncState.Conflict) return@onSuccess
                 setStatusNotice(
                     "Overwrote invalid disk file. Invalid bytes saved to ${recoveryPath.fileName}.",
                     SyncStatusSeverity.Success,

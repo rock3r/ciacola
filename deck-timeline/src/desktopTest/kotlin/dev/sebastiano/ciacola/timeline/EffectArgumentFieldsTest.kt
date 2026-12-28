@@ -260,6 +260,20 @@ class EffectArgumentFieldsTest {
     }
 
     @Test
+    fun `undo names an argument as its row does`() = runComposeUiTest {
+        val controller = show(Build.Emphasis(beat = 1, effect = "wave", durationMs = 300)) // Its "amplitude" shows as Lift, in em.
+        val input = onNodeWithTag("ciacola-scrub-input-effect-arg-amplitude", useUnmergedTree = true).also { it.performScrollTo() }
+        input.performTextReplacement("0.5")
+        input.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals("Set lift", controller.store.undoLabel)
+
+        onNodeWithTag("ciacola-effect-arg-amplitude-modified-dot", useUnmergedTree = true).performClick()
+        waitForIdle()
+        assertEquals("Reset lift", controller.store.undoLabel)
+    }
+
+    @Test
     fun `resetting from the modified dot clears the argument`() = runComposeUiTest {
         val controller = show()
         runOnIdle {

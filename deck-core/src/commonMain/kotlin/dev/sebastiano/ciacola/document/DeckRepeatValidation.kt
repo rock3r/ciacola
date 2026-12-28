@@ -100,7 +100,7 @@ internal object DeckRepeatValidation {
                     issues += lintError(
                         "REPEAT_BAD_COLOR",
                         "$addr/colors/$end",
-                        "'$v' is not a colour: use #RRGGBB, #AARRGGBB or a theme token.",
+                        "'$v' is not a color: use #RRGGBB, #AARRGGBB or a theme token.",
                     )
                 }
             }
