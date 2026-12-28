@@ -77,6 +77,8 @@ enum class SyncStatusSeverity {
 data class SyncStatusNotice(
     val message: String,
     val severity: SyncStatusSeverity,
+    /** A copy that Studio made. The banner offers to show it in the file manager. */
+    val savedCopy: Path? = null,
 )
 
 @Immutable
@@ -224,8 +226,8 @@ class DocumentSyncController(
         statusNotice = null
     }
 
-    internal fun setStatusNotice(message: String, severity: SyncStatusSeverity) {
-        statusNotice = SyncStatusNotice(message = message, severity = severity)
+    internal fun setStatusNotice(message: String, severity: SyncStatusSeverity, savedCopy: Path? = null) {
+        statusNotice = SyncStatusNotice(message, severity, savedCopy)
     }
 
     internal fun setBusyForTest(busy: Boolean) {
@@ -374,8 +376,9 @@ class DocumentSyncController(
         val copy = if (saveDeckFileFirst()) document.keepMine() else return@onDocument syncState
         copy.onSuccess { path ->
             setStatusNotice(
-                "Kept the Studio version. External version saved to $path. To open it, choose File ▸ ${StudioActions.OpenDeck.title}",
+                "Kept the Studio version. External version saved to the recovery folder.",
                 SyncStatusSeverity.Success,
+                savedCopy = path,
             )
         }.onFailure { setStatusNotice("Keep Studio Version failed: ${it.message}", SyncStatusSeverity.Error) }
         syncState
@@ -386,8 +389,9 @@ class DocumentSyncController(
         document.takeTheirs().onSuccess { path ->
             fileSync.pollExternalChangesNow()
             setStatusNotice(
-                "Loaded external version. Previous Studio copy saved to $path. To open it, choose File ▸ ${StudioActions.OpenDeck.title}",
+                "Loaded external version. Previous Studio copy saved to the recovery folder.",
                 SyncStatusSeverity.Success,
+                savedCopy = path,
             )
         }.onFailure { setStatusNotice("Reload from Disk failed: ${it.message}", SyncStatusSeverity.Error) }
     }

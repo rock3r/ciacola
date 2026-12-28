@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -16,6 +17,12 @@ import dev.bnorm.storyboard.easel.LocalPresentingFullscreen
 import dev.sebastiano.ciacola.document.ConflictKind
 import dev.sebastiano.ciacola.document.SyncState
 import dev.sebastiano.ciacola.document.WriteFailure
+import dev.sebastiano.ciacola.inspector.design.revealInFileManager
+import dev.sebastiano.ciacola.inspector.design.revealInFileManagerLabel
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import java.nio.file.Path
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import org.jetbrains.jewel.ui.component.DefaultErrorBanner
 import org.jetbrains.jewel.ui.component.DefaultInformationBanner
 import org.jetbrains.jewel.ui.component.DefaultSuccessBanner
@@ -229,25 +236,36 @@ internal fun dismissNoticeAction(onDismiss: () -> Unit): BannerIconActionScope.(
 }
 
 @Composable
-private fun SyncStatusNoticeBanner(
+internal fun SyncStatusNoticeBanner(
     notice: SyncStatusNotice,
     modifier: Modifier,
     dismiss: BannerIconActionScope.() -> Unit,
+    onShowFile: (Path) -> Unit = ::revealInFileManager,
 ) {
+    val scope = rememberCoroutineScope()
+    val latestOnShowFile by rememberUpdatedState(onShowFile)
+    val copy = notice.savedCopy
+    val detail = if (copy == null) notice.message else "${notice.message} $copy. To open it, choose File ▸ ${StudioActions.OpenDeck.title}"
     val noticeModifier = modifier
         .fillMaxWidth()
         .testTag(SyncUiTestTags.STATUS_NOTICE_BANNER)
-    when (notice.severity) {
-        SyncStatusSeverity.Error -> DefaultErrorBanner(noticeModifier, iconActions = dismiss) {
-            BannerLine(notice.message, notice.message)
-        }
+    val showCopy: (BannerLinkActionScope.() -> Unit)? = copy?.let {
+        // The file system can be slow to answer.
+        { action(revealInFileManagerLabel(), onClick = { scope.launch(Dispatchers.IO) { latestOnShowFile(copy) } }) }
+    }
+    key(copy) {
+        when (notice.severity) {
+            SyncStatusSeverity.Error -> DefaultErrorBanner(noticeModifier, linkActions = showCopy, iconActions = dismiss) {
+                BannerLine(notice.message, detail)
+            }
 
-        SyncStatusSeverity.Success -> DefaultSuccessBanner(noticeModifier, iconActions = dismiss) {
-            BannerLine(notice.message, notice.message)
-        }
+            SyncStatusSeverity.Success -> DefaultSuccessBanner(noticeModifier, linkActions = showCopy, iconActions = dismiss) {
+                BannerLine(notice.message, detail)
+            }
 
-        SyncStatusSeverity.Info -> DefaultInformationBanner(noticeModifier, iconActions = dismiss) {
-            BannerLine(notice.message, notice.message)
+            SyncStatusSeverity.Info -> DefaultInformationBanner(noticeModifier, linkActions = showCopy, iconActions = dismiss) {
+                BannerLine(notice.message, detail)
+            }
         }
     }
 }

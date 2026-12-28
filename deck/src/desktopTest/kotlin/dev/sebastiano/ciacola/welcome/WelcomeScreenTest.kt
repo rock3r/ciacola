@@ -80,6 +80,16 @@ class WelcomeScreenTest {
     }
 
     @Test
+    fun twoVersionsOfADeckInOneFolderShowTheirFileNames() = runComposeUiTest {
+        recent = listOf(
+            item("/talks/talk.ciacola", "Talk", RecentDeckItem.Status.Available),
+            item("/talks/talk.deck.json", "Talk", RecentDeckItem.Status.Available),
+        )
+        show()
+        for (deck in recent) onNodeWithText(displayPath(deck.deck.path), useUnmergedTree = true).assertExists()
+    }
+
+    @Test
     fun enterOpensTheLatestDeckAtOnce() = runComposeUiTest {
         show()
         row(latest).assertIsSelected()

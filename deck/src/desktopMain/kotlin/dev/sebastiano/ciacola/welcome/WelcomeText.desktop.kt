@@ -15,13 +15,12 @@ import java.time.format.FormatStyle
 import java.util.Locale
 import org.jetbrains.jewel.ui.component.Text
 
-/** The folder of [file], with the home folder as `~`. */
-internal fun displayFolder(file: String, home: String? = System.getProperty("user.home")): String {
-    val folder = pathOrNull(file)?.parent ?: return file
-    val homeFolder = home?.takeIf { it.isNotBlank() }?.let(::pathOrNull) ?: return folder.toString()
-    if (!folder.startsWith(homeFolder)) return folder.toString()
-    val rest = homeFolder.relativize(folder).toString()
-    return if (rest.isEmpty()) "~" else "~" + folder.fileSystem.separator + rest
+/** The path of [file], with the home folder as `~`. It ends with the file name: one folder can hold two versions of a deck. */
+internal fun displayPath(file: String, home: String? = System.getProperty("user.home")): String {
+    val path = pathOrNull(file) ?: return file
+    val homeFolder = home?.takeIf { it.isNotBlank() }?.let(::pathOrNull) ?: return path.toString()
+    if (path == homeFolder || !path.startsWith(homeFolder)) return path.toString()
+    return "~" + path.fileSystem.separator + homeFolder.relativize(path)
 }
 
 /** When a deck was opened, in local time: the time for today, else the day. */

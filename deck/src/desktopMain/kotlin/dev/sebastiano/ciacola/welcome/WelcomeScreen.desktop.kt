@@ -327,7 +327,7 @@ private fun RecentDeckText(item: RecentDeckItem, isSelected: Boolean) {
                 overflow = TextOverflow.Ellipsis,
             )
             MiddleEllipsisText(
-                text = displayFolder(item.deck.path),
+                text = displayPath(item.deck.path),
                 style = JewelTheme.typography.small,
                 color = if (item.isMissing) colors.disabled else detailColor,
                 modifier = Modifier.fillMaxWidth(),
@@ -405,7 +405,7 @@ private fun rowLabel(row: WelcomeRow): String = when (row) {
     is WelcomeRow.Example -> "${row.title}, example"
     is WelcomeRow.Recent -> {
         val state = if (row.item.isMissing) FILE_NOT_FOUND else "opened ${openedAtText(row.item.deck.openedAtMillis)}"
-        "${row.title}, ${displayFolder(row.item.deck.path)}, $state"
+        "${row.title}, ${displayPath(row.item.deck.path)}, $state"
     }
 }
 

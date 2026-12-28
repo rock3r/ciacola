@@ -13,12 +13,12 @@ class WelcomeTextTest {
     @Test
     fun theHomeFolderIsATilde() {
         val home = Path.of("home", "ada").toAbsolutePath()
-        val talks = home.resolve("talks")
         val separator = home.fileSystem.separator
-        assertEquals("~${separator}talks", displayFolder(talks.resolve("a.deck.json").toString(), home.toString()))
-        assertEquals("~", displayFolder(home.resolve("a.deck.json").toString(), home.toString()))
-        val other = home.resolveSibling("adam")
-        assertEquals(other.toString(), displayFolder(other.resolve("a.deck.json").toString(), home.toString()))
+        fun shown(file: Path) = displayPath(file.toString(), home.toString())
+        assertEquals("~${separator}talks${separator}a.ciacola", shown(home.resolve("talks").resolve("a.ciacola")))
+        assertEquals("~${separator}a.ciacola", shown(home.resolve("a.ciacola")))
+        val other = home.resolveSibling("adam").resolve("a.ciacola")
+        assertEquals(other.toString(), shown(other))
     }
 
     @Test

@@ -110,12 +110,11 @@ internal fun MenuBarScope.WelcomeMenus(commands: DeckFileCommands, onOpenDeck: (
     }
 }
 
-/** The title of a recent deck and its folder, short enough for a menu, and whether its file was missing. */
+/** The title of a recent deck and its path, short enough for a menu, and whether its file was missing. */
 internal fun recentDeckMenuLabel(item: RecentDeckItem): String {
-    val folder = displayFolder(item.deck.path)
-    return shortenInMiddle(item.deck.title, MENU_TITLE_LENGTH) + " (" + shortenInMiddle(folder, MENU_FOLDER_LENGTH) + ")" +
-        if (item.isMissing) " – $FILE_NOT_FOUND" else ""
+    val path = shortenInMiddle(displayPath(item.deck.path), MENU_PATH_LENGTH)
+    return shortenInMiddle(item.deck.title, MENU_TITLE_LENGTH) + " ($path)" + if (item.isMissing) " – $FILE_NOT_FOUND" else ""
 }
 
 private const val MENU_TITLE_LENGTH = 50
-private const val MENU_FOLDER_LENGTH = 50
+private const val MENU_PATH_LENGTH = 60
