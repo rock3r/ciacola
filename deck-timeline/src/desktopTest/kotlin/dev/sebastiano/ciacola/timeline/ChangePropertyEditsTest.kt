@@ -68,6 +68,25 @@ class ChangePropertyEditsTest {
     }
 
     @Test
+    fun aValueTheAuthorDidNotTypeKeepsItsExactNumber() {
+        val exact = node(buildJsonObject { }).copy(
+            frame = FrameSpec(x = 100.25, y = 50.0, w = 300.0, h = 200.0),
+            opacity = 0.855,
+            rotation = 12.34,
+            offset = Vec2(x = 1.26, y = 2.0),
+        )
+        fun added(property: Property) = ChangePropertyEdits.withAdded(exact, exact.lastIndex, property)
+        assertEquals(JsonPrimitive(0.855), added(Property.Opacity).change.set["opacity"])
+        assertEquals(JsonPrimitive(12.34), added(Property.Rotation).change.set["rotation"])
+        assertEquals(buildJsonObject { put("x", 100.25) }, added(Property.X).change.set["frame"])
+
+        val offset = added(Property.Offset)
+        assertEquals(buildJsonObject { put("x", 1.26); put("y", 2.0) }, offset.change.set["offset"])
+        val edited = ChangePropertyEdits.withValue(offset, offset.lastIndex, Property.Offset, 1, -40.04)
+        assertEquals(buildJsonObject { put("x", 1.26); put("y", -40.0) }, edited.change.set["offset"], "only Y was typed")
+    }
+
+    @Test
     fun scaleStaysOneNumberWhileBothAxesMatch() {
         val n = node(buildJsonObject { put("scale", 2) })
         val stretched = ChangePropertyEdits.withValue(n, n.lastIndex, Property.Scale, 0, 300.0)

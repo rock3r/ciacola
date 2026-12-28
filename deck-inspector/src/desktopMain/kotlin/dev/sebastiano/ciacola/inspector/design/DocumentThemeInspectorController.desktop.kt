@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.structuralEqualityPolicy
 import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
+import dev.sebastiano.ciacola.core.fonts.FontAxes
 import dev.sebastiano.ciacola.core.fonts.FontAxisCatalog
 import dev.sebastiano.ciacola.core.paths.existingDeckAssetsFolder
 import dev.sebastiano.ciacola.document.Curve
@@ -32,6 +33,7 @@ import dev.sebastiano.ciacola.inspector.document.DOCUMENT_TYPOGRAPHY_ROLES
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.document.ResolvedTypographyStyle
 import dev.sebastiano.ciacola.inspector.document.THEME_COLOR_ALIASES
+import dev.sebastiano.ciacola.inspector.element.fontAxisSliderModels
 import dev.sebastiano.ciacola.syntax.theme.SyntaxColorScheme
 import dev.sebastiano.ciacola.syntax.theme.SyntaxColorSchemes
 import dev.sebastiano.ciacola.syntax.theme.SyntaxSchemeImporters
@@ -482,9 +484,17 @@ class DocumentThemeInspectorController(
         next[role] = transform(existing)
         val edited = theme.copy(typography = next)
         // As for colours: a drag back to the start leaves an inherited value inherited.
-        val unchanged = next[role]?.axes == existing.axes &&
+        val unchanged = drawnAxes(role, edited) == drawnAxes(role, theme) &&
             themeRoleStyle(role, edited) == themeRoleStyle(role, theme)
         if (useActiveGesture && unchanged) theme else edited
+    }
+
+    /** The value of every axis that [role] draws with in [theme], set or not, as its slider shows it. */
+    private fun drawnAxes(role: String, theme: DeckThemeSpec): Map<String, Double> {
+        val style = themeRoleStyle(role, theme)
+        val values = mapOf(FontAxes.WEIGHT to style.weight.toDouble()) + DocumentThemeResolver.resolveTypographyAxes(role, theme)
+        val sliders = fontAxisSliderModels(fontAxisCatalog.axesFor(style.font, style.italic), values, modifiedTags = emptySet())
+        return values + sliders.associate { it.tag to it.snap(it.value.toFloat()) }
     }
 
     fun resetTypographyRole(role: String): Boolean =
