@@ -70,6 +70,7 @@ import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.HeadStyle
 import dev.sebastiano.ciacola.document.ImagePayload
 import dev.sebastiano.ciacola.document.LineHeads
+import dev.sebastiano.ciacola.document.LineRun
 import dev.sebastiano.ciacola.document.MorphBy
 import dev.sebastiano.ciacola.document.PieceSchedule
 import dev.sebastiano.ciacola.document.RichTextValue
@@ -369,6 +370,7 @@ actual fun DocumentShapePayloadView(
             strokeWidthPx = (activePayload.effectiveStroke?.width ?: 2.0).toFloat(),
             size = size,
             referenceSize = activeRefSize,
+            lineRun = activePayload.lineRun,
             outPath = scratchPath,
             scratchMatrix = scratchMatrix,
         )
@@ -791,6 +793,7 @@ private fun buildShapePath(
     strokeWidthPx: Float,
     size: Size,
     referenceSize: Size? = null,
+    lineRun: LineRun? = null,
     outPath: Path,
     scratchMatrix: Matrix,
 ): Path {
@@ -812,31 +815,18 @@ private fun buildShapePath(
         }
         ShapeGeometry.Line -> outPath.apply {
             reset()
-            val threshold = maxOf(4f, strokeWidthPx * 2f)
-            when {
-                h <= threshold -> {
-                    moveTo(0f, h / 2f)
-                    lineTo(w, h / 2f)
-                }
-                w <= threshold -> {
-                    moveTo(w / 2f, 0f)
-                    lineTo(w / 2f, h)
-                }
-                else -> {
-                    moveTo(0f, 0f)
-                    lineTo(w, h)
-                }
-            }
+            val run = lineRun ?: LineRun.inFrame(w, h, strokeWidthPx)
+            moveTo(w * run.startX, h * run.startY)
+            lineTo(w * run.endX, h * run.endY)
         }
         is ShapeGeometry.Path -> {
             val src = customSvgPath ?: return outPath.apply { reset() }
+            // A straight path can have no width or no height: then only the other side stretches it.
+            val sx = if (referenceSize != null && referenceSize.width > 0.5f) w / referenceSize.width else 1f
+            val sy = if (referenceSize != null && referenceSize.height > 0.5f) h / referenceSize.height else 1f
             if (referenceSize != null &&
-                referenceSize.width > 0.5f &&
-                referenceSize.height > 0.5f &&
-                (abs(w - referenceSize.width) > 0.5f || abs(h - referenceSize.height) > 0.5f)
+                ((sx != 1f && abs(w - referenceSize.width) > 0.5f) || (sy != 1f && abs(h - referenceSize.height) > 0.5f))
             ) {
-                val sx = w / referenceSize.width
-                val sy = h / referenceSize.height
                 scratchMatrix.reset()
                 scratchMatrix.scale(sx, sy)
                 outPath.apply {

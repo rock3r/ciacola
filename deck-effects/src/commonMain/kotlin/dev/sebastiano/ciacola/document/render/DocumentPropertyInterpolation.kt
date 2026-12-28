@@ -16,6 +16,7 @@ import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.GradientSpec
 import dev.sebastiano.ciacola.document.ImagePayload
 import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.LineRun
 import dev.sebastiano.ciacola.document.MarkPayload
 import dev.sebastiano.ciacola.document.MarkStyles
 import dev.sebastiano.ciacola.document.NodeKind
@@ -35,6 +36,7 @@ import dev.sebastiano.ciacola.document.layoutFrameHeight
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * Pure property-interpolation helpers used by [DocumentMotionEvaluator] for intra-slide `change`
@@ -102,6 +104,7 @@ internal fun interpolateDocumentNodeProperties(
             // A line without a stroke draws the default one, so it animates from and to that stroke.
             stroke = interpolateStroke(fromShape.effectiveStroke, toShape.effectiveStroke, clampedT, colorResolver),
             cornerRadius = interpCorner,
+            lineRun = interpolateLineRun(from, to, clampedT),
         )
     } else {
         if (clampedT >= 0.5f) toShape else fromShape
@@ -482,6 +485,23 @@ private fun interpolateVerticalBias(from: TextPayload, to: TextPayload, t: Float
     val fromBias = from.textAreaVerticalBias()
     val toBias = to.textAreaVerticalBias()
     return if (fromBias == toBias) null else fromBias + (toBias - fromBias) * t
+}
+
+/**
+ * How a line runs between its frames in [from] and [to]. A flat frame draws the line across its middle and
+ * a higher one from corner to corner, so without this the line would jump on its way from one to the other.
+ */
+private fun interpolateLineRun(from: NodeSpec, to: NodeSpec, t: Float): LineRun? {
+    fun atRest(node: NodeSpec): LineRun? {
+        val shape = node.shape?.takeIf { it.geometry == ShapeGeometry.Line } ?: return null
+        // A weight sets the size in place of the frame.
+        if (node.weight != null) return null
+        val width = node.frame?.w ?: return null
+        val height = node.frame?.h ?: return null
+        // The slide lays the frame out in whole pixels.
+        return LineRun.inFrame(width.roundToInt().toFloat(), height.roundToInt().toFloat(), (shape.effectiveStroke?.width ?: 0.0).toFloat())
+    }
+    return atRest(from)?.blendedTo(atRest(to) ?: return null, t)
 }
 
 private fun isNearSquareCircleWithExplicitFrame(node: NodeSpec): Boolean {

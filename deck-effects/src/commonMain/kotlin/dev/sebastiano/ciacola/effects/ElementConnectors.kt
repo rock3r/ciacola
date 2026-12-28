@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Dp
@@ -220,7 +221,9 @@ class StageAnchorRegistry {
      */
     fun record(elementId: String, coords: LayoutCoordinates?, owner: Any, motion: (() -> Unit)? = null) {
         if (coords == null || !coords.isAttached) return
-        val currentBounds = runCatching { coords.boundsInRoot() }.getOrDefault(Rect.Zero)
+        val currentBounds = runCatching {
+            if (coords.isFlat) coords.findRootCoordinates().flatBoxOf(coords) else coords.boundsInRoot()
+        }.getOrDefault(Rect.Zero)
         val existing = records[elementId]
         if (existing != null) {
             val unchanged = existing.coords === coords &&
@@ -257,8 +260,11 @@ class StageAnchorRegistry {
         readMotionOf(elementId)
         val cCoords = canvasCoords?.takeIf { it.isAttached } ?: return null
         val targetCoords = records[elementId]?.coords?.takeIf { it.isAttached } ?: return null
-        val rect = runCatching { cCoords.localBoundingBoxOf(targetCoords, clipBounds = false) }.getOrNull() ?: return null
-        return rect.takeIf { it.width > 0.5f && it.height > 0.5f }
+        val rect = runCatching {
+            if (targetCoords.isFlat) cCoords.flatBoxOf(targetCoords) else cCoords.localBoundingBoxOf(targetCoords, clipBounds = false)
+        }.getOrNull() ?: return null
+        // A line can have no height or no width. An element with neither is not laid out yet, or scaled to nothing.
+        return rect.takeIf { it.width > 0.5f || it.height > 0.5f }
     }
 
     // Text glyph layouts, for marks anchored to a range of a text node. Only text nodes that a mark
@@ -324,6 +330,16 @@ class StageAnchorRegistry {
         val coords = record.coords?.takeIf { it.isAttached } ?: return null
         return layout to coords
     }
+}
+
+/** Whether this element has no width or no height, such as a line in a frame of height 0. */
+private val LayoutCoordinates.isFlat: Boolean get() = size.width == 0 || size.height == 0
+
+/** The box around [target], which [isFlat]. Compose gives [Rect.Zero] for the bounds of such an element. */
+private fun LayoutCoordinates.flatBoxOf(target: LayoutCoordinates): Rect {
+    val a = localPositionOf(target, Offset.Zero)
+    val b = localPositionOf(target, Offset(target.size.width.toFloat(), target.size.height.toFloat()))
+    return Rect(minOf(a.x, b.x), minOf(a.y, b.y), maxOf(a.x, b.x), maxOf(a.y, b.y))
 }
 
 /** Provides the enclosing slide's [StageAnchorRegistry] to [ElementConnector] and stage elements. */

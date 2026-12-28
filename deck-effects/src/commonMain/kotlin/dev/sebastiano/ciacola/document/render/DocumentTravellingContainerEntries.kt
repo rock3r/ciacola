@@ -22,6 +22,7 @@ import dev.sebastiano.ciacola.document.PaddingSpec
 import dev.sebastiano.ciacola.document.PieceSchedule
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SegmentPlan
+import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextMorphSpec
 import dev.sebastiano.ciacola.document.TextPayload
@@ -536,7 +537,8 @@ internal fun RenderTravellingChildEntry(
                         pathTrim = null,
                         modifier = childMod,
                         shapeReferenceSize = null,
-                        payloadProvider = if (entry.fromNode.shape != entry.toNode.shape) {
+                        // A line also changes how it runs when only its frame changes.
+                        payloadProvider = if (entry.fromNode.shape != entry.toNode.shape || settledShape.geometry == ShapeGeometry.Line) {
                             { ev().resolvedNode.shape ?: settledShape }
                         } else {
                             null

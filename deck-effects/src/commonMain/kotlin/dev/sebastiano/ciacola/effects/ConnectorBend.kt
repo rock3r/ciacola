@@ -22,8 +22,12 @@ internal fun connectorCurvePullPx(distancePx: Float): Float = (distancePx * 0.42
  */
 internal fun connectorBendMarginPx(headLengthPx: Float): Float = headLengthPx * 2f
 
-/** The length of the arrowheads that a deck connector draws with a line of [strokePx]. */
-internal fun deckHeadLengthPx(strokePx: Float): Float = (strokePx * 4.2f).coerceIn(10f, 36f)
+/**
+ * The length of the arrowheads, which are as wide as they are long, on a line of [strokePx]. Heads stop
+ * growing at 36 px, but a line wider than 24 px would cover such a head, so there it stays half as wide
+ * again as the line.
+ */
+internal fun deckHeadLengthPx(strokePx: Float): Float = max((strokePx * 4.2f).coerceIn(10f, 36f), strokePx * 1.5f)
 
 /**
  * Where an orthogonal line between two ends on the same axis crosses from one to the other. [start] and
