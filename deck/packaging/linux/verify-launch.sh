@@ -39,6 +39,8 @@ for size in 16 32 48 64 128 256 512; do
 done
 test -s "$app/ciacola.desktop" || { echo "Desktop entry is missing from $app" >&2; exit 66; }
 grep -qx "StartupWMClass=dev-sebastiano-ciacola-MainKt" "$app/ciacola.desktop" || { echo "Desktop entry has no StartupWMClass for the AWT window class" >&2; exit 66; }
+test -s "$app/ciacola-mime.xml" || { echo "File type definition is missing from $app" >&2; exit 66; }
+grep -qx "MimeType=application/vnd.ciacola.deck+zip;" "$app/ciacola.desktop" || { echo "Desktop entry does not open .ciacola documents" >&2; exit 66; }
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/ciacola-verify.XXXXXX")"
 trap 'rm -rf "$work"' EXIT

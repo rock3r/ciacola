@@ -29,6 +29,23 @@ A recent deck whose file is gone stays in the list and says `File not found`. Ri
 
 The **File** menu has the same commands. **`New Deck…`**, **`Open…`** and **`Open Recent`** save the open deck first. **`Open Recent ▸ Clear Recent Decks`** empties the list and leaves the files where they are. **`Close Deck`** (`⌘W`) saves the open deck and goes back to the welcome window. It is not available while you present.
 
+### Opening a deck from the file manager
+
+This works in the packaged app, not with `./gradlew :deck:run`.
+
+- **macOS:** double-click a `.ciacola` document, drop it on the Ciacola icon in the Dock, or choose **Open With ▸ Ciacola**. It works when Ciacola is closed and when it already runs. macOS learns the file type when you move the app to the Applications folder or start it once.
+- **Linux:** run `sh install-desktop-entry.sh` in the Ciacola folder once. After that, a double click on a `.ciacola` document opens it.
+- **Windows:** the package has no installer, so Windows does not know the file type. Right-click a document, choose **Open with ▸ Choose another app**, select `ciacola.exe`, and choose **Always**.
+- **Command line, on every system:** `ciacola talk.ciacola`. The path must be the only argument. A name such as `lint` or `pack` is a command, not a file.
+
+If a deck is open, Ciacola saves it first, as **`Open…`** does. It opens one deck at a time: when you choose several files, it opens the first one and tells you that the others were not opened. (On Linux, the file manager starts Ciacola once for each file.)
+
+A file that you open during a presentation does not interrupt it. After the presentation, Studio tells you that the file was not opened. Then choose **File ▸ Open…**.
+
+On Windows and Linux, a double click always starts a second Ciacola, also when one is open. If both have the same document open, the second one shows it read-only.
+
+A `.deck.json` file does not open with a double click, because the system sees only a `.json` file. Use **`Open…`** or the command line.
+
 ### What Studio remembers
 
 The recent decks are in `recent-decks.json` in the app config folder. All workspaces share this list.

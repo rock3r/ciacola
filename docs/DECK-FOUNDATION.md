@@ -201,6 +201,29 @@ folder, because it can hold the only copy of an edit.
 The code is in `CiacolaDocument*.desktop.kt` and `CiacolaWorkingCopy.desktop.kt` in `:deck-core`, and in
 `CiacolaDocumentSession.desktop.kt` in `:deck`.
 
+#### Files that the system opens
+
+`OpenFileRequests` (`:deck`, `welcome/OpenFileRequests.desktop.kt`) holds the files that the system asks the
+app to open. A request waits there until the welcome window or Studio takes it.
+
+- **Sources.** On macOS, `java.awt.Desktop.setOpenFileHandler` gives the files. Java keeps the events that come
+  before the first handler, so the event that starts the app is not lost. `main` sets the handler once and never
+  removes it. On every system, `main` also takes a file path as the only argument. `DeckCli.isCommand` is checked
+  first.
+- **Welcome window.** The deck opens directly.
+- **Studio.** The deck opens as with **Open…**, so the open deck is saved first.
+- **Show.** While the stage is in front of an audience (`isStageShownToAudience`), the request waits. After the
+  show, Studio shows a message and does not open the file.
+- **Several files.** The first one opens, and Studio shows a message about the others.
+- **File types.** `deck/packaging/macos/Info-additions.xml` declares the type `dev.sebastiano.ciacola.document`,
+  and `deck/packaging/linux/ciacola-mime.xml` declares `application/vnd.ciacola.deck+zip`. Neither says that the
+  file is a zip, because file managers would then offer to unpack it. `.deck.json` is not declared: macOS sees
+  only the last extension, so Ciacola would claim every `.json` file. The Windows package has no installer, so
+  nothing registers the type there.
+- **Second process.** On Windows and Linux, each double click starts a new process. The app command server does
+  not pass files to the running app. It only reads, it runs only while Studio shows a deck, and it refuses
+  everything during a show.
+
 ### Source resolution, file sync, and isolated `RenderSession`s
 
 - **`DeckSource.File` vs `DeckSource.Resource`:** When `-Dciacola.decks.dir` points to a writable

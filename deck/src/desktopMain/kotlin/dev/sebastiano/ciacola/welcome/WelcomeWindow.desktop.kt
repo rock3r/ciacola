@@ -34,6 +34,7 @@ internal fun WelcomeWindow(host: StudioAppHost, onExitApplication: () -> Unit) {
         onDispose { if (installed) clearDesktopQuitHandler() }
     }
     LaunchedEffect(host) { host.recentDecks.refresh() }
+    OpenRequestedFilesFromWelcome(host)
     val actions = remember(host) {
         WelcomeActions(
             onNewDeck = { pickNewDeckFile()?.let(host::createDeck) },

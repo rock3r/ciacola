@@ -967,6 +967,7 @@ val linuxPackageFiles: Map<String, RegularFile> =
         path to linuxPackagingDir.file(path)
     } + mapOf(
         "ciacola.desktop" to linuxPackagingDir.file("ciacola.desktop"),
+        "ciacola-mime.xml" to linuxPackagingDir.file("ciacola-mime.xml"),
         "install-desktop-entry.sh" to linuxPackagingDir.file("install-desktop-entry.sh"),
     )
 

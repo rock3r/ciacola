@@ -131,6 +131,7 @@ import dev.sebastiano.ciacola.ui.LocalStudioReducedMotion
 import dev.sebastiano.ciacola.theme.resolveEffectiveReducedMotion
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.ui.AuthoringTextInputFocusTracker
+import dev.sebastiano.ciacola.welcome.OpenFileRequests
 import dev.sebastiano.ciacola.welcome.StudioAppHost
 import dev.sebastiano.ciacola.welcome.WelcomeWindow
 import dev.sebastiano.ciacola.welcome.studioDeckFileCommands
@@ -149,8 +150,8 @@ import dev.sebastiano.ciacola.cli.AppCommandServerEffect
 fun main(args: Array<String>) {
     val mainEnteredAt = System.currentTimeMillis()
     // `<app> lint --deck=<id> --dir=<decks folder>` and the other commands of scripts/ciacola-cli run
-    // without a window, so the packaged app binary also works as the command line tool. Any other
-    // argument is ignored, as before.
+    // without a window, so the packaged app binary also works as the command line tool. A single other
+    // argument is a deck file to open (see OpenFileRequests).
     if (DeckCli.isCommand(args)) {
         System.setProperty("apple.awt.UIElement", "true")
         DeckCli.main(args)
@@ -180,8 +181,10 @@ fun main(args: Array<String>) {
     // Decode + lock the initial deck, if there is one, before any composition exists: the store's snapshot
     // state must live in the global snapshot, never be created mid-composition from another thread.
     val host = if (smokeDirectory == null) {
-        StudioAppHost.start(resolveStoryboardWorkspaceRoot()).also {
+        val openRequests = OpenFileRequests.fromArguments(args)
+        StudioAppHost.start(resolveStoryboardWorkspaceRoot(), openRequests).also {
             StartupTrace.mark(StartupTrace.LAUNCH_RESOLVED)
+            openRequests.listen()
             it.launch?.prewarmFontResolver()
         }
     } else {

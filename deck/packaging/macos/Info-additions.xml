@@ -1,4 +1,49 @@
 <dict>
     <key>CFBundleIconName</key>
     <string>Ciacola</string>
+    <!-- Ciacola owns the .ciacola type, so the type is exported and not imported. -->
+    <key>UTExportedTypeDeclarations</key>
+    <array>
+        <dict>
+            <key>UTTypeIdentifier</key>
+            <string>dev.sebastiano.ciacola.document</string>
+            <key>UTTypeDescription</key>
+            <string>Ciacola Deck</string>
+            <!-- A .ciacola file is a zip inside. Do not add public.zip-archive here: Finder would
+                 then offer to unpack the document. -->
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.data</string>
+                <string>public.content</string>
+            </array>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>ciacola</string>
+                </array>
+                <key>public.mime-type</key>
+                <array>
+                    <string>application/vnd.ciacola.deck+zip</string>
+                </array>
+            </dict>
+        </dict>
+    </array>
+    <!-- .deck.json files are not listed: macOS sees only the last extension, so this app would
+         claim every .json file. -->
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>Ciacola Deck</string>
+            <key>CFBundleTypeRole</key>
+            <string>Editor</string>
+            <key>LSHandlerRank</key>
+            <string>Owner</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>dev.sebastiano.ciacola.document</string>
+            </array>
+        </dict>
+    </array>
 </dict>

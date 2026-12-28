@@ -28,6 +28,11 @@ test -s "$app/Contents/MacOS/ciacola.aot" || { echo "AOT cache is missing from $
 test -s "$app/Contents/Resources/Assets.car" || { echo "Assets.car is missing from $app" >&2; exit 66; }
 icon_name="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconName' "$app/Contents/Info.plist" 2>/dev/null || true)"
 [[ "$icon_name" == "Ciacola" ]] || { echo "CFBundleIconName is '$icon_name', expected Ciacola" >&2; exit 66; }
+# The document type makes Finder open .ciacola files in this app.
+document_type="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDocumentTypes:0:LSItemContentTypes:0' "$app/Contents/Info.plist" 2>/dev/null || true)"
+exported_type="$(/usr/libexec/PlistBuddy -c 'Print :UTExportedTypeDeclarations:0:UTTypeIdentifier' "$app/Contents/Info.plist" 2>/dev/null || true)"
+[[ "$document_type" == "dev.sebastiano.ciacola.document" && "$exported_type" == "$document_type" ]] ||
+  { echo "Info.plist does not declare the .ciacola document type" >&2; exit 66; }
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/ciacola-verify.XXXXXX")"
 trap 'rm -rf "$work"' EXIT

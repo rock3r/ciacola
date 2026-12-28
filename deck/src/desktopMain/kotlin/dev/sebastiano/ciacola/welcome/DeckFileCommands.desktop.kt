@@ -36,6 +36,7 @@ class DeckFileCommands(
 /**
  * The File commands of Studio. A new or recent deck is first created or read off the UI thread. Then
  * [openDeck] opens it the way that choosing a deck in the deck list does, so the open deck is saved.
+ * The files that the system asks the app to open take the same way.
  */
 @Composable
 internal fun studioDeckFileCommands(
@@ -49,6 +50,7 @@ internal fun studioDeckFileCommands(
     LaunchedEffect(host) { host.recentDecks.refresh() }
     // Reading the file can take a while. The deck then opens with what Studio has open by that time.
     val latestOpenDeck by rememberUpdatedState(openDeck)
+    OpenRequestedFilesInStudio(host, workspace, openDeck)
     fun open(describe: (Throwable) -> String, entry: suspend () -> DeckEntry) {
         scope.launch {
             try {
