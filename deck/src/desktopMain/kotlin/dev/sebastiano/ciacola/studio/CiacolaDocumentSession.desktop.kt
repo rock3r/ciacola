@@ -60,7 +60,12 @@ internal suspend fun openDocumentSession(
         currentCoroutineContext().ensureActive()
         return ActiveDeckSession(
             entry = entry,
-            source = DeckSource.File(deckFile, existingDeckAssetsFolder(deckFile, entry.id), document),
+            source = DeckSource.File(
+                file = deckFile,
+                assetsDir = existingDeckAssetsFolder(deckFile, entry.id),
+                document = document,
+                isView = opening is CiacolaDocumentOpening.ReadOnly,
+            ),
             store = store,
             fileSync = opened,
             loadToken = loadToken,

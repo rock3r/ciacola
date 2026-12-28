@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.studio
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.v2.runComposeUiTest
 import dev.sebastiano.ciacola.decks.DeckSource
+import dev.sebastiano.ciacola.decks.resolveInsightsIgnoreStore
 import dev.sebastiano.ciacola.document.CanonicalJson
 import dev.sebastiano.ciacola.document.CiacolaDocumentEntry
 import dev.sebastiano.ciacola.document.CiacolaDocumentFormat
@@ -16,6 +17,11 @@ import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SyncState
 import dev.sebastiano.ciacola.document.decodeDeckBytes
+import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreUpdateResult
+import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
+import dev.sebastiano.ciacola.inspector.lint.DocumentLintIssue
+import dev.sebastiano.ciacola.inspector.lint.DocumentLintSource
+import dev.sebastiano.ciacola.inspector.lint.LintSeverity
 import dev.sebastiano.ciacola.inspector.sync.DocumentSyncController
 import dev.sebastiano.ciacola.opensActiveDeck
 import java.nio.file.Files
@@ -33,6 +39,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assume.assumeFalse
 import org.junit.Assume.assumeTrue
@@ -263,6 +270,44 @@ class CiacolaDocumentSessionTest {
             assertEquals(CloseFlushResult.Clean, controller.requestClose(onAllowClose = {}))
         }
         assertFalse(opensActiveDeck(second.entry, second, fromFilePicker = true), "the user can try it again")
+    }
+
+    private fun insight(code: String) = DocumentLintIssue(
+        id = code,
+        code = code,
+        severity = LintSeverity.Insight,
+        source = DocumentLintSource.StructuralInsight,
+        slideIndex = 0,
+        slideId = "slide-1",
+        title = code,
+        detail = code,
+    )
+
+    private fun withIssues(session: ActiveDeckSession, block: (DocumentDeckLintController) -> Unit) =
+        DocumentDeckLintController(
+            store = session.store,
+            ignoreStore = session.source.resolveInsightsIgnoreStore(),
+            ownerContext = Dispatchers.Default,
+        ).use(block)
+
+    @Test
+    fun `an insight is not hidden in a document that is only viewed`() {
+        writeDocument("Talk")
+        val first = open()
+        withIssues(first) { assertIs<InsightsIgnoreUpdateResult.Updated>(it.hideInsight(insight("EMOJI"))) }
+        withController(first) { assertTrue(flushOutgoingBeforeSwap(it, first.store.revision, dirtyAtSwitchStart = false)) }
+
+        val second = open()
+        assertTrue(second.store.isReadOnly)
+        withIssues(second) { issues ->
+            issues.reloadHideRules()
+            assertTrue(issues.isHidden(insight("EMOJI")), "what the document hides stays hidden")
+            // The copy that Studio shows is deleted on close, so the choice would be lost without a word.
+            assertIs<InsightsIgnoreUpdateResult.ReadOnly>(issues.hideInsight(insight("SPAM")))
+            assertFalse(issues.isHidden(insight("SPAM")))
+            assertFalse(issues.unhideInsight(insight("EMOJI")))
+            assertTrue(issues.isHidden(insight("EMOJI")))
+        }
     }
 
     @Test

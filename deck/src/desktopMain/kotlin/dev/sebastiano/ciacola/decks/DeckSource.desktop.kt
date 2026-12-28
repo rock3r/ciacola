@@ -36,6 +36,8 @@ sealed interface DeckSource {
         val assetsDir: Path?,
         /** The `.ciacola` document that the deck comes from, or `null` for a deck file of its own. */
         val document: Path? = null,
+        /** Whether [file] is a temporary copy of a [document] that can only be viewed. What is written beside it is lost. */
+        val isView: Boolean = false,
     ) : DeckSource {
         /** Where the deck is for the user. Show and store this path, never the one of an unpacked file. */
         val place: Path get() = document ?: file
@@ -280,7 +282,7 @@ fun openReadOnlyFileDeckStore(
 fun DeckSource.resolveInsightsIgnoreStore(): dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreStore =
     when (this) {
         is DeckSource.File ->
-            dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreStore.forDeckFile(file)
+            dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreStore.forDeckFile(file, isReadOnly = isView)
         is DeckSource.Resource ->
             dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreStore.forClasspathDeck(resourcePath)
     }
