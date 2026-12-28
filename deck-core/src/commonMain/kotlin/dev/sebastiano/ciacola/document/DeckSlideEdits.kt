@@ -283,8 +283,10 @@ object DeckSlideEdits {
      * The elements keep their ids and `match` keys, so Magic Move pairs each one with its original, and
      * with the elements of the slide after the copy. The slide's loop settings are copied too.
      *
-     * The source slide stays as it is, except that the last slide of a section gives its zoom out to
-     * the copy, which ends the section now (see [SectionZoomOuts]).
+     * The source slide stays as it is, with two exceptions. The last slide of a section gives its zoom
+     * out to the copy, which ends the section now (see [SectionZoomOuts]). And only the copy keeps the
+     * Magic Move paths of single elements: it leads to the slide that they were drawn for. The source
+     * leads to the copy now. There an element that stays in place would follow the path away and back.
      *
      * The new slide id is none of [reservedIds] (see [DeckStructureEdits.insertSlide]).
      */
@@ -297,14 +299,22 @@ object DeckSlideEdits {
         require(index >= 0) { "Slide '$slideId' not found." }
         val newSlideId = nextCopyId(slideId, document.slides.mapTo(HashSet(reservedIds)) { it.id })
 
-        val copy = document.slides[index].copy(id = newSlideId)
+        val source = document.slides[index]
+        val copy = source.copy(id = newSlideId)
         val loopPeriods = document.loopPeriodsMs + document.loopPeriodsMs.copiedLoops(slideId, newSlideId) { it }
         val loopConfigs = document.loopConfigs + document.loopConfigs.copiedLoops(slideId, newSlideId) { it }
 
-        val slides = document.slides.toMutableList().apply { add(index + 1, copy) }
+        val slides = document.slides.toMutableList().apply {
+            this[index] = source.copy(transition = source.transition?.withoutElementPaths())
+            add(index + 1, copy)
+        }
         val duplicated = document.copy(slides = slides, loopPeriodsMs = loopPeriods, loopConfigs = loopConfigs)
         return SectionZoomOuts.follow(before = document, after = duplicated) to newSlideId
     }
+
+    /** This transition with every element on the straight way. An element with nothing else of its own leaves the list. */
+    private fun TransitionSpec.withoutElementPaths(): TransitionSpec =
+        copy(elements = elements.mapValues { (_, own) -> own.copy(path = null) }.filterValues { !it.isEmpty })
 
     /**
      * Whether [key] is a loop of an element on [slideId], `slide/element/name`. A key with two parts,

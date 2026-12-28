@@ -402,4 +402,19 @@ class DeckSlideEditsTest {
         assertEquals(mapOf("child" to 700), (copy.nodes.last().builds.single() as Build.Enter).stagger!!.manual)
         assertEquals(source.slides.single { it.id == "b" }, after.slides.single { it.id == "b" }, "the original does not change")
     }
+
+    @Test
+    fun `only the copy of a slide keeps the paths of its Magic Move elements`() {
+        val arc = MagicMoveElementSpec(durationMs = 700, path = "M 0 0 C 100 -160 300 -160 400 0")
+        val source = deck().let { doc ->
+            val elements = mapOf("title" to arc, "caption" to MagicMoveElementSpec(path = arc.path))
+            val transition = TransitionSpec(type = TransitionType.MagicMove, elements = elements)
+            doc.copy(slides = doc.slides.map { if (it.id == "b") it.copy(transition = transition) else it })
+        }
+        val (after, newId) = DeckSlideEdits.duplicateSlide(source, "b")
+        val original = source.slides.single { it.id == "b" }.transition
+        assertEquals(original, after.slides.single { it.id == newId }.transition, "the copy leads to the slide the paths were drawn for")
+        // On the way to its copy an element stays in place: a path would take it there and back.
+        assertEquals(mapOf("title" to MagicMoveElementSpec(durationMs = 700)), after.slides.single { it.id == "b" }.transition?.elements)
+    }
 }
