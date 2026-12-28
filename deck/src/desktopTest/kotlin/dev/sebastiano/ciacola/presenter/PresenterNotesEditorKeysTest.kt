@@ -19,6 +19,7 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
@@ -35,6 +36,7 @@ import dev.sebastiano.ciacola.createLoadedTestDeckStore
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckStructureEdits
+import dev.sebastiano.ciacola.document.SyncState
 import dev.sebastiano.ciacola.document.render.DocumentKeyboardCaptureController
 import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
@@ -73,6 +75,8 @@ class PresenterNotesEditorKeysTest {
     private lateinit var store: DeckDocumentStore
     private lateinit var animatic: Animatic
     private lateinit var presenter: PresenterWindow
+    private lateinit var elementController: DocumentElementInspectorController
+    private var presenterShown by mutableStateOf(true)
     private lateinit var scope: CoroutineScope
 
     private val controller: PresenterController get() = presenter.controller
@@ -80,7 +84,7 @@ class PresenterNotesEditorKeysTest {
     private fun ComposeUiTest.showBothWindows(document: DeckDocument = loadFoundationTestDocument()) {
         store = createLoadedTestDeckStore(document)
         val timelineController = DocumentTimelineController(store = store)
-        val elementController = DocumentElementInspectorController(store = store)
+        elementController = DocumentElementInspectorController(store = store)
         val timelineWindow = DocumentTimelineWindow(controller = timelineController, initialDocked = true)
         val workspace = StudioWorkspaceController(
             store = store,
@@ -128,7 +132,7 @@ class PresenterNotesEditorKeysTest {
                     Box(Modifier.size(100.dp, 40.dp).testTag(STORY).focusable())
                 }
                 Box(Modifier.size(1120.dp, 680.dp).shortcutTestHost()) {
-                    CompositionLocalProvider(LocalWindowInfo provides presenterFocus) { presenter.Content() }
+                    if (presenterShown) CompositionLocalProvider(LocalWindowInfo provides presenterFocus) { presenter.Content() }
                 }
             }
         }
@@ -243,6 +247,113 @@ class PresenterNotesEditorKeysTest {
         }
     }
 
+    /** What a slider in the inspector does while the author holds it. */
+    private fun ComposeUiTest.holdASlider() {
+        runOnIdle { assertTrue(elementController.beginGesture("Adjust opacity")) }
+        waitForIdle()
+    }
+
+    private fun ComposeUiTest.releaseTheSlider() {
+        runOnIdle { elementController.commitGesture() }
+        waitForIdle()
+    }
+
+    /** What the file sync does when the deck file gets a newer format, and when it gets the old one back. */
+    private fun ComposeUiTest.setReadOnly(readOnly: Boolean) {
+        runOnIdle { store.setSyncState(if (readOnly) SyncState.ReadOnly("Newer format") else SyncState.Saved) }
+        waitForIdle()
+    }
+
+    @Test
+    fun `a step during a drag keeps the draft, and the end of the drag saves it`() = runComposeUiTest {
+        showBothWindows()
+        val before = firstNote()
+        val nextBefore = store.document.slides.first().beats[1].notes
+        typeADraft()
+        clickTheStoryWindow()
+        holdASlider()
+
+        press(STORY, Key.PageDown)
+        assertEquals(Storyboard.Index(0, 1), animatic.currentIndex, "precondition: the stage steps during the drag")
+        assertEquals(before, firstNote(), "precondition: the deck refuses the note")
+        assertTrue(controller.isEditingNotes, "the editor stays open")
+        assertEquals("Draft", fieldText())
+
+        releaseTheSlider()
+        assertEquals("Draft", firstNote(), "the draft is saved on the step it was typed for")
+        assertEquals(nextBefore, store.document.slides.first().beats[1].notes)
+        assertFalse(controller.isEditingNotes, "and the editor closes")
+    }
+
+    @Test
+    fun `closing the Presenter window during a drag saves the draft when the drag ends`() = runComposeUiTest {
+        showBothWindows()
+        val before = firstNote()
+        typeADraft()
+        clickTheStoryWindow()
+        holdASlider()
+
+        runOnIdle { presenterShown = false }
+        waitForIdle()
+        assertEquals(before, firstNote(), "precondition: the deck refuses the note")
+        assertFalse(controller.isEditingNotes, "no editor holds the show while the window is closed")
+
+        releaseTheSlider()
+        assertEquals("Draft", firstNote())
+    }
+
+    @Test
+    fun `Save in a deck that became read-only keeps the draft in the editor`() = runComposeUiTest {
+        showBothWindows()
+        typeADraft()
+        setReadOnly(true)
+
+        onNodeWithTag(SAVE).performClick()
+        waitForIdle()
+
+        assertTrue(controller.isEditingNotes, "the editor stays open")
+        assertEquals("Draft", fieldText())
+    }
+
+    @Test
+    fun `a draft in a read-only deck outlives the window and is saved when the deck can be edited again`() = runComposeUiTest {
+        showBothWindows()
+        val before = firstNote()
+        typeADraft()
+        setReadOnly(true)
+
+        runOnIdle { presenterShown = false }
+        waitForIdle()
+        runOnIdle { presenterShown = true }
+        waitForIdle()
+        assertTrue(controller.isEditingNotes, "the window opens with the editor")
+        assertEquals("Draft", fieldText())
+        assertEquals(before, firstNote(), "precondition: the deck refuses the note")
+
+        setReadOnly(false)
+        assertEquals("Draft", firstNote())
+        assertFalse(controller.isEditingNotes)
+    }
+
+    @Test
+    fun `the curtain button gives the keyboard back to the open notes editor`() = runComposeUiTest {
+        showBothWindows()
+        typeADraft()
+        clickTheStoryWindow()
+        press(STORY, Key.B)
+        assertEquals(StageCurtain.Blackout, controller.curtain, "precondition: the screen is black")
+        runOnIdle { presenterFocus.isWindowFocused = true }
+        onNodeWithTag(FIELD).requestFocus()
+        waitForIdle()
+
+        onNodeWithTag(CURTAIN).performClick()
+        waitForIdle()
+
+        assertEquals(StageCurtain.None, controller.curtain)
+        onNodeWithTag(FIELD).assertIsFocused()
+        assertEquals("Draft", fieldText())
+    }
+
     @Test
     fun `a slide without a title shows its number, not its id`() = runComposeUiTest {
         val foundation = loadFoundationTestDocument()
@@ -270,6 +381,7 @@ class PresenterNotesEditorKeysTest {
         const val DASHBOARD = "ciacola-presenter-dashboard"
         const val FIELD = "ciacola-presenter-notes-input"
         const val CANCEL = "ciacola-presenter-notes-cancel"
+        const val CURTAIN = "ciacola-presenter-curtain-pill"
         const val SAVE = "ciacola-presenter-notes-save"
     }
 }

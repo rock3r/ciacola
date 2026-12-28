@@ -41,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerIcon
@@ -112,6 +113,7 @@ fun PresenterDashboard(
     // The dashboard holds the keyboard for the presenter keys when none of its controls does. It is
     // not a Tab stop: it covers the whole window and draws no focus ring.
     val dashboardFocus = remember { FallbackFocusTarget() }
+    val notesEditorFocus = remember { FocusRequester() }
     var dashboardHadFocus by remember { mutableStateOf(false) }
     var dashboardHasFocus by remember { mutableStateOf(false) }
     // The dashboard itself, not one of its buttons: a focused button keeps Space and Enter.
@@ -132,10 +134,14 @@ fun PresenterDashboard(
         if (dashboardHadFocus &&
             !dashboardHasFocus &&
             controller.jumpDialogHost != JumpDialogHost.Presenter &&
-            !displayPopupOpen &&
-            !controller.isEditingNotes
+            !displayPopupOpen
         ) {
-            dashboardFocus.requestFocus()
+            if (!controller.isEditingNotes) {
+                dashboardFocus.requestFocus()
+            } else if (windowInfo.isWindowFocused) {
+                // The focused control went away, as the curtain button does on its click: typing goes on in the notes.
+                runCatching { notesEditorFocus.requestFocus() }
+            }
         }
     }
     var wasPresenterJumpOpen by remember { mutableStateOf(false) }
@@ -219,6 +225,7 @@ fun PresenterDashboard(
 
                 PresenterSpeakerNotesPane(
                     controller = controller,
+                    editorFocus = notesEditorFocus,
                     onEditorClosed = { dashboardFocus.requestFocus() },
                     modifier = Modifier
                         .weight(1f)
