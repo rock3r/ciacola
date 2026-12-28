@@ -1044,6 +1044,7 @@ internal fun DocumentNodeItem(
                     modifier = nodeModifier,
                     payloadProvider = if (desc.hasBeatChangeBuild) ({ evalProvider().resolvedNode.table ?: settledTable }) else null,
                     resolvedNodeProvider = remember(evalProvider) { { evalProvider().resolvedNode } },
+                    stageTravelProvider = remember(evalProvider) { { evalProvider().stageTravel } },
                 )
             }
             NodeKind.Mark -> {

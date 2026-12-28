@@ -44,6 +44,7 @@ import dev.sebastiano.ciacola.effects.v2.EffectTier
 import dev.sebastiano.ciacola.effects.v2.LayerState
 import dev.sebastiano.ciacola.effects.v2.PathTrimState
 import dev.sebastiano.ciacola.effects.v2.PieceContext
+import dev.sebastiano.ciacola.effects.v2.StageTravel
 import kotlinx.serialization.json.JsonElement
 import kotlin.math.roundToInt
 
@@ -86,6 +87,8 @@ data class EvaluatedNodeFrame(
     /** What the node's layer adds to its whole-pixel place while a `change` moves it (see [changePlaceFraction]). */
     val placeFraction: Offset = Offset.Zero,
     val surfaceAlpha: Float = 1f, // Fade of the node's own surface while a build plays by pieces (see pieceSurfaceAlpha).
+    val turnsOrScales: Boolean = false, // Only for a container: see [ContainerPlace.isPlain].
+    val stageTravel: StageTravel? = null, // For pieces that the node draws itself.
 )
 
 /** Evaluated travelling state for a matched cross-slide `magicMove` node in the root overlay. */
@@ -178,6 +181,7 @@ object DocumentMotionEvaluator {
         heldLoop: HeldLoop? = null,
         // False for a child of a row or column, which ignores the position in the frame.
         placedByFrame: Boolean = true,
+        containerPlace: ContainerPlace? = null, // The container of the node; `null` on the slide itself.
     ): EvaluatedNodeFrame {
         val lastBeat = slide.beats.lastIndex.coerceAtLeast(0)
         val (fromBeat, toBeat, activeBuildBeat, isRestingOnSlide) = resolveSlideBeatsForClock(
@@ -363,13 +367,18 @@ object DocumentMotionEvaluator {
         // 3. Evaluate Enter / Exit / Emphasis builds active on this beat (or Beat-0 pre-entrance state).
         val onStage = isNodeOnStage(rawNode, isRestingOnSlide, isInitiallyHidden, activeBuildBeat, activeBuildsWithIndex, segmentPlan, clock.t)
         val nodeBoundsEstimate = estimateNodeBounds(resolvedNode, stageSize)
+        val turnsOrScales = rawNode.children.isNotEmpty() && isTurnedOrScaled(resolvedNode, activeBuildsWithIndex)
+        val travelPlace = if (!reducedMotion && activeBuildsWithIndex.any { it.second.crossesStageEdge() }) containerPlace ?: ContainerPlace.Slide else null
+        val isPlaced = placedByFrame && placementBlend == null
         val evalContext = EffectEvalContext(
             nodeBounds = nodeBoundsEstimate,
             stageSize = stageSize,
             density = densityValue,
             reducedMotion = reducedMotion,
             emPx = wholeTextEmPx(resolvedNode, colorResolver, densityValue),
+            stageTravel = travelPlace?.stageTravel(resolvedNode, isPlaced, turnsOrScales, stageSize, ofChildren = false),
         )
+        val childTravel = travelPlace?.stageTravel(resolvedNode, isPlaced, turnsOrScales, stageSize, ofChildren = true)
 
         if (isPreEntrance) {
             val beat0Enter = rawNode.builds.firstOrNull { it is Build.Enter && it.beat == 0 } as? Build.Enter
@@ -418,7 +427,7 @@ object DocumentMotionEvaluator {
                             curve = build.curve ?: track?.effectCurveOverride,
                             track = track,
                             clock = buildClock,
-                            evalContext = evalContext,
+                            evalContext = if (build.by == DeliveryBy.Child && rawNode.children.isNotEmpty()) evalContext.copy(stageTravel = childTravel) else evalContext,
                             colorResolver = colorResolver,
                             reducedMotion = reducedMotion,
                             drawsGlass = drawsGlass,
@@ -445,7 +454,7 @@ object DocumentMotionEvaluator {
                             curve = build.curve ?: track?.effectCurveOverride,
                             track = track,
                             clock = buildClock,
-                            evalContext = evalContext,
+                            evalContext = if (build.by == DeliveryBy.Child && rawNode.children.isNotEmpty()) evalContext.copy(stageTravel = childTravel) else evalContext,
                             colorResolver = colorResolver,
                             reducedMotion = reducedMotion,
                             drawsGlass = drawsGlass,
@@ -560,6 +569,8 @@ object DocumentMotionEvaluator {
             placementBlend = placementBlend,
             placeFraction = placeFraction,
             surfaceAlpha = surfaceAlpha,
+            turnsOrScales = turnsOrScales,
+            stageTravel = evalContext.stageTravel,
         )
     }
 
@@ -923,6 +934,7 @@ object DocumentMotionEvaluator {
                     clockSegment = clock.segment.takeIf { clock.isActive },
                     trackStartMs = startMs,
                     fps = track.fps,
+                    stageTravel = evalContext.stageTravel,
                 ),
             )
             return

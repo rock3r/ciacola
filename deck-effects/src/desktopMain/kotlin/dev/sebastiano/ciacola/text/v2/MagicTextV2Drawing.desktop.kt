@@ -392,6 +392,7 @@ internal object MagicTextV2Drawing {
                 stageSize = config.stageSizeForEffects,
                 density = density,
                 reducedMotion = config.reducedMotion,
+                stageTravel = eff.stageTravel,
             )
             val fallbackId = if (eff.effectId == BuildEffects.KEYBOARD) BuildEffects.DISSOLVE else eff.effectId
             val state = BuildEffects.evaluateLayer(
@@ -448,6 +449,7 @@ internal object MagicTextV2Drawing {
                     line = piece.line,
                     emPx = piece.dominantFontSizeSp.sp.toPx(),
                 ),
+                stageTravel = eff.stageTravel,
             )
             val layerState = BuildEffects.evaluateLayer(
                 effectId = eff.effectId,

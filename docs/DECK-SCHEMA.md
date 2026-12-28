@@ -737,7 +737,8 @@ the last frame of Build Step 2". An issue in a transition is on the slide that h
 
 Move an element off the stage, or onto it, without fading: `moveIn` with a `direction` computes the
 travel that clears the stage edge, so the node needs no off-stage `frame` (which lint would flag as
-`STAGE_OUT_OF_BOUNDS`).
+`STAGE_OUT_OF_BOUNDS`). In a container with a `scale` or a `rotation`, the direction and the travel still
+count on the slide.
 
 ```json
 "builds": [

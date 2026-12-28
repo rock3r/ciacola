@@ -209,6 +209,7 @@ internal class NodeEvalCache(
     private var lastHeldLoop: HeldLoop? = null
     private var lastInherited: ChildDeliveryOverride? = null
     private var lastUnmatchedAlpha: Float = 1f
+    private var lastPlace: ContainerPlace? = null
     private var lastEval: EvaluatedNodeFrame? = null
 
     /** The stack that places the node, once a build takes the node from or to an alignment. */
@@ -276,7 +277,7 @@ internal class NodeEvalCache(
         val ver = updateVersion.intValue
         val d = desc
         if (!d.isAnimatedOnSegment) {
-            settledEval ?: evaluateNow(ctx.structuralClock, null, null, 1f).also {
+            settledEval ?: evaluateNow(ctx.structuralClock, null, null, 1f, null).also {
                 settledEval = it
             }
         } else {
@@ -284,20 +285,23 @@ internal class NodeEvalCache(
             val held = if (ctx.hasPotentialHeldLoop) ctx.heldLoopProvider() else null
             val inherited = inheritedDeliveriesProvider?.invoke()?.get(d.rawNode.id)
             val ua = if (d.usesUnmatchedAlpha) ctx.unmatchedAlphaProvider(d.rawNode.id) else 1f
+            val place = containerPlace()
             val cached = lastEval
             if (cached != null &&
                 lastClock == clk &&
                 lastHeldLoop == held &&
                 lastInherited == inherited &&
-                lastUnmatchedAlpha == ua
+                lastUnmatchedAlpha == ua &&
+                lastPlace == place
             ) {
                 cached
             } else {
-                evaluateNow(clk, held, inherited, ua).also {
+                evaluateNow(clk, held, inherited, ua, place).also {
                     lastClock = clk
                     lastHeldLoop = held
                     lastInherited = inherited
                     lastUnmatchedAlpha = ua
+                    lastPlace = place
                     lastEval = it
                 }
             }
@@ -306,7 +310,8 @@ internal class NodeEvalCache(
 
     /**
      * The node [offsetMs] before or after now, inside the same segment (see [DeckClock.near]). Only its
-     * place is right: it leaves out the fade of an element without a partner in a Magic Move.
+     * place is right: it leaves out the fade of an element without a partner in a Magic Move. The containers
+     * stay as they are now, as in [lengthOnStage].
      */
     fun evaluateNear(offsetMs: Float): EvaluatedNodeFrame {
         val now = evaluate()
@@ -318,9 +323,16 @@ internal class NodeEvalCache(
             val near = ctx.containerMotion?.evalCache?.evaluateNear(offsetMs)?.childDeliveries ?: current()
             near[d.rawNode.id]
         }
+        val place = containerPlace()
         val slot = if (offsetMs < 0f) 0 else 1
-        nearEvals[slot]?.takeIf { it.clock == clk && it.heldLoop == held && it.inherited == inherited }?.let { return it.eval }
-        return evaluateNow(clk, held, inherited, 1f).also { nearEvals[slot] = NearEval(clk, held, inherited, it) }
+        nearEvals[slot]?.takeIf { it.clock == clk && it.heldLoop == held && it.inherited == inherited && it.place == place }?.let { return it.eval }
+        return evaluateNow(clk, held, inherited, 1f, place).also { nearEvals[slot] = NearEval(clk, held, inherited, place, it) }
+    }
+
+    /** Where the container is, read only for a node that goes over the edge of the slide. */
+    private fun containerPlace(): ContainerPlace? {
+        val container = ctx.containerMotion ?: return null
+        return if (desc.rawNode.builds.any { it.crossesStageEdge() }) container.contentPlace() else null
     }
 
     /** How long a way in the node's parent is on the slide, with all containers as they are now. */
@@ -333,6 +345,7 @@ internal class NodeEvalCache(
         val clock: DeckClock,
         val heldLoop: HeldLoop?,
         val inherited: ChildDeliveryOverride?,
+        val place: ContainerPlace?,
         val eval: EvaluatedNodeFrame,
     )
 
@@ -341,6 +354,7 @@ internal class NodeEvalCache(
         heldLoop: HeldLoop?,
         inherited: ChildDeliveryOverride?,
         unmatchedAlpha: Float,
+        containerPlace: ContainerPlace?,
     ): EvaluatedNodeFrame = DocumentMotionEvaluator.evaluateNode(
         rawNode = desc.rawNode,
         slide = ctx.slide,
@@ -358,6 +372,7 @@ internal class NodeEvalCache(
         resolveNodeAfterBuild = ctx.resolveNodeAfterBuild,
         heldLoop = heldLoop,
         placedByFrame = placedByFrame,
+        containerPlace = containerPlace,
     )
 }
 

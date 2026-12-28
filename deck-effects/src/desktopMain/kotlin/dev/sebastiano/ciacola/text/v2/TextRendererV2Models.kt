@@ -20,6 +20,7 @@ import dev.sebastiano.ciacola.effects.v2.BuildEffects
 import dev.sebastiano.ciacola.effects.v2.CurveV2
 import dev.sebastiano.ciacola.effects.v2.EffectArgs
 import dev.sebastiano.ciacola.effects.v2.EffectBuildKind
+import dev.sebastiano.ciacola.effects.v2.StageTravel
 
 /**
  * Reserved slot address in [PieceScheduleV2] governing node measured size interpolation during an
@@ -139,6 +140,8 @@ data class EffectCallV2(
     val kind: EffectBuildKind = EffectBuildKind.Enter,
     val args: EffectArgs = EffectArgs.Empty,
     val curve: CurveV2? = null,
+    /** See [dev.sebastiano.ciacola.effects.v2.EffectEvalContext.stageTravel]. */
+    val stageTravel: StageTravel? = null,
 )
 
 /**

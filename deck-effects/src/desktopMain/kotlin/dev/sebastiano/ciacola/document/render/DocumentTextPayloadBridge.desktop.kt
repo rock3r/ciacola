@@ -625,6 +625,7 @@ private class DeferredTextPayloadHolder {
                         kind = state.kind,
                         args = state.args,
                         curve = state.curve,
+                        stageTravel = state.stageTravel,
                     ),
                     schedule = schedV2,
                     elapsedMs = liveElapsed,
