@@ -75,3 +75,30 @@ internal fun unwrittenConflict(targetFile: Path, theirsHash: String, reason: Str
     theirsHash = theirsHash,
     reason = reason,
 )
+
+/**
+ * Knows when a conflict is only there because of an edit that has not ended, such as a drag. When the user cancels
+ * that edit, there is nothing to choose any more. Other conflicts always wait for the user, also without edits.
+ */
+internal class UnfinishedEditConflict(private val store: DeckDocumentStore) {
+    private var info: ConflictInfo? = null
+
+    /** Call it when the store has just refused an outside change. */
+    fun note() {
+        info = (store.sync as? SyncState.Conflict)?.info?.takeIf { store.hasOpenTransaction && !store.isDirty }
+    }
+
+    /** Clears the conflict when the edit was cancelled. Returns whether it did: then the file must be read again. */
+    fun clearAfterCancel(): Boolean {
+        val held = info ?: return false
+        if ((store.sync as? SyncState.Conflict)?.info !== held) {
+            info = null
+            return false
+        }
+        // This order matters: an edit that ends between the two reads makes the store dirty.
+        if (store.hasOpenTransaction || store.isDirty) return false
+        info = null
+        store.reconcileSyncState(clearConflict = true)
+        return true
+    }
+}

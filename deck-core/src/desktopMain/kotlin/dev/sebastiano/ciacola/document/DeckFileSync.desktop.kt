@@ -68,6 +68,7 @@ class DeckFileSync(
     private val noticesLock = Any()
     private val dirLock = SyncDirectoryLock(deckDir, syncDir, quarantineDir, lockFile, fileOps)
     private val missingFile = MissingDeckFile(this.targetFile, deckDir, syncDir, dirLock, fileOps, clock)
+    private val unfinishedEditConflict = UnfinishedEditConflict(store)
 
     private var watcherJob: Job? = null
 
@@ -684,8 +685,7 @@ class DeckFileSync(
             return
         }
         if (actualTargetHash != baseHash) {
-            val conflict = unwrittenConflict(targetFile, actualTargetHash, "Target file changed externally before save.")
-            store.setSyncState(SyncState.Conflict(conflict))
+            store.setSyncState(SyncState.Conflict(unwrittenConflict(targetFile, actualTargetHash, "Target file changed externally before save.")))
             return
         }
 
@@ -967,6 +967,7 @@ class DeckFileSync(
     )
 
     private suspend fun pollExternalChangesInternal() {
+        if (unfinishedEditConflict.clearAfterCancel()) forgetObservedStat()
         // Never overwrite/clear an active Conflict or WriteFailed banner, or race an active journal.
         // Only the failure of a missing file ends by itself: when the file is back.
         val failure = (store.sync as? SyncState.WriteFailed)?.failure
@@ -1052,12 +1053,11 @@ class DeckFileSync(
                 stepHook(SyncStep.PollBeforeApplyExternal)
                 val previousDoc = store.applyExternalChangeIfClean(
                     newDocument = decoded.document,
-                    conflictOnDirty = unwrittenConflict(
-                        targetFile, currentHash, "Deck file changed externally while Studio has unsaved edits.",
-                    ),
+                    conflictOnDirty = unwrittenConflict(targetFile, currentHash, "Deck file changed externally while Studio has unsaved edits."),
                     label = "External change",
                     issues = decoded.lintIssues,
                 )
+                if (previousDoc == null) unfinishedEditConflict.note()
                 if (previousDoc != null) {
                     externalEditLintWarnings = FragmentProvenance.lintExternalDocumentEdit(previousDoc, decoded.document)
                     diskHash = currentHash

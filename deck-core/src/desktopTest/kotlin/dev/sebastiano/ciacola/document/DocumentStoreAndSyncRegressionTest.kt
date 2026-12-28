@@ -774,4 +774,41 @@ class DocumentStoreAndSyncRegressionTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun `a cancelled drag lets the changed file load, and a finished one keeps the conflict`() = runBlocking {
+        val dir = Files.createTempDirectory("ciacola-cancelled-drag-")
+        try {
+            for (isCancelled in listOf(true, false)) {
+                val target = dir.resolve("drag-$isCancelled.deck.json")
+                writeCanonicalAtomic(target, makeDoc("Old"))
+                val store = DeckDocumentStore()
+                val sync = DeckFileSync(targetFile = target, recoveryRootDir = dir.resolve("rec-$isCancelled"), store = store)
+                try {
+                    assertEquals(DeckLoadState.Loaded, sync.open())
+                    val drag = assertNotNull(store.begin("Move"))
+                    drag.update { makeDoc("Mine") }
+                    writeCanonicalAtomic(target, makeDoc("Theirs"))
+                    sync.pollExternalChangesNow()
+                    assertIs<SyncState.Conflict>(store.sync)
+                    sync.pollExternalChangesNow()
+                    assertIs<SyncState.Conflict>(store.sync, "it waits while the drag goes on")
+
+                    if (isCancelled) drag.cancel() else assertTrue(drag.commit())
+                    sync.pollExternalChangesNow()
+                    if (isCancelled) {
+                        assertEquals("Theirs", store.document.title)
+                        assertEquals(SyncState.Saved, store.sync)
+                    } else {
+                        assertEquals("Mine", store.document.title)
+                        assertIs<SyncState.Conflict>(store.sync, "the user still chooses")
+                    }
+                } finally {
+                    sync.close()
+                }
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }
