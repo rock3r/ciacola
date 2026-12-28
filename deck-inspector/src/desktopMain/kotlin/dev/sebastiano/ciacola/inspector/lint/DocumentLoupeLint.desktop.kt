@@ -5,7 +5,6 @@ import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.LoupeBitmapSampling
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlideSpec
-import dev.sebastiano.ciacola.document.imageStates
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import org.jetbrains.skia.Image
 import java.nio.file.Files
@@ -60,10 +59,12 @@ internal object DocumentLoupeLint {
         for (loupeNode in DocumentThemeResolver.flattenNodes(slide.nodes)) {
             val loupe = loupeNode.loupe ?: continue
             if (!loupe.isGlass) continue
-            val zoom = highestZoom(loupeNode)
-            if (zoom <= 1.0) continue
-            for (node in DocumentThemeResolver.flattenNodes(loupe.children).flatMap { it.imageStates() }) {
+            if (highestZoom(loupeNode) <= 1.0) continue
+            for ((node, beats) in DocumentThemeResolver.flattenNodes(loupe.children).flatMap(::drawnStates)) {
                 val image = node.image ?: continue
+                val zoom = highestZoom(loupeNode, beats)
+                // Without a zoom on these beats, the lens is gone or does not magnify.
+                if (zoom <= 1.0) continue
                 val (srcW, srcH) = probe.nativeSize(image.src) ?: continue
                 val displayScale = displayScale(node, image.fit, srcW, srcH) ?: continue
                 val softensAt = 1.0 / displayScale
@@ -88,21 +89,42 @@ internal object DocumentLoupeLint {
     }
 
     /**
+     * [node] as it starts, then after each later `change` build, with the beats that show it. A change
+     * can swap the image or resize its frame, and both decide how far the image is upscaled. A state
+     * also counts on the beat of the next change, which starts from it. Empty without an image.
+     */
+    private fun drawnStates(node: NodeSpec): List<Pair<NodeSpec, IntRange>> {
+        if (node.image == null) return emptyList()
+        val changes = node.builds.withIndex().filter { it.value is Build.Change && it.value.beat > 0 }.sortedBy { it.value.beat }
+        // A patch that does not decode is reported as SET_INVALID_PATCH by the build checks.
+        val start = runCatching { JsonMergePatch.resolveNodeAtBeat(node, 0) }.getOrDefault(node)
+        val states = listOf(0 to start) + changes.mapNotNull { (index, build) ->
+            runCatching { build.beat to JsonMergePatch.resolveNodeAfterBuild(node, index) }.getOrNull()
+        }
+        return states.mapIndexed { i, (beat, state) -> state to beat..(states.getOrNull(i + 1)?.first ?: Int.MAX_VALUE) }
+    }
+
+    /**
      * The highest zoom the lens can reach with smooth bitmaps while it is on the slide: its `maxZoom`
      * when set, otherwise its `zoom`, which stops at the default `maxZoom`. A node's builds on one beat
-     * run in list order, so a lens can show a zoom for only part of a beat.
+     * run in list order, so a lens can show a zoom for only part of a beat. Only the zooms on [beats]
+     * count, with the zoom that the lens has when the first of them starts.
      */
-    internal fun highestZoom(loupeNode: NodeSpec): Double {
+    internal fun highestZoom(loupeNode: NodeSpec, beats: IntRange = 0..Int.MAX_VALUE): Double {
         var visible = loupeNode.builds.none { it is Build.Enter }
         // The changes of beat 0 do not play: together they are how the lens starts.
         val atStart = runCatching { JsonMergePatch.resolveNodeAtBeat(loupeNode, 0) }.getOrDefault(loupeNode)
-        var highest = if (visible && isSmoothOn(loupeNode, 0)) zoomCeiling(atStart) else 1.0
+        var highest = if (0 in beats && visible && isSmoothOn(loupeNode, 0)) zoomCeiling(atStart) else 1.0
+        val restBefore = beats.first - 1
+        if (restBefore >= 0 && JsonMergePatch.isNodePresentAtBeat(loupeNode, restBefore) && isSmoothOn(loupeNode, restBefore)) {
+            runCatching { JsonMergePatch.resolveNodeAtBeat(loupeNode, restBefore) }.onSuccess { highest = max(highest, zoomCeiling(it)) }
+        }
         val builds = loupeNode.builds.withIndex().sortedBy { it.value.beat }
         for ((position, indexedBuild) in builds.withIndex()) {
             val (index, build) = indexedBuild
             if (build is Build.Enter) visible = true
             if (build is Build.Exit) visible = false
-            if (!visible) continue
+            if (!visible || build.beat !in beats) continue
             // The renderer keeps the sampling of the beat before while the builds of a beat play. The
             // beat's own sampling starts when they end, with the zoom that the last build leaves.
             val isLastOnBeat = builds.getOrNull(position + 1)?.value?.beat != build.beat
