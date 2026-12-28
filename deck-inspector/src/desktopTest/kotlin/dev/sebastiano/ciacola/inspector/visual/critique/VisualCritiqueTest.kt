@@ -232,6 +232,35 @@ class VisualCritiqueTest {
     }
 
     @Test
+    fun `a failed calibration is tried again, and a passed one is reused`() = withTempDir { root ->
+        runBlocking {
+            var model = FakeVisualClient(invertCalibration = true)
+            val server = object : SystemOneDecisionClient {
+                override suspend fun ask(config: InsightsConfig, request: SystemOneRequest) = model.ask(config, request)
+
+                override suspend fun askAveraged(
+                    config: InsightsConfig,
+                    state: JsonElement,
+                    questionId: String,
+                    question: SystemOneQuestion,
+                    samples: Int,
+                ): AveragedAnswer = model.askAveraged(config, state, questionId, question, samples)
+
+                override fun close() = Unit
+            }
+            val eval = evaluator(root, server)
+            assertFalse(eval.calibrate(config).passed)
+
+            // The author loads a better model behind the same endpoint and runs the critique again.
+            model = FakeVisualClient()
+            assertTrue(eval.calibrate(config).passed)
+            val asked = model.requests.size
+            assertTrue(eval.calibrate(config).passed)
+            assertEquals(asked, model.requests.size)
+        }
+    }
+
+    @Test
     fun `verdicts are cached by still hash and brief`() = withTempDir { root ->
         runBlocking {
             val client = FakeVisualClient(deckProblems = setOf(VisualCritiqueCheckIds.TALK_SPECIFICITY to "a"))

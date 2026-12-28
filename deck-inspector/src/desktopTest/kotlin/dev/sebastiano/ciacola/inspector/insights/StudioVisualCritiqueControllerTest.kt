@@ -200,6 +200,34 @@ class StudioVisualCritiqueControllerTest {
     }
 
     @Test
+    fun `changing the model stops a critique that runs with the old one`() {
+        val root = Files.createTempDirectory("visual-critique-backend")
+        try {
+            runBlocking {
+                val gate = CompletableDeferred<Unit>()
+                val (lint, insights, visual) = controllers(root, gate, RecordingRenderer(), deckHasProblems = true)
+                visual.start(this)
+                withTimeout(30_000) { while (visual.state !is VisualCritiqueRunState.Critiquing) delay(10) }
+
+                insights.updateBackendSettings(model = "another-model")
+                assertFalse(visual.isRunning)
+                assertEquals(VisualCritiqueRunState.Cancelled(byPresentMode = false), visual.state)
+
+                gate.complete(Unit)
+                delay(200)
+                assertEquals(0, lint.issues.count { it.source == DocumentLintSource.VisualInsight })
+                assertTrue(visual.canRun)
+
+                visual.close()
+                insights.close()
+                lint.close()
+            }
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `a slide that cannot be drawn is named and the others are critiqued`() {
         val root = Files.createTempDirectory("visual-critique-broken")
         try {

@@ -29,6 +29,8 @@ import kotlinx.serialization.json.JsonPrimitive
  * it. See [SlideReferences] for how the entries are found. An entry whose users cannot be worked out
  * is in every key: drawing a slide again for nothing is better than presenting it cold.
  *
+ * Speaker notes are in no key: they are not drawn, so typing them re-warms nothing.
+ *
  * The slides a slide shows are part of its key too: the slide it reprises and the slides its zoom
  * thumbnails show.
  *
@@ -40,10 +42,11 @@ internal fun presentationWarmUpSceneKey(
     themeName: String?,
     imageVersion: (src: String) -> Int = { 0 },
 ): (sceneIndex: Int) -> Any? {
-    val visible = document.slides.filterNot { it.skipped }
-    val theme = resolveActiveThemeSpec(document, themeName)
-    val references = SlideReferences(document, theme)
-    val deckWide = DeckWideLook(themeName = themeName, theme = theme, stage = document.stage)
+    val drawn = document.withoutNotes()
+    val visible = drawn.slides.filterNot { it.skipped }
+    val theme = resolveActiveThemeSpec(drawn, themeName)
+    val references = SlideReferences(drawn, theme)
+    val deckWide = DeckWideLook(themeName = themeName, theme = theme, stage = drawn.stage)
     val cache = arrayOfNulls<SceneLook>(visible.size)
     return { sceneIndex ->
         val slide = visible.getOrNull(sceneIndex)
@@ -55,6 +58,10 @@ internal fun presentationWarmUpSceneKey(
         look to look.images.associateWith(imageVersion)
     }
 }
+
+/** Notes are not drawn, so editing them must not change how a slide looks. */
+private fun DeckDocument.withoutNotes(): DeckDocument =
+    copy(slides = slides.map { slide -> slide.copy(beats = slide.beats.map { it.copy(notes = null) }) })
 
 private data class SceneLook(
     /** The slide, then every slide it shows: the slide it reprises and its zoom targets. */

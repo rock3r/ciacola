@@ -100,8 +100,8 @@ class VisualCritiqueEvaluator(
     }
 
     /**
-     * Runs the visual calibration battery over the rendered fixture deck, reusing a result already
-     * verified this session for the same endpoint, model and battery unless [force] is `true`.
+     * Runs the visual calibration battery over the rendered fixture deck, reusing a passed result
+     * of this session for the same endpoint, model and battery unless [force] is `true`.
      */
     suspend fun calibrate(config: InsightsConfig, force: Boolean = false): CalibrationResult {
         val normalized = config.normalized()
@@ -118,7 +118,8 @@ class VisualCritiqueEvaluator(
             calibrationHash = calHash,
             minAccuracyFloor = normalized.calibrationMinAccuracy,
         )
-        if (!force) sessionCalibrations[scopeKey]?.let { return it }
+        // A failed result is not reused: the author may have put another model behind the same endpoint.
+        if (!force) sessionCalibrations[scopeKey]?.takeIf { it.passed }?.let { return it }
 
         val pngs = fixtureStills.stills(battery, fixtureDeckJson)
         val itemResults = ArrayList<CalibrationItemResult>(battery.items.size)
