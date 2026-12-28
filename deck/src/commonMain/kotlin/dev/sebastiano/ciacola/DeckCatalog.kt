@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola
 
 import androidx.compose.runtime.Immutable
+import dev.sebastiano.ciacola.core.paths.deckJsonFileStem
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 
 /**
@@ -73,11 +74,7 @@ object DeckCatalog {
     private fun matchesFileStem(entry: DeckEntry, query: String): Boolean {
         val extPath = entry.externalFilePath?.trim()?.takeIf { it.isNotEmpty() } ?: return false
         val fileName = extPath.substringAfterLast('/').substringAfterLast('\\')
-        val stem = if (fileName.endsWith(".deck.json")) {
-            fileName.removeSuffix(".deck.json")
-        } else {
-            fileName.substringBeforeLast('.', fileName)
-        }
+        val stem = deckJsonFileStem(fileName) ?: fileName.substringBeforeLast('.', fileName)
         return stem == query
     }
 }

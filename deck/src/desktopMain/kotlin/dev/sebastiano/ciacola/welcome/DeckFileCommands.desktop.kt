@@ -81,8 +81,9 @@ internal fun MenuScope.OpenRecentMenu(commands: DeckFileCommands, run: (JewelAct
         val decks = commands.recentDecks()
         for (item in decks) {
             key(item.deck.path) {
-                // A recent deck opens as Open… does, so it follows the same rules.
-                Item(recentDeckMenuLabel(item), enabled = !item.isMissing) {
+                // A recent deck opens as Open… does, so it follows the same rules. A missing one stays enabled:
+                // the file can be back since the last look, and if not, a message says so.
+                Item(recentDeckMenuLabel(item)) {
                     run(StudioActions.OpenDeck) { commands.onOpenRecent(item) }
                 }
             }
@@ -107,10 +108,11 @@ internal fun MenuBarScope.WelcomeMenus(commands: DeckFileCommands, onOpenDeck: (
     }
 }
 
-/** The title of a recent deck and its folder, short enough for a menu. */
+/** The title of a recent deck and its folder, short enough for a menu, and whether its file was missing. */
 internal fun recentDeckMenuLabel(item: RecentDeckItem): String {
     val folder = displayFolder(item.deck.path)
-    return shortenInMiddle(item.deck.title, MENU_TITLE_LENGTH) + " (" + shortenInMiddle(folder, MENU_FOLDER_LENGTH) + ")"
+    return shortenInMiddle(item.deck.title, MENU_TITLE_LENGTH) + " (" + shortenInMiddle(folder, MENU_FOLDER_LENGTH) + ")" +
+        if (item.isMissing) " – $FILE_NOT_FOUND" else ""
 }
 
 private const val MENU_TITLE_LENGTH = 50

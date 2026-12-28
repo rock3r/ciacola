@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.decks
 
 import dev.sebastiano.ciacola.core.fonts.ClasspathFontResourceLoader
+import dev.sebastiano.ciacola.core.paths.deckSideFileStem
 import dev.sebastiano.ciacola.document.CiacolaDocumentException
 import dev.sebastiano.ciacola.document.CiacolaDocumentFormat
 import dev.sebastiano.ciacola.document.DeckDecodeResult
@@ -42,9 +43,9 @@ internal object DeckDocumentFileCli {
         return when {
             unknown != null -> "Unknown flag: $unknown. ${usage(mode)}"
             value(args, "--deck") == null -> "$mode needs --deck. ${usage(mode)}"
-            packs && value(args, "--deck").orEmpty().endsWith(CiacolaDocumentFormat.EXTENSION) ->
+            packs && value(args, "--deck").orEmpty().endsWith(CiacolaDocumentFormat.EXTENSION, ignoreCase = true) ->
                 "${value(args, "--deck")} is already a ${CiacolaDocumentFormat.EXTENSION} document"
-            packs && out != null && !out.endsWith(CiacolaDocumentFormat.EXTENSION) ->
+            packs && out != null && !out.endsWith(CiacolaDocumentFormat.EXTENSION, ignoreCase = true) ->
                 "--out must be a file that ends in ${CiacolaDocumentFormat.EXTENSION}: $out"
             else -> null
         }
@@ -131,7 +132,7 @@ internal object DeckDocumentFileCli {
             return 1
         }
 
-        val stem = source.file.fileName.toString().removeSuffix(".deck.json").removeSuffix(".json")
+        val stem = deckSideFileStem(source.file.fileName.toString())
         val target = value(args, "--out")?.let { Path.of(it).toAbsolutePath().normalize() }
             ?: source.file.resolveSibling(stem + CiacolaDocumentFormat.EXTENSION)
         val packed = packDeck(
@@ -159,8 +160,9 @@ internal object DeckDocumentFileCli {
     private fun unpack(args: Array<String>, out: PrintStream): Int {
         val document = Path.of(value(args, "--deck").orEmpty()).toAbsolutePath().normalize()
         val name = document.fileName?.toString().orEmpty()
+        val hasEnding = name.endsWith(CiacolaDocumentFormat.EXTENSION, ignoreCase = true)
         val folder = value(args, "--out")?.let { Path.of(it) }
-            ?: document.resolveSibling(name.removeSuffix(CiacolaDocumentFormat.EXTENSION).takeIf { it != name } ?: "$name-deck")
+            ?: document.resolveSibling(if (hasEnding) name.dropLast(CiacolaDocumentFormat.EXTENSION.length) else "$name-deck")
         val unpacked = unpackDeck(document, folder, overwrite = "--overwrite" in args)
         out.println("Unpacked ${unpacked.fileCount} file(s). The deck is ${unpacked.deckFile}")
         if (unpacked.unknownEntries.isNotEmpty()) {

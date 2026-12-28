@@ -11,10 +11,6 @@ import java.nio.file.Path
 fun existingDeckAssetsFolder(deckFile: Path, deckId: String): Path? {
     val file = deckFile.toAbsolutePath().normalize()
     val fileName = file.fileName?.toString().orEmpty()
-    val stem = if (fileName.endsWith(".deck.json")) {
-        fileName.removeSuffix(".deck.json")
-    } else {
-        fileName.substringBeforeLast('.', fileName)
-    }
+    val stem = deckJsonFileStem(fileName) ?: fileName.substringBeforeLast('.', fileName)
     return listOf(stem, deckId).map { file.resolveSibling("$it.assets") }.firstOrNull { Files.isDirectory(it) }
 }

@@ -75,6 +75,28 @@ class DeckDocumentFileCliTest {
     }
 
     @Test
+    fun `capital letters in the ending change nothing`() {
+        val shouted = root.resolve("Talk.CIACOLA")
+        val packed = run("--pack", "--deck=$deckFile", "--out=$shouted")
+        assertEquals(0, packed.code, packed.err)
+        val unpacked = run("--unpack", "--deck=$shouted")
+        assertEquals(0, unpacked.code, unpacked.err)
+        assertEquals("picture", Files.readString(root.resolve("Talk/talk.assets/photo.png")))
+
+        val again = run("--pack", "--deck=$shouted")
+        assertEquals(1, again.code)
+        assertTrue("already" in again.err, again.err)
+    }
+
+    @Test
+    fun `a deck file with capital letters in its ending is packed under its name`() {
+        val shouted = Files.move(deckFile, root.resolve("Keynote.DECK.JSON"))
+        val packed = run("--pack", "--deck=$shouted")
+        assertEquals(0, packed.code, packed.err)
+        assertTrue(Files.isRegularFile(root.resolve("Keynote.ciacola")), packed.out)
+    }
+
+    @Test
     fun `existing files need --overwrite`() {
         assertEquals(0, run("--pack", "--deck=$deckFile").code)
         assertEquals(0, run("--unpack", "--deck=$document").code)

@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.document
 
+import dev.sebastiano.ciacola.core.paths.deckSideFileStem
 import dev.sebastiano.ciacola.core.paths.existingDeckAssetsFolder
 import dev.sebastiano.ciacola.document.CiacolaDocumentException.Reason
 import dev.sebastiano.ciacola.inspector.insights.INSIGHTS_IGNORES_FILE_SUFFIX
@@ -51,8 +52,8 @@ data class UnpackedDeck(
  * Puts the deck in [deckFile] with its assets folder and the files beside it into one document at [target].
  *
  * [deckBytes] are the bytes of [deckFile] and [deck] is what they decode to. The bytes are stored as they are.
- * The whole assets folder is stored, without hidden files. [isBuiltIn] says whether an image or font `src` comes
- * with the app. When any other one is not found, this fails unless [allowMissing] is set.
+ * The whole assets folder is stored. A hidden file in it is only stored when the deck uses it. [isBuiltIn] says whether
+ * an image or font `src` comes with the app. When any other one is not found, this fails unless [allowMissing] is set.
  * For [expectedSha256] and [onReady], see [CiacolaDocumentWriter.write].
  */
 fun packDeck(
@@ -80,8 +81,10 @@ fun packDeck(
         val found = name?.let { locate(it, reference.isFont, file, deck.id, assets) }
         when {
             name == null || found == null -> if (!isBuiltIn(reference.src, reference.isFont)) missing += reference.description
-            // Everything in the assets folder is already there.
             assets == null || !found.startsWith(assets) -> files[assetEntryName(name)] = found
+            // Everything else in the assets folder is already there.
+            isHiddenPath(assets.relativize(found).joinToString("/")) ->
+                files[assetEntryName(assets.relativize(found).joinToString("/"))] = found
         }
     }
     if (missing.isNotEmpty() && !allowMissing) {
@@ -91,7 +94,7 @@ fun packDeck(
         )
     }
 
-    val stem = file.fileName.toString().removeSuffix(DECK_FILE_SUFFIX).removeSuffix(".json")
+    val stem = deckSideFileStem(file.fileName.toString())
     InsightsIgnoreStore.sidecarPathForDeckFile(file).takeIf { Files.isRegularFile(it) }
         ?.let { files[CiacolaDocumentFormat.INSIGHTS_IGNORES_ENTRY] = it }
     file.resolveSibling("${deck.id}$BRIEF_FILE_SUFFIX").takeIf { Files.isRegularFile(it) }
@@ -273,6 +276,7 @@ private fun normalizedSource(src: String): String? {
 /**
  * The file for the `src` [name], looked for where the stage looks: the assets folder, then the folder of the deck.
  * A file outside these folders is not found, so that a deck cannot put a private file into a document that is shared.
+ * For the same reason, a hidden file is only found in an assets folder. An imported image can have such a name.
  */
 private fun locate(name: String, isFont: Boolean, deckFile: Path, deckId: String, assets: Path?): Path? {
     if (entryNameProblem(name) != null) return null
@@ -280,13 +284,15 @@ private fun locate(name: String, isFont: Boolean, deckFile: Path, deckId: String
     // A font is also found by its file name alone.
     val names = if (isFont) listOf(name, name.substringAfterLast('/')).distinct() else listOf(name)
     return folders.firstNotNullOfOrNull { folder ->
-        names.filterNot { candidate -> candidate.split('/').any(::isHidden) }
+        names.filterNot { folder == deckFile.parent && isHiddenPath(it) }
             .mapNotNull { runCatching { folder.resolve(it) }.getOrNull() }
             .firstOrNull { Files.isRegularFile(it) && it.toRealPath().startsWith(folder.toRealPath()) }
     }
 }
 
 private fun isHidden(name: String): Boolean = name.startsWith(".")
+
+private fun isHiddenPath(path: String): Boolean = path.split('/').any(::isHidden)
 
 /** All files in [folder] by their path relative to it, with `/`. Hidden files are local state, such as `.DS_Store`. */
 private fun filesIn(folder: Path, withHidden: Boolean = false): Map<String, Path> {

@@ -11,6 +11,7 @@ import androidx.compose.runtime.withFrameNanos
 import dev.sebastiano.ciacola.DeckCatalog
 import dev.sebastiano.ciacola.DeckEntry
 import dev.sebastiano.ciacola.core.logging.CiacolaLoggers
+import dev.sebastiano.ciacola.core.paths.deckJsonFileStem
 import dev.sebastiano.ciacola.decks.DeckSource
 import dev.sebastiano.ciacola.document.CiacolaDocumentFormat
 import dev.sebastiano.ciacola.document.CloseFlushResult
@@ -58,8 +59,7 @@ internal const val DECK_FILE_ENDINGS_TEXT = "the name of a deck file ends in ${C
 /** [fileName] without the ending of a `.ciacola` document or a deck file, or `null` when it has neither. */
 internal fun deckFileStem(fileName: String): String? = when {
     fileName.endsWith(CiacolaDocumentFormat.EXTENSION, ignoreCase = true) -> fileName.dropLast(CiacolaDocumentFormat.EXTENSION.length)
-    fileName.endsWith(DECK_FILE_SUFFIX) -> fileName.removeSuffix(DECK_FILE_SUFFIX)
-    else -> null
+    else -> deckJsonFileStem(fileName)
 }
 
 /** Wall-clock phases of one deck switch, in milliseconds. */

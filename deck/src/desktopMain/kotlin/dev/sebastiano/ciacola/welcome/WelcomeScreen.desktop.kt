@@ -45,7 +45,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
@@ -275,7 +274,6 @@ private fun DeckRow(
     val isCurrent = roving.current == index
     val bringIntoView = remember { BringIntoViewRequester() }
     LaunchedEffect(isCurrent) { if (isCurrent) bringIntoView.bringIntoView() }
-    val isMissing = (row as? WelcomeRow.Recent)?.item?.isMissing == true
     val label = rowLabel(row)
     val rowModifier = Modifier
         .bringIntoViewRequester(bringIntoView)
@@ -284,7 +282,6 @@ private fun DeckRow(
         .semantics {
             role = Role.Button
             contentDescription = label
-            if (isMissing) disabled()
             onClick(label = "Open") {
                 latestOnOpen()
                 true

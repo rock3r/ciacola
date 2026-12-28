@@ -26,6 +26,14 @@ class DeckAssetsFolderTest {
     }
 
     @Test
+    fun capitalLettersInTheEndingAreNotPartOfTheName() {
+        dir.resolve("talk.assets").createDirectories()
+        val own = dir.resolve("talk-2026.assets").createDirectories()
+
+        assertEquals(own, existingDeckAssetsFolder(dir.resolve("talk-2026.DECK.JSON"), "talk"))
+    }
+
+    @Test
     fun theFolderNamedAfterTheIdIsTheFallback() {
         val byId = dir.resolve("talk.assets").createDirectories()
 

@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.welcome
 
 import dev.sebastiano.ciacola.decks.AllDocumentDecks
+import dev.sebastiano.ciacola.decks.DeckSource
 import dev.sebastiano.ciacola.document.DeckDecodeResult
 import dev.sebastiano.ciacola.document.DeckDocumentCodec
 import dev.sebastiano.ciacola.document.DeckLoadState
@@ -153,6 +154,33 @@ class NewDeckTest {
         }
         val copies = Files.walk(recovery).use { all -> all.filter { isCiacolaDocument(it) }.toList() }
         assertEquals(listOf("Old talk"), copies.map { decode(it).document.title })
+    }
+
+    @Test
+    fun aNewDeckDoesNotTakeThePlaceOfTheOpenDeckWhenItsFileIsGone() {
+        val talks = Files.createDirectory(root.resolve("talks"))
+        val dataDir = root.resolve("data")
+        val recovery = root.resolve("recovery")
+        for (name in listOf("Talk.ciacola", "Loose.deck.json")) {
+            val file = createNewDeck(NewDeckChoice(talks, name), dataDir = dataDir, recoveryRootDir = recovery)
+            val open = runBlocking {
+                preOpenDeckSession(deckEntryToOpen(file), recoveryRootDir = recovery, loadToken = 0, dataDir = dataDir)
+            }
+            try {
+                Files.delete(file)
+                val place = assertIs<DeckSource.File>(open.source).place
+                val error = assertFailsWith<DeckFileException>(name) {
+                    createNewDeck(NewDeckChoice(talks, name), openFile = place, dataDir = dataDir, recoveryRootDir = recovery)
+                }
+                assertEquals("this deck is open. Choose another name.", error.message)
+                assertTrue(Files.notExists(file), name)
+
+                val other = NewDeckChoice(talks, "Other $name")
+                assertTrue(Files.exists(createNewDeck(other, openFile = place, dataDir = dataDir, recoveryRootDir = recovery)))
+            } finally {
+                open.closeFiles()
+            }
+        }
     }
 
     @Test
