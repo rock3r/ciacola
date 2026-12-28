@@ -142,7 +142,7 @@ fun DocumentMotionStaggerInspector(
                         stagger = stagger,
                         focusRingColor = focusRingColor,
                         tagPrefix = "beat",
-                        onBeginGesture = { controller.beginGesture("Adjust beat stagger") },
+                        onBeginGesture = { controller.beginGesture("Adjust build step stagger") },
                         onCommitGesture = { controller.commitActiveGesture() },
                         onStaggerMsChanged = { ms, inGesture ->
                             controller.editTiming(edited) { controller.updateBeatStagger(it.slideId, it.beatIndex, ms = ms, useActiveGesture = inGesture) }
@@ -156,7 +156,7 @@ fun DocumentMotionStaggerInspector(
                     InteractivePhaseBarsEditor(
                         resolvedPhases = resolvedPhases,
                         tagPrefix = "beat",
-                        onBeginGesture = { phase -> controller.beginGesture("Adjust beat ${phase.name.lowercase()} phase") },
+                        onBeginGesture = { phase -> controller.beginGesture("Adjust build step ${phase.name.lowercase()} phase") },
                         onCommitGesture = { controller.commitActiveGesture() },
                         onCancelGesture = { controller.cancelActiveGesture() },
                         onPhaseUpdated = { phase, delayMs, durationMs, curve, inGesture ->

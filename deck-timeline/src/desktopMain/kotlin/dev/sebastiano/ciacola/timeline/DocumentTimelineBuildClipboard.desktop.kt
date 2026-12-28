@@ -336,7 +336,7 @@ internal fun DocumentTimelineController.pasteBuildsOntoInspectedNode(): BuildPas
     if (store.isReadOnly || copied == copyOfInspectedNode()) return null
     onBeforeBuildStepEdit?.invoke()
     var result: BuildPasteResult? = null
-    applyDocumentMutation("Paste builds", useActiveGesture = false) { doc ->
+    applyDocumentMutation("Paste animations", useActiveGesture = false) { doc ->
         val (next, r) = DocumentTimelineBuildClipboard.paste(
             doc, slideId, nodeId, copied, themeName = activeThemeName, catalog = fontAxisCatalog,
         )

@@ -218,9 +218,12 @@ internal fun StudioWorkspaceController.openAddAnimationForNodeImpl(nodeId: Strin
     if (store.isReadOnly || mode != StudioMode.Edit) return
     val targetId = nodeId ?: return
     val slideId = elementController.activeSlide()?.id ?: return
-    if (elementController.selectedNodeId != targetId) {
+    // The new animation goes on one element, and Animate has no Add Animation menu for several.
+    if (elementController.selectedNodeIds != setOf(targetId)) {
         elementController.selectNode(targetId)
     }
+    // The sync that tells the timeline runs later, and with the old elements Animate drops the request below.
+    timelineController.stageSelectionIds = elementController.editTargetIds()
     if (!isInspectorVisible) toggleInspector()
     selectTabInStudio(StudioInspectorTab.Animate)
     val activeSlides = store.document.slides.filter { !it.skipped }

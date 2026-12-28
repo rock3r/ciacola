@@ -1002,7 +1002,7 @@ class DocumentTimelineController(
         durationMs: Int? = null,
         curve: Curve? = null,
         useActiveGesture: Boolean = false,
-    ): Boolean = applyDocumentMutation("Update build timing", useActiveGesture) { doc ->
+    ): Boolean = applyDocumentMutation("Update animation timing", useActiveGesture) { doc ->
         DocumentTimelineMutationSupport.updateBuildTimingDoc(doc, slideId, nodeId, buildIndex, delayMs, durationMs, curve)
     }
 

@@ -54,14 +54,14 @@ internal fun DocumentTimelineController.setBuildRepeat(
     ref: DocumentTimelineTrackRef.SlideBuildTrack,
     repeat: BuildRepeat?,
     useActiveGesture: Boolean = false,
-): Boolean = applyDocumentMutation(if (repeat == BuildRepeat.Loop) "Loop build" else "Set build repeat", useActiveGesture) { doc ->
+): Boolean = applyDocumentMutation(if (repeat == BuildRepeat.Loop) "Loop animation" else "Set animation repeat", useActiveGesture) { doc ->
     DocumentTimelineRepeatEdits.setRepeat(doc, ref.slideId, ref.nodeId, ref.buildIndex, repeat)
 }
 
 internal fun DocumentTimelineController.setBuildAutoReverse(
     ref: DocumentTimelineTrackRef.SlideBuildTrack,
     autoReverse: Boolean,
-): Boolean = applyDocumentMutation(if (autoReverse) "Auto-reverse build" else "Stop auto-reverse", useActiveGesture = false) { doc ->
+): Boolean = applyDocumentMutation(if (autoReverse) "Auto-reverse animation" else "Stop auto-reverse", useActiveGesture = false) { doc ->
     DocumentTimelineRepeatEdits.setAutoReverse(doc, ref.slideId, ref.nodeId, ref.buildIndex, autoReverse)
 }
 
@@ -93,7 +93,7 @@ internal fun BuildRepeatInspectorSection(
             step = 1,
             range = 1..DocumentTimelineRepeatEdits.MAX_COUNT,
             enabled = !readOnly && !loops,
-            onBeginGesture = { controller.beginGesture("Set build repeat") },
+            onBeginGesture = { controller.beginGesture("Set animation repeat") },
             onCommitGesture = { controller.commitActiveGesture() },
             // The label starts where the checkboxes below start, and the field is as wide as a short
             // count needs rather than the whole row.

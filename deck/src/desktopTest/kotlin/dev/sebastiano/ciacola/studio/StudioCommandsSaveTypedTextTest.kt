@@ -226,7 +226,7 @@ class StudioCommandsSaveTypedTextTest {
         assertTrue(runCommand { ws.timelineController.deleteBeat("s1", 1) })
 
         assertEquals(listOf<String?>("First\nTyped", "Third"), ws.notes())
-        assertEquals(listOf("Edit speaker notes", "Delete beat"), ws.store.undoHistoryLabels())
+        assertEquals(listOf("Edit speaker notes", "Delete build step"), ws.store.undoHistoryLabels())
     }
 
     @Test

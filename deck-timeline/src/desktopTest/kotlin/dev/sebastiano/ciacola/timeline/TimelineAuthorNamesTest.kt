@@ -20,6 +20,7 @@ import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 /** The timeline names elements and font axes the way the author does, never by id or tag (#180). */
 class TimelineAuthorNamesTest {
@@ -72,5 +73,38 @@ class TimelineAuthorNamesTest {
         controller.setAxisPresetArg(wave, "axisFrom", null)
         val shown = HistoryActionNames.undoTitle(store.undoLabel)
         assertFalse("axisFrom" in shown || "wdth" in shown, shown)
+    }
+
+    @Test
+    fun `undo names say build step and animation, as the menus do`() {
+        val doc = DeckDocument(
+            id = "steps",
+            defaultTheme = "dark",
+            themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark")),
+            slides = listOf(
+                SlideSpec(
+                    id = "s1",
+                    beats = listOf(BeatSpec(), BeatSpec()),
+                    nodes = listOf(
+                        NodeSpec(
+                            id = "t",
+                            frame = FrameSpec(100.0, 100.0, 400.0, 100.0),
+                            text = TextPayload(value = RichTextValue.Plain("Steps")),
+                            builds = listOf(Build.Enter(beat = 1, effect = "dissolve"), Build.Emphasis(beat = 1, effect = "pulse")),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentTimelineController(store = store)
+        fun undoName() = HistoryActionNames.undoTitle(store.undoLabel)
+
+        assertTrue(controller.insertBeat("s1", 2))
+        assertEquals("Undo Add build step", undoName())
+        assertTrue(controller.deleteBeat("s1", 2))
+        assertEquals("Undo Delete build step", undoName())
+        assertTrue(controller.deleteBuild("s1", "t", 1))
+        assertEquals("Undo Delete animation", undoName())
     }
 }
