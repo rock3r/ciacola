@@ -83,6 +83,11 @@ internal object DeckCliCommands {
             "verify-canonical", "verifyDecksCanonical", DeckCliTool.Canonicalizer, listOf("--verify"), true, emptyMap(),
         ),
         agent("magic-move-pairs", "magicMovePairs", addsDir = true, deck),
+        agent(
+            "pack", "packDeck", addsDir = true,
+            deck, "out" to value("out"), "overwrite" to switch("overwrite"), "allowMissing" to switch("allow-missing"),
+        ),
+        agent("unpack", "unpackDeck", addsDir = false, deck, "out" to value("out"), "overwrite" to switch("overwrite")),
         DeckCliCommand(
             "lint", "lintDeck", DeckCliTool.Agent, listOf("--lint"), true,
             mapOf(

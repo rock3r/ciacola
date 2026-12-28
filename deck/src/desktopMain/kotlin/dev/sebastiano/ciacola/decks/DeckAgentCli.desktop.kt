@@ -91,9 +91,8 @@ object DeckAgentCli {
         if (DeckMagicMovePairsCli.handles(args)) {
             return DeckMagicMovePairsCli.run(args)
         }
-        if (DeckFontCli.handles(args)) {
-            return DeckFontCli.run(args)
-        }
+        if (DeckFontCli.handles(args)) return DeckFontCli.run(args)
+        if (DeckDocumentFileCli.handles(args)) return DeckDocumentFileCli.run(args)
         if ("--help" in args || "-h" in args || args.isEmpty()) {
             printAgentCliUsage(if (args.isEmpty()) System.err else System.out)
             return if (args.isEmpty()) 1 else 0
@@ -558,6 +557,7 @@ object DeckAgentCli {
         DeckMagicMovePairsCli.handles(args) ->
             DeckMagicMovePairsCli.deckArgs(args).let { (deck, dir) -> RoutingView("magic-move-pairs", deck, dir) }
         DeckFontCli.handles(args) -> RoutingView("font", null, null)
+        DeckDocumentFileCli.handles(args) -> RoutingView("document", null, null)
         else -> runCatching { parseArgs(args) }.getOrNull()?.let { parsed ->
             RoutingView(
                 mode = parsed.mode.name,
@@ -579,6 +579,7 @@ object DeckAgentCli {
         DeckAgentCliCapture.handles(args) -> DeckAgentCliCapture.argumentError(args)
         DeckMagicMovePairsCli.handles(args) -> DeckMagicMovePairsCli.argumentError(args)
         DeckFontCli.handles(args) -> DeckFontCli.argumentError(args)
+        DeckDocumentFileCli.handles(args) -> DeckDocumentFileCli.argumentError(args)
         "--help" in args || "-h" in args || args.isEmpty() -> null
         else -> runCatching { parseArgs(args) }.exceptionOrNull()?.let { it.message ?: it::class.simpleName }
     }

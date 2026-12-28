@@ -270,7 +270,8 @@ internal fun printAgentCliUsage(out: PrintStream) {
                              --review-export | --review-resolve=<id> |
                              --review-clear-applied | --style-guides |
                              --capture-frames | --capture-video | --capture-request=<file> |
-                             --magic-move-pairs | --font-search | --font-pair | --font-embed> [options]
+                             --magic-move-pairs | --font-search | --font-pair | --font-embed |
+                             --pack | --unpack> [options]
 
         Options:
           --deck=<id|path>       Deck ID (e.g. foundation) or path to a .deck.json file
@@ -340,6 +341,10 @@ internal fun printAgentCliUsage(out: PrintStream) {
 
         --magic-move-pairs --deck=<id|path> prints the elements that travel in each Magic Move of
         the deck. It prints ids only.
+
+        --pack --deck=<id|path> [--out=<file.ciacola>] [--overwrite] [--allow-missing] puts a deck with
+        its images, fonts and side files into one .ciacola document.
+        --unpack --deck=<file.ciacola> [--out=<dir>] [--overwrite] writes them back as separate files.
 
         Capture modes render frames at any moment (slide, beat and offset into its transition,
         or deck time on the Studio Timeline) and video ranges. --capture-frames can also put many

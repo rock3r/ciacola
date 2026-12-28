@@ -313,6 +313,8 @@ val requestedCodeProp = ciacolaArgProp("ciacola.code")
 val requestedExcludeProp = ciacolaArgProp("ciacola.exclude")
 val requestedFamiliesProp = ciacolaArgProp("ciacola.families")
 val requestedApplyThemeProp = ciacolaArgProp("ciacola.applyTheme")
+val requestedOverwriteProp = ciacolaArgProp("ciacola.overwrite")
+val requestedAllowMissingProp = ciacolaArgProp("ciacola.allowMissing")
 
 fun JavaExec.switchArg(prop: Provider<String>, flag: String) {
     if (prop.orNull.equals("true", ignoreCase = true)) args(flag)
@@ -330,6 +332,41 @@ tasks.register<JavaExec>("magicMovePairs") {
     systemProperty("apple.awt.UIElement", "true")
     args("--magic-move-pairs", "--dir=${decksDirOverrideProp.getOrElse(decksSourceDir.absolutePath)}")
     requestedDeckProp.orNull?.let { args("--deck=$it") }
+}
+
+tasks.register<JavaExec>("packDeck") {
+    description =
+        "Puts a deck with its images, fonts and side files into one .ciacola document (-Pciacola.deck=<id|path> " +
+            "[-Pciacola.out=<file.ciacola>] [-Pciacola.overwrite=true] [-Pciacola.allowMissing=true])."
+    group = "distribution"
+    javaLauncher.set(jbr25)
+    mainClass.set("dev.sebastiano.ciacola.decks.DeckAgentCli")
+    classpath = files(desktopMainCompilation.output.allOutputs, desktopMainCompilation.runtimeDependencyFiles)
+    jvmArgs("-Dapple.awt.UIElement=true")
+    systemProperty("apple.awt.UIElement", "true")
+    outputs.upToDateWhen { false }
+    args("--pack", "--dir=${decksDirOverrideProp.getOrElse(decksSourceDir.absolutePath)}")
+    requestedDeckProp.orNull?.let { args("--deck=$it") }
+    requestedOutProp.orNull?.let { args("--out=$it") }
+    switchArg(requestedOverwriteProp, "--overwrite")
+    switchArg(requestedAllowMissingProp, "--allow-missing")
+}
+
+tasks.register<JavaExec>("unpackDeck") {
+    description =
+        "Writes the deck in a .ciacola document back as separate files (-Pciacola.deck=<file.ciacola> " +
+            "[-Pciacola.out=<dir>] [-Pciacola.overwrite=true])."
+    group = "distribution"
+    javaLauncher.set(jbr25)
+    mainClass.set("dev.sebastiano.ciacola.decks.DeckAgentCli")
+    classpath = files(desktopMainCompilation.output.allOutputs, desktopMainCompilation.runtimeDependencyFiles)
+    jvmArgs("-Dapple.awt.UIElement=true")
+    systemProperty("apple.awt.UIElement", "true")
+    outputs.upToDateWhen { false }
+    args("--unpack")
+    requestedDeckProp.orNull?.let { args("--deck=$it") }
+    requestedOutProp.orNull?.let { args("--out=$it") }
+    switchArg(requestedOverwriteProp, "--overwrite")
 }
 
 tasks.register<JavaExec>("fontSearch") {
