@@ -56,6 +56,8 @@ While iterating on Kotlin code or specimens, keep the app running and apply edit
 
 Switch to clean audience presentation via the centered **`Present`** mode segment in the App Bar (or **`⇧⌘P`** / **`Ctrl+Shift+P`**, or **`F5`** / **`Shift+F5`**). **`Esc`** returns to `Edit` once no curtain or jump dialog is left to close. Present goes full screen, and `Esc` leaves it too, so a clicker's stop key works.
 
+On macOS, the display does not go to sleep and the screen saver does not start while you are in `Present`, or in full screen (`⌥⌘P`). Normal sleep comes back when the show ends.
+
 - **Overview Grid / Quick Jump (`⇧⌘O` / `Ctrl+Shift+O`):** toggles the overview of all non-skipped slides; the grid button beside the App Bar breadcrumb opens it too, and **`Esc`** closes it. `Esc` opens it only in a full screen outside `Present` (`⌥⌘P` / `Ctrl+Alt+P`). Press **`⌘K`** (`Ctrl+K` on Linux/Windows) inside Overview to filter and jump by slide number, title or text. Accents do not matter: `perche` finds `Perché`. `↓` and `↑` move through the matches and `Enter` jumps. Outside the Overview, `⌘K` and `⌘G` open the same **Jump to Slide** field; every deck gets the same **Strip | Grid** toolbar, and decks of up to 12 slides open in Strip.
 - **Presenter View (`F2`):** opens the companion window with current/next slide previews, speaker notes, talk timer, and stage controls:
   - **`T`**: start or pause the talk timer (`R` resets it)

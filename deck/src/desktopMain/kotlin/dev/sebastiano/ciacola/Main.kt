@@ -823,6 +823,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
             presenterWindow.controller.stopPresenting()
         }
     }
+    dev.sebastiano.ciacola.studio.KeepDisplayAwakeDuringShow(studioWorkspace)
     // Slide and beat changes while presenting, at DEBUG only (see README: raising the log level).
     LaunchedEffect(presenterWindow, presentMode) {
         if (presentMode) presenterWindow.controller.logNavigation()

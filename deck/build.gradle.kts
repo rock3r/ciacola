@@ -128,6 +128,8 @@ tasks.register<Test>("spectreTest") {
     classpath = desktopTestTask.get().classpath
     include("**/*SpectreTest.class")
     systemProperty("java.awt.headless", "false")
+    // Some tests start the real app in a child process, which inherits this, and present in it.
+    environment("CIACOLA_KEEP_DISPLAY_AWAKE", "false")
     if (!sckRecording) {
         jvmArgs("-Dapple.awt.UIElement=true")
         systemProperty("apple.awt.UIElement", "true")
