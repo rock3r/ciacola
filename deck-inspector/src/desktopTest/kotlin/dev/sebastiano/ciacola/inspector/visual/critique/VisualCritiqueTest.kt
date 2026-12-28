@@ -477,4 +477,14 @@ class VisualCritiqueTest {
         val long = assertNotNull(DeckBriefResolver.resolve(deckFile, "talk"))
         assertTrue(long.length <= DeckBriefResolver.MAX_BRIEF_CHARS)
     }
+
+    @Test
+    fun `a brief with an older deck id is only read from the unpacked files of a document`() = withTempDir { root ->
+        val deckFile = Files.createDirectories(root.resolve("deck")).resolve("talk.deck.json")
+        Files.writeString(deckFile.resolveSibling("talk.brief.md"), "# Brief")
+        assertNull(DeckBriefResolver.resolve(deckFile, "talk-2"), "it can be the brief of another deck")
+
+        Files.writeString(root.resolve("working-copy.json"), "{}")
+        assertEquals("# Brief", DeckBriefResolver.resolve(deckFile, "talk-2"))
+    }
 }

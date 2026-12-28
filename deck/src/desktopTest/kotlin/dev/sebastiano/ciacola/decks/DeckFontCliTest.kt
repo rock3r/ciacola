@@ -438,6 +438,22 @@ class DeckFontCliTest {
     }
 
     @Test
+    fun `embed refuses a theme that it would not change`() {
+        val transport = fakeTransportFor("Fraunces")
+        DeckFontCli.embedderFactory = { c ->
+            GoogleFontEmbedder(GoogleFontsCache(GoogleFontsSource(transport, GoogleFontEmbedder.revisionOf(c)), temp.resolve("cache")))
+        }
+        val deck = writeDeck()
+        val before = Files.readString(deck)
+
+        val result = run("--font-embed", "--deck=$deck", "--display=Fraunces", "--theme=dark")
+        assertEquals(1, result.code, result.out)
+        assertTrue("--theme needs --apply-theme" in result.err, result.err)
+        assertTrue(transport.requests.isEmpty())
+        assertEquals(before, Files.readString(deck))
+    }
+
+    @Test
     fun `embed says why a deck does not load`() {
         val deck = temp.resolve("broken.deck.json")
         Files.writeString(deck, """{ "format": 1, "id": "broken", "slides": [ { "id": "a" }, { "id": "a" } ] }""")

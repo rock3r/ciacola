@@ -12,6 +12,9 @@ import java.nio.file.Path
  *
  * Bytes that are not valid UTF-8 are a load error. A lenient conversion would replace each of them
  * with U+FFFD, the deck would open, and the next save would write the damaged text to the file.
+ *
+ * A ZIP file, such as a `.ciacola` document, is not text either. It has its own message, because no
+ * other encoding helps there.
  */
 fun decodeDeckBytes(
     bytes: ByteArray,
@@ -20,6 +23,19 @@ fun decodeDeckBytes(
     migrations: DeckMigrations = DeckMigrations.Default,
     assetExists: ((String) -> Boolean)? = null,
 ): DeckDecodeResult {
+    if (startsLikeZip(bytes)) {
+        return DeckDecodeResult.Failure(
+            listOf(
+                DocumentIssue(
+                    severity = IssueSeverity.LoadError,
+                    code = "NOT_DECK_JSON",
+                    address = "<root>",
+                    message = "This is a .ciacola document or another ZIP file, not a .deck.json file. " +
+                        "Unpack the document first, with the unpack command, and use the .deck.json file from it.",
+                ),
+            ),
+        )
+    }
     val input = ByteBuffer.wrap(bytes)
     val text = try {
         // A new decoder reports malformed input; String and Charset.decode replace it.
@@ -43,6 +59,10 @@ fun decodeDeckBytes(
     }
     return DeckDocumentCodec.decode(text, specimens, effects, migrations, assetExists)
 }
+
+/** Whether [bytes] start with the signature of a ZIP file that has entries. */
+private fun startsLikeZip(bytes: ByteArray): Boolean =
+    bytes.size >= 4 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte() && bytes[2] == 3.toByte() && bytes[3] == 4.toByte()
 
 /**
  * The file that [file] points to when it is a symbolic link, otherwise [file] itself.

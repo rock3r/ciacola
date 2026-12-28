@@ -97,8 +97,7 @@ fun packDeck(
     val stem = deckSideFileStem(file.fileName.toString())
     InsightsIgnoreStore.sidecarPathForDeckFile(file).takeIf { Files.isRegularFile(it) }
         ?.let { files[CiacolaDocumentFormat.INSIGHTS_IGNORES_ENTRY] = it }
-    file.resolveSibling("${deck.id}$BRIEF_FILE_SUFFIX").takeIf { Files.isRegularFile(it) }
-        ?.let { files[CiacolaDocumentFormat.BRIEF_ENTRY] = it }
+    existingDeckBrief(file, deck.id)?.let { files[CiacolaDocumentFormat.BRIEF_ENTRY] = it }
 
     var unknownFields = emptyMap<String, JsonElement>()
     val extras = file.resolveSibling("$stem$EXTRAS_FOLDER_SUFFIX")

@@ -147,7 +147,7 @@ The document is a zip file with another extension:
 | `assets/…` | The files of `<deckId>.assets/`, without `fonts/` |
 | `fonts/…` | The files of `<deckId>.assets/fonts/` |
 | `insights-ignores.json` | `<deckId>.insights-ignores.json`, when there is one |
-| `brief.md` | `<deckId>.brief.md`, when there is one |
+| `brief.md` | `<deckId>.brief.md`, when there is one. In the unpacked files of a document, a brief with an older deck id counts too |
 
 - **Local state stays out.** Review comments, sync files, recovery copies and hidden files are never in
   the document. Only a hidden image or font in the assets folder that the deck uses is stored. Style guides belong to the app and not to a deck, so they are not in it either.

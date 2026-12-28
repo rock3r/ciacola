@@ -11,6 +11,7 @@ import java.nio.file.Path
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -46,6 +47,22 @@ class CliInputMessagesTest {
         )) {
             val error = run(*args, exitCode = 1).error
             assertTrue("$deck" in error && "UTF-8" in error, error)
+        }
+    }
+
+    @Test
+    fun `a ciacola document given to a command that needs a deck file says to unpack it`() {
+        val deck = Files.writeString(folder.resolve("talk.deck.json"), deckJson("Talk"))
+        val document = folder.resolve("talk.ciacola")
+        run("--pack", "--deck=$deck", "--out=$document")
+        for (args in listOf(
+            arrayOf("--render-slides", "--deck=$document", "--out=${folder.resolve("stills")}"),
+            arrayOf("--export-video", "--deck=$document", "--out=${folder.resolve("deck.mp4")}"),
+            arrayOf("--magic-move-pairs", "--deck=$document"),
+        )) {
+            val error = run(*args, exitCode = 1).error
+            assertTrue("$document" in error && "Unpack the document first" in error, error)
+            assertFalse("UTF-8" in error, error)
         }
     }
 

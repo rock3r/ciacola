@@ -380,11 +380,31 @@ internal fun workingCopyFolder(dataDir: Path, document: Path): Path {
  * the document instead.
  */
 fun documentOfWorkingFile(deckFile: Path): Path? {
+    val stateFile = stateFileOf(deckFile) ?: return null
+    return runCatching { Path.of(readStateFile(stateFile).document) }.getOrNull()
+}
+
+/** The state file of the working copy that [deckFile] is in, or `null` for a deck file of its own. */
+private fun stateFileOf(deckFile: Path): Path? {
     val folder = deckFile.toAbsolutePath().normalize().parent ?: return null
     if (folder.fileName?.toString() != DECK_FOLDER) return null
-    val stateFile = folder.resolveSibling(STATE_FILE)
-    if (!Files.isRegularFile(stateFile)) return null
-    return runCatching { Path.of(readStateFile(stateFile).document) }.getOrNull()
+    return folder.resolveSibling(STATE_FILE).takeIf { Files.isRegularFile(it) }
+}
+
+/**
+ * The brief of the deck in [deckFile]: `<deckId>.brief.md` beside it, or `null` when there is none.
+ *
+ * The unpacked files of a document are all of one deck. So there, a brief that still has an older id of the deck
+ * counts too, and the newest one wins. Any other folder can have the briefs of other decks, so there the id must match.
+ */
+fun existingDeckBrief(deckFile: Path, deckId: String): Path? {
+    val file = deckFile.toAbsolutePath().normalize()
+    file.resolveSibling("$deckId$BRIEF_FILE_SUFFIX").takeIf { Files.isRegularFile(it) }?.let { return it }
+    if (stateFileOf(file) == null) return null
+    return Files.list(file.parent).use { files -> files.toList() }
+        // macOS makes files such as `._talk.brief.md` beside another one.
+        .filter { it.fileName.toString().run { endsWith(BRIEF_FILE_SUFFIX) && !startsWith("._") } && Files.isRegularFile(it) }
+        .maxByOrNull { Files.getLastModifiedTime(it) }
 }
 
 /** Whether [file] has the file name of a `.ciacola` document. */

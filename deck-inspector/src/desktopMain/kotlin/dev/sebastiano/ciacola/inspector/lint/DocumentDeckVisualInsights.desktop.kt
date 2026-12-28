@@ -5,6 +5,7 @@ import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.SegmentPlanner
 import dev.sebastiano.ciacola.document.ZoomNavigation
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.existingDeckBrief
 import dev.sebastiano.ciacola.inspector.insights.InsightsConfig
 import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreStore
 import dev.sebastiano.ciacola.inspector.visual.CapturedStill
@@ -221,19 +222,14 @@ internal fun playbackInsightContentFingerprint(
     return visualInsightContentFingerprint(played, issue, specimens, assetFingerprints)
 }
 
-/** Resolves the optional deck brief: `<deckId>.brief.md` next to `<deckId>.deck.json`. */
+/** Reads the optional deck brief, `<deckId>.brief.md` next to the deck file. See [existingDeckBrief]. */
 object DeckBriefResolver {
     /** Longest brief sent to the model; longer briefs are truncated at a line break. */
     const val MAX_BRIEF_CHARS: Int = 4_000
 
-    fun briefFile(deckFile: Path, deckId: String): Path =
-        (deckFile.toAbsolutePath().parent ?: deckFile.toAbsolutePath()).resolve("$deckId.brief.md")
-
     /** Returns the trimmed brief, or `null` when the file is missing, unreadable or blank. */
     fun resolve(deckFile: Path?, deckId: String): String? {
-        val file = deckFile?.let { briefFile(it, deckId) } ?: return null
-        if (!Files.isRegularFile(file)) return null
-        val text = runCatching { Files.readString(file) }.getOrNull()?.trim().orEmpty()
+        val text = runCatching { deckFile?.let { existingDeckBrief(it, deckId) }?.let { Files.readString(it) } }.getOrNull()?.trim().orEmpty()
         if (text.isEmpty()) return null
         if (text.length <= MAX_BRIEF_CHARS) return text
         val cut = text.lastIndexOf('\n', MAX_BRIEF_CHARS).takeIf { it > MAX_BRIEF_CHARS / 2 } ?: MAX_BRIEF_CHARS
