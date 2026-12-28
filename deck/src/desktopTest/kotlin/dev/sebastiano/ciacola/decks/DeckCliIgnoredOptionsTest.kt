@@ -152,7 +152,7 @@ class DeckCliIgnoredOptionsTest {
         for (command in commands) for (help in listOf("--help", "-h")) {
             val result = cli(command, help)
             assertEquals(0, result.code, "$command $help: ${result.err}")
-            assertTrue("Usage:" in result.out && "--$command" in result.out, result.out)
+            assertTrue("Usage: scripts/ciacola-cli" in result.out && command in result.out, result.out)
             assertEquals("", result.err, "$command $help")
         }
     }

@@ -66,7 +66,6 @@ class RepoRootWorkingDirTest {
     fun workspaceRootResolverAnchorsReviewStoreAndGradlewCommandAtRepoRoot() {
         val fakeRepoRoot = Files.createTempDirectory("ciacola-workspace-root-test").toRealPath()
         fakeRepoRoot.resolve("gradlew").writeText("#!/bin/sh\n")
-        Files.createDirectories(fakeRepoRoot.resolve(".gradle-agent-home"))
         val fakeDeckSubdir = Files.createDirectories(fakeRepoRoot.resolve("deck/src/desktopMain"))
 
         val resolvedRoot = resolveStoryboardWorkspaceRoot(fakeDeckSubdir)
@@ -98,8 +97,8 @@ class RepoRootWorkingDirTest {
         )
         assertTrue(msg.contains("in `$fakeRepoRoot`"), "Expected repo root in prompt, got:\n$msg")
         assertTrue(
-            msg.contains("--gradle-user-home \"${fakeRepoRoot.resolve(".gradle-agent-home")}\""),
-            "Expected root .gradle-agent-home in reload command, got:\n$msg",
+            msg.contains("`scripts/ciacola-cli lint --deck="),
+            "Expected the script that runs from the repo root, got:\n$msg",
         )
         assertFalse(msg.contains("$fakeRepoRoot/deck"), "Must not point agentapi at <repo>/deck:\n$msg")
 

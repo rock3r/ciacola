@@ -165,5 +165,5 @@ internal fun styleGuidePickerActions(
     onSelect = styleGuides::select,
     onShown = styleGuides::refresh,
     onImport = { pickFile()?.let(styleGuides::import) },
-    onCreate = { styleGuides.noteCreateHandoff(copied = copyText(StudioStyleGuides.CREATE_PROMPT)) },
+    onCreate = { styleGuides.noteCreateHandoff(copied = copyText(StudioStyleGuides.createPrompt())) },
 )

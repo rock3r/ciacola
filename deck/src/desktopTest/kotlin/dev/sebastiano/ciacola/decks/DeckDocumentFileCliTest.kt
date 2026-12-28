@@ -149,7 +149,7 @@ class DeckDocumentFileCliTest {
         for (flag in listOf("--pack", "--unpack")) {
             val help = run(flag, "--help")
             assertEquals(0, help.code)
-            assertTrue("Usage:" in help.out && flag in help.out, help.out)
+            assertTrue("Usage: scripts/ciacola-cli ${flag.removePrefix("--")} --deck=" in help.out, help.out)
             assertEquals("", help.err)
         }
     }

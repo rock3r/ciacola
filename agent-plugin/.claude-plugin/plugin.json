@@ -1,0 +1,9 @@
+{
+  "name": "ciacola",
+  "version": "0.1.0",
+  "description": "Edit, check and look at Ciacola slide decks with the installed Ciacola app, and answer the review comments that people leave in Ciacola Studio.",
+  "homepage": "https://github.com/rock3r/ciacola",
+  "repository": "https://github.com/rock3r/ciacola",
+  "license": "Apache-2.0",
+  "keywords": ["ciacola", "presentations", "slides"]
+}

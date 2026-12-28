@@ -65,12 +65,12 @@ class ReviewAgentMessageTest {
             assertTrue(prompt.contains("Slide 3/10 (slideId=s03) \"Shader Basics\", Beat 2/3 (beatIndex=1)"), prompt)
             assertTrue(prompt.contains("(nodeId=s03:heading)"), prompt)
             assertTrue(prompt.contains("Annotated slide PNG: `/tmp/captures/rc-meta-1.png`"), prompt)
-            assertTrue(prompt.contains("DeckFileSync"), prompt)
+            assertTrue(prompt.contains("Studio loads the change by itself"), prompt)
             assertTrue(prompt.contains("Edit `$deckFile` directly"), prompt)
-            assertTrue(prompt.contains("./gradlew :deck:lintDeck -Pciacola.deck=$deckFile"), prompt)
+            assertTrue(prompt.contains("`scripts/ciacola-cli lint --deck=$deckFile`"), prompt)
             // A copy of the deck has the same id, so the review commands must name the file.
-            assertTrue(prompt.contains(":deck:reviewResolve -Pciacola.deck=$deckFile "), prompt)
-            assertTrue(store.agentSetupPrompt().contains(":deck:reviewWait -Pciacola.deck=$deckFile "))
+            assertTrue(prompt.contains("scripts/ciacola-cli review-resolve <commentId> --deck=$deckFile "), prompt)
+            assertTrue(store.agentSetupPrompt().contains("scripts/ciacola-cli review-wait --deck=$deckFile "))
             // The comment was made before the deck was moved: the prompt names the file that is open now.
             val moved = store.formatAgentMessage(listOf(comment.copy(deckFilePath = "$tempRoot/old/my-talk.deck.json")))
             assertTrue(moved.contains("Edit `$deckFile` directly"), moved)
@@ -116,7 +116,7 @@ class ReviewAgentMessageTest {
             val quotedMsg = store.formatAgentMessage(listOf(comment))
             assertTrue(quotedMsg.contains("Edit `$spaceyFile` directly"), quotedMsg)
             assertTrue(
-                quotedMsg.contains("-Pciacola.deck='${spaceyFile.replace("'", "'\"'\"'")}'"),
+                quotedMsg.contains("--deck='${spaceyFile.replace("'", "'\"'\"'")}'"),
                 "Expected shell-quoted deck path, got:\n$quotedMsg",
             )
 
@@ -126,7 +126,7 @@ class ReviewAgentMessageTest {
                 fallbackMsg.contains("Edit `deck/src/desktopMain/resources/decks/foundation.deck.json` directly"),
                 fallbackMsg,
             )
-            assertTrue(fallbackMsg.contains("-Pciacola.deck=foundation"), fallbackMsg)
+            assertTrue(fallbackMsg.contains("--deck=foundation"), fallbackMsg)
 
             val nonExistentResourcePathComment = comment.copy(
                 deckId = "foundation",
@@ -138,7 +138,7 @@ class ReviewAgentMessageTest {
                 missingFileFallbackMsg.contains("Edit `deck/src/desktopMain/resources/decks/foundation.deck.json` directly"),
                 missingFileFallbackMsg,
             )
-            assertTrue(missingFileFallbackMsg.contains("-Pciacola.deck=foundation"), missingFileFallbackMsg)
+            assertTrue(missingFileFallbackMsg.contains("--deck=foundation"), missingFileFallbackMsg)
         } finally {
             reviewStores.closeAll()
             tempRoot.toFile().deleteRecursively()
@@ -305,8 +305,7 @@ class ReviewAgentMessageTest {
             val prompt = store.formatAgentMessage(listOf(base, second))
             assertTrue(prompt.contains("`$fileOne`"), prompt)
             assertTrue(prompt.contains("`$fileTwo`"), prompt)
-            assertTrue(prompt.contains("-Pciacola.deck=$fileOne"), prompt)
-            assertTrue(prompt.contains("-Pciacola.deck=$fileTwo"), prompt)
+            assertTrue(prompt.contains("`scripts/ciacola-cli lint --deck=$fileOne --then lint --deck=$fileTwo`"), prompt)
         } finally {
             reviewStores.closeAll()
             tempRoot.toFile().deleteRecursively()
@@ -340,8 +339,8 @@ class ReviewAgentMessageTest {
             val saved = runBlocking { store.copyPromptToClipboardAsync(listOf(comment)) }
             val unsaved = runBlocking { store.copyPromptToClipboardAsync(listOf(comment), inQueue = false) }
 
-            val lastStep = "3. Close each comment with `./gradlew :deck:reviewResolve -Pciacola.deck=my-talk " +
-                "-Pciacola.comment=<commentId> -Pciacola.resolution=\"<what you changed>\"`, which takes the " +
+            val lastStep = "3. Close each comment with `scripts/ciacola-cli review-resolve <commentId> --deck=my-talk " +
+                "--resolution=\"<what you changed>\"`, which takes the " +
                 "queue lock and turns the live viewer's pin green. Do not edit " +
                 "`${store.commentsFile.toAbsolutePath()}` by hand: that bypasses the lock and can erase a " +
                 "comment queued at the same moment.\n"

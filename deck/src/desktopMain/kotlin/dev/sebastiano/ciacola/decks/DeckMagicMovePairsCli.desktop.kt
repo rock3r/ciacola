@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.decks
 
+import dev.sebastiano.ciacola.core.cli.CiacolaCommand
 import dev.sebastiano.ciacola.document.CrossSlideGeometry
 import dev.sebastiano.ciacola.document.DeckDecodeResult
 import dev.sebastiano.ciacola.document.DeckDocument
@@ -42,7 +43,7 @@ internal object DeckMagicMovePairsCli {
 
     fun run(args: Array<String>, out: PrintStream = System.out): Int {
         if (asksForHelp(args)) {
-            out.println("Usage: DeckAgentCli $FLAG --deck=<id|path> [--dir=<decks folder>]")
+            out.println("Usage: ${CiacolaCommand.current().prefix} magic-move-pairs --deck=<id|path> [--dir=<decks folder>]")
             out.println("Prints the elements that travel in each Magic Move of the deck. It prints ids only.")
             return 0
         }

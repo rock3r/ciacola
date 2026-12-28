@@ -131,6 +131,7 @@ CIACOLA_LOG_LEVEL=DEBUG ./gradlew :deck:run
 | [Architecture & Foundation Notes](docs/DECK-FOUNDATION.md) | Module DAG, `DeckDocumentStore` & atomic sync, isolated `RenderSession`s, source attribution, and verification record |
 | [Font Pairing](docs/FONT-PAIRING.md) | The Display, Body and Code pairing engine: API, legibility gates, scores, registers, and shuffle history |
 | [MagicText v2 Seam](docs/MAGIC-TEXT-V2-SEAM.md) | `DeckTextRenderer` contract, `MagicTextDiff`, and Two-Condition Admission character-safety design |
+| [Agent Plugin](agent-plugin/README.md) | A plugin with one skill, so that a coding agent can work on decks with the installed app |
 | [Releasing](docs/RELEASING.md) | Building the app packages for macOS, Windows and Linux, their AOT caches, and the release (signed and notarized on macOS) |
 
 ---
@@ -150,6 +151,7 @@ CIACOLA_LOG_LEVEL=DEBUG ./gradlew :deck:run
 | [`storyboard-text/`](storyboard-text/), [`storyboard-warp/`](storyboard-warp/), [`storyboard-easel/`](storyboard-easel/), [`storyboard/`](storyboard/), [`storyboard-layout/`](storyboard-layout/) | Storyboard core modules with `MagicTextDiff`, [Warp](https://github.com/tikurahul/warp)-derived code-morph diffing wired to 32 `:syntax-highlight` languages, and deterministic PDF/video export hooks |
 | [`third-party/compose-charts/`](third-party/compose-charts/), [`third-party/compose-charts-core/`](third-party/compose-charts-core/) | Vendored [Compose Charts](https://github.com/c5inco/compose-charts) (Apache-2.0, pinned upstream commit) that draws `chart` nodes, plus Ciacola's deterministic `ChartFrame` |
 | [`tools/`](tools/) | Apple Keynote `.kpf` -> `.deck.json` Python 3 converter (`kpf_to_deck_json.py`) |
+| [`agent-plugin/`](agent-plugin/) | Coding agent plugin with the `ciacola-basics` skill, for people who use the installed app |
 | [`tools/google-fonts-catalog/`](tools/google-fonts-catalog/) | Maintainer generator for deck-core's offline Google Fonts catalog (`generateGoogleFontsCatalog`; needs the network, never runs in a normal build) |
 
 The [`examples/`](examples/) modules are retained from upstream Storyboard.

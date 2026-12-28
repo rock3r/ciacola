@@ -201,7 +201,7 @@ class DeckCliMistakesTest {
         assertEquals(1, mistake.code)
         assertEquals("", mistake.out)
         assertTrue("Unknown CLI flag: --no-such-flag" in mistake.err, mistake.err)
-        assertTrue("Usage: DeckAgentCli" in mistake.err, mistake.err)
+        assertTrue("Usage: scripts/ciacola-cli agent" in mistake.err, mistake.err)
 
         val help = cli("help")
         assertEquals(0, help.code)

@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.review
 
 import androidx.compose.runtime.snapshots.Snapshot
 import dev.sebastiano.ciacola.core.logging.CiacolaLoggers
+import dev.sebastiano.ciacola.document.documentOfWorkingFile
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import androidx.compose.ui.graphics.ImageBitmap
@@ -13,7 +14,6 @@ import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
-import kotlin.io.path.exists
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -251,7 +251,7 @@ internal suspend fun ReviewCommentStore.markDeliveryFailure(
     val before = comments.toList()
     // The transaction has already synced `comments` from disk, so this reads the live status.
     // A push can time out after 15 seconds, by which time the agent may already have written
-    // Applied through :deck:reviewResolve; transitioning on a stale copy would merge that
+    // Applied through review-resolve; transitioning on a stale copy would merge that
     // verdict away. Only a comment still being pushed is a delivery failure.
     fun failed(existing: SlideReviewComment): SlideReviewComment =
         if (existing.id in ids && existing.status == ReviewCommentStatus.Applying) {
@@ -273,7 +273,6 @@ internal suspend fun ReviewCommentStore.markDeliveryFailure(
 
 internal fun ReviewCommentStore.warmAgentMessagePathCacheInternal(items: List<SlideReviewComment>) {
     val absWorkspace = workspaceRoot.toAbsolutePath()
-    cachedGradleHomeExists = absWorkspace.resolve(".gradle-agent-home").exists()
     val candidates = buildSet {
         defaultDeckFilePath?.trim()?.takeIf(String::isNotEmpty)?.let(::add)
         for (item in items) {
@@ -314,7 +313,6 @@ internal fun ReviewCommentStore.reviewCommandDeckArg(items: List<SlideReviewComm
 internal fun ReviewCommentStore.formatAgentMessageInternal(items: List<SlideReviewComment>, inQueue: Boolean): String {
     val absWorkspace = workspaceRoot.toAbsolutePath()
     val absComments = commentsFile.toAbsolutePath()
-    val isolatedGradleHome = absWorkspace.resolve(".gradle-agent-home")
     // The comments of the open deck belong to its file, also when the deck was moved after a comment was
     // made. The old path in the comment can then be another copy, so it is only the second choice.
     fun deckFileOf(comment: SlideReviewComment): String? {
@@ -326,47 +324,21 @@ internal fun ReviewCommentStore.formatAgentMessageInternal(items: List<SlideRevi
             firstExistingDeckFile(comment.deckFilePath, defaultDeckFilePath)
         }
     }
-    val resolvedDeckIds = items.mapNotNull { it.deckId?.trim()?.takeIf(String::isNotEmpty) }.distinct()
-    val primaryDeckId = resolvedDeckIds.firstOrNull()
-        ?: defaultDeckId?.trim()?.takeIf(String::isNotEmpty)
-        ?: "<deckId>"
-    val primaryDeckFile = items.firstNotNullOfOrNull(::deckFileOf) ?: firstExistingDeckFile(defaultDeckFilePath)
-    val distinctTargets = items.map { c ->
-        val itemDeckId = c.deckId?.trim()?.takeIf(String::isNotEmpty)
+    fun deckIdOf(comment: SlideReviewComment): String =
+        comment.deckId?.trim()?.takeIf(String::isNotEmpty)
             ?: defaultDeckId?.trim()?.takeIf(String::isNotEmpty)
             ?: "<deckId>"
-        val itemDeckFile = deckFileOf(c)
-        val itemEditPath = itemDeckFile ?: "deck/src/desktopMain/resources/decks/$itemDeckId.deck.json"
-        val itemLintArg = itemDeckFile ?: itemDeckId
-        itemEditPath to itemLintArg
-    }.distinct()
-    val editDeckPaths = if (distinctTargets.isNotEmpty()) {
-        distinctTargets.map { it.first }.distinct()
-    } else {
-        listOf(primaryDeckFile ?: "deck/src/desktopMain/resources/decks/$primaryDeckId.deck.json")
-    }
-    val lintDeckArgs = if (distinctTargets.isNotEmpty()) {
-        distinctTargets.map { it.second }.distinct()
-    } else {
-        listOf(primaryDeckFile ?: primaryDeckId)
-    }
-    val hasGradleHome = cachedGradleHomeExists ?: isolatedGradleHome.exists().also {
-        cachedGradleHomeExists = it
-    }
-    val gradlePrefix = if (hasGradleHome) {
-        "./gradlew --gradle-user-home \"$isolatedGradleHome\" " +
-            "\"-Dkotlin.daemon.options=runFilesPath=$isolatedGradleHome/kotlin-daemon\""
-    } else {
-        "./gradlew"
-    }
-    val lintCommand = lintDeckArgs.joinToString(" && ") { arg ->
-        "$gradlePrefix :deck:lintDeck -Pciacola.deck=${shellQuote(arg)}"
-    }
+    // Each deck once: its id, and its file when it has one.
+    val decks = items.map { deckIdOf(it) to deckFileOf(it) }
+        .distinctBy { (id, file) -> file ?: id }
+        .ifEmpty { listOf((defaultDeckId?.trim()?.takeIf(String::isNotEmpty) ?: "<deckId>") to firstExistingDeckFile(defaultDeckFilePath)) }
 
     return buildString {
         appendLine(
             "The user submitted ${items.size} interactive slide review comment" +
-                "${if (items.size == 1) "" else "s"} from the live Ciacola viewer ($absWorkspace):"
+                "${if (items.size == 1) "" else "s"} from " +
+                // The app package can start in any folder, so its folder says nothing about the deck.
+                if (command.isPackaged) "Ciacola Studio:" else "the live Ciacola viewer ($absWorkspace):"
         )
         appendLine()
         for (c in items) {
@@ -435,26 +407,13 @@ internal fun ReviewCommentStore.formatAgentMessageInternal(items: List<SlideRevi
             appendLine()
         }
         appendLine("Please:")
-        if (editDeckPaths.size <= 1) {
-            appendLine(
-                "1. Edit `${editDeckPaths.single()}` directly in `$absWorkspace` " +
-                    "(Ciacola's `DeckFileSync` auto-reloads changes live)."
-            )
-        } else {
-            appendLine(
-                "1. Edit each target deck file (${editDeckPaths.joinToString(", ") { "`$it`" }}) directly in `$absWorkspace` " +
-                    "(Ciacola's `DeckFileSync` auto-reloads changes live)."
-            )
-        }
-        val deckNoun = if (lintDeckArgs.size <= 1) "deck" else "decks"
-        appendLine("2. Validate the updated $deckNoun via `$lintCommand`.")
+        val steps = deckSteps(decks)
+        steps.forEachIndexed { index, step -> appendLine("${index + 1}. $step") }
         // Never tell an agent to edit the queue by hand. That write would miss
         // review-queue.lock, and the author queueing a comment at the same moment would lose
         // it — the race this whole file's locking exists to close.
         appendLine(
-            "3. Close each comment with `$gradlePrefix :deck:reviewResolve " +
-                "-Pciacola.deck=${shellQuote(reviewCommandDeckArg(items))} -Pciacola.comment=<commentId> " +
-                "-Pciacola.resolution=\"<what you changed>\"`, which takes the queue lock and " +
+            "${steps.size + 1}. Close each comment with `${resolveCommand(items)}`, which takes the queue lock and " +
                 "turns the live viewer's pin green. Do not edit `$absComments` by hand: that " +
                 "bypasses the lock and can erase a comment queued at the same moment."
         )
@@ -466,23 +425,56 @@ internal fun ReviewCommentStore.formatAgentMessageInternal(items: List<SlideRevi
                     "nothing to close."
             )
         }
+        command.shellNote?.let { appendLine(it) }
     }
 }
+
+/** What to do with [decks], pairs of an id and a file, before the comments are closed. */
+private fun ReviewCommentStore.deckSteps(decks: List<Pair<String, String?>>): List<String> = buildList {
+    val absWorkspace = workspaceRoot.toAbsolutePath()
+    // A package has no sources, so a deck without a file is an example inside the app.
+    val editable = if (command.isPackaged) decks.filter { (_, file) -> file != null } else decks
+    val paths = editable.map { (id, file) -> file ?: "deck/src/desktopMain/resources/decks/$id.deck.json" }.distinct()
+    val place = if (command.isPackaged) "" else " in `$absWorkspace`"
+    val reload = "(Studio loads the change by itself)."
+    val documents = paths.mapNotNull { path -> documentRule(path) }.joinToString("") { " $it" }
+    when (paths.size) {
+        0 -> Unit
+        1 -> add("Edit `${paths.single()}` directly$place $reload$documents")
+        else -> add("Edit each target deck file (${paths.joinToString(", ") { "`$it`" }}) directly$place $reload$documents")
+    }
+    for ((id, _) in decks - editable.toSet()) {
+        add("The deck `$id` is an example inside the app and has no file to edit. Tell me what you would change.")
+    }
+    if (editable.isNotEmpty()) {
+        val lints = editable.map { (id, file) -> "lint ${command.option("deck", file ?: id)}" }.distinct()
+        val noun = if (lints.size == 1) "deck" else "decks"
+        // One command for all decks: not every shell knows `&&`.
+        add("Validate the updated $noun via `${command.line(lints.joinToString(" --then "))}`.")
+    }
+}
+
+/**
+ * What an agent must know when [deckFile] is the unpacked deck of a `.ciacola` document that Studio has
+ * open, or null for a deck file of its own.
+ */
+internal fun documentRule(deckFile: String): String? {
+    val document = runCatching { documentOfWorkingFile(Path.of(deckFile)) }.getOrNull() ?: return null
+    return "This file belongs to the document `$document`, and Studio writes that document itself: " +
+        "do not run `pack` on it while Studio has it open."
+}
+
+/** The command that closes a comment, with placeholders for the id and the note. */
+internal fun ReviewCommentStore.resolveCommand(items: List<SlideReviewComment> = emptyList()): String = command.line(
+    "review-resolve <commentId> ${command.option("deck", reviewCommandDeckArg(items))} " +
+        command.placeholderOption("resolution", "<what you changed>"),
+)
 
 /** The units of the stage position of [comment]: the size of its stage, when the comment has it. */
 private fun stageUnits(comment: SlideReviewComment): String {
     val width = comment.stageWidth
     val height = comment.stageHeight
     return if (width != null && height != null) "${width}x$height" else "in the units of the deck's stage"
-}
-
-private val SAFE_SHELL_ARG_REGEX = Regex("^[A-Za-z0-9_./:@%+=,-]+$")
-
-internal fun shellQuote(value: String): String {
-    if (value.isNotEmpty() && SAFE_SHELL_ARG_REGEX.matches(value)) {
-        return value
-    }
-    return "'" + value.replace("'", "'\"'\"'") + "'"
 }
 
 fun generateReviewCommentId(): String {

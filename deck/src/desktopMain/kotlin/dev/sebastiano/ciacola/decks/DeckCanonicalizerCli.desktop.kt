@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.decks
 
 import dev.sebastiano.ciacola.DeckEntry
+import dev.sebastiano.ciacola.core.cli.CiacolaCommand
 import dev.sebastiano.ciacola.document.BuildEffectRegistry
 import dev.sebastiano.ciacola.document.CanonicalJson
 import dev.sebastiano.ciacola.document.DeckDecodeResult
@@ -27,6 +28,10 @@ object DeckCanonicalizerCli {
             exitProcess(code)
         }
     }
+
+    /** The command that formats the decks in [decksDir]. */
+    internal fun formatCommand(decksDir: File, command: CiacolaCommand = CiacolaCommand.current()): String =
+        command.line("format ${command.option("dir", decksDir.absolutePath)}")
 
     /** Runs one command and returns its exit code, so that [DeckCli] can run several in one JVM. */
     fun run(args: Array<String>): Int = run(args, beforeWrite = {})
@@ -102,7 +107,7 @@ object DeckCanonicalizerCli {
             val canonical = CanonicalJson.print(success.document)
             if (verifyOnly) {
                 if (canonical != raw) {
-                    System.err.println("${file.name}: NOT canonical JSON (run `./gradlew :deck:formatDecks` to normalize).")
+                    System.err.println("${file.name}: NOT canonical JSON (run `${formatCommand(decksDir)}` to normalize).")
                     failed = true
                 }
             } else if (canonical != raw) {

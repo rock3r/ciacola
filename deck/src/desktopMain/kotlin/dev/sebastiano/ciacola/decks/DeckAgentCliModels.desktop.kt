@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.decks
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.export.BeatExportSpan
 import dev.bnorm.storyboard.easel.export.VideoMotionBlur
+import dev.sebastiano.ciacola.core.cli.CiacolaCommand
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TransitionSpec
@@ -260,18 +261,22 @@ internal fun parseMotionBlur(arg: String): VideoMotionBlur? = when (val value = 
 
 private val OTHER_VIDEO_EXTENSIONS = setOf("mov", "m4v", "webm", "mkv", "avi", "gif")
 
+/** Names the Gradle [property] that does the same as a missing option. An app package has no Gradle, so it gets nothing. */
+internal fun gradleHint(property: String, command: CiacolaCommand = CiacolaCommand.current()): String =
+    if (command.isPackaged) "" else " (or -P$property)"
+
 /** Prints the usage text: to stdout when it was asked for, to stderr after an error. */
 internal fun printAgentCliUsage(out: PrintStream) {
     out.println(
         """
-        Usage: DeckAgentCli <--lint | --verify-rewrite | --insights-ignore-list |
-                             --insights-ignore-add | --insights-ignore-restore |
-                             --render-slides | --export-video | --review-wait |
-                             --review-export | --review-resolve=<id> |
-                             --review-clear-applied | --style-guides |
-                             --capture-frames | --capture-video | --capture-request=<file> |
-                             --magic-move-pairs | --font-search | --font-pair | --font-embed |
-                             --pack | --unpack> [options]
+        Usage: ${CiacolaCommand.current().prefix} agent <mode> [options]
+
+        Modes: --lint, --verify-rewrite, --insights-ignore-list, --insights-ignore-add,
+               --insights-ignore-restore, --render-slides, --export-video, --review-wait,
+               --review-export, --review-resolve=<id>, --review-clear-applied, --style-guides,
+               --capture-frames, --capture-video, --capture-request=<file>, --magic-move-pairs,
+               --font-search, --font-pair, --font-embed, --pack, --unpack
+        A mode is also a command of its own: lint --deck=<id|path> is agent --lint --deck=<id|path>.
 
         Options:
           --deck=<id|path>       Deck ID (e.g. foundation) or path to a .deck.json file

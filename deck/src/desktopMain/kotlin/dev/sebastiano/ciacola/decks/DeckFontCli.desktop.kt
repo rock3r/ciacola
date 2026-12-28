@@ -212,7 +212,7 @@ internal object DeckFontCli {
             Mode.Embed -> {
                 val deck = options.deckArg
                     ?: System.getProperty("ciacola.deck")?.trim()?.takeIf { it.isNotEmpty() }
-                    ?: throw IllegalArgumentException("Missing --deck=<id|path> (or -Pciacola.deck=<id|path>)")
+                    ?: throw IllegalArgumentException("Missing --deck=<id|path>${gradleHint("ciacola.deck=<id|path>")}")
                 options = options.copy(deckArg = deck)
                 require(anchors.isNotEmpty() || options.families.isNotEmpty()) {
                     "Name the families to embed with --display, --body, --code or --families."

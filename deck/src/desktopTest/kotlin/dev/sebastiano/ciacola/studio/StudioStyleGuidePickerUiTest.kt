@@ -128,7 +128,7 @@ class StudioStyleGuidePickerUiTest {
             actions.onSelect("seb")
             assertEquals("seb", state.selectedId)
             actions.onCreate()
-            assertEquals(StudioStyleGuides.CREATE_PROMPT, copied)
+            assertEquals(StudioStyleGuides.createPrompt(), copied)
             assertEquals(StudioStyleGuides.CREATE_HANDOFF_NOTICE, state.notice?.message)
 
             val noClipboard = styleGuidePickerActions(state, pickFile = { null }, copyText = { false })

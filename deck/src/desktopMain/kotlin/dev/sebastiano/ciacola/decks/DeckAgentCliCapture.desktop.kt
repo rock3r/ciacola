@@ -12,6 +12,7 @@ import dev.sebastiano.ciacola.capture.StripTarget
 import dev.sebastiano.ciacola.capture.VideoTarget
 import dev.sebastiano.ciacola.capture.parsePickPoint
 import dev.sebastiano.ciacola.capture.parseStripLine
+import dev.sebastiano.ciacola.core.cli.CiacolaCommand
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -100,7 +101,7 @@ internal object DeckAgentCliCapture {
 
         val deck = flags["deck"]?.takeIf { it.isNotEmpty() }
             ?: System.getProperty("ciacola.deck")?.trim()?.takeIf { it.isNotEmpty() }
-            ?: error("Missing --deck=<id|path> (or -Pciacola.deck=<id|path>)")
+            ?: error("Missing --deck=<id|path>${gradleHint("ciacola.deck=<id|path>")}")
         val dir = flags["dir"]?.takeIf { it.isNotEmpty() } ?: configuredDecksDir()
         val size = flags["size"]?.let(DeckAgentCli::parseSize)
         val base = CaptureRequest(
@@ -263,11 +264,12 @@ internal object DeckAgentCliCapture {
         FRAME_ONLY_FLAGS + SHEET_FLAGS + STRIP_FLAGS + VIDEO_ONLY_FLAGS
 
     private fun printCaptureUsage(out: java.io.PrintStream) {
+        val ciacola = CiacolaCommand.current().prefix
         out.println(
             """
-            Usage: DeckAgentCli --capture-frames --deck=<id|path> [options]
-                   DeckAgentCli --capture-video --deck=<id|path> [options]
-                   DeckAgentCli --capture-request=<request.json>
+            Usage: $ciacola capture-frames --deck=<id|path> [options]
+                   $ciacola capture-video --deck=<id|path> [options]
+                   $ciacola capture-request <request.json>
 
             Frames (one PNG per moment):
               --slide=<id|number> [--beat=<n>] [--at-ms=<ms,...>]

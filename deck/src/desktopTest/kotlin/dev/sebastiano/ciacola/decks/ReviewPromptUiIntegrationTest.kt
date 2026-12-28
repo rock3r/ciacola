@@ -118,7 +118,7 @@ class ReviewPromptUiIntegrationTest {
             assertTrue(copiedPrompts.last().contains("slideId=s01"))
             val expectedDeckFile = tempRoot.resolve("custom-talk.deck.json").toString()
             assertTrue(copiedPrompts.last().contains("Edit `$expectedDeckFile`"))
-            assertTrue(copiedPrompts.last().contains("./gradlew :deck:lintDeck -Pciacola.deck=$expectedDeckFile"))
+            assertTrue(copiedPrompts.last().contains("scripts/ciacola-cli lint --deck=$expectedDeckFile"))
 
             // 2. Queue the comment so it appears in the Review Feed header + card.
             onNodeWithTag("ciacola-review-queue-button").performClick()
@@ -140,7 +140,7 @@ class ReviewPromptUiIntegrationTest {
                 .performScrollTo()
                 .performClick()
             waitUntil(timeoutMillis = 10_000) { copiedPrompts.size == 3 }
-            assertTrue(copiedPrompts.last().contains("DeckFileSync"))
+            assertTrue(copiedPrompts.last().contains("Studio loads the change by itself"))
         } finally {
             // Close the store before its folder goes: its IO work must not outlive the test (#288).
             runBlocking { store.closeAndAwait() }

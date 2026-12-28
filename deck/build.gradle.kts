@@ -83,6 +83,8 @@ tasks.named<Test>("desktopTest") {
     val root = rootProject.layout.projectDirectory
     inputs.files(root.file("docs/USER-GUIDE.md"))
         .withPropertyName("userGuide").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(root.dir("agent-plugin").asFileTree)
+        .withPropertyName("agentPlugin").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.files(
         listOf("aot-coverage", "charts", "glass-loupe", "motion-presets", "particles", "zoom-into-diagram", "zoom-navigation")
             .map { root.file("docs/decks/$it.deck.json") },

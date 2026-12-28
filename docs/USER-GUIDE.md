@@ -162,7 +162,7 @@ The Studio shell organizes deck editing around three modes in the centered App B
 - **Stage callouts:** visible when the Issues dock is open; errors (`E#`), warnings (`W#`), and insights (`I#`) outline affected element bounds with compact corner tags whose tooltips carry the full message without blocking direct-edit clicks inside bounds.
 - **Insights (Hector icon beside `Issues`):** click the Hector control in the App Bar to switch inspection scope between **`Off`**, **`Structure`** (layout, hierarchy, repetition, and token checks), and **`All`** (adds copy and speaker-notes checks via a `/v1/systemone` endpoint). Use **`Check deck`** / **`Check this slide`**, **`Show in Issues`**, or **`Configure…`** to set provider, endpoint, model, API key reference, samples, verdict cache, and logs under `CiacolaAppPaths.configDir/insights.json`.
 - **Visual critique (Hector → `Visual critique…`, at `All`):** renders each slide in the active theme and asks the configured vision model about focal point, reading order, back-row readability, slide-to-slide pacing and, when `<deckId>.brief.md` sits next to the deck, whether a slide is specific to this talk. The model is first checked against a bundled calibration deck, and the critique never sees the mechanical findings; visual findings that repeat an existing Issue on the same slide are dropped. Progress and **`Cancel`** show under the action, it pauses silently while presenting, and results appear in **`Issues` → `Insights`** with the usual **`Send to Review`** and **`Hide`** actions.
-- **Style guide (Hector → `Style guide`, at `All`):** the visual critique also asks whether each slide breaks a rule in your personal style guide. The picker lists every bundled preset (Sebastiano's style guide is the default) and the guides you imported. **`Import style guide…`** takes a Markdown file shaped like `docs/SEB-STYLE-GUIDE.md` and picks it; **`Create style guide…`** copies a prompt for your coding agent, which builds a guide from your past talks with the `ciacola-distill-style` skill. The critique sends the guide's anti-pattern, principle and exception sections (up to about 6,000 characters). Deck-specific context wins: when the deck brief or a slide's speaker notes call a choice deliberate, such as a parody slide or a running gag, it is not flagged. Imported guides and the pick live under the app config folder's `style-guides/`, shared with the `style-guides` command.
+- **Style guide (Hector → `Style guide`, at `All`):** the visual critique also asks whether each slide breaks a rule in your personal style guide. The picker lists every bundled preset (Sebastiano's style guide is the default) and the guides you imported. **`Import style guide…`** takes a Markdown file shaped like `docs/SEB-STYLE-GUIDE.md` and picks it; **`Create style guide…`** copies a prompt for your coding agent, which builds a guide from your past talks. When you run Ciacola from the repository, the prompt uses the `ciacola-distill-style` skill. The installed app does not have this skill, so there the prompt says what the guide must contain. The critique sends the guide's anti-pattern, principle and exception sections (up to about 6,000 characters). Deck-specific context wins: when the deck brief or a slide's speaker notes call a choice deliberate, such as a parody slide or a running gag, it is not flagged. Imported guides and the pick live under the app config folder's `style-guides/`, shared with the `style-guides` command.
 - **Trend since last check:** every full-deck **`Check deck`** at `Structure` or `All` that finishes cleanly saves a small snapshot (per-slide content hashes and the open findings, not the slide text) under the app data folder's `insights-history/<deckId>/`, keeping the latest 30 and always the newest of each kind of check. From the second check on, the Insights popup shows a quiet line under **`Check deck`** such as `3 resolved · 1 new since last check`. Visual critique and playback performance findings are left out of the snapshots, and cancelled, paused or failed checks (including `All` checks without a usable model) record nothing.
 
 ### Deck Theme & Motion (`F7`)
@@ -201,7 +201,7 @@ The Studio shell organizes deck editing around three modes in the centered App B
 - Click a pin to see its status, your comment, and the agent's reply. The copy icon copies a prompt for the agent. The **More** menu holds the less common actions (Send now, Mark as applied, Take back from agent, Discard). A button appears only for the obvious next step: **Resolve** once a comment is applied, or **Retry** after a send failed. Each comment card in the Review panel follows the same rule, and the panel's toolbar holds **Send now** for every waiting comment. **Send now** and **Retry** appear only when Studio has the push command and a conversation ID. The agent's conversation ID is under the **Agent connection** toggle in the panel's toolbar.
 - Open the companion Review feed window with **`F4`** (`⌥⇧⌘C` on macOS, or **View ▸ Review Panel**) to triage comments, copy structured prompts, or dispatch them via `agentapi`.
 - Studio keeps the comments in the `reviews` folder of the app data folder (on macOS, `~/Library/Application Support/Ciacola/reviews`). An older version kept them in a `.storyboard` folder where you started it. Start Ciacola from that folder once and open the deck: Studio copies the comments, and the old files stay.
-- Each deck file has its own comments and its own agent connection. A copy of a deck starts without comments, and the original keeps its own. A deck that you move or rename keeps its comments. In a review command, `--deck=<deckId>` means the deck in the decks folder. For a copy, or for any other file with the same id, use `--deck=<file.deck.json>`. The prompts that Studio copies already name the file. For a `.ciacola` document, they name the deck file in Studio's own folder. The agent edits that file while the document is open, and Studio writes the changes into the document.
+- Each deck file has its own comments and its own agent connection. A copy of a deck starts without comments, and the original keeps its own. A deck that you move or rename keeps its comments. In a review command, `--deck=<deckId>` means the deck in the decks folder. For a copy, or for any other file with the same id, use `--deck=<file.deck.json>`. The prompts that Studio copies already name the file and the full command. In the installed app, the command is the path of the program itself. When you run Ciacola from the repository, it is `scripts/ciacola-cli`. For a `.ciacola` document, they name the deck file in Studio's own folder. The agent edits that file while the document is open, and Studio writes the changes into the document. The prompt also tells the agent not to run `pack` on that document while Studio has it open.
 - To delete every applied comment from the command line, run `scripts/ciacola-cli review-clear-applied --deck=<deckId>`. It does the same thing as the Review window's **Clear applied** button, including when Studio is open. It prints only the number of comments it deleted, such as `Cleared 3 applied comments`.
 
 ---
@@ -386,6 +386,40 @@ Studio's splitters never take focus, as in IntelliJ. To resize a panel from the 
 - **File ▸ Export ▸ Current Slide as Image…:** saves the slide on stage, at its current Build Step, as one image at the deck's stage size. The file extension picks the format: `.png` (the default) or `.jpg` / `.jpeg`. A name of another format, such as `.webp`, is an error. A JPEG has no transparency, so Studio fills transparent areas with the slide's background color (read from its top-left corner), or with black when that corner is transparent too. The image has no Studio chrome, selection handles or guides. To render chosen slides and Build Steps as PNG files from a script, use `render-slides --slides=N --beats=M` below.
 
 ### From the Command Line
+
+#### With the installed app
+
+The program of the app is also the command line tool. When its first argument is a command, it runs the command
+and opens no window. The commands and their options are the same as in the rest of this section. Use the path of
+the program in place of `scripts/ciacola-cli`:
+
+| System | Program |
+|---|---|
+| macOS | `/Applications/Ciacola.app/Contents/MacOS/ciacola`, when the app is in Applications |
+| Windows | `ciacola.exe` in the folder where you unpacked the app |
+| Linux | `ciacola` in the folder where you unpacked the app |
+
+```shell
+/Applications/Ciacola.app/Contents/MacOS/ciacola help
+/Applications/Ciacola.app/Contents/MacOS/ciacola lint --deck="$HOME/Desktop/talk.deck.json"
+```
+
+- Give the path of your deck file. A deck id finds only the decks that come with the app.
+- The Gradle tasks, `--rebuild` and `--no-app` are only for the repository.
+- On Windows, the program has no console of its own. In PowerShell, end the command with `| Out-Host`, for
+  example `& 'C:\Tools\Ciacola\ciacola.exe' help | Out-Host`. PowerShell should then wait for the command and show its
+  output. This was not tested yet.
+- On macOS, move the app to the Applications folder first. macOS can start a downloaded app from a temporary
+  folder, and then the path in a prompt stops working after you quit the app.
+
+#### A plugin for your coding agent
+
+The folder [`agent-plugin/`](../agent-plugin/README.md) of the repository is a plugin for coding agents. It has one
+skill, `ciacola-basics`. The skill teaches an agent to find the program, edit and check a deck, look at the slides,
+and answer your review comments. The agent needs the installed app, but not the repository. The README of the plugin
+says how to install it, and what was not tried yet.
+
+#### With the repository
 
 `scripts/ciacola-cli` runs the headless deck tools without Gradle. Each command takes about one
 second. A Gradle call takes about four seconds even when the Gradle daemon is already running.

@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.decks
 
+import dev.sebastiano.ciacola.core.cli.CiacolaCommand
 import dev.sebastiano.ciacola.core.fonts.ClasspathFontResourceLoader
 import dev.sebastiano.ciacola.core.paths.deckSideFileStem
 import dev.sebastiano.ciacola.document.CiacolaDocumentException
@@ -52,10 +53,10 @@ internal object DeckDocumentFileCli {
     }
 
     private fun usage(mode: String): String = if (mode == PACK_FLAG) {
-        "Usage: DeckAgentCli $PACK_FLAG --deck=<id|path> [--dir=<decks folder>] [--out=<file.ciacola>] " +
+        "Usage: ${CiacolaCommand.current().prefix} pack --deck=<id|path> [--dir=<decks folder>] [--out=<file.ciacola>] " +
             "[--overwrite] [--allow-missing]"
     } else {
-        "Usage: DeckAgentCli $UNPACK_FLAG --deck=<file.ciacola> [--out=<dir>] [--overwrite]"
+        "Usage: ${CiacolaCommand.current().prefix} unpack --deck=<file.ciacola> [--out=<dir>] [--overwrite]"
     }
 
     fun run(args: Array<String>, out: PrintStream = System.out, err: PrintStream = System.err): Int {
