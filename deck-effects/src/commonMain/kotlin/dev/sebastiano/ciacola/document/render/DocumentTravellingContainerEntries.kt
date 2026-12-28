@@ -395,7 +395,13 @@ internal fun RenderTravellingChildEntry(
     }
     // Inside the child's own transform, as on its slide, so a loupe stays on the child where it is drawn.
     val playsLoop = entry is TravellingChildEntry.UnmatchedExiting && leavesWithLoop(entry.rawFromNode, fromLastBeat, isFromSide = true)
-    childMod = childMod.decorateLoupeTarget(ctx.loupeTargets, settledNode.id)
+    childMod = childMod
+        .decorateLoupeTarget(
+            targets = ctx.loupeTargets,
+            nodeId = settledNode.id,
+            outgoingId = if (entry is TravellingChildEntry.UnmatchedEntering) null else (fromChild ?: settledNode).id,
+            incomingId = settledNode.id.takeIf { entry !is TravellingChildEntry.UnmatchedExiting },
+        )
         .travellingChildRepeat(entry, ctx, playsLoop, moveProgressProvider)
         .then(childHooksMod)
 

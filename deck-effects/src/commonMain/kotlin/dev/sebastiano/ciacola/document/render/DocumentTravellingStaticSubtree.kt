@@ -374,7 +374,7 @@ internal fun RenderStaticOverlaySubtree(
                                         toSlideTransition = toSlideTransition,
                                         ctx = ctx,
                                         maxWidthPx = Int.MAX_VALUE,
-                                        modifier = staticOverlayNodeModifier(child, wMod, density, ctx, playsLoop).flowChildTextBoxConstraints { child },
+                                        modifier = staticOverlayNodeModifier(child, wMod, density, ctx, isFromSide, playsLoop).flowChildTextBoxConstraints { child },
                                         suppressWidthAxis = hasWeight,
                                         parentContentCoordsHolder = contentCoordsHolder,
                                         parentNodeId = node.id,
@@ -412,7 +412,7 @@ internal fun RenderStaticOverlaySubtree(
                                         toSlideTransition = toSlideTransition,
                                         ctx = ctx,
                                         maxWidthPx = Int.MAX_VALUE,
-                                        modifier = staticOverlayNodeModifier(child, wMod, density, ctx, playsLoop).flowChildTextBoxConstraints { child },
+                                        modifier = staticOverlayNodeModifier(child, wMod, density, ctx, isFromSide, playsLoop).flowChildTextBoxConstraints { child },
                                         suppressHeightAxis = hasWeight,
                                         parentContentCoordsHolder = contentCoordsHolder,
                                         parentNodeId = node.id,
@@ -517,7 +517,7 @@ private fun StaticOverlayStackChildren(
             for (child in children) {
                 key(child.id) {
                     val playsLoop = leavesWithLoop(rawChildrenById[child.id] ?: child, restingBeat, isFromSide)
-                    val childMod = staticOverlayNodeModifier(child, Modifier, density, ctx, playsLoop)
+                    val childMod = staticOverlayNodeModifier(child, Modifier, density, ctx, isFromSide, playsLoop)
                     RenderStaticOverlaySubtree(
                         node = child,
                         rawNode = rawChildrenById[child.id] ?: child,
@@ -637,6 +637,7 @@ private fun staticOverlayNodeModifier(
     base: Modifier,
     density: Density,
     ctx: DocumentNodeRenderContext,
+    isFromSide: Boolean,
     playsLoop: Boolean,
 ): Modifier {
     var mod = base
@@ -667,7 +668,12 @@ private fun staticOverlayNodeModifier(
         }.unboundedFade(fadesUnbounded) { alpha }
     }
     // Inside the node's own transform, as on its slide, so a loupe stays on the node where it is drawn.
-    mod = mod.decorateLoupeTarget(ctx.loupeTargets, node.id)
+    mod = mod.decorateLoupeTarget(
+        targets = ctx.loupeTargets,
+        nodeId = node.id,
+        outgoingId = node.id.takeIf { isFromSide },
+        incomingId = node.id.takeIf { !isFromSide },
+    )
     // The node keeps the copies of the beat it rests on. A travelling node's own overlay draws its
     // copies, and only an empty box is left here. A node that leaves with a loop draws them in its effects.
     if (node.kind != NodeKind.Loupe && node.repeat != null && !playsLoop && node.id !in ctx.suppressedNodeIds) {

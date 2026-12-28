@@ -115,6 +115,10 @@ internal fun TravellingLoupeContainer(
     val fromLastBeat = fromSlide.beats.lastIndex.coerceAtLeast(0)
     val fromLensVisible = JsonMergePatch.isNodePresentAtBeat(fromNode, fromLastBeat)
     val toLensVisible = JsonMergePatch.isNodePresentAtStart(toNode)
+    val change = remember(fromNode, toNode, fromLensVisible, toLensVisible, ctx.travellingChildFromIds, resolvedNodeProvider, moveProgressProvider) {
+        loupeLensChange(fromNode, toNode, fromLensVisible, toLensVisible, ctx.travellingChildFromIds, resolvedNodeProvider, moveProgressProvider)
+    }
+    val changesMode = change != null && change.outgoing.isGlass != loupe.isGlass
     val effectiveBg = ctx.effectiveSolidBg ?: ctx.theme.colors.background
 
     CompositionLocalProvider(LocalEffectiveBackgroundColor provides effectiveBg) {
@@ -124,6 +128,8 @@ internal fun TravellingLoupeContainer(
                 // The layer of the travelling node already draws the node's own opacity.
                 when {
                     !fromLensVisible && !toLensVisible -> 0f
+                    // The lens of the outgoing slide fades out by itself.
+                    change is LoupeLensChange.Fade && !toLensVisible -> 0f
                     fromLensVisible && toLensVisible -> 1f
                     toLensVisible -> moveProgressProvider().coerceIn(0f, 1f)
                     else -> (1f - moveProgressProvider()).coerceIn(0f, 1f)
@@ -131,10 +137,12 @@ internal fun TravellingLoupeContainer(
             },
             ctx = ctx,
             modifier = modifier.fillMaxSize(),
-            loupeProvider = { resolvedNodeProvider().loupe ?: loupe },
+            // Two lenses with different modes each keep the settings of their own slide.
+            loupeProvider = { resolvedNodeProvider().loupe?.takeIf { !changesMode } ?: loupe },
+            change = change,
         ) {
             val childCtx = ctx.copy(
-                loupeTargets = ctx.loupeTargets + LoupeTarget(this, loupe.target),
+                loupeTargets = ctx.loupeTargets + loupeTargets(loupe, change),
             )
             TravellingStackChildrenLayout(
                 fromChildren = fromNode.children,

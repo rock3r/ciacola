@@ -1,10 +1,8 @@
 package dev.sebastiano.ciacola.effects
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
@@ -15,7 +13,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -46,7 +43,6 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.modifier.modifierLocalOf
 import androidx.compose.ui.modifier.ModifierLocalMap
 import androidx.compose.ui.modifier.ModifierLocalModifierNode
@@ -65,7 +61,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
-import dev.bnorm.storyboard.layout.decorated.DecoratedContainer
 import dev.bnorm.storyboard.layout.decorated.Decoration
 import dev.bnorm.storyboard.layout.decorated.DecorationLayout
 import dev.bnorm.storyboard.layout.decorated.DecorationScope
@@ -493,166 +488,184 @@ fun GlassLoupeStage(
     onLens: ((outline: Path?, coordinates: LayoutCoordinates?) -> Unit)? = null,
     content: @Composable DecorationScope.() -> Unit,
 ) {
+    val bitmapRegistry = rememberLoupeBitmapRegistry(bitmapSampling == GlassLoupeBitmapSampling.Nearest)
+    LoupeStage(
+        modifier = modifier,
+        decorations = decorations,
+        hasGlassLens = true,
+        bitmapRegistry = bitmapRegistry,
+        lens = { recording ->
+            GlassLens(
+                recording = recording,
+                targetBox = { recording.boxOf(targetKey) },
+                progress = progress,
+                anchorInStage = anchorInStage,
+                anchorShare = anchorShare,
+                lensWidth = lensWidth,
+                shape = { shapeProvider?.invoke() ?: shape },
+                aspectRatio = { aspectRatioProvider?.invoke() ?: aspectRatio },
+                cornerRadius = { cornerRadiusProvider?.invoke() ?: cornerRadius },
+                zoom = zoom,
+                maxZoom = { maxZoomProvider?.invoke() ?: maxZoom },
+                bitmapRegistry = bitmapRegistry,
+                lensBackgroundColor = { lensBackgroundColorProvider?.invoke() ?: lensBackgroundColor },
+                optics = optics,
+                emergence = emergence,
+                targetMotion = targetMotion,
+                onLens = onLens,
+            )
+        },
+        content = content,
+    )
+}
+
+/**
+ * The lens of a [GlassLoupeStage] over the [recording] of its content. See there for the values, which are
+ * all read at draw time. [targetBox] is where the target is drawn now, or `null` when it is not.
+ */
+@Composable
+internal fun GlassLens(
+    recording: LoupeRecording,
+    targetBox: () -> Rect?,
+    progress: () -> Float,
+    anchorInStage: () -> Offset?,
+    anchorShare: () -> Float,
+    lensWidth: () -> Dp,
+    shape: () -> GlassLoupeShape,
+    aspectRatio: () -> Float,
+    cornerRadius: () -> Dp,
+    zoom: () -> Float,
+    maxZoom: () -> Float,
+    bitmapRegistry: LoupeBitmapRegistry?,
+    lensBackgroundColor: () -> Color,
+    optics: () -> GlassLensOptics,
+    emergence: () -> GlassLoupeEmergence,
+    targetMotion: () -> Unit,
+    onLens: ((outline: Path?, coordinates: LayoutCoordinates?) -> Unit)?,
+) {
     val effectiveBg = effectiveBackgroundColor()
     val rootHolder = LocalStageRootCoordinates.current
     val geometryObserver = LocalGlassLoupeGeometryObserver.current
-    val specimenLayer = rememberGraphicsLayer()
     val lensLayer = rememberGraphicsLayer()
     val lensEffects = remember { GlassLensEffectCache() }
     val backdrop = LocalGlassLensBackdrop.current
     val backdropMatrix = remember { Matrix() }
     DisposableEffect(lensEffects) { onDispose { lensEffects.close() } }
-    var stageCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    var decorated by remember { mutableStateOf<DecoratedContainer?>(null) }
-    val bitmapRegistry = remember(bitmapSampling) {
-        if (bitmapSampling == GlassLoupeBitmapSampling.Nearest) LoupeBitmapRegistry() else null
-    }
-    val targetCaptureDecoration = remember { Decoration { container -> decorated = container } }
 
-    Box(modifier = modifier.onPlaced { stageCoords = it }) {
-        // Record only the slide content (inside DecorationLayout) so overlays and the lens itself
-        // are never magnified.
-        DecorationLayout(
-            modifier = Modifier.fillMaxSize(),
-            decorations = decorations + targetCaptureDecoration,
-        ) {
-            val decorationScope = this
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .drawWithContent {
-                        // The background stays out of the recording so the lens fill shows
-                        // through wherever the magnified slide is transparent. It is not drawn here
-                        // either: the slide draws its own, which can be a gradient or an image.
-                        specimenLayer.record {
-                            this@drawWithContent.drawContent()
-                        }
-                        drawLayer(specimenLayer)
-                    },
-            ) {
-                CompositionLocalProvider(LocalLoupeBitmapRegistry provides bitmapRegistry) {
-                    with(decorationScope) {
-                        content()
+    Canvas(
+        Modifier
+            .fillMaxSize()
+            .testTag("ciacola-glass-loupe")
+            // A layer of its own, so a moving lens does not draw the slide again.
+            .graphicsLayer {},
+    ) {
+        onLens?.invoke(null, null)
+        val p = progress().coerceIn(0f, 1f)
+        if (p <= 0f) return@Canvas
+        val fixedAnchor = anchorInStage()?.let { stageToLocal(it, recording.coordinates, rootHolder) }
+        val share = if (fixedAnchor != null) anchorShare().coerceIn(0f, 1f) else 0f
+        val anchor = if (fixedAnchor != null && share >= 1f) {
+            // The backdrop stays in place while a container moves the lens over it.
+            if (backdrop != null) targetMotion()
+            fixedAnchor
+        } else {
+            targetMotion()
+            // Zero when the target's clipping parents show nothing of it: there is nothing to magnify.
+            val centre = targetBox()?.center
+            if (centre != null && fixedAnchor != null) lerp(centre, fixedAnchor, share) else centre ?: fixedAnchor ?: return@Canvas
+        }
+        val frame = glassEmergenceFrame(emergence())
+        val restingZoom = zoom()
+        val activeShape = shape()
+        val activeAspectRatio = aspectRatio()
+        val activeCornerRadius = cornerRadius()
+        val activeMaxZoom = maxZoom()
+        val geometry = computeGlassLoupeGeometry(
+            anchor = anchor,
+            widthPx = lensWidth().toPx() * frame.widthScale,
+            shape = activeShape,
+            aspectRatio = activeAspectRatio,
+            cornerRadiusPx = activeCornerRadius.toPx() * frame.widthScale,
+            zoom = 1f + (restingZoom - 1f) * frame.zoomMix,
+            maxZoom = activeMaxZoom,
+        )
+        if (geometry.lensRect.width <= 0.5f || geometry.lensRect.height <= 0.5f) return@Canvas
+        geometryObserver?.invoke(geometry)
+        // Flat and unzoomed (an emerge's first frame, a melt's last), the lens would only
+        // redraw the slide over itself; skipping it keeps those frames exactly the slide.
+        if (frame.zoomMix <= 0f && frame.thicknessScale <= 0f) return@Canvas
+        val resting = optics()
+        val thickness = resting.thickness * frame.thicknessScale
+        val activeLensBg = lensBackgroundColor()
+        // The same holds at rest for flat 1x glass (lift and thickness 0) whose fill matches
+        // the slide background: drawing it could only add rounding noise along its rim. A backdrop
+        // is not one colour, so no fill matches it.
+        val solidBg = if (backdrop == null) effectiveBg else Color.Unspecified
+        if (isGlassLensInvisible(geometry.zoom, thickness, activeLensBg, solidBg)) return@Canvas
+        val lensPath = geometry.lensPath()
+        onLens?.invoke(lensPath, recording.coordinates)
+        // The lens is recorded into its own layer (lens plus room for the contact shadow) so
+        // the glass shader runs on the already-magnified pixels of that region only.
+        val margin = GLASS_LENS_SHADOW_MARGIN.toPx()
+        val left = floor(geometry.lensRect.left - margin)
+        val top = floor(geometry.lensRect.top - margin)
+        val origin = Offset(left, top)
+        val layerSize = IntSize(
+            ceil(geometry.lensRect.right + margin - left).toInt().coerceAtLeast(1),
+            ceil(geometry.lensRect.bottom + margin - top).toInt().coerceAtLeast(1),
+        )
+        // Offscreen even without a glass shader (flat glass), so the cut below clears this
+        // layer only, never the slide beneath it.
+        lensLayer.compositingStrategy = CompositingStrategy.Offscreen
+        // The lens fades in its own layer, which holds all of it. A fade on the canvas would cut
+        // off the part of the lens that reaches past the loupe's frame.
+        lensLayer.alpha = p
+        lensLayer.record(size = layerSize) {
+            translate(-origin.x, -origin.y) {
+                // The whole lens view is composed first and cut to the lens shape once, at the
+                // end. Clipping each draw to the anti-aliased outline instead would blend the
+                // background and every layer separately along the rim, leaving a faint seam
+                // there even when the lens shows exactly the slide beneath it.
+                val layerTopLeft = origin
+                val layerArea = layerSize.toSize()
+                drawRect(color = effectiveBg, topLeft = layerTopLeft, size = layerArea)
+                if (backdrop != null) {
+                    withTransform({ scale(geometry.zoom, geometry.zoom, pivot = geometry.anchor) }) {
+                        drawGlassLensBackdrop(backdrop, recording.coordinates, backdropMatrix)
                     }
+                }
+                // The fill fades with the zoom, so an emerge starts (and a melt ends) on
+                // exactly the plain slide.
+                if (activeLensBg != Color.Unspecified && frame.zoomMix > 0f) {
+                    val fill = activeLensBg.copy(alpha = activeLensBg.alpha * frame.zoomMix)
+                    drawRect(color = fill, topLeft = layerTopLeft, size = layerArea)
+                }
+                withTransform({ scale(geometry.zoom, geometry.zoom, pivot = geometry.anchor) }) {
+                    drawLayer(recording.layer)
+                    if (bitmapRegistry != null) {
+                        // Faded with the zoom too, so a flat lens leaves bitmaps as on the slide.
+                        drawRegisteredBitmapsNearest(bitmapRegistry, recording.coordinates, frame.zoomMix)
+                    }
+                }
+                // Everything outside the lens shape is cleared, over the whole layer. A DstIn
+                // draw of the shape would only touch the pixels it covers, so flat glass (no
+                // shader to trim it) would leak magnified content outside.
+                clipPath(lensPath, clipOp = ClipOp.Difference) {
+                    drawRect(color = Color.Black, topLeft = layerTopLeft, size = layerArea, blendMode = BlendMode.Clear)
                 }
             }
         }
-
-        Canvas(
-            Modifier
-                .fillMaxSize()
-                .testTag("ciacola-glass-loupe")
-                // A layer of its own, so a moving lens does not draw the slide again.
-                .graphicsLayer {},
-        ) {
-            onLens?.invoke(null, null)
-            val p = progress().coerceIn(0f, 1f)
-            if (p <= 0f) return@Canvas
-            val fixedAnchor = anchorInStage()?.let { stageToLocal(it, stageCoords, rootHolder) }
-            val share = if (fixedAnchor != null) anchorShare().coerceIn(0f, 1f) else 0f
-            val anchor = if (fixedAnchor != null && share >= 1f) {
-                // The backdrop stays in place while a container moves the lens over it.
-                if (backdrop != null) targetMotion()
-                fixedAnchor
-            } else {
-                targetMotion()
-                // Zero when the target's clipping parents show nothing of it: there is nothing to magnify.
-                val centre = decorated?.getBoundingBox(targetKey)?.takeIf { it != Rect.Zero }?.center
-                if (centre != null && fixedAnchor != null) lerp(centre, fixedAnchor, share) else centre ?: fixedAnchor ?: return@Canvas
-            }
-            val frame = glassEmergenceFrame(emergence())
-            val restingZoom = zoom()
-            val activeShape = shapeProvider?.invoke() ?: shape
-            val activeAspectRatio = aspectRatioProvider?.invoke() ?: aspectRatio
-            val activeCornerRadius = cornerRadiusProvider?.invoke() ?: cornerRadius
-            val activeMaxZoom = maxZoomProvider?.invoke() ?: maxZoom
-            val geometry = computeGlassLoupeGeometry(
-                anchor = anchor,
-                widthPx = lensWidth().toPx() * frame.widthScale,
-                shape = activeShape,
-                aspectRatio = activeAspectRatio,
-                cornerRadiusPx = activeCornerRadius.toPx() * frame.widthScale,
-                zoom = 1f + (restingZoom - 1f) * frame.zoomMix,
-                maxZoom = activeMaxZoom,
-            )
-            if (geometry.lensRect.width <= 0.5f || geometry.lensRect.height <= 0.5f) return@Canvas
-            geometryObserver?.invoke(geometry)
-            // Flat and unzoomed (an emerge's first frame, a melt's last), the lens would only
-            // redraw the slide over itself; skipping it keeps those frames exactly the slide.
-            if (frame.zoomMix <= 0f && frame.thicknessScale <= 0f) return@Canvas
-            val resting = optics()
-            val thickness = resting.thickness * frame.thicknessScale
-            val activeLensBg = lensBackgroundColorProvider?.invoke() ?: lensBackgroundColor
-            // The same holds at rest for flat 1x glass (lift and thickness 0) whose fill matches
-            // the slide background: drawing it could only add rounding noise along its rim. A backdrop
-            // is not one colour, so no fill matches it.
-            val solidBg = if (backdrop == null) effectiveBg else Color.Unspecified
-            if (isGlassLensInvisible(geometry.zoom, thickness, activeLensBg, solidBg)) return@Canvas
-            val lensPath = geometry.lensPath()
-            onLens?.invoke(lensPath, stageCoords)
-            // The lens is recorded into its own layer (lens plus room for the contact shadow) so
-            // the glass shader runs on the already-magnified pixels of that region only.
-            val margin = GLASS_LENS_SHADOW_MARGIN.toPx()
-            val left = floor(geometry.lensRect.left - margin)
-            val top = floor(geometry.lensRect.top - margin)
-            val origin = Offset(left, top)
-            val layerSize = IntSize(
-                ceil(geometry.lensRect.right + margin - left).toInt().coerceAtLeast(1),
-                ceil(geometry.lensRect.bottom + margin - top).toInt().coerceAtLeast(1),
-            )
-            // Offscreen even without a glass shader (flat glass), so the cut below clears this
-            // layer only, never the slide beneath it.
-            lensLayer.compositingStrategy = CompositingStrategy.Offscreen
-            // The lens fades in its own layer, which holds all of it. A fade on the canvas would cut
-            // off the part of the lens that reaches past the loupe's frame.
-            lensLayer.alpha = p
-            lensLayer.record(size = layerSize) {
-                translate(-origin.x, -origin.y) {
-                    // The whole lens view is composed first and cut to the lens shape once, at the
-                    // end. Clipping each draw to the anti-aliased outline instead would blend the
-                    // background and every layer separately along the rim, leaving a faint seam
-                    // there even when the lens shows exactly the slide beneath it.
-                    val layerTopLeft = origin
-                    val layerArea = layerSize.toSize()
-                    drawRect(color = effectiveBg, topLeft = layerTopLeft, size = layerArea)
-                    if (backdrop != null) {
-                        withTransform({ scale(geometry.zoom, geometry.zoom, pivot = geometry.anchor) }) {
-                            drawGlassLensBackdrop(backdrop, stageCoords, backdropMatrix)
-                        }
-                    }
-                    // The fill fades with the zoom, so an emerge starts (and a melt ends) on
-                    // exactly the plain slide.
-                    if (activeLensBg != Color.Unspecified && frame.zoomMix > 0f) {
-                        val fill = activeLensBg.copy(alpha = activeLensBg.alpha * frame.zoomMix)
-                        drawRect(color = fill, topLeft = layerTopLeft, size = layerArea)
-                    }
-                    withTransform({ scale(geometry.zoom, geometry.zoom, pivot = geometry.anchor) }) {
-                        drawLayer(specimenLayer)
-                        if (bitmapRegistry != null) {
-                            // Faded with the zoom too, so a flat lens leaves bitmaps as on the slide.
-                            drawRegisteredBitmapsNearest(bitmapRegistry, stageCoords, frame.zoomMix)
-                        }
-                    }
-                    // Everything outside the lens shape is cleared, over the whole layer. A DstIn
-                    // draw of the shape would only touch the pixels it covers, so flat glass (no
-                    // shader to trim it) would leak magnified content outside.
-                    clipPath(lensPath, clipOp = ClipOp.Difference) {
-                        drawRect(color = Color.Black, topLeft = layerTopLeft, size = layerArea, blendMode = BlendMode.Clear)
-                    }
-                }
-            }
-            lensLayer.renderEffect = lensEffects.effectFor(
-                glassLensUniforms(
-                    geometry = geometry,
-                    layerOrigin = origin,
-                    layerSize = layerSize,
-                    optics = resting.copy(thickness = thickness),
-                    meniscus = frame.meniscus,
-                ),
-            )
-            translate(origin.x, origin.y) {
-                drawLayer(lensLayer)
-            }
+        lensLayer.renderEffect = lensEffects.effectFor(
+            glassLensUniforms(
+                geometry = geometry,
+                layerOrigin = origin,
+                layerSize = layerSize,
+                optics = resting.copy(thickness = thickness),
+                meniscus = frame.meniscus,
+            ),
+        )
+        translate(origin.x, origin.y) {
+            drawLayer(lensLayer)
         }
     }
 }
