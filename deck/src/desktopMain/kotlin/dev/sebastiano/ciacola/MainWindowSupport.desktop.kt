@@ -3,7 +3,6 @@
 package dev.sebastiano.ciacola
 
 import dev.sebastiano.ciacola.ui.shortcut.LocalStudioFocusRegionTracker
-import dev.sebastiano.ciacola.core.logging.ExportLogObserver
 import dev.sebastiano.ciacola.core.logging.StartupTrace
 import dev.sebastiano.ciacola.core.logging.StartupTrace.markFirstDraw
 import dev.sebastiano.ciacola.review.LocalReviewAgentRequester
@@ -68,6 +67,7 @@ import dev.sebastiano.ciacola.studio.PlaybackAnimaticBox
 import dev.sebastiano.ciacola.studio.StudioBottomDockTabs
 import dev.sebastiano.ciacola.studio.StudioBottomIssuesDockBody
 import dev.sebastiano.ciacola.studio.StudioBottomIssuesDockHeaderTrailing
+import dev.sebastiano.ciacola.studio.StudioExportObserver
 import dev.sebastiano.ciacola.studio.StudioMenus
 import dev.sebastiano.ciacola.studio.StudioMenuActions
 import dev.sebastiano.ciacola.studio.StudioMenuWindows
@@ -558,7 +558,7 @@ internal fun ApplicationScope.MainDesktopEaselHost(
             videoExportStoryboardProvider = renderPipelines.videoExportStoryboardProvider,
             holdDurationForState = renderPipelines.videoHoldDurationForState,
             onRegisterExportActions = onRegisterExportActions,
-            exportObserver = ExportLogObserver,
+            exportObserver = remember(studioWorkspace) { StudioExportObserver(studioWorkspace) },
             isShownToAudience = studioWorkspace.stageShownToAudienceProvider,
             menuBar = { easel ->
                 val sections = remember(menuWindows, easel) { menuWindows.sections(easel) }
