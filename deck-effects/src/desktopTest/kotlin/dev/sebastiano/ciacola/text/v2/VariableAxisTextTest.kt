@@ -67,6 +67,14 @@ class VariableAxisTextTest {
     }
 
     @Test
+    fun `text with a character the font does not have falls back`() {
+        val perCharacter = { index: Int, _: Char -> mapOf("wght" to 400.0 + index * 100.0) }
+        assertNotNull(VariableAxisTextLayout.measure("A b", roboto, 100f, emptyMap(), null, perCharacter))
+        assertNull(VariableAxisTextLayout.measure("A 漢", roboto, 100f, emptyMap(), null, perCharacter))
+        assertNull(VariableAxisTextLayout.measure("A 漢", roboto, 100f, mapOf("wght" to 700.0), null))
+    }
+
+    @Test
     fun `a long per-character loop keeps native clones bounded`() {
         val text = "Variable"
         val frames = 2_000

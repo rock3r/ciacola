@@ -294,7 +294,7 @@ private fun AbsentNodesBanner(controller: DocumentElementInspectorController, ab
     val build = buildLabel(controller.activeBeat)
     val message = if (absent.size == 1) {
         val base = absent.single().base
-        absentNodeNotice(InspectorDisplayNames.nodeDisplayName(base), InspectorDisplayNames.nodeTypeLabel(base), build) +
+        absentNodeNotice(controller.displayNameOf(base), InspectorDisplayNames.nodeTypeLabel(base), build) +
             " It is left out of these fields."
     } else {
         "${absent.size} selected elements aren\u2019t on $build. They are left out of these fields."
@@ -325,7 +325,7 @@ private fun NotPresentBanner(controller: DocumentElementInspectorController, nod
             .testTag("ciacola-doc-node-not-present"),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        val name = base?.let { InspectorDisplayNames.nodeDisplayName(it) } ?: nodeId
+        val name = base?.let { controller.displayNameOf(it) } ?: nodeId
         Text(
             text = absentNodeNotice(
                 name = name,

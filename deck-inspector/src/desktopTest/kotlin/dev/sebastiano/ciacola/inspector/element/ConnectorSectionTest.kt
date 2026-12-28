@@ -22,10 +22,12 @@ import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.ConnectorPayload
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
+import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.HeadStyle
@@ -36,11 +38,16 @@ import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.SpecimenDeclaration
+import dev.sebastiano.ciacola.document.SpecimenPayload
 import dev.sebastiano.ciacola.document.StrokeSpec
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.effects.connectorHeadsOf
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -118,6 +125,25 @@ class ConnectorSectionTest {
         val names = listOf("Box a", "Box b", "Label")
         assertEquals(listOf("Box a", "Label"), itemsOf("ciacola-doc-connector-from", names))
         assertEquals(listOf("Box b", "Label"), itemsOf("ciacola-doc-connector-to", names))
+    }
+
+    @Test
+    fun theEndPickersNameElementsAsLayersDoesOnThisBuild() = runComposeUiTest {
+        val later = Build.Change(beat = 1, set = buildJsonObject { putJsonObject("text") { put("value", "Later words") } })
+        val nodes = listOf(
+            NodeSpec(id = "words", frame = FrameSpec(x = 100.0, y = 400.0, w = 300.0, h = 80.0), text = TextPayload(value = RichTextValue.Plain("First words")), builds = listOf(later)),
+            NodeSpec(id = "demo", frame = FrameSpec(x = 600.0, y = 100.0, w = 200.0, h = 100.0), specimen = SpecimenPayload(ref = "demo.interop")),
+            NodeSpec(id = "link", connector = ConnectorPayload(from = "words", to = "demo")),
+        )
+        val doc = DeckDocument(id = "connector-names", slides = listOf(SlideSpec(id = "s1", beats = listOf(BeatSpec(), BeatSpec()), nodes = nodes)))
+        val declaration = SpecimenDeclaration(id = "demo.interop", label = "Swing + Compose", params = emptyList(), tracks = emptyList(), loops = emptyList(), content = {})
+        val c = DocumentElementInspectorController(DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded), specimens = DeckSpecimenRegistry(listOf(declaration)))
+        c.selectLocation("s1", 1)
+        c.selectNode("link")
+        show(c)
+        assertPickerShows("ciacola-doc-connector-from", "Later words")
+        assertPickerShows("ciacola-doc-connector-to", "Swing + Compose")
+        assertEquals(listOf("Later words"), itemsOf("ciacola-doc-connector-from", listOf("First words", "Later words")))
     }
 
     @Test

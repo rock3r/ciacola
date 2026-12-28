@@ -34,8 +34,9 @@ import org.jetbrains.skia.shaper.Shaper
  * character on its own (by glyph and advance, without kerning or contextual forms). Coordinates
  * are clamped and quantized by the shared axis clone cache, so a looping animation reuses a
  * bounded set of native typefaces instead of deriving a font per frame. Text that needs bidi
- * reordering, contains surrogate pairs, or whose font has none of the requested axes falls back
- * to plain text without axes; so does content composed outside a deck with fonts.
+ * reordering, contains surrogate pairs or a character the font does not have, or whose font has
+ * none of the requested axes falls back to plain text without axes; so does content composed
+ * outside a deck with fonts.
  */
 @Composable
 fun VariableAxisText(
@@ -102,6 +103,8 @@ internal class VariableAxisTextLayout(
     }
 
     companion object {
+        private const val MISSING_GLYPH: Short = 0
+
         /** The upright regular face of [familyName] as a Skia typeface, or `null` when unknown. */
         fun restTypeface(resolver: DeckFontResolver, familyName: String): SkiaTypeface? {
             val family = resolver.resolveFamily(familyName) ?: return null
@@ -123,6 +126,8 @@ internal class VariableAxisTextLayout(
         ): VariableAxisTextLayout? {
             if (text.isEmpty() || text.any { it.isSurrogate() }) return null
             if (Bidi.requiresBidi(text.toCharArray(), 0, text.length)) return null
+            // Only plain text takes a character that this font does not have from another font.
+            if (SkiaFont(rest, sizePx).use { font -> font.getStringGlyphs(text).any { it == MISSING_GLYPH } }) return null
             val pieces = if (perCharacterAxes == null) {
                 listOf(text to axes)
             } else {
