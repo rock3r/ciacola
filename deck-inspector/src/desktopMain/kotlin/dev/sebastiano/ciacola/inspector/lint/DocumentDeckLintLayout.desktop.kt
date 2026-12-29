@@ -25,6 +25,7 @@ import dev.sebastiano.ciacola.document.TextRun
 import dev.sebastiano.ciacola.document.drawn
 import dev.sebastiano.ciacola.document.drawnContainerPadding
 import dev.sebastiano.ciacola.document.explicitPosition
+import dev.sebastiano.ciacola.document.forStyle
 import dev.sebastiano.ciacola.document.isWidthlessTextBox
 import dev.sebastiano.ciacola.document.layoutFrameHeight
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
@@ -441,7 +442,7 @@ internal object DocumentDeckLintLayout {
 
     /** The line height that [role] gives to its text, `null` for no role: as in the renderer, a size without a line height drops the preset's. */
     private fun inheritedLineHeight(role: String?, style: ResolvedTypographyStyle, themeSpec: DeckThemeSpec): Double {
-        val override = role?.let { themeSpec.typography[it] }
+        val override = themeSpec.typography.forStyle(role)
         return if (override?.size != null && override.lineHeight == null) 0.0 else style.lineHeight
     }
 
@@ -482,7 +483,7 @@ internal object DocumentDeckLintLayout {
                         sb.append("font=").append(t.font ?: role.font)
                             .append(",sz=").append(t.size ?: role.size)
                             .append(",w=").append(t.weight ?: role.weight)
-                            .append(",wght=").append(t.style?.let { themeSpec.typography[it]?.axes?.get(FontAxes.WEIGHT) })
+                            .append(",wght=").append(themeSpec.typography.forStyle(t.style)?.axes?.get(FontAxes.WEIGHT))
                             .append(",lh=").append(t.lineHeight ?: role.lineHeight)
                             .append(",fg=").append(fg?.let(::colorHex))
                             .append(",surf=").append(resolveSurfaceCanonical(t.surface, palette, themeSpec))
@@ -950,7 +951,7 @@ internal object DocumentDeckLintLayout {
     ): Float {
         // Document units are 2x Compose dp/sp, so convert to sp for WCAG large-text threshold.
         val sizeSp = ((run.size ?: text.size ?: style.size) * scale / 2.0).toFloat()
-        val styleAxes = text.style?.let { themeSpec.typography[it]?.axes }.orEmpty()
+        val styleAxes = themeSpec.typography.forStyle(text.style)?.axes.orEmpty()
         val textAxes = FontAxes.merge(styleAxes, text.axes, text.weight)
         val textFont = text.font ?: style.font
         val textItalic = text.italic ?: style.italic

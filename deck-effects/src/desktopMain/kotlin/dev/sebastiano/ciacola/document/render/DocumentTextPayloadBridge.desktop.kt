@@ -56,6 +56,7 @@ import dev.sebastiano.ciacola.document.SurfaceSpec
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TextStyleOverride
 import dev.sebastiano.ciacola.document.drawn
+import dev.sebastiano.ciacola.document.forStyle
 import dev.sebastiano.ciacola.document.rootSegment
 import dev.sebastiano.ciacola.effects.v2.CurveV2
 import dev.sebastiano.ciacola.effects.v2.EffectBuildKind
@@ -648,7 +649,7 @@ private class DeferredTextPayloadHolder {
         val payload = state.payload
         if (!state.axesInFlight || !AxisFlightText.enabled || fontResolver == null) return null
         if (payload.axes.isEmpty() || payload.value !is RichTextValue.Plain || payload.shrinksToFit) return null
-        val themeAxes = payload.style?.let { themeTypography[it] }?.axes.orEmpty()
+        val themeAxes = themeTypography.forStyle(payload.style)?.axes.orEmpty()
         return AxisFlightV2(FontAxes.merge(themeAxes, payload.axes, payload.weight)) { getOrBuildStyledB(payload, liveMaxW) }
     }
 
@@ -750,7 +751,7 @@ internal fun buildStyledTextV2(
 ): StyledTextV2 {
     val styleName = payload.style
     var textStyle = theme.typography.roleStyle(styleName)
-    val themeOverride = styleName?.let { themeTypography[it] }
+    val themeOverride = themeTypography.forStyle(styleName)
     if (themeOverride != null) {
         textStyle = applyTextStyleOverride(textStyle, themeOverride, colorResolver, density)
     }

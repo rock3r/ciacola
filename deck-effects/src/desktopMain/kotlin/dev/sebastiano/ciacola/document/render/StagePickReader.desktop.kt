@@ -27,6 +27,7 @@ import dev.sebastiano.ciacola.document.TablePayload
 import dev.sebastiano.ciacola.document.TextRun
 import dev.sebastiano.ciacola.document.TrackKind
 import dev.sebastiano.ciacola.document.effectiveStroke
+import dev.sebastiano.ciacola.document.forStyle
 import dev.sebastiano.ciacola.effects.v2.EffectBuildKind
 import dev.sebastiano.ciacola.effects.v2.EffectClip
 import dev.sebastiano.ciacola.effects.v2.LayerEffects
@@ -310,7 +311,7 @@ private class StagePickSlideReader(private val slide: StagePickSlide, private va
         // A build can give the letters another text or another colour.
         val state = node.eval.textState
         if ((state != null && state !is DocumentTextRenderState.Rest) || node.eval.contentEffect != null) return true
-        val ownColor = text.color ?: text.style?.let { colors.themeSpec?.typography?.get(it)?.color }
+        val ownColor = text.color ?: colors.themeSpec?.typography?.forStyle(text.style)?.color
         val inkShows = ownColor?.let(colors::resolveOrNull)?.alpha != 0f
         val runs = when (val value = text.value) {
             is RichTextValue.Plain -> listOf(TextRun(value.text))

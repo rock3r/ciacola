@@ -41,7 +41,7 @@ object ProgrammingLigatures {
      */
     fun ligatingRanges(payload: TextPayload, themeTypography: Map<String, TextStyleOverride>): List<IntRange> {
         val nodeFont = payload.font
-            ?: payload.style?.let { themeTypography[it]?.font }
+            ?: themeTypography.forStyle(payload.style)?.font
         val nodeLigates = if (nodeFont != null) {
             isLigatingFamily(nodeFont)
         } else {

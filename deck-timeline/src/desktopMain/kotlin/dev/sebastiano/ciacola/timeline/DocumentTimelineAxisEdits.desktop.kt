@@ -10,6 +10,7 @@ import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.MotionPresetDeclarations
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ParamSpec
+import dev.sebastiano.ciacola.document.forStyle
 import dev.sebastiano.ciacola.theme.DeckThemes
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -173,7 +174,7 @@ internal object DocumentTimelineAxisEdits {
 
     /** The theme's override for typography role [style]; text without a style takes none, as in the renderer. */
     private fun roleStyle(doc: DeckDocument, themeName: String?, style: String?) =
-        style?.let { (doc.themes[themeName ?: doc.defaultTheme] ?: doc.themes.values.firstOrNull())?.typography?.get(it) }
+        (doc.themes[themeName ?: doc.defaultTheme] ?: doc.themes.values.firstOrNull())?.typography?.forStyle(style)
 
     /** Replaces build [buildIndex] of [nodeId] on [slideId] with [transform] of it. */
     internal fun updateBuild(

@@ -43,7 +43,7 @@ object AxisEffects {
     /** The font family and italic flag each text face of [node] resolves to under [theme]: the node's own, then each run's. */
     fun textFaces(node: NodeSpec, theme: DeckThemeSpec?): List<Pair<String?, Boolean>> {
         val text = node.text ?: return emptyList()
-        val role = text.style?.let { theme?.typography?.get(it) }
+        val role = theme?.typography?.forStyle(text.style)
         val family = text.font ?: role?.font
         val italic = text.italic ?: role?.italic ?: false
         val runs = (text.value as? RichTextValue.Runs)?.runs.orEmpty()

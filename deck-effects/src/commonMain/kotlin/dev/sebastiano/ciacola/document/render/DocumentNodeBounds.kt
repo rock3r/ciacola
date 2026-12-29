@@ -4,6 +4,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.document.forStyle
 import dev.sebastiano.ciacola.document.layoutFrameHeight
 
 /**
@@ -34,7 +35,7 @@ internal fun wholeTextEmPx(node: NodeSpec, colorResolver: DocumentColorResolver,
  * role's, then the base theme's. Sizes in a document are already stage px. 0 when it is unknown.
  */
 internal fun textEmPx(text: TextPayload, colorResolver: DocumentColorResolver, density: Float): Float {
-    val authored = text.size ?: text.style?.let { colorResolver.themeSpec?.typography?.get(it)?.size }
+    val authored = text.size ?: colorResolver.themeSpec?.typography?.forStyle(text.style)?.size
     if (authored != null) return authored.toFloat()
     val fontSize = colorResolver.baseTheme.typography.roleStyle(text.style).fontSize
     return if (fontSize.isSp) fontSize.value * density else 0f

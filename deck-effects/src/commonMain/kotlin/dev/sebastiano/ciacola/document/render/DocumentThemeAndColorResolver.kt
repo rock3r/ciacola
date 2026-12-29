@@ -57,6 +57,7 @@ import dev.sebastiano.ciacola.document.ThemeMotionDefaults
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.document.WipeShape
+import dev.sebastiano.ciacola.document.forStyle
 import dev.sebastiano.ciacola.document.isLightThemePreset
 import dev.sebastiano.ciacola.document.resolveDeckCodeScheme
 import dev.sebastiano.ciacola.effects.loupeClipBoundary
@@ -194,7 +195,7 @@ data class DocumentColorResolver(
      * `wght` from the role's weight, then the font's default. `null` when none of these is known.
      */
     fun implicitAxisCoordinate(text: TextPayload, tag: String): Double? {
-        val role = text.style?.let { themeSpec?.typography?.get(it) }
+        val role = themeSpec?.typography?.forStyle(text.style)
         if (tag == FontAxes.WEIGHT) text.weight?.let { return it.toDouble() }
         role?.axes?.get(tag)?.let { return it }
         if (tag == FontAxes.WEIGHT) {

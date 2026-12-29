@@ -191,7 +191,7 @@ object DeckFontAxisLint {
         resolver: DeckFontResolver?,
         report: (level: String, subject: String, problem: AxisProblem) -> Unit,
     ) {
-        val role = text.style?.let { theme?.typography?.get(it) }
+        val role = theme?.typography?.forStyle(text.style)
         val nodeFamily = text.font ?: role?.font
         val nodeItalic = text.italic ?: role?.italic ?: false
         // Check the coordinates the renderer actually applies: inherited axes count

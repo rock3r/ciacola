@@ -16,6 +16,7 @@ import dev.sebastiano.ciacola.document.StrokeSpec
 import dev.sebastiano.ciacola.document.SurfaceSpec
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.effectiveStroke
+import dev.sebastiano.ciacola.document.forStyle
 
 /**
  * Magic Move draws a matched pair with the colours of the slide it arrives on ([incoming]). Tokens
@@ -123,7 +124,7 @@ private class OutgoingPaletteColors(
     private fun text(text: TextPayload): TextPayload {
         val value = text.value
         // Text without a colour takes the one of its theme role, then the palette's ink.
-        val inherited = text.style?.let { outgoing.themeSpec?.typography?.get(it) }?.color
+        val inherited = outgoing.themeSpec?.typography?.forStyle(text.style)?.color
             ?: "ink".takeIf { outgoing.baseTheme.typography.roleStyle(text.style).color == Color.Unspecified }
         return text.copy(
             value = if (value is RichTextValue.Runs) {

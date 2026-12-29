@@ -5,12 +5,14 @@ import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.ContainerPayload
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.document.TextStyleOverride
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.theme.DeckThemes
@@ -53,6 +55,15 @@ class FadeKeepsLongTextTest {
     @Test
     fun `a see-through text keeps the lines below its frame`() {
         DocumentStageHarness(doc(slide(longText(opacity = 0.5)))).use { h -> assertLinesFade(h.settle(4), "opacity") }
+    }
+
+    @Test
+    fun `a see-through text with a style in other letter case keeps the lines below its frame`() {
+        val text = longText(opacity = 0.5)
+        val styled = text.copy(text = TextPayload(value = text.text!!.value, style = "Caption", color = "#FFFFFF"))
+        val theme = DeckThemeSpec(typography = mapOf("caption" to TextStyleOverride(size = 40.0, lineHeight = 50.0)))
+        val deck = doc(slide(styled)).copy(themes = mapOf("t" to theme), defaultTheme = "t")
+        DocumentStageHarness(deck).use { h -> assertLinesFade(h.settle(4), "style") }
     }
 
     @Test

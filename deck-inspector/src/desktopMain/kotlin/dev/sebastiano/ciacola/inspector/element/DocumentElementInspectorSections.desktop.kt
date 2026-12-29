@@ -57,6 +57,7 @@ import dev.sebastiano.ciacola.document.StrokeSpec
 import dev.sebastiano.ciacola.document.SurfaceSpec
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.effectiveStroke
+import dev.sebastiano.ciacola.document.forStyle
 import dev.sebastiano.ciacola.document.render.resolveDeckTheme
 import dev.sebastiano.ciacola.inspector.design.humanizeTokenKey
 import dev.sebastiano.ciacola.inspector.document.DOCUMENT_TYPOGRAPHY_ROLES
@@ -382,7 +383,7 @@ internal fun DocumentTextSection(
             )
         }
 
-        val roleStyle = textPayload.style?.let { themeSpec.typography[it] }
+        val roleStyle = themeSpec.typography.forStyle(textPayload.style)
         val axisFamily = textPayload.font ?: roleStyle?.font
         val axisItalic = textPayload.italic ?: roleStyle?.italic ?: false
         val nodeAxes = remember(axisFamily, axisItalic, controller.store.document.id, controller.store.document.fonts) {
@@ -393,7 +394,7 @@ internal fun DocumentTextSection(
         // static face keeps the picker, since the axis would not reach that node.
         val everyFaceHasWght = textTargets.all { t ->
             val text = t.resolved.text ?: return@all false
-            val role = text.style?.let { themeSpec.typography[it] }
+            val role = themeSpec.typography.forStyle(text.style)
             FontAxes.editableAxes(
                 controller.fontAxisCatalog.axesFor(text.font ?: role?.font, text.italic ?: role?.italic ?: false),
             ).any { it.tag == "wght" }
