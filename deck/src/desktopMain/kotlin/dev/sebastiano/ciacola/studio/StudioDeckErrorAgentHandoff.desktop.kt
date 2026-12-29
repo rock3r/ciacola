@@ -102,11 +102,8 @@ class ReviewQueueDeckErrorAgentHandoff(
             sceneCount = sceneCount,
             frameCount = frameCount,
             sceneTitle = title,
-            sceneHeader = if (slide != null) {
-                formatStudioBreadcrumb(sceneIndex, sceneCount, title, beatIndex = 0, beatCount = frameCount)
-            } else {
-                ""
-            },
+            // As on the stage: only the title. A slide number in it would be wrong once slides are added or moved.
+            sceneHeader = title,
             stageX = (document?.stage?.width ?: 0) / 2f,
             stageY = (document?.stage?.height ?: 0) / 2f,
             target = ReviewTargetHit(kind = "Stage", label = if (slide != null) "Whole slide" else "Whole deck"),

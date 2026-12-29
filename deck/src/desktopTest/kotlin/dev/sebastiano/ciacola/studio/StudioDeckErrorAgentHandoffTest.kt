@@ -83,6 +83,7 @@ class StudioDeckErrorAgentHandoffTest {
         // Skipped slides are not scenes, so "chips" is the second scene of two.
         assertEquals(1, request.sceneIndex)
         assertEquals(2, request.sceneCount)
+        assertEquals("Chips", request.sceneHeader, "a slide number in it would be wrong after slides move")
         assertEquals("Whole slide", request.target.label)
         assertEquals("error-handoff", request.deckId)
         assertTrue(Files.readString(store.commentsFile).contains("Fix the deck file."), "the agent reads it from disk")

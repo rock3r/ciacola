@@ -149,6 +149,10 @@ class ReviewCommentStore(
     internal val pendingSlideEdits = ConcurrentLinkedQueue<SlideEdit>()
     internal val stepFollower = CommentStepFollower()
 
+    /** The changes that the comment in the open composer follows; null while no composer is open. */
+    @Volatile
+    internal var composerSlideEdits: ComposerSlideEdits? = null
+
     private data class FlushOutcome(
         val dispatched: List<SlideReviewComment>,
         val allClaimed: List<SlideReviewComment>,
@@ -674,7 +678,9 @@ class ReviewCommentStore(
     fun followDeckChange(before: DeckDocument, after: DeckDocument, external: Boolean) {
         // While the queue loads or a save runs, a comment can be missing from the lists.
         val listsAreComplete = pendingJobs.isEmpty()
-        val edits = slideEditsOf(before, after, external).filter { !listsAreComplete || concernsComments(it) }
+        val changes = slideEditsOf(before, after, external)
+        composerSlideEdits?.add(changes)
+        val edits = changes.filter { !listsAreComplete || concernsComments(it) }
         if (edits.isEmpty()) return
         pendingSlideEdits.addAll(edits)
         val notice = stepsNotFollowedNotice()

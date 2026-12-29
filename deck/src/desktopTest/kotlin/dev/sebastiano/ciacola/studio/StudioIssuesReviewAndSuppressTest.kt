@@ -295,6 +295,8 @@ class StudioIssuesReviewAndSuppressTest {
             val immediateComment = reviewStore.comments.toList().single()
             assertEquals(1, immediateComment.sceneIndex)
             assertEquals("s2", immediateComment.slideId)
+            // The header goes to the agent as it is, so a slide number in it would be wrong after slides move.
+            assertEquals("Second Slide", immediateComment.sceneHeader)
             assertEquals("second-emoji", immediateComment.nodeId)
             assertEquals(plainLintSentence(slide2Insight, store.document), immediateComment.note)
             assertEquals(ReviewCommentStatus.Queued, immediateComment.status)
