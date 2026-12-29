@@ -41,8 +41,11 @@ internal object ShadersTeachingSkslSources {
     """.trimIndent()
 
     /**
-     * S27 (`shaders.liveUvAnimated`): Literal 5-line animated SkSL
+     * S27 (`shaders.liveUvAnimated`): animated SkSL
      * `half4(uv.x, uv.y, 0.5 + 0.5 * sin(iTime * uSpeed), 1.0)`.
+     *
+     * `iTime` goes from 0 to 2π and starts again, so this wave only meets itself when `uSpeed` is a
+     * multiple of 0.5. Between two of those speeds the shader mixes their waves, so the loop has no jump.
      */
     val LiveUvAnimated: String = """
         uniform float2 iResolution;
@@ -51,7 +54,9 @@ internal object ShadersTeachingSkslSources {
 
         half4 main(float2 fragCoord) {
             float2 uv = fragCoord.xy / max(iResolution.xy, float2(1.0));
-            float blue = 0.5 + 0.5 * sin(iTime * uSpeed);
+            float slower = floor(uSpeed * 2.0) * 0.5;
+            float wave = mix(sin(iTime * slower), sin(iTime * (slower + 0.5)), (uSpeed - slower) * 2.0);
+            float blue = 0.5 + 0.5 * wave;
             return half4(uv.x, uv.y, blue, 1.0);
         }
     """.trimIndent()
