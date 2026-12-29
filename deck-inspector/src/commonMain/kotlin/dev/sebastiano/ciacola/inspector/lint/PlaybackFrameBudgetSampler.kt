@@ -48,6 +48,13 @@ data class PlaybackFrameBudgetThresholds(
     val sustainedSlowFrameMs: Double
         get() = targetFrameBudgetMs * sustainedCadenceTolerance
 
+    /**
+     * Frame rate below which a window counts as sustained slow cadence. [effectiveFpsThreshold] is for the
+     * default budget, so another budget scales it: a 30 fps budget accepts 30 fps.
+     */
+    val sustainedSlowFps: Double
+        get() = effectiveFpsThreshold * DEFAULT_FRAME_BUDGET_MS / targetFrameBudgetMs
+
     /** Idle-gap cutoff, never below twice the stall threshold so large custom budgets still see stalls. */
     val effectiveIdleGapMs: Double
         get() = maxOf(idleGapMs, stallFrameMs * 2.0)
@@ -347,7 +354,7 @@ class PlaybackFrameBudgetSampler(
                 effectiveSorted.first()
             }
             val sustainedBudgetExceeded = count >= thresholds.minSamplesForP95 &&
-                (p95Effective > thresholds.sustainedSlowFrameMs || effectiveFps < thresholds.effectiveFpsThreshold) &&
+                (p95Effective > thresholds.sustainedSlowFrameMs || effectiveFps < thresholds.sustainedSlowFps) &&
                 nonStallMax > thresholds.sustainedSlowFrameMs
 
             val reason: PlaybackDropReason? = when {

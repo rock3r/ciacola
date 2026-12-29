@@ -210,6 +210,31 @@ class PlaybackFrameBudgetSamplerTest {
         assertEquals(PlaybackDropReason.SustainedSlowCadence, sampler.evaluateHotspots().single().reason)
     }
 
+    /** Two lone slow frames in a second of steady playback, for the budget of the default and of `--frame-budget-ms=33.3`. */
+    @Test
+    fun twoLoneSlowFramesNeverFlagAtAnyBudget() {
+        fun hotspots(budgetMs: Double, steadyMs: Double, slowMs: Double): List<PlaybackHotspotReport> {
+            val sampler = PlaybackFrameBudgetSampler(PlaybackFrameBudgetThresholds(targetFrameBudgetMs = budgetMs))
+            var tNs = 0L
+            repeat(62) { idx ->
+                val frameMs = if (idx == 20 || idx == 45) slowMs else steadyMs
+                tNs += msToNanos(frameMs)
+                sampler.recordFrame(
+                    slideId = "s2",
+                    beatIndex = 0,
+                    frameTimestampNanos = tNs,
+                    renderWorkNanos = msToNanos(5.0),
+                    isMotionActive = true,
+                )
+            }
+            return sampler.evaluateHotspots()
+        }
+        assertEquals(emptyList(), hotspots(budgetMs = 1_000.0 / 60.0, steadyMs = 15.0, slowMs = 20.0))
+        assertEquals(emptyList(), hotspots(budgetMs = 33.3, steadyMs = 30.0, slowMs = 40.0))
+        // Playback that is slow all the time is still reported.
+        assertEquals(PlaybackDropReason.SustainedSlowCadence, hotspots(budgetMs = 33.3, steadyMs = 38.0, slowMs = 38.0).single().reason)
+    }
+
     @Test
     fun singleFrameOsJitterHiccupIsIgnored() {
         val sampler = PlaybackFrameBudgetSampler()
