@@ -9,11 +9,19 @@ object TravellingChildPairing {
 
     /** The [children] that a container still has when its slide is left, on [lastBeat]. A loupe always counts. */
     fun leaving(children: List<NodeSpec>, lastBeat: Int): List<NodeSpec> =
-        children.filter { it.kind == NodeKind.Loupe || JsonMergePatch.isNodePresentAtBeat(it, lastBeat) }
+        children.filter { isThereWhenLeft(it, lastBeat) }
 
     /** The [children] that a container already has when its slide is entered. A loupe always counts. */
     fun arriving(children: List<NodeSpec>): List<NodeSpec> =
-        children.filter { it.kind == NodeKind.Loupe || JsonMergePatch.isNodePresentAtStart(it) }
+        children.filter(::isThereWhenEntered)
+
+    /** Whether [node] is on its slide when that is left, on [lastBeat]. The builds of a loupe hide only its lens. */
+    internal fun isThereWhenLeft(node: NodeSpec, lastBeat: Int): Boolean =
+        node.kind == NodeKind.Loupe || JsonMergePatch.isNodePresentAtBeat(node, lastBeat)
+
+    /** As [isThereWhenLeft], when the slide of [node] is entered, before any `enter` build. */
+    internal fun isThereWhenEntered(node: NodeSpec): Boolean =
+        node.kind == NodeKind.Loupe || JsonMergePatch.isNodePresentAtStart(node)
 
     /**
      * Pairs the children of the travelling containers [from] and [to], at any depth, by the same rule as

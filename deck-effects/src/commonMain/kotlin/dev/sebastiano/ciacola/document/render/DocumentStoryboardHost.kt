@@ -53,6 +53,7 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TrackKind
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
+import dev.sebastiano.ciacola.document.TravellingChildPairing
 import dev.sebastiano.ciacola.document.rememberDocCrossCarrier
 import dev.sebastiano.ciacola.document.rememberDocIntraCarrier
 import dev.sebastiano.ciacola.document.rootSegmentStructure
@@ -973,11 +974,8 @@ private fun computeMovableSpecimenSlotMap(
             return
         }
         if (fromNode.children.isEmpty() || toNode.children.isEmpty()) return
-        val presentFrom = fromNode.children
-            .filter { JsonMergePatch.isNodePresentAtBeat(it, fromLastBeat) }
-            .associateBy { it.id }
-        for (toChild in toNode.children) {
-            if (!JsonMergePatch.isNodePresentAtStart(toChild)) continue
+        val presentFrom = TravellingChildPairing.leaving(fromNode.children, fromLastBeat).associateBy { it.id }
+        for (toChild in TravellingChildPairing.arriving(toNode.children)) {
             val fromChild = childFromIds[toChild.id]?.let { presentFrom[it] } ?: continue
             recordMatchedSpecimens(fromChild, toChild, childFromIds, fromLastBeat, edgeIdx)
         }
