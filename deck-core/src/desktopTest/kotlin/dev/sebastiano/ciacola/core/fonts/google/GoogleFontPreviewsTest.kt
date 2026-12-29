@@ -177,6 +177,46 @@ class GoogleFontPreviewsTest {
     }
 
     @Test
+    fun `a family without weight 400 shows a preview in its closest weight`() {
+        // Google Fonts answers 400 for Sunflower with no weight, because it has no weight 400.
+        val sunflower = catalogFamily("Sunflower", "ofl/sunflower").copy(weights = listOf(300, 500, 700))
+        val buda = catalogFamily("Buda", "ofl/buda").copy(weights = listOf(300))
+        val endpoint = "https://fonts.googleapis.com/css2"
+        val fontUrl = "https://fonts.gstatic.com/l/font?kit=light"
+        val css = "@font-face { src: url($fontUrl) format('truetype'); }".toByteArray()
+        transport.statuses["$endpoint?family=Sunflower&text=Sunflower"] = 400
+        transport.statuses["$endpoint?family=Buda&text=Buda"] = 400
+        transport.files["$endpoint?family=Sunflower:wght@300&text=Sunflower"] = css
+        transport.files["$endpoint?family=Buda:wght@300&text=Buda"] = css
+        transport.files[fontUrl] = bundledFont("Inter-Regular.ttf")
+        val store = previews()
+
+        assertNotNull(store.load(sunflower))
+        assertNotNull(store.load(buda))
+    }
+
+    @Test
+    fun `a login page in place of the stylesheet or the font is asked for again later`() {
+        val loginPage = "\n<!DOCTYPE html><html><body>Sign in to the network</body></html>".toByteArray()
+        serve(inter)
+        val stylesheet = GoogleFontPreviewSubsetSource(transport).cssUrl(inter, GoogleFontPreviews.previewText(inter))
+        val fontUrl = transport.files.keys.single { it != stylesheet }
+        for (address in listOf(stylesheet, fontUrl)) {
+            serve(inter)
+            transport.files[address] = loginPage
+            cacheDir.deleteRecursively()
+            val store = previews()
+
+            assertNull(store.load(inter))
+
+            // Signed in: the next call after the retry delay downloads it.
+            serve(inter)
+            now += Duration.ofMinutes(3).toNanos()
+            assertNotNull(store.load(inter), "No preview after a login page at $address.")
+        }
+    }
+
+    @Test
     fun `a damaged PNG on disk is replaced`() {
         serve(inter)
         Files.createDirectories(cacheDir.resolve("font-previews/v2"))
