@@ -60,6 +60,7 @@ import dev.sebastiano.ciacola.document.WipeShape
 import dev.sebastiano.ciacola.document.forStyle
 import dev.sebastiano.ciacola.document.isLightThemePreset
 import dev.sebastiano.ciacola.document.resolveDeckCodeScheme
+import dev.sebastiano.ciacola.document.resolveTransitionDirection
 import dev.sebastiano.ciacola.effects.loupeClipBoundary
 import dev.sebastiano.ciacola.effects.v2.CurveV2
 import dev.sebastiano.ciacola.effects.v2.EffectArgs
@@ -412,11 +413,15 @@ fun TransitionSpec.toSlideTransitionV2(
             center = center?.let { Offset(it.x.toFloat(), it.y.toFloat()) } ?: Offset(0.5f, 0.5f),
             curve = effectiveCurve ?: CurveV2.EaseInOut,
         )
-        TransitionType.Split -> SlideTransitionV2.Split(
-            vertical = !direction.orEmpty().startsWith("horizontal"),
-            outward = !direction.orEmpty().endsWith("In"),
-            curve = effectiveCurve ?: CurveV2.EaseInOut,
-        )
+        TransitionType.Split -> {
+            // The name that Studio shows for this direction, whatever its spelling in the document.
+            val name = resolveTransitionDirection(type, direction)?.first.orEmpty()
+            SlideTransitionV2.Split(
+                vertical = !name.startsWith("horizontal"),
+                outward = !name.endsWith("In"),
+                curve = effectiveCurve ?: CurveV2.EaseInOut,
+            )
+        }
         TransitionType.Iris -> SlideTransitionV2.Iris(
             direction = direction?.let { IrisDirection.parse(it) } ?: IrisDirection.In,
             center = center?.let { Offset(it.x.toFloat(), it.y.toFloat()) } ?: Offset(0.5f, 0.5f),
