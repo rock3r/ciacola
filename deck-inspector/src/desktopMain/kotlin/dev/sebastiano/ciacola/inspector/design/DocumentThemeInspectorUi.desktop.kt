@@ -944,6 +944,7 @@ class DocumentThemeInspectorWindow(
     @Composable
     override fun MenuScope.Menu() {
         val themes = controller.availableThemeNames()
+        val typing = LocalPendingTextEdits.current
         // The host turns theme changes off while it has no deck to change (LocalStudioCommandAvailability).
         // Motion is a Studio preference and stays on.
         val themeAllowed = LocalStudioCommandAvailability.current(StudioActions.DeckTheme)
@@ -952,7 +953,7 @@ class DocumentThemeInspectorWindow(
                 text = themeName,
                 selected = controller.activeThemeName == themeName,
                 enabled = themeAllowed,
-                onClick = { controller.selectTheme(themeName) },
+                onClick = { typing?.flushAll(); controller.selectTheme(themeName) }, // A typed colour belongs to the theme before.
             )
         }
         Separator()
