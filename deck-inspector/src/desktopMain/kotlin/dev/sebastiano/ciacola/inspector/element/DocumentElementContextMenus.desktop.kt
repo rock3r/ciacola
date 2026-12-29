@@ -38,7 +38,6 @@ import org.jetbrains.jewel.foundation.shortcut.JewelAction
 internal object DocumentElementAuthoringOps {
 
     private data class NodeClipboard(
-        val documentId: String,
         val sourceSlideId: String,
         val nodes: List<NodeSpec>,
         /** Those of [nodes] that the author did not select: the marks on the copied texts. */
@@ -93,9 +92,8 @@ internal object DocumentElementAuthoringOps {
 
     private fun clipboardFor(controller: DocumentElementInspectorController): NodeClipboard? =
         synchronized(nodeClipboards) {
-            nodeClipboards[controller.store]?.takeIf {
-                it.documentId == controller.store.document.id && it.nodes.isNotEmpty()
-            }
+            // Each open deck has a store of its own, so the elements stay when another program changes the deck's id.
+            nodeClipboards[controller.store]?.takeIf { it.nodes.isNotEmpty() }
         }
 
     /** Whether [slide] can have elements of its own. A return slide draws those of its hub instead. */
@@ -288,7 +286,6 @@ internal object DocumentElementAuthoringOps {
         if (copied.isEmpty()) return false
         synchronized(nodeClipboards) {
             nodeClipboards[controller.store] = NodeClipboard(
-                documentId = controller.store.document.id,
                 sourceSlideId = slide.id,
                 nodes = copied,
                 markIds = markIds,
