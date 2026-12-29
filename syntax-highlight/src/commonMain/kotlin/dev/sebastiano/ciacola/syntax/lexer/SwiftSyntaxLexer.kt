@@ -195,6 +195,22 @@ private fun classifySwiftTokens(code: String, raw: List<RawSwiftToken>) {
             SwiftTokens.EXTENSION,
             -> expectingDeclaredTypeName = true
 
+            // In `class func make()` and `class var shared` the word `class` is a modifier.
+            SwiftTokens.FUNC,
+            SwiftTokens.VAR,
+            SwiftTokens.LET,
+            SwiftTokens.SUBSCRIPT,
+            -> expectingDeclaredTypeName = false
+
+            // `open` is a normal name in `func open()` and `open(url)`, and a modifier in `open(set) var`.
+            SwiftTokens.OPEN -> {
+                val afterParen = if (i + 2 < visible.size) raw[visible[i + 2]] else null
+                val isSetModifier = afterParen != null && code.substring(afterParen.start, afterParen.end) == "set"
+                if (prev?.type == SwiftTokens.FUNC || (next?.type == SwiftTokens.LPAREN && !isSetModifier)) {
+                    tok.kind = SyntaxTokenKind.Function
+                }
+            }
+
             SwiftTokens.PRECEDENCEGROUP -> {
                 expectingDeclaredTypeName = true
                 inPrecedenceGroup = true
@@ -291,6 +307,19 @@ private fun classifySwiftTokens(code: String, raw: List<RawSwiftToken>) {
 
         i++
     }
+}
+
+/** Whether the innermost open bracket before [index] is a `[`. In `func show(_ id: Int, weak view: View)`, `weak` is a label. */
+private fun isDirectlyInSwiftSquareBrackets(raw: List<RawSwiftToken>, visible: List<Int>, index: Int): Boolean {
+    var depth = 0
+    for (j in index - 1 downTo 0) {
+        when (raw[visible[j]].type) {
+            SwiftTokens.RPAREN, SwiftTokens.RBRACK, SwiftTokens.RBRACE -> depth++
+            SwiftTokens.LPAREN, SwiftTokens.LBRACE -> if (--depth < 0) return false
+            SwiftTokens.LBRACK -> if (--depth < 0) return true
+        }
+    }
+    return false
 }
 
 private fun classifySwiftContextualKeyword(
@@ -447,7 +476,15 @@ private fun classifySwiftContextualKeyword(
         "distributed",
         -> {
             val isUnownedQual = text == "unowned" && nextType == SwiftTokens.LPAREN
-            if (isSwiftDeclStart(prev, prevText, lineStart) && next != null && !nextOnNewline &&
+            // Capture list: `[weak self]`, `[weak self, unowned store]`, `[weak view = self.view]`
+            val isCapture = (text == "weak" || text == "unowned") &&
+                (prevType == SwiftTokens.LBRACK || prevType == SwiftTokens.COMMA && isDirectlyInSwiftSquareBrackets(raw, visible, index)) &&
+                (nextType == SwiftTokens.SELF_LOWER || nextType == SwiftTokens.IDENT) &&
+                !nextOnNewline
+            val isIndirectCase = text == "indirect" && nextType == SwiftTokens.CASE && !nextOnNewline
+            if (isCapture || isIndirectCase) {
+                SyntaxTokenKind.Keyword
+            } else if (isSwiftDeclStart(prev, prevText, lineStart) && next != null && !nextOnNewline &&
                 (isSwiftDeclOrModifierStart(next, nextText) || isUnownedQual ||
                     (text == "unowned" || text == "weak") && nextType == SwiftTokens.VAR)
             ) {

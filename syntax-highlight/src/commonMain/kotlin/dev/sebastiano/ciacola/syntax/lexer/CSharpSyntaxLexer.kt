@@ -219,10 +219,12 @@ private fun classifyCSharpTokens(code: String, raw: List<RawCSharpToken>) {
         }
 
         when (tok.type) {
-            CSharpTokens.NAMESPACE,
-            CSharpTokens.USING,
-            -> if (prev?.type != CSharpTokens.DOT && prev?.type != CSharpTokens.COLONCOLON) {
+            CSharpTokens.NAMESPACE -> if (prev?.type != CSharpTokens.DOT && prev?.type != CSharpTokens.COLONCOLON) {
                 inNamespaceOrUsing = true
+            }
+
+            CSharpTokens.USING -> if (prev?.type != CSharpTokens.DOT && prev?.type != CSharpTokens.COLONCOLON) {
+                inNamespaceOrUsing = isCSharpUsingDirective(raw, visible, i)
             }
 
             CSharpTokens.CLASS,
@@ -230,7 +232,8 @@ private fun classifyCSharpTokens(code: String, raw: List<RawCSharpToken>) {
             CSharpTokens.INTERFACE,
             CSharpTokens.ENUM,
             -> {
-                if (prev?.type != CSharpTokens.DOT && prev?.type != CSharpTokens.COLONCOLON) {
+                // In `where T : class` the word is a constraint and no type name follows.
+                if (!inGenericConstraint && prev?.type != CSharpTokens.DOT && prev?.type != CSharpTokens.COLONCOLON) {
                     expectingDeclaredTypeName = true
                 }
             }
@@ -249,6 +252,8 @@ private fun classifyCSharpTokens(code: String, raw: List<RawCSharpToken>) {
                 braceDepth++
                 angleDepth = 0
                 inGenericConstraint = false
+                // The body of `namespace Demo { ... }` holds normal code.
+                inNamespaceOrUsing = false
                 if (pendingSwitchHeader && parenDepth == pendingSwitchParenDepth) {
                     switchBodyBraceDepths.add(braceDepth)
                     pendingSwitchHeader = false
@@ -400,6 +405,28 @@ private fun classifyCSharpTokens(code: String, raw: List<RawCSharpToken>) {
 
         i++
     }
+}
+
+/**
+ * True for `using System.Text;` and `using Json = System.Text.Json;`. False for `using (...)` and for
+ * a declaration such as `using var file = ...`, which hold normal code.
+ */
+private fun isCSharpUsingDirective(raw: List<RawCSharpToken>, visible: List<Int>, usingIndex: Int): Boolean {
+    var nameIndex = usingIndex + 1
+    while (nameIndex < visible.size &&
+        (raw[visible[nameIndex]].type == CSharpTokens.STATIC || raw[visible[nameIndex]].type == CSharpTokens.UNSAFE)
+    ) {
+        nameIndex++
+    }
+    for (j in nameIndex until minOf(visible.size, nameIndex + 64)) {
+        when (raw[visible[j]].type) {
+            CSharpTokens.SEMI -> return true
+            CSharpTokens.LPAREN, CSharpTokens.LBRACE -> return false
+            // An alias has one name before `=`. A declaration has a type and a name.
+            CSharpTokens.ASSIGN -> return j == nameIndex + 1
+        }
+    }
+    return true
 }
 
 private fun findCSharpAttributeListEnd(

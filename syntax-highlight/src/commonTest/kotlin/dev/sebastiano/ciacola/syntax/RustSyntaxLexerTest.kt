@@ -269,4 +269,16 @@ class RustSyntaxLexerTest {
         }
         assertEquals(2, tokens.count { it.slice(code) == "Vec" && it.kind == SyntaxTokenKind.Type })
     }
+
+    @Test
+    fun coloursTheGenMethodAsACall() {
+        val code = """
+            let mut rng = rand::thread_rng();
+            let roll: u8 = rng.gen();
+            let chance = rng.gen::<f64>();
+        """.trimIndent()
+        val tokens = assertValidSnippetHasNoInvalidTokens(RustSyntaxLexer, code, "rust-gen-method")
+        val calls = tokens.filter { it.slice(code) == "gen" }.map { it.kind }
+        assertEquals(listOf(SyntaxTokenKind.Function, SyntaxTokenKind.Function), calls)
+    }
 }

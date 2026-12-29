@@ -257,6 +257,8 @@ private fun classifyPowerShellTokens(code: String, raw: List<RawPsToken>) {
     var expectingFuncName = false
     var inStmtStart = true
     var inCommandArgs = false
+    // Whether the word at this place, with all the parts of a path such as `.\src\app`, is an argument.
+    var isArgumentWord = false
 
     for (i in visible.indices) {
         val tok = raw[visible[i]]
@@ -269,6 +271,8 @@ private fun classifyPowerShellTokens(code: String, raw: List<RawPsToken>) {
             inCommandArgs = false
             inStmtStart = true
         }
+        val isAfterParen = prev?.type == PsTokens.RPAREN || prev?.type == PsTokens.SUBEXPR_CLOSE
+        if (!inCommandArgs || prev?.end != tok.start || isAfterParen) isArgumentWord = inCommandArgs
 
         when (tok.type) {
             PsTokens.LBRACK -> {
@@ -422,9 +426,10 @@ private fun classifyPowerShellTokens(code: String, raw: List<RawPsToken>) {
             continue
         }
 
-        // Module-qualified cmdlet: `Microsoft.PowerShell.Utility\Write-Output`
+        // Module-qualified cmdlet: `Microsoft.PowerShell.Utility\Write-Output`. A path that is an
+        // argument, as in `Set-Location C:\Projects\App`, has no command name in it.
         if (prev?.type == PsTokens.BACKSLASH) {
-            tok.kind = SyntaxTokenKind.Function
+            tok.kind = if (isArgumentWord) SyntaxTokenKind.Plain else SyntaxTokenKind.Function
             expectingTypeName = false
             expectingFuncName = false
             inCommandArgs = true
@@ -492,7 +497,8 @@ private fun classifyPowerShellTokens(code: String, raw: List<RawPsToken>) {
             continue
         }
 
-        if (inStmtStart && isPowerShellCommandFollower(next?.type)) {
+        // Before a backslash the word is a module name, and the command comes after it.
+        if (inStmtStart && next?.type != PsTokens.BACKSLASH && isPowerShellCommandFollower(next?.type)) {
             inCommandArgs = true
         }
         inStmtStart = false

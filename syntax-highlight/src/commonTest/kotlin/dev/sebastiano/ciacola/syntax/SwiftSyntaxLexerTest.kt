@@ -453,4 +453,71 @@ class SwiftSyntaxLexerTest {
             assertEquals(SyntaxTokenKind.Plain, tokens.last { it.slice(code) == "get" }.kind, snippet)
         }
     }
+
+    @Test
+    fun coloursNamesOfClassMembers() {
+        val code = """
+            final class Theme {
+                class var accent: Color { .blue }
+                class func make() -> Theme { Theme() }
+            }
+        """.trimIndent()
+        val tokens = assertValidSnippetHasNoInvalidTokens(SwiftSyntaxLexer, code, "swift-class-members")
+        assertEquals(SyntaxTokenKind.Type, tokens.first { it.slice(code) == "Theme" }.kind)
+        assertEquals(SyntaxTokenKind.Plain, tokens.first { it.slice(code) == "accent" }.kind)
+        assertEquals(SyntaxTokenKind.Function, tokens.first { it.slice(code) == "make" }.kind)
+    }
+
+    @Test
+    fun coloursWeakAndUnownedInACaptureList() {
+        val code = """
+            loader.load { [weak self, unowned store] result in
+                self?.show(result, from: store)
+            }
+        """.trimIndent()
+        val tokens = assertValidSnippetHasNoInvalidTokens(SwiftSyntaxLexer, code, "swift-capture-list")
+        for (name in listOf("weak", "unowned")) {
+            assertEquals(SyntaxTokenKind.Keyword, tokens.first { it.slice(code) == name }.kind, name)
+        }
+    }
+
+    @Test
+    fun readsWeakAsALabelInAParameterList() {
+        val code = """
+            func configure(_ count: Int, weak value: AnyObject, unowned other: AnyObject) {}
+            let load = { [count = max(1, 2), weak view] in view?.show(count) }
+        """.trimIndent()
+        val tokens = assertValidSnippetHasNoInvalidTokens(SwiftSyntaxLexer, code, "swift-weak-label")
+        val kinds = tokens.filter { it.slice(code) == "weak" || it.slice(code) == "unowned" }.map { it.kind }
+        assertEquals(listOf(SyntaxTokenKind.Plain, SyntaxTokenKind.Plain, SyntaxTokenKind.Keyword), kinds)
+    }
+
+    @Test
+    fun coloursIndirectBeforeAnEnumCase() {
+        val code = """
+            enum Expr {
+                case number(Int)
+                indirect case add(Expr, Expr)
+            }
+        """.trimIndent()
+        val tokens = assertValidSnippetHasNoInvalidTokens(SwiftSyntaxLexer, code, "swift-indirect-case")
+        assertEquals(SyntaxTokenKind.Keyword, tokens.first { it.slice(code) == "indirect" }.kind)
+    }
+
+    @Test
+    fun coloursAMethodWithTheNameOpen() {
+        val code = """
+            open class Door {
+                open(set) var isOpen = false
+                func open() { isOpen = true }
+                func toggle() { open() }
+            }
+        """.trimIndent()
+        val tokens = assertValidSnippetHasNoInvalidTokens(SwiftSyntaxLexer, code, "swift-open-method")
+        val kinds = tokens.filter { it.slice(code) == "open" }.map { it.kind }
+        assertEquals(
+            listOf(SyntaxTokenKind.Keyword, SyntaxTokenKind.Keyword, SyntaxTokenKind.Function, SyntaxTokenKind.Function),
+            kinds,
+        )
+    }
 }

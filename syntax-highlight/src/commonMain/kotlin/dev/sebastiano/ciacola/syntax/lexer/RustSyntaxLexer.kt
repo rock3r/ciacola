@@ -274,7 +274,9 @@ private fun classifyRustIdentifier(
 ): SyntaxTokenKind {
     if (!isRawIdent) {
         if (text in RUST_CONSTANTS) return SyntaxTokenKind.Constant
-        if (text in RUST_KEYWORDS) return SyntaxTokenKind.Keyword
+        // `rng.gen()` is a method call: `gen` is a keyword only since the 2024 edition.
+        val isGenMethod = text == "gen" && prev?.type == RustTokens.DOT
+        if (text in RUST_KEYWORDS && !isGenMethod) return SyntaxTokenKind.Keyword
         if (text in RUST_PRIMITIVE_TYPES) return SyntaxTokenKind.Type
     }
 

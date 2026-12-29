@@ -393,4 +393,58 @@ class CSharpSyntaxLexerTest {
     fun matchesDualOracleFixture() {
         assertMatchesOracleFixture(CSharpOracleFixtures.classesAttributesAndPreprocessor)
     }
+
+    @Test
+    fun coloursMethodsInsideANamespaceBlock() {
+        val code = """
+            namespace Demo.App
+            {
+                class Program
+                {
+                    static void Main(string[] args)
+                    {
+                        Console.WriteLine("Hello");
+                    }
+                }
+            }
+        """.trimIndent()
+        val tokens = assertValidSnippetHasNoInvalidTokens(CSharpSyntaxLexer, code, "csharp-namespace-block")
+        assertEquals(SyntaxTokenKind.Type, tokens.first { it.slice(code) == "App" }.kind)
+        for (name in listOf("Main", "WriteLine")) {
+            assertEquals(SyntaxTokenKind.Function, tokens.first { it.slice(code) == name }.kind, name)
+        }
+    }
+
+    @Test
+    fun coloursMethodCallsInUsingStatementsAndDeclarations() {
+        val code = """
+            using System.Text;
+            using Json = System.Text.Json;
+
+            using var stream = File.OpenRead(path);
+            using (var reader = new StreamReader(stream))
+            {
+                Console.WriteLine(reader.ReadLine());
+            }
+        """.trimIndent()
+        val tokens = assertValidSnippetHasNoInvalidTokens(CSharpSyntaxLexer, code, "csharp-using-resource")
+        assertEquals(SyntaxTokenKind.Type, tokens.first { it.slice(code) == "Text" }.kind)
+        assertEquals(SyntaxTokenKind.Type, tokens.first { it.slice(code) == "Json" }.kind)
+        for (name in listOf("OpenRead", "WriteLine", "ReadLine")) {
+            assertEquals(SyntaxTokenKind.Function, tokens.first { it.slice(code) == name }.kind, name)
+        }
+    }
+
+    @Test
+    fun coloursTheFirstMethodAfterAClassConstraint() {
+        val code = """
+            interface IRepository<T> where T : class
+            {
+                void Add(T entity);
+            }
+        """.trimIndent()
+        val tokens = assertValidSnippetHasNoInvalidTokens(CSharpSyntaxLexer, code, "csharp-class-constraint")
+        assertEquals(SyntaxTokenKind.Type, tokens.first { it.slice(code) == "IRepository" }.kind)
+        assertEquals(SyntaxTokenKind.Function, tokens.first { it.slice(code) == "Add" }.kind)
+    }
 }
