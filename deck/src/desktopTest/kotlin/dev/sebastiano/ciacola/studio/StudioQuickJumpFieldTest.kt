@@ -26,6 +26,7 @@ import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Easel
 import dev.bnorm.storyboard.easel.overview.EaselOverview
 import dev.bnorm.storyboard.easel.overview.LocalOverviewQuickJumpField
+import dev.bnorm.storyboard.easel.overview.LocalOverviewSlideKeyProvider
 import dev.bnorm.storyboard.easel.overview.LocalOverviewSlideSearchTextProvider
 import dev.bnorm.storyboard.easel.overview.OverviewSlideSearchText
 import dev.bnorm.storyboard.easel.overview.rememberOverviewVisibility
@@ -125,6 +126,90 @@ class StudioQuickJumpFieldTest {
         mainClock.advanceTimeBy(600)
         waitForIdle()
         assertEquals(9, animatic.currentIndex.sceneIndex, "Enter jumps to the second result, slide 10")
+    }
+
+    @Test
+    fun aPickedSlideStaysPickedWhenAnotherProgramInsertsASlideBeforeIt() = insertBeforeThePick(slides = 20, pick = 3)
+
+    /** The strip shows eight results, and the slide that comes in moves the picked one to the ninth place. */
+    @Test
+    fun theLastResultOfTheStripStaysPickedAndOnScreenWhenASlideIsInsertedBeforeIt() = insertBeforeThePick(slides = 10, pick = 7)
+
+    private fun insertBeforeThePick(slides: Int, pick: Int) = runComposeUiTest {
+        var ids by mutableStateOf(List(slides) { "s$it" })
+        var deck by mutableStateOf(deckOf(slides))
+        lateinit var animatic: dev.bnorm.storyboard.easel.Animatic
+        setContent {
+            val shown = deck
+            animatic = rememberAnimatic(storyboard = { shown })
+            val visibility = rememberOverviewVisibility(initiallyVisible = true)
+            CiacolaJewelTheme(isDark = true) {
+                CompositionLocalProvider(
+                    LocalOverviewQuickJumpField provides StudioQuickJumpFieldSlot,
+                    LocalOverviewSlideKeyProvider provides { idx -> ids.getOrNull(idx) },
+                ) {
+                    Box(Modifier.size(1_100.dp, 720.dp)) {
+                        EaselOverview(animatic, visibility = visibility, slideTitle = { "Topic ${ids.getOrNull(it)}" }) { Easel(animatic) }
+                    }
+                }
+            }
+        }
+        mainClock.advanceTimeBy(600)
+        waitForIdle()
+        onRoot().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.K) } }
+        waitForIdle()
+        val input = onNodeWithTag("easel-overview-quick-jump-input", useUnmergedTree = true)
+        input.performTextInput("topic")
+        waitForIdle()
+        input.performKeyInput { repeat(pick) { pressKey(Key.DirectionDown) } }
+        waitForIdle()
+
+        runOnIdle {
+            ids = listOf("s0", "new") + ids.drop(1)
+            deck = deckOf(slides + 1)
+        }
+        mainClock.advanceTimeBy(600)
+        waitForIdle()
+        // Only the strip lists its results under the field.
+        if (slides == 10) onNodeWithTag("easel-overview-quick-jump-result-${pick + 1}", useUnmergedTree = true).assertExists()
+        input.performKeyInput { pressKey(Key.Enter) }
+        mainClock.advanceTimeBy(600)
+        waitForIdle()
+        assertEquals("s$pick", ids[animatic.currentIndex.sceneIndex], "Enter jumps to the picked slide")
+    }
+
+    /** Both keys arrive in one frame, so the Overview still shows the results of the longer text. */
+    @Test
+    fun enterRightAfterAChangeOfTheTextUsesTheNewText() = runComposeUiTest {
+        val deck = deckOf(20)
+        lateinit var animatic: dev.bnorm.storyboard.easel.Animatic
+        setContent {
+            animatic = rememberAnimatic(storyboard = { deck })
+            val visibility = rememberOverviewVisibility(initiallyVisible = true)
+            CiacolaJewelTheme(isDark = true) {
+                CompositionLocalProvider(LocalOverviewQuickJumpField provides StudioQuickJumpFieldSlot) {
+                    Box(Modifier.size(1_100.dp, 720.dp)) {
+                        EaselOverview(animatic, visibility = visibility, slideTitle = { if (it == 4) "Cedar" else if (it == 9) "Cherry" else "Plum" }) { Easel(animatic) }
+                    }
+                }
+            }
+        }
+        mainClock.advanceTimeBy(600)
+        waitForIdle()
+        onRoot().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.K) } }
+        waitForIdle()
+        val input = onNodeWithTag("easel-overview-quick-jump-input", useUnmergedTree = true)
+        input.performTextInput("ch")
+        waitForIdle()
+        input.performKeyInput {
+            keyDown(Key.Backspace)
+            keyUp(Key.Backspace)
+            keyDown(Key.Enter)
+            keyUp(Key.Enter)
+        }
+        mainClock.advanceTimeBy(600)
+        waitForIdle()
+        assertEquals(4, animatic.currentIndex.sceneIndex, "\"c\" finds Cedar first")
     }
 
     @Test

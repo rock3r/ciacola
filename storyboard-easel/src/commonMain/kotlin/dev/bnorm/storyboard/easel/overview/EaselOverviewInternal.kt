@@ -244,8 +244,9 @@ internal fun EaselOverviewInternal(
     val isGridMode = modeOwner.pickedGridMode?.takeIf { (title) -> title == deckTitle }?.second ?: startsInGridMode
     var quickJumpOpen by remember(deckTitle) { mutableStateOf(false) }
     var quickJumpQuery by remember(deckTitle) { mutableStateOf("") }
-    // The result chosen with the arrow keys; null until one is, and again after each edit of the query.
-    var quickJumpPickedColumnIndex by remember(deckTitle) { mutableStateOf<Int?>(null) }
+    // The slide chosen with the arrow keys; null until one is, and again after each edit of the query.
+    // It is the slide's key, because an edit can move the slide to another column.
+    var quickJumpPickedSlide by remember(deckTitle) { mutableStateOf<Any?>(null) }
     val overviewFocusRequester = remember { FocusRequester() }
     val quickJumpFocusRequester = remember { FocusRequester() }
     val cardDrag = remember(visibility) { visibility?.cardDrag ?: OverviewCardDrag() }
@@ -287,33 +288,43 @@ internal fun EaselOverviewInternal(
         }
     }
 
+    val slideKeyProvider = LocalOverviewSlideKeyProvider.current
+
+    fun slideKey(column: OverviewState.SceneColumn<*>): Any = slideKeyProvider?.invoke(column.index) ?: column.index
+
+    /** The part of [matches] that is on screen. The strip has room for a few, and the picked slide is always one of them. */
+    fun shownOf(matches: List<OverviewState.SceneColumn<*>>): List<OverviewState.SceneColumn<*>> {
+        if (isGridMode) return matches
+        val picked = matches.indexOfFirst { slideKey(it) == quickJumpPickedSlide }
+        return matches.take(maxOf(picked + 1, MAX_STRIP_RESULTS)).takeLast(MAX_STRIP_RESULTS)
+    }
+
     // The results on screen, and the one Enter jumps to. The highlight is only a preview: overviewState
     // and animatic.currentIndex stay as they are until the user confirms (Enter / click).
-    val quickJumpResults = when {
-        !quickJumpOpen || quickJumpQuery.isBlank() -> emptyList()
-        isGridMode -> filteredColumns
-        else -> filteredColumns.take(MAX_STRIP_RESULTS)
-    }
-    val quickJumpHighlight = quickJumpResults.firstOrNull { it.index == quickJumpPickedColumnIndex }
-        ?: quickJumpResults.firstOrNull()
+    val quickJumpResults = if (!quickJumpOpen || quickJumpQuery.isBlank()) emptyList() else shownOf(filteredColumns)
+
+    fun highlightedIn(results: List<OverviewState.SceneColumn<*>>): OverviewState.SceneColumn<*>? =
+        results.firstOrNull { slideKey(it) == quickJumpPickedSlide } ?: results.firstOrNull()
+
+    val quickJumpHighlight = highlightedIn(quickJumpResults)
 
     fun moveQuickJumpHighlight(by: Int) {
         if (quickJumpResults.isEmpty()) return
         val position = (quickJumpResults.indexOf(quickJumpHighlight) + by).coerceIn(quickJumpResults.indices)
-        quickJumpPickedColumnIndex = quickJumpResults[position].index
+        quickJumpPickedSlide = slideKey(quickJumpResults[position])
     }
 
     fun closeQuickJump() {
         quickJumpOpen = false
         quickJumpQuery = ""
-        quickJumpPickedColumnIndex = null
+        quickJumpPickedSlide = null
         runCatching { overviewFocusRequester.requestFocus() }
     }
 
     fun confirmColumnJump(column: OverviewState.SceneColumn<*>) {
         quickJumpOpen = false
         quickJumpQuery = ""
-        quickJumpPickedColumnIndex = null
+        quickJumpPickedSlide = null
         overviewState.jumpTo(column.index)
         onExitOverview(column.items[column.currentItemIndex].index)
     }
@@ -378,7 +389,7 @@ internal fun EaselOverviewInternal(
             onOpenQuickJump = { quickJumpOpen = true },
             onQueryChange = {
                 quickJumpQuery = it
-                quickJumpPickedColumnIndex = null
+                quickJumpPickedSlide = null
             },
             onCloseQuickJump = ::closeQuickJump,
             onSubmitQuickJump = {
@@ -386,7 +397,8 @@ internal fun EaselOverviewInternal(
                 val target = if (quickJumpQuery.isBlank()) {
                     overviewState.columns[overviewState.currentColumnIndex]
                 } else {
-                    quickJumpHighlight
+                    // Enter can come before the results of the last typed letter are on screen.
+                    highlightedIn(shownOf(filterOverviewSlideColumns(overviewState.columns, quickJumpQuery, slideTitle, searchText)))
                 }
                 if (target != null) {
                     confirmColumnJump(target)
