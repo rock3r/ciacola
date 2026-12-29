@@ -58,6 +58,7 @@ import dev.sebastiano.ciacola.document.rememberDocIntraCarrier
 import dev.sebastiano.ciacola.document.rootSegmentStructure
 import dev.sebastiano.ciacola.effects.LocalGlassLensBackdrop
 import dev.sebastiano.ciacola.effects.LocalOverlayStageAnchorRegistry
+import dev.sebastiano.ciacola.effects.LocalSlideRootCoordinates
 import dev.sebastiano.ciacola.effects.LocalStageAnchorRegistry
 import dev.sebastiano.ciacola.effects.StageAnchorRegistry
 import dev.sebastiano.ciacola.effects.recordGlassLensBackdrop
@@ -750,6 +751,7 @@ private fun DocumentSlideSceneBody(
         resolveEffectiveSolidBackground(slide, colorResolver)
     }
     val anchorRegistry = remember(slide.id) { StageAnchorRegistry() }
+    val slideRootHolder = remember(slide.id) { StageRootCoordinatesHolder() }
     val stageSize = Size(doc.stage.width.toFloat(), doc.stage.height.toFloat())
 
     // Look up memoized intra-slide segment plan when animating an entrance or beat segment on this slide.
@@ -905,6 +907,7 @@ private fun DocumentSlideSceneBody(
         LocalSlidePalette provides slidePalette,
         LocalEffectiveBackgroundColor provides (effectiveSolidBg ?: theme.colors.background),
         LocalGlassLensBackdrop provides lensBackdrop,
+        LocalSlideRootCoordinates provides slideRootHolder,
     ) {
         Box(
             modifier = Modifier
@@ -930,7 +933,7 @@ private fun DocumentSlideSceneBody(
             DocumentSlideRootNodes(
                 nodes = slide.nodes,
                 ctx = renderCtx,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().onPlaced { slideRootHolder.coordinates = it },
             )
         }
     }

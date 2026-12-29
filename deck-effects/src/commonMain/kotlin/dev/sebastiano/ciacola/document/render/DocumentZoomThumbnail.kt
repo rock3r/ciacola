@@ -49,6 +49,7 @@ import dev.sebastiano.ciacola.effects.LocalLoupeBitmapRegistry
 import dev.sebastiano.ciacola.effects.LocalLoupeGeometryObserver
 import dev.sebastiano.ciacola.effects.LocalOverlayStageAnchorRegistry
 import dev.sebastiano.ciacola.effects.LocalShaderUniformObserver
+import dev.sebastiano.ciacola.effects.LocalSlideRootCoordinates
 import dev.sebastiano.ciacola.effects.LocalStageAnchorRegistry
 import dev.sebastiano.ciacola.effects.LocalWarpSegmentObserver
 import dev.sebastiano.ciacola.effects.StageAnchorRegistry
@@ -268,6 +269,7 @@ internal fun DocumentZoomPayloadView(
                 LocalSlidePalette provides palette,
                 LocalEffectiveBackgroundColor provides (solidBg ?: Color.Unspecified),
                 LocalStageRootCoordinates provides stageRoot,
+                LocalSlideRootCoordinates provides stageRoot,
                 LocalStageDragPreview provides null,
                 LocalStageParentElementId provides null,
                 LocalStoryboardTransition provides null,
