@@ -188,6 +188,10 @@ internal abstract class SqlLexerBase(input: CharStream) : Lexer(input) {
     private var afterTypeOrArray: Boolean = false
     private var noClosingBracketUpToCp: Int = -1
     private var pendingBracketIdentEndCp: Int = -1
+    private var arrayDepth: Int = 0
+
+    /** True from `DELIMITER $$` to the next `DELIMITER` line of a MySQL script. */
+    private var dollarsEndStatements: Boolean = false
 
     override fun reset() {
         super.reset()
@@ -197,6 +201,20 @@ internal abstract class SqlLexerBase(input: CharStream) : Lexer(input) {
         afterTypeOrArray = false
         noClosingBracketUpToCp = -1
         pendingBracketIdentEndCp = -1
+        arrayDepth = 0
+        dollarsEndStatements = false
+    }
+
+    protected fun onArrayOpen() {
+        arrayDepth++
+    }
+
+    protected fun onArrayClose() {
+        if (arrayDepth > 0) arrayDepth--
+    }
+
+    protected fun onStatementEnd() {
+        arrayDepth = 0
     }
 
     protected fun isInValuePosition(): Boolean = inValuePosition
@@ -216,8 +234,16 @@ internal abstract class SqlLexerBase(input: CharStream) : Lexer(input) {
     }
 
     protected fun onIdentMatched() {
-        val text = _input.getText(Interval(_tokenStartCharIndex, _input.index() - 1))
+        var text = _input.getText(Interval(_tokenStartCharIndex, _input.index() - 1))
+        if (dollarsEndStatements && text.length > 2 && text.endsWith("$$")) {
+            // In `END$$` the dollars end the statement and are not a part of the name.
+            _input.seek(_input.index() - 2)
+            text = text.dropLast(2)
+        }
         val upper = text.uppercase()
+        if (upper == "DELIMITER" && isAtLineStartAfterPrefix()) {
+            dollarsEndStatements = isDoubleDollarNextOnLine()
+        }
         val isType = upper in SqlKeywords.types
         val isConst = upper in SqlKeywords.constants
         val isKw = upper in SqlKeywords.keywords
@@ -230,6 +256,8 @@ internal abstract class SqlLexerBase(input: CharStream) : Lexer(input) {
     protected fun isBracketIdentWithClosingAhead(): Boolean {
         val startCp = _tokenStartCharIndex
         if (startCp < noClosingBracketUpToCp) return false
+        // `ARRAY[[1, 2], [3, 4]]`: brackets in an array are arrays too, not quoted names.
+        if (arrayDepth > 0) return false
         if (!allowBracketIdent && afterTypeOrArray) return false
 
         val precededByWs = isPrecededByHorizontalWs()
@@ -802,6 +830,10 @@ internal abstract class SqlLexerBase(input: CharStream) : Lexer(input) {
         val tag = _input.getText(Interval(_tokenStartCharIndex, _input.index() - 1))
         val tagCodePoints = toCodePoints(tag)
         val tagLen = tagCodePoints.size
+        if (dollarsEndStatements && tagLen == 2) {
+            type = SqlLexer.Tokens.SEMI
+            return
+        }
 
         while (_input.LA(1) != IntStream.EOF) {
             if (_input.LA(1) == '$'.code) {
@@ -835,6 +867,14 @@ internal abstract class SqlLexerBase(input: CharStream) : Lexer(input) {
             }
         }
         return true
+    }
+
+    private fun isDoubleDollarNextOnLine(): Boolean {
+        var offset = 1
+        while (_input.LA(offset) == ' '.code || _input.LA(offset) == '\t'.code) {
+            offset++
+        }
+        return _input.LA(offset) == '$'.code && _input.LA(offset + 1) == '$'.code
     }
 
     private fun isPgJsonOpAfterHash(): Boolean {

@@ -239,10 +239,10 @@ BANG    : '!' { onOperatorToken(); } ;
 
 LPAREN  : '(' { onOperatorToken(); } ;
 RPAREN  : ')' { onValueToken(); } ;
-LBRACK  : '[' { onOperatorToken(); } ;
-RBRACK  : ']' { onValueToken(); } ;
+LBRACK  : '[' { onOperatorToken(); onArrayOpen(); } ;
+RBRACK  : ']' { onValueToken(); onArrayClose(); } ;
 COMMA   : ',' { onOperatorToken(); } ;
-SEMI    : ';' { onOperatorToken(); } ;
+SEMI    : ';' { onOperatorToken(); onStatementEnd(); } ;
 DOT     : '.' { onOperatorToken(); } ;
 COLON   : ':' { onOperatorToken(); } ;
 
