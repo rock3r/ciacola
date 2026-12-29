@@ -68,6 +68,7 @@ import dev.bnorm.storyboard.easel.LocalStageViewportHairlineColor
 import dev.bnorm.storyboard.easel.overview.OverviewChromeStyle
 import dev.sebastiano.ciacola.inspector.design.prewarmThemeInspector
 import dev.sebastiano.ciacola.inspector.element.DocumentElementArrangeOps
+import dev.sebastiano.ciacola.inspector.element.TableDataEditorHost
 import dev.sebastiano.ciacola.inspector.element.selectedElementReference
 import dev.sebastiano.ciacola.inspector.insights.InsightsLevel
 import dev.sebastiano.ciacola.inspector.insights.InsightsTrend
@@ -362,12 +363,15 @@ internal fun StudioShell(
             // The Deck Theme and Insights settings dialogs are modal windows of their own (#193, #217).
             // Where no window can own them (a UI test), they draw centred over the shell instead, and
             // count as Studio chrome while they hold the keyboard.
-            // The font sheets (#39) open over the Deck Theme dialog or the stage, in the same way.
-            if (chromeVisible && (workspace.themeSheetOpen || workspace.insightsSettingsOpen || workspace.fontSheets.isOpen)) {
+            // The font sheets (#39) open over the Deck Theme dialog or the stage, and the table data editor
+            // over the stage, in the same way.
+            val tableDataOpen = workspace.elementController.editedTable != null
+            if (chromeVisible && (workspace.themeSheetOpen || workspace.insightsSettingsOpen || workspace.fontSheets.isOpen || tableDataOpen)) {
                 Box(Modifier.matchParentSize().onFocusChanged { dialogFocused = it.hasFocus }) {
                     if (workspace.themeSheetOpen) themeSheet()
                     if (workspace.insightsSettingsOpen) insightsSheet?.invoke()
                     StudioFontSheetHost(workspace.fontSheets)
+                    TableDataEditorHost(workspace.elementController)
                 }
             }
 
