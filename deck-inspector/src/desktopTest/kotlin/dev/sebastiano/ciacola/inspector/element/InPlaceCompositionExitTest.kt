@@ -58,7 +58,7 @@ import kotlin.test.assertTrue
 /**
  * How an input method composition ends in the in-place editor (#162). However the session ends or
  * goes on, the saved deck and its undo history must be those of a session in which the composition
- * never began. A committed composition must count as text typed directly.
+ * never began. Committed text must count as text typed directly, also while more is composed after it.
  */
 @OptIn(ExperimentalTestApi::class, InternalComposeUiApi::class, ExperimentalComposeUiApi::class)
 class InPlaceCompositionExitTest {
@@ -158,6 +158,12 @@ class InPlaceCompositionExitTest {
             waitForIdle()
         }
 
+        /** One step of a Korean input method: [committed] is final, and [composing] begins after it. */
+        fun commitAndCompose(committed: String, composing: String) = with(test) {
+            runOnIdle { inputMethod().onEditCommand(listOf(CommitTextCommand(committed, 1), SetComposingTextCommand(composing, 1))) }
+            waitForIdle()
+        }
+
         fun escape() = with(test) {
             onNodeWithTag(FIELD).performKeyInput { pressKey(Key.Escape) }
             waitForIdle()
@@ -242,6 +248,39 @@ class InPlaceCompositionExitTest {
         assertEquals(expected.saved, actual.saved)
         assertEquals(expected.history, actual.history, "the provisional kana never reach the history")
         assertEquals("Ah Initial 日本world", actual.saved.headline())
+    }
+
+    @Test
+    fun committedSyllablesStayWhenTheSessionEndsWhileTheNextOneIsComposed() {
+        for (exit in exits.filter { it.name in setOf("Escape", "a click outside the text", "a slide change") }) {
+            val expected = run { editor ->
+                editor.select(11)
+                test(editor) { onNodeWithTag(FIELD).performTextInput("안녕") }
+                editor.(exit.end)()
+            }
+            val actual = run { editor ->
+                editor.select(11)
+                editor.compose("안")
+                editor.commitAndCompose("안", "녕")
+                editor.commitAndCompose("녕", "하")
+                editor.(exit.end)()
+            }
+            assertEquals("Ah Initial 안녕world", actual.saved.headline(), exit.name)
+            assertEquals(expected.saved, actual.saved, "${exit.name}: the saved deck")
+            assertEquals(expected.history, actual.history, "${exit.name}: the undo history")
+        }
+    }
+
+    @Test
+    fun committedSyllablesReplaceTheSelectionTheyWereTypedOver() {
+        val outcome = run { editor ->
+            editor.select(3, 10) // "Initial"
+            editor.compose("안")
+            editor.commitAndCompose("안", "녕")
+            editor.escape()
+        }
+        assertEquals("Ah 안 world", outcome.saved.headline())
+        assertEquals(MarkPayload(anchor = HEADLINE, start = 5, end = 10), outcome.saved.mark(), "the mark is still on \"world\"")
     }
 
     @Test

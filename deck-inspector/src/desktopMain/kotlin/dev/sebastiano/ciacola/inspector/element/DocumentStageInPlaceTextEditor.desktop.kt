@@ -267,15 +267,19 @@ internal fun DocumentStageInPlaceTextEditor(
     // An input method's composition (Japanese kana, the macOS accent popup) is not text yet. The stage
     // shows it while it is composed. Anything else that uses the session first settles it: an open
     // composition is thrown away, with the text it replaced and its steps in the history, as if it never
-    // began; a committed one becomes one plain edit.
+    // began; a committed one becomes one plain edit. A Korean input method commits each syllable in the same
+    // step that begins the next one, so one composition can hold committed text too: that text stays.
     fun settleComposition() {
         val start = compositionStart[0]
         if (state.composition == null || start == null) return settleCommitted(state.text.toString())
         compositionStart[0] = null
+        val committed = state.composition?.let { InPlaceComposition.committedPart(InPlaceComposition.combined(session.editsSince(start), state.text), it) }
         session.rollBack(start)
+        val text = committed?.applyTo(start.text) ?: start.text
+        committed?.let { session.recordInput(listOf(it), start.text, start.selection, text) { role() } }
         state.edit {
-            replace(0, length, start.text)
-            selection = start.selection
+            replace(0, length, text)
+            selection = committed?.let { TextRange(it.start + it.insertedText.length) } ?: start.selection
         }
     }
 
