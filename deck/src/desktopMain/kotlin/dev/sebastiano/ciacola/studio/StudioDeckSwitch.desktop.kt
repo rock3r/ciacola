@@ -1,0 +1,254 @@
+package dev.sebastiano.ciacola.studio
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import dev.sebastiano.ciacola.DeckEntry
+import dev.sebastiano.ciacola.decks.DECKS_DIR_SYSTEM_PROPERTY
+import dev.sebastiano.ciacola.document.CloseFlushResult
+import dev.sebastiano.ciacola.inspector.sync.CloseGuardState
+import dev.sebastiano.ciacola.isSameDeckTarget
+import dev.sebastiano.ciacola.keepOpenDeck
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
+
+/** One choice of the user: to open a deck, to open a recovery copy, or to leave the open deck. */
+internal class DeckChoice
+
+/**
+ * The one rule for all ways to open or leave a deck: the choice that the user made last wins. Each way
+ * calls [start] at the moment of the choice, before it reads any file. That stops the earlier choice at
+ * whatever step it is: while it reads its file, saves the open deck, asks a question or loads the new deck.
+ *
+ * Only the UI thread uses it.
+ *
+ * @param onStopEarlier Stops the steps that come after the file was read.
+ */
+internal class LatestDeckChoice(private val onStopEarlier: () -> Unit = {}) {
+    var latest: DeckChoice = DeckChoice()
+        private set
+
+    private var reading: Job? = null
+
+    /** Starts a choice. [read] starts the work that finds out which deck it is, if that takes time. */
+    fun start(read: () -> Job? = { null }): DeckChoice {
+        val choice = DeckChoice()
+        latest = choice
+        reading?.cancel()
+        onStopEarlier()
+        reading = read()
+        return choice
+    }
+
+    /** Whether the user chose nothing after [choice]. */
+    fun isLatest(choice: DeckChoice): Boolean = latest === choice
+}
+
+/**
+ * Leaves the open deck of Studio, for another deck or for good: it saves the open deck, asks when it
+ * cannot, loads the next deck and shows it. [choices] decides which deck that is.
+ *
+ * @param openSession Opens a deck off the UI thread, with the load token that it gets.
+ * @param onSwap Runs just before the next deck shows, to end what belongs to the open one.
+ */
+@Stable
+internal class StudioDeckSwitch(
+    private val sessions: StudioDeckSessionHolder,
+    private val workspace: StudioWorkspaceController,
+    private val notesGuard: RefusedNotesGuard,
+    private val scope: CoroutineScope,
+    private val openSession: suspend (DeckEntry, Int) -> ActiveDeckSession,
+    private val onSwap: () -> Unit,
+) {
+    val choices = LatestDeckChoice(::stopEarlierChoice)
+    val timer = DeckSwitchTimer()
+
+    /** The deck that loads now. Studio still shows the open one. */
+    private var loadingDeck: DeckEntry? by mutableStateOf(null)
+    private var loading: Job? = null
+
+    /** The loads that did not end yet, also stopped ones: a disk that does not answer cannot be interrupted. */
+    private var unfinishedLoads: List<Pair<DeckEntry, Job>> = emptyList()
+
+    /** Whether the open deck is being saved to leave it. */
+    private var isSaving by mutableStateOf(false)
+
+    /** What the user wanted when the deck could not be saved. The close dialog finishes it or drops it. */
+    private var heldLeave: (() -> Unit)? = null
+
+    /**
+     * Whether Studio is leaving the open deck, also while a dialog asks about unsaved changes. Typed text
+     * was saved before that began, so no text field takes new text until Studio left the deck or stays.
+     */
+    val isLeavingDeck: () -> Boolean = {
+        loadingDeck != null || isSaving || notesGuard.isAsking ||
+            workspace.syncController?.let { it.closeGuard !is CloseGuardState.Idle } == true
+    }
+
+    /** The user chose [target], for example in the deck list. */
+    fun chooseDeck(target: DeckEntry) {
+        // It is loading already. A new start would make a slow disk read it again.
+        if (loadingDeck?.let { isSameDeckTarget(it, target) } == true) return
+        choices.start()
+        openDeck(target)
+    }
+
+    /** The user chose the deck at [index] of a list that [refresh] first reads again. */
+    fun chooseDeckAt(index: Int, refresh: (onResult: (List<DeckEntry>) -> Unit) -> Job) {
+        choices.start { refresh { decks -> decks.getOrNull(index)?.let { openDeck(it) } } }
+    }
+
+    /** The user chose to leave the open deck. Saves it, then calls [onLeft]. */
+    fun chooseToLeave(onLeft: () -> Unit) {
+        choices.start()
+        leaveOpenDeck(onLeft)
+    }
+
+    /**
+     * Opens [target] for the choice that is the latest one. It does not start a choice, so call it only
+     * from work that a newer choice stops. [fromFilePicker] is explained at [keepsOpenDeck].
+     */
+    fun openDeck(target: DeckEntry, fromFilePicker: Boolean = false) {
+        if (keepsOpenDeck(target, fromFilePicker)) return
+        leaveOpenDeck { load(target, fromFilePicker) }
+    }
+
+    /**
+     * Whether [target] is the open deck, which then stays. With [fromFilePicker], the user chose a file, so
+     * a read-only deck is tried again.
+     */
+    fun keepsOpenDeck(target: DeckEntry, fromFilePicker: Boolean = false): Boolean = keepOpenDeck(
+        target = target,
+        sessions = sessions,
+        isSwitching = loadingDeck != null,
+        decksDirProperty = System.getProperty(DECKS_DIR_SYSTEM_PROPERTY),
+        fromFilePicker = fromFilePicker,
+        stopSwitch = ::stopLoading,
+    )
+
+    /** The close dialog made a recovery copy, so the leave that it held can go on. */
+    fun finishHeldLeave() {
+        val leave = heldLeave
+        heldLeave = null
+        leave?.invoke()
+    }
+
+    private fun stopLoading() {
+        loading?.cancel()
+        loadingDeck = null
+    }
+
+    private fun stopEarlierChoice() {
+        // The token of the stopped load gets old, so it can no longer change anything here.
+        sessions.nextSwitchToken()
+        stopLoading()
+        isSaving = false
+        heldLeave = null
+        // A question about the earlier choice has no meaning any more. The typed notes stay in their field.
+        notesGuard.stay()
+        workspace.syncController?.cancelCloseGuard()
+    }
+
+    /** Ends gestures and saves typed text and the deck, then calls [onSaved]. It asks when it cannot save. */
+    private fun leaveOpenDeck(onSaved: () -> Unit) {
+        val choice = choices.latest
+        notesGuard.leaveDeck {
+            val sync = workspace.syncController ?: return@leaveDeck onSaved()
+            heldLeave = onSaved
+            isSaving = true
+            scope.launch {
+                try {
+                    // A newer choice does not interrupt the save. It only drops what comes after it.
+                    val result = sync.requestClose(onAllowClose = {
+                        if (choices.isLatest(choice)) {
+                            heldLeave = null
+                            onSaved()
+                        }
+                    })
+                    val asksForNobody = !choices.isLatest(choice) && heldLeave == null
+                    if (result !is CloseFlushResult.Clean && asksForNobody) sync.cancelCloseGuard()
+                } finally {
+                    if (choices.isLatest(choice)) isSaving = false
+                }
+            }
+        }
+    }
+
+    private fun load(target: DeckEntry, fromFilePicker: Boolean) {
+        if (keepsOpenDeck(target, fromFilePicker)) return
+        loading?.cancel()
+        val token = sessions.nextSwitchToken()
+        val outgoing = sessions.active
+        val sync = workspace.syncController
+        val outgoingRevision = outgoing.store.revision
+        val outgoingDirty = outgoing.store.isDirty
+        loadingDeck = target
+        timer.markRequested(outgoing.entry.id, target.id)
+        val unfinished = unfinishedLoads.filterNot { (_, job) -> job.isCompleted }
+        val ofSameDeck = unfinished.filter { (deck, _) -> isSameDeckTarget(deck, target) }.map { (_, job) -> job }
+        val job = scope.launch {
+            // The opened deck until Studio shows it. Its file lock is released on every other way out.
+            var unusedSession: ActiveDeckSession? = null
+            try {
+                // A stopped load of this deck can still hold the lock of its file. The deck would open read-only.
+                ofSameDeck.joinAll()
+                val nextSession = openSession(target, token)
+                unusedSession = nextSession
+                timer.markPreOpened()
+                if (!sessions.isLatestSwitchToken(token)) return@launch
+                if (notesGuard.asksBeforeLeaving { load(target, fromFilePicker) }) return@launch
+                if (!flushOutgoingBeforeSwap(sync, outgoingRevision, outgoingDirty)) {
+                    heldLeave = { load(target, fromFilePicker) }
+                    return@launch
+                }
+                if (!sessions.isLatestSwitchToken(token)) return@launch
+                onSwap()
+                sessions.switchTo(nextSession) { loadingDeck = null }
+                unusedSession = null
+                awaitNextDrawnFrame()
+                timer.markFirstFrameDrawn()
+            } catch (c: CancellationException) {
+                throw c
+            } catch (t: Throwable) {
+                // A stopped load can still fail when the disk answers. The user does not want that deck any more.
+                ensureActive()
+                workspace.showDeckOpenFailed(target.title, t)
+            } finally {
+                unusedSession?.closeFiles()
+                if (sessions.isLatestSwitchToken(token)) loadingDeck = null
+            }
+        }
+        loading = job
+        unfinishedLoads = unfinished + (target to job)
+    }
+}
+
+/** The [StudioDeckSwitch] of [workspace]. Opening a recovery copy counts as a choice too. */
+@Composable
+internal fun rememberStudioDeckSwitch(
+    sessions: StudioDeckSessionHolder,
+    workspace: StudioWorkspaceController,
+    notesGuard: RefusedNotesGuard,
+    scope: CoroutineScope,
+    openSession: suspend (DeckEntry, Int) -> ActiveDeckSession,
+    onSwap: () -> Unit,
+): StudioDeckSwitch {
+    val latestOnSwap by rememberUpdatedState(onSwap)
+    val deckSwitch = remember(sessions, workspace, notesGuard, scope) {
+        StudioDeckSwitch(sessions, workspace, notesGuard, scope, openSession) { latestOnSwap() }
+    }
+    SideEffect {
+        workspace.pendingTextEdits.leavingProvider = deckSwitch.isLeavingDeck
+        workspace.syncController?.onRecoveryCopyChosen = { deckSwitch.choices.start() }
+    }
+    return deckSwitch
+}

@@ -12,6 +12,7 @@ import androidx.compose.runtime.snapshotFlow
 import dev.sebastiano.ciacola.DeckEntry
 import dev.sebastiano.ciacola.core.logging.CiacolaLoggers
 import dev.sebastiano.ciacola.decks.DeckCli
+import dev.sebastiano.ciacola.studio.LatestDeckChoice
 import dev.sebastiano.ciacola.studio.StudioNotice
 import dev.sebastiano.ciacola.studio.StudioWorkspaceController
 import dev.sebastiano.ciacola.studio.deckOpenFailedMessage
@@ -19,6 +20,7 @@ import java.awt.Desktop
 import java.io.File
 import java.nio.file.Path
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -127,12 +129,14 @@ internal fun OpenRequestedFilesFromWelcome(host: StudioAppHost) {
 /**
  * Opens the requested files while Studio shows a deck. [openDeck] is what Open… uses, so it saves the
  * open deck first. A request never interrupts a show: it waits, and after the show Studio only says
- * that the file was not opened.
+ * that the file was not opened. A request is a choice of [choices] when Studio starts to read its file. When
+ * the user then chooses another deck, Studio drops the request and says nothing.
  */
 @Composable
 internal fun OpenRequestedFilesInStudio(
     host: StudioAppHost,
     workspace: StudioWorkspaceController,
+    choices: LatestDeckChoice,
     openDeck: (DeckEntry) -> Unit,
 ) {
     val latestOpenDeck by rememberUpdatedState(openDeck)
@@ -148,7 +152,12 @@ internal fun OpenRequestedFilesInStudio(
                 if (requests.take(missed)) workspace.showNotice(missed.presentingNotice, StudioNotice.Kind.Information)
                 continue
             }
-            val read = readUnlessReplaced(host, request) ?: continue
+            val read = readUnlessReplaced(host, request, choices)
+            if (read == null) {
+                // Nothing to take when a newer request replaced this one.
+                requests.take(request)
+                continue
+            }
             val entry = read.getOrElse { t ->
                 if (requests.take(request)) {
                     workspace.showNotice(request.failedMessage(t), StudioNotice.Kind.Error)
@@ -174,17 +183,25 @@ internal fun OpenRequestedFilesInStudio(
 }
 
 /**
- * Reads the deck of [request], or returns `null` as soon as a newer request replaces it. A disk that does
- * not answer must not keep the user from opening another file, so this does not wait for that read to end.
+ * Reads the deck of [request], or returns `null` as soon as a newer request or another choice of the user
+ * replaces it. A disk that does not answer must not keep the user from opening another file, so this does not
+ * wait for that read to end.
  */
-private suspend fun CoroutineScope.readUnlessReplaced(host: StudioAppHost, request: OpenFileRequest): Result<DeckEntry>? {
-    val read = async { runCatching { host.entryOf(request.file) } }
+private suspend fun CoroutineScope.readUnlessReplaced(
+    host: StudioAppHost,
+    request: OpenFileRequest,
+    choices: LatestDeckChoice,
+): Result<DeckEntry>? {
+    lateinit var read: Deferred<Result<DeckEntry>>
+    val choice = choices.start { async { runCatching { host.entryOf(request.file) } }.also { read = it } }
     val replaced = launch { snapshotFlow { host.openRequests.pending !== request }.first { it } }
-    return select<Result<DeckEntry>?> {
-        read.onAwait { it }
-        replaced.onJoin { null }
-    }.also {
-        read.cancel()
-        replaced.cancel()
+    select<Unit> {
+        read.onJoin {}
+        replaced.onJoin {}
     }
+    read.cancel()
+    replaced.cancel()
+    // A newer choice cancels the read, also when it comes just as the read ends.
+    if (!choices.isLatest(choice) || host.openRequests.pending !== request) return null
+    return read.await()
 }
