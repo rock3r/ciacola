@@ -198,6 +198,11 @@ class PresenterController(
     previewStoryboardProvider: (() -> Storyboard)? = null,
     nextPreviewStoryboardProvider: (() -> Storyboard)? = null,
     documentProvider: (() -> DeckDocument?)? = null,
+    /**
+     * The open deck itself: the same object for as long as it stays open, also when another program changes the
+     * deck's id. Without it, a deck with another id is another deck.
+     */
+    openDeckProvider: (() -> Any?)? = null,
     /** The deck's title as the App Bar shows it (the deck catalog's name), or `null` to use the storyboard's title. */
     deckTitleProvider: (() -> String?)? = null,
     /**
@@ -231,6 +236,7 @@ class PresenterController(
     internal var previewStoryboardProvider: (() -> Storyboard)? by mutableStateOf(previewStoryboardProvider, referentialEqualityPolicy())
     internal var nextPreviewStoryboardProvider: (() -> Storyboard)? by mutableStateOf(nextPreviewStoryboardProvider, referentialEqualityPolicy())
     internal var documentProvider: (() -> DeckDocument?)? by mutableStateOf(documentProvider, referentialEqualityPolicy())
+    internal var openDeckProvider: (() -> Any?)? by mutableStateOf(openDeckProvider, referentialEqualityPolicy())
     internal var deckTitleProvider: (() -> String?)? by mutableStateOf(deckTitleProvider, referentialEqualityPolicy())
 
     /** The deck title the top bar shows: the App Bar's title, else the storyboard's, else `Untitled Deck`. */
@@ -287,13 +293,17 @@ class PresenterController(
     /** The edited slide when the author began to type, to find the note's step again. See [editedStepNow]. */
     private var editingNoteSlide: SlideSpec? = null
 
+    /** What [openDeckProvider] gave when the author began to type. */
+    private var editingNoteDeck: Any? = null
+
     /** The text a new editor starts with, and the draft while no editor shows it (see [activeDraftProvider]). */
     internal var editingNoteDraft: String = ""
         private set
 
     /**
      * `true` after the deck refused to save the draft while the editor was closing: during a drag in Studio,
-     * or in a deck that became read-only. The draft is kept until [saveRefusedNotes] can save it.
+     * in a deck that became read-only, or when the slide or Build Step of the note is gone ([isEditedNoteGone]).
+     * The draft is kept until [saveRefusedNotes] can save it.
      */
     var hasRefusedNotes: Boolean by mutableStateOf(false)
         private set
@@ -520,9 +530,23 @@ class PresenterController(
     /** The slide of [target], or `null` when the shown deck does not have it. */
     private fun slideOf(target: SpeakerNoteTarget?): SlideSpec? {
         val document = documentProvider?.invoke() ?: return null
-        if (target == null || (target.deckId.isNotEmpty() && document.id != target.deckId)) return null
+        if (target == null) return null
+        if (target.deckId.isNotEmpty() && document.id != target.deckId && !isEditedDeckOpen()) return null
         return document.slides.firstOrNull { it.id == target.slideId }
     }
+
+    /** Whether the deck in which the author began to type is known to be the open one, whatever its id is now. */
+    private fun isEditedDeckOpen(): Boolean = editingNoteDeck != null && editingNoteDeck === openDeckProvider?.invoke()
+
+    /**
+     * Whether another program removed the slide or the Build Step of the note being edited, or gave the slide
+     * another id. The text then has no safe place in the deck. The editor keeps it, so the author can copy it.
+     */
+    internal val isEditedNoteGone: Boolean
+        get() {
+            val target = editingNoteTarget ?: return false
+            return isEditedDeckOpen() && documentProvider?.invoke() != null && editedStepNow(target) == null
+        }
 
     /** Starts inline editing of the current slide/beat's notes. Returns `false` when unavailable. */
     fun beginEditingNotes(): Boolean {
@@ -534,6 +558,7 @@ class PresenterController(
         val target = currentNoteTarget() ?: return false
         val stored = storedNote(target)
         editingNoteInitial = stored.normalizedNote()
+        editingNoteDeck = openDeckProvider?.invoke()
         editingNoteSlide = slideOf(target)
         editingNoteDraft = stored
         editingNoteTarget = target
@@ -575,6 +600,7 @@ class PresenterController(
         activeDraftProvider = null
         editingNoteInitial = null
         editingNoteSlide = null
+        editingNoteDeck = null
         editingNoteDraft = ""
         hasRefusedNotes = false
     }
@@ -588,12 +614,17 @@ class PresenterController(
      * Closes an open inline editor, writing the draft back to the note it was opened on when it
      * changed and that note still exists in the same deck. Unchanged drafts add no history entry,
      * and a draft is never written into a different deck or a slide/build that disappeared.
-     * When the deck refuses the save, the editor stays open with its draft (see [hasRefusedNotes]).
-     * Returns `true` when the draft is done with and its editor is closed.
+     * When the deck refuses the save, or the note's place is gone from the open deck, the editor stays open
+     * with its draft (see [hasRefusedNotes]). Returns `true` when the draft is done with and its editor is closed.
      */
     fun commitEditingNotesIfDirty(): Boolean {
         if (!isEditingNotes && !hasRefusedNotes) return false
         val note = currentEditingDraft().normalizedNote()
+        if (note != null && note != editingNoteInitial && isEditedNoteGone) {
+            if (!hasRefusedNotes) CiacolaLoggers.Present.warn("Keeping a typed note in its editor: its slide or Build Step is not in the deck any more")
+            hasRefusedNotes = true
+            return false
+        }
         val target = if (note != editingNoteInitial) editedNoteNow() else null
         if (target != null && onSaveSpeakerNote?.invoke(target.slideId, target.beatIndex, note) != true) {
             hasRefusedNotes = true
@@ -625,12 +656,14 @@ class PresenterController(
      * Saves a changed draft and closes its editor, as [commitEditingNotesIfDirty] does. An editor whose
      * text is unchanged stays open: it follows the note (see [followStoredNote]). Call it before an edit
      * that can renumber the Build Steps, because the draft knows its note by the step's number.
-     * The editor also stays open when the deck refuses the save, for example during a drag or in a read-only deck.
+     * The editor also stays open when the deck refuses the save, for example during a drag or in a read-only deck,
+     * and when the note's place is gone from the deck.
      * Returns `true` when an editor was closed.
      */
     fun commitChangedEditingNotes(): Boolean {
         val note = currentEditingDraft().normalizedNote()
         if ((!isEditingNotes && !hasRefusedNotes) || note == editingNoteInitial) return false
+        if (note != null && isEditedNoteGone) return false
         val target = editedNoteNow()
         if (target != null && onSaveSpeakerNote?.invoke(target.slideId, target.beatIndex, note) != true) return false
         clearEditingState()
@@ -659,15 +692,16 @@ class PresenterController(
     /**
      * Closes the inline editor when the presented slide/build moved away from the note being edited
      * (Story-window navigation, deck switch), auto-committing a changed draft to the note it was
-     * opened on (see [commitEditingNotesIfDirty]). When only the number of the note's step changed, the
-     * editor stays open and goes along. Returns `true` when the editor was closed.
+     * opened on (see [commitEditingNotesIfDirty]). When only the number of the note's step or the deck's id
+     * changed, the editor stays open and goes along. Returns `true` when the editor was closed.
      */
     fun commitOrCancelEditingNotesIfTargetMoved(): Boolean {
         if (!isEditingNotes) return false
         val target = editingNoteTarget
         val current = currentNoteTarget()
         if (current == target) return false
-        if (target != null && current != null && editedStepNow(target)?.let { target.copy(beatIndex = it) } == current) {
+        // The step is only found in the deck where the author began to type, so the deck's id says nothing more.
+        if (target != null && current != null && editedStepNow(target)?.let { target.copy(beatIndex = it, deckId = current.deckId) } == current) {
             editingNoteTarget = current
             editingNoteSlide = slideOf(current)
             return false

@@ -485,6 +485,14 @@ internal fun DocumentStageInPlaceTextEditor(
             }
         }
     }
+    // The deck became read-only (its file got a newer format, for example) with no typed text to keep: it would
+    // refuse what is typed from now on, and the stage would not show it. A session with typed text goes on.
+    LaunchedEffect(editingNodeId) {
+        snapshotFlow { controller.store.isReadOnly && !controller.isLiveTextEditOpen }.first { it }
+        if (controller.inlineEditingNodeId != editingNodeId) return@LaunchedEffect
+        controller.saveInlineTextEdit()
+        latestRestore?.invoke()
+    }
     // An outside change can delete this element or its slide: there is nothing left to edit or to save.
     LaunchedEffect(editingNodeId) {
         snapshotFlow { controller.isInlineEditedTextGone() }.collect { gone ->

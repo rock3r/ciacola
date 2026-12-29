@@ -268,6 +268,9 @@ internal fun DocumentElementInspectorController.adoptReloadedInlineText(): Strin
  *
  * Each step of the session (a typing burst or a format edit) becomes its own document undo step, as
  * in Keynote, so `⌘Z` after leaving takes back the last action, as it does while editing.
+ *
+ * A deck that became read-only during the session takes no new edit. It still takes the open preview, as
+ * one step: the text stays on the stage as an unsaved edit, and Studio asks about it before the deck closes.
  */
 fun DocumentElementInspectorController.saveInlineTextEdit() {
     if (inlineEditingNodeId == null) return
@@ -275,6 +278,7 @@ fun DocumentElementInspectorController.saveInlineTextEdit() {
     when {
         liveTextOwner != LiveTextOwner.Stage || !isLiveTextEditOpen -> cancelInlineTextEdit() // Unchanged text: nothing to save.
         history == null -> commitGesture() // No editor to ask for its steps: the preview is one step. Also closes the editor.
+        store.isReadOnly -> commitGesture()
         else -> commitInlineSteps(history)
     }
 }

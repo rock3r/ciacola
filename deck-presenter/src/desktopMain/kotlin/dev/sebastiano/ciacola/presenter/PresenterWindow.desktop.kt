@@ -246,6 +246,7 @@ fun rememberPresenterWindow(
     previewStoryboardProvider: (() -> Storyboard)? = null,
     nextPreviewStoryboardProvider: (() -> Storyboard)? = null,
     documentProvider: (() -> DeckDocument?)? = null,
+    openDeckProvider: (() -> Any?)? = null,
     deckTitleProvider: (() -> String?)? = null,
     onSaveSpeakerNote: ((slideId: String, beatIndex: Int, note: String?) -> Boolean)? = null,
     notesEditingBlockedProvider: () -> Boolean = { false },
@@ -271,6 +272,7 @@ fun rememberPresenterWindow(
             previewStoryboardProvider = previewStoryboardProvider,
             nextPreviewStoryboardProvider = nextPreviewStoryboardProvider,
             documentProvider = documentProvider,
+            openDeckProvider = openDeckProvider,
             deckTitleProvider = deckTitleProvider,
             onSaveSpeakerNote = onSaveSpeakerNote,
             notesEditingBlockedProvider = notesEditingBlockedProvider,
@@ -306,6 +308,7 @@ fun rememberPresenterWindow(
         write(previewStoryboardProvider) { controller.previewStoryboardProvider = it }
         write(nextPreviewStoryboardProvider) { controller.nextPreviewStoryboardProvider = it }
         write(documentProvider) { controller.documentProvider = it }
+        write(openDeckProvider) { controller.openDeckProvider = it }
         write(deckTitleProvider) { controller.deckTitleProvider = it }
         write(onSaveSpeakerNote) { controller.onSaveSpeakerNote = it }
         write(notesEditingBlockedProvider) { controller.notesEditingBlockedProvider = it }
