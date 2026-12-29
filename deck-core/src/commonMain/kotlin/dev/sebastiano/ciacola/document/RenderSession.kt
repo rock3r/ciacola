@@ -48,6 +48,7 @@ class RenderSession private constructor(
     private val playheadResting: () -> Boolean = { false },
     private val playheadSlideTimingProvider: (slideId: String) -> PlayheadSlideTiming? = { null },
     private val capturesTimelineMoments: Boolean = false,
+    private val heldRestOriginMillis: () -> Long? = { null },
 ) {
     /**
      * True while the Timeline (or Studio) drives this session's time instead of the free-running
@@ -314,7 +315,8 @@ class RenderSession private constructor(
      * it, so looping emphasis builds keep playing. The transition that leaves the held slide goes on
      * with the same count, so its loops do not jump. `null` in any other segment, on stills,
      * during Timeline scrubbing, with [ambientLoopsPaused], or when [playsHeldLoops] is off.
-     * Video export counts from emitted frames, so every export plays the same frames.
+     * Video export counts from emitted frames, so every export plays the same frames. A session made with
+     * its own origin for held rests ([forVideo]) counts from there, whatever it showed before.
      */
     fun heldRestMillis(
         segment: DocSegment,
@@ -340,11 +342,12 @@ class RenderSession private constructor(
             }
         }
         if (leaves) return (raw - heldRestOriginMs).takeIf { it >= 0L }
-        if (heldRest != rest || raw < heldRestOriginMs) {
+        val givenOriginMs = heldRestOriginMillis()
+        if (givenOriginMs != null || heldRest != rest || raw < heldRestOriginMs) {
             heldRest = rest
-            heldRestOriginMs = raw
+            heldRestOriginMs = givenOriginMs ?: raw
         }
-        return raw - heldRestOriginMs
+        return (raw - heldRestOriginMs).coerceAtLeast(0L)
     }
 
     /**
@@ -727,11 +730,16 @@ class RenderSession private constructor(
          *
          * [playheadSlideTiming] is for captures that show chosen Timeline moments instead of playing
          * the deck: simulations then show the frame for that moment, as Timeline scrubbing does.
+         *
+         * [heldRestOriginMillis] can give the time on the export clock when the rest on stage began. The
+         * looping builds of a rest then do not depend on the moments captured before. By default a rest
+         * starts counting when it is first shown.
          */
         fun forVideo(
             documentSnapshot: DeckDocument,
             loopActivationOriginMillis: (loopId: String, rawMs: Long) -> Long? = { _, _ -> null },
             playheadSlideTiming: ((slideId: String) -> PlayheadSlideTiming?)? = null,
+            heldRestOriginMillis: () -> Long? = { null },
         ): RenderSession = RenderSession(
             purpose = RenderPurpose.Video,
             documentProvider = { documentSnapshot },
@@ -741,6 +749,7 @@ class RenderSession private constructor(
             loopActivationOriginMillis = loopActivationOriginMillis,
             playheadSlideTimingProvider = playheadSlideTiming ?: { _ -> null },
             capturesTimelineMoments = playheadSlideTiming != null,
+            heldRestOriginMillis = heldRestOriginMillis,
         )
     }
 }

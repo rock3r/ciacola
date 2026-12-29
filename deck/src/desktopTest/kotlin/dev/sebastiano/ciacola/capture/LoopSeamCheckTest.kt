@@ -250,8 +250,8 @@ class LoopSeamCheckTest {
         assertFails { parse("--capture-video", "--loop-seams", "--from=1", "--to=2") }
     }
 
-    private fun hashes(node: NodeSpec, vararg frames: FrameTarget): List<String?> =
-        withDeck(DeckDocument(id = "loops", slides = listOf(slide("one", node)))) { dir, deck ->
+    private fun hashes(node: NodeSpec, vararg frames: FrameTarget, beats: Int = 1): List<String?> =
+        withDeck(DeckDocument(id = "loops", slides = listOf(slide("one", node, beats = beats)))) { dir, deck ->
             CaptureService().capture(
                 CaptureRequest(deck, dir.toString(), frames.toList(), width = 320, height = 180, outDir = dir.resolve("out").toString()),
             ).files.map { it.pixelHash }
@@ -271,5 +271,18 @@ class LoopSeamCheckTest {
 
         val moved = still.copy(frame = still.frame!!.copy(x = 210.0))
         assertFalse(hashes(moved, rest).single() == restHash, "A moved element")
+    }
+
+    /** The loop times that `--loop-ms=0,20000` asks for. The beat comes to rest between the two. */
+    @Test
+    fun `a looping build shows the same moment whatever loop time was captured before it`() {
+        // The hold before the beat is not a whole number of 777 ms rounds, so a wrong start shows.
+        val mover = box("mover", oneWay.copy(beat = 1, durationMs = 777))
+        val early = FrameTarget(slide = "one", beat = 1, loopMs = 0L)
+        val late = early.copy(loopMs = 20_000L)
+        val alone = hashes(mover, late, beats = 2).single()
+        val (first, second) = hashes(mover, early, late, beats = 2)
+        assertFalse(first == second, "Two moments of the loop")
+        assertEquals(alone, second, "The capture at 0 ms changed the one at 20000 ms")
     }
 }

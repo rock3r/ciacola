@@ -1013,6 +1013,7 @@ object DeckAgentCli {
         decksDir: Path?,
         loopOriginMillis: (loopId: String, rawMs: Long) -> Long? = { _, _ -> null },
         playheadSlideTiming: ((slideId: String) -> PlayheadSlideTiming?)? = null,
+        heldRestOriginMillis: () -> Long? = { null },
     ): Storyboard {
         val hostTheme = resolveDeckTheme(document, themeName)
         val isDark = !hostTheme.isLight
@@ -1032,11 +1033,9 @@ object DeckAgentCli {
             is DeckSource.Resource -> entry.assetsResourceDir
         }
         val fontsDir = resolveDeckFontsDir(source) ?: decksDir?.toString()
-        val session = if (forVideo) {
-            RenderSession.forVideo(document, loopActivationOriginMillis = loopOriginMillis, playheadSlideTiming = playheadSlideTiming)
-        } else {
-            RenderSession.forStill(documentSnapshot = document)
-        }
+        val session = if (!forVideo) RenderSession.forStill(documentSnapshot = document) else RenderSession.forVideo(
+            document, loopActivationOriginMillis = loopOriginMillis, playheadSlideTiming = playheadSlideTiming, heldRestOriginMillis = heldRestOriginMillis,
+        )
         val config = DocumentRenderConfig(
             themeName = themeName,
             specimens = entry.specimens,

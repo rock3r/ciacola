@@ -108,6 +108,8 @@ class CaptureService(
                     documentTimeline.playheadSlideTiming(slideId, maxOf(frame.moment.timeMs.toLong(), frame.clockMs).toInt())
                 }
             },
+            // The looping builds of a beat count from the moment it came to rest, whatever was captured before.
+            heldRestOriginMillis = { stage.frame?.mountClockMs },
         )
         val files = ArrayList<CaptureFile>()
         val picker = if (plan.stills.any { it.pick != null }) StagePicker() else null
