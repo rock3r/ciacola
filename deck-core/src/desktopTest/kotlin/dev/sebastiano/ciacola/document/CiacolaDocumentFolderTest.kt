@@ -211,6 +211,25 @@ class CiacolaDocumentFolderTest {
     }
 
     @Test
+    fun `an image whose path names the assets folder of a renamed deck is found after unpacking`() {
+        file("copy.assets/photo.png")
+        val src = "copy.assets/photo.png"
+        val packed = pack(deck(src), name = "copy.deck.json")
+        assertEquals(emptyList(), packed.missing)
+        val out = root.resolve("out")
+        unpackDeck(document, out)
+        // The stage looks in the assets folder first, and then beside the deck.
+        val places = listOf(out.resolve("talk.assets").resolve(src), out.resolve(src))
+        assertTrue(places.any { Files.isRegularFile(it) }, "${tree(out).keys}")
+
+        // Packing the unpacked deck again adds nothing.
+        val names = entryNames()
+        val deckFile = out.resolve("talk.deck.json")
+        packDeck(deckFile, Files.readAllBytes(deckFile), deck(src), document, overwrite = true, writtenBy = "1.2.3")
+        assertEquals(names, entryNames())
+    }
+
+    @Test
     fun `missing files are all named`() {
         val deck = deck("gone.png", "built-in.png", fonts = listOf("fonts/Gone.ttf"))
         val builtIn = { src: String, _: Boolean -> src == "built-in.png" }

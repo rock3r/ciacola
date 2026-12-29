@@ -84,6 +84,9 @@ fun packDeck(
         when {
             name == null || found == null -> if (!isBuiltIn(reference.src, reference.isFont)) missing += reference.description
             assets == null || !found.startsWith(assets) -> files[assetEntryName(name)] = found
+            // An `src` that names the assets folder is only found there while that folder keeps its name.
+            assets.fileName.toString() != "${deck.id}$ASSETS_FOLDER_SUFFIX" && name.startsWith("${assets.fileName}/") ->
+                files[assetEntryName(name)] = found
             // Everything else in the assets folder is already there.
             isHiddenPath(assets.relativize(found).joinToString("/")) ->
                 files[assetEntryName(assets.relativize(found).joinToString("/"))] = found
