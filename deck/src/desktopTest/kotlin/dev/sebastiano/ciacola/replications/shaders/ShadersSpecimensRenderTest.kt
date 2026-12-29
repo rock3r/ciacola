@@ -345,6 +345,29 @@ class ShadersSpecimensRenderTest {
         }
     }
 
+    @Test
+    fun liveUvLoopsWithoutAJumpAtEverySpeedOfTheInspector() {
+        fun blueAt(speed: Float, loopMillis: Long): Int = renderInScene(width = 64, height = 64) {
+            RenderShadersSpecimen(
+                ref = ShadersSpecimenIds.LIVE_UV_ANIMATED,
+                loopMillis = loopMillis,
+                params = mapOf("speed" to speed),
+                modifier = Modifier.fillMaxSize(),
+            )
+        }.rgbAt(32, 32).third
+
+        val periodMs = ShadersSpecimenIds.LIVE_UV_ANIMATED_PERIOD_MS
+        // The Speed field goes in steps of 0.05, so all of these are one or more clicks from the default.
+        for (speed in listOf(0.5f, 0.75f, 1f, 1.05f, 1.25f, 1.7f, 4f)) {
+            val first = blueAt(speed, 0L)
+            val last = blueAt(speed, periodMs - 1L)
+            assertTrue(abs(first - last) <= 6, "Speed $speed jumps from $last to $first when the loop starts again")
+            val blues = (0L until 10L).map { blueAt(speed, it * periodMs / 10L) }
+            assertTrue(blues.max() - blues.min() > 40, "Speed $speed does not move: $blues")
+        }
+        assertTrue(blueAt(speed = 1f, loopMillis = periodMs / 4L) > 250, "Speed 1 is brightest after a quarter of the loop")
+    }
+
     // Offscreen scenes run on the AWT event thread, where Compose runs its layout-rect callbacks.
     @Test
     fun animatedSpecimensSurviveLiveSequentialRecompositionFramesWithoutNativeLeakOrCrash(): Unit = OffscreenSceneThread.invokeAndWait {
