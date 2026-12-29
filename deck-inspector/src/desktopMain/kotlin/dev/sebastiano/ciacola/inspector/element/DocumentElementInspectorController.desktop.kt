@@ -78,8 +78,8 @@ class DocumentElementInspectorController(
     /** Opens the Pair Fonts and Browse Google Fonts sheets from Design → Text → Font, or `null` to hide them. */
     var fontSheets: dev.sebastiano.ciacola.inspector.design.FontSheetLauncher? by mutableStateOf(null)
 
-    /** The table whose cells [TableDataEditorHost] shows, or `null` while that dialog is closed. */
-    var editedTable: EditedTable? by mutableStateOf(null)
+    /** The table or chart whose data [DataEditorHost] shows, or `null` while that dialog is closed. */
+    var editedData: EditedData? by mutableStateOf(null)
     var textHeightMeasurer: DocumentTextHeightMeasurer? = null
 
     /** Wired by the Studio: the theme the stage shows, or `null` for the deck's default theme. */

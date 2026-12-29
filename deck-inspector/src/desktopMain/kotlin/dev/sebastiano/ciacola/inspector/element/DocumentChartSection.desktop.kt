@@ -21,6 +21,7 @@ import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorSecondaryTextColor
 import kotlinx.serialization.json.JsonPrimitive
+import org.jetbrains.jewel.ui.component.OutlinedButton
 import org.jetbrains.jewel.ui.component.Text
 
 /** Each chart type with its label and its value in the deck file. */
@@ -49,8 +50,9 @@ internal fun DocumentElementInspectorController.setChartType(type: ChartType): B
 
 /**
  * `Chart` section of the Design inspector for a chart node: the chart type, and a summary of its
- * data, which is edited in the deck file. The type edits every selected chart; what the charts do
- * not share shows as mixed.
+ * data. The type edits every selected chart; what the charts do not share shows as mixed. Edit Data…
+ * opens the [DataEditorHost] with the categories, series and values, for one selected chart. The
+ * colours and the label size are edited in the deck file.
  */
 @Composable
 internal fun DocumentChartSection(controller: DocumentElementInspectorController, node: NodeSpec, targets: List<EditTarget>) {
@@ -84,5 +86,10 @@ internal fun DocumentChartSection(controller: DocumentElementInspectorController
             color = inspectorSecondaryTextColor(),
             modifier = Modifier.height(InspectorTokens.RowHeight).testTag("ciacola-chart-summary"),
         )
+        OutlinedButton(
+            onClick = { controller.openDataEditor() },
+            enabled = LocalInspectorEnabled.current && controller.canEditData,
+            modifier = Modifier.testTag("ciacola-chart-edit-data"),
+        ) { Text("Edit Data…") }
     }
 }

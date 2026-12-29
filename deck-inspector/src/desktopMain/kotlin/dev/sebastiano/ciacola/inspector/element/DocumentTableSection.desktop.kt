@@ -57,7 +57,7 @@ internal fun DocumentElementInspectorController.setTableHeaderCount(field: Strin
 /**
  * `Table` section of the Design inspector for a table node: its size, its header rows and columns
  * and banding. The rows edit every selected table, and show a value the tables do not share as mixed.
- * Edit Data… opens the [TableDataEditorHost] with the cells, for one selected table. The colours are
+ * Edit Data… opens the [DataEditorHost] with the cells, for one selected table. The colours are
  * edited in the deck file.
  */
 @Composable
@@ -78,8 +78,8 @@ internal fun DocumentTableSection(controller: DocumentElementInspectorController
             modifier = Modifier.height(InspectorTokens.RowHeight).testTag("ciacola-table-summary"),
         )
         OutlinedButton(
-            onClick = { controller.openTableData() },
-            enabled = LocalInspectorEnabled.current && controller.canEditTableData,
+            onClick = { controller.openDataEditor() },
+            enabled = LocalInspectorEnabled.current && controller.canEditData,
             modifier = Modifier.testTag("ciacola-table-edit-data"),
         ) { Text("Edit Data…") }
         // The label column is narrow, so the header counts sit under their own heading.

@@ -399,7 +399,7 @@ object CanonicalJson {
      * Formats [value] as the shortest decimal string that round-trips to the exact same IEEE-754
      * double, stripping any trailing `.0` and normalizing `-0.0` to `0`.
      */
-    internal fun formatShortestDecimal(value: Double): String {
+    fun formatShortestDecimal(value: Double): String {
         if (value == 0.0) return "0"
         val raw = value.toString()
         if (!raw.contains('E') && !raw.contains('e')) {

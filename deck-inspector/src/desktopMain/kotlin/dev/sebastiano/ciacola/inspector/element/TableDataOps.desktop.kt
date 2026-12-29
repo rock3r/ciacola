@@ -171,11 +171,11 @@ private fun <T> listOrNull(list: List<T>, encode: (List<T>) -> JsonElement): Jso
 
 private fun List<String>.filledTo(size: Int): List<String> = if (this.size >= size) this else this + List(size - this.size) { "" }
 
-private fun <T> List<T>.replacing(index: Int, change: (T) -> T): List<T> = mapIndexed { i, item -> if (i == index) change(item) else item }
+internal fun <T> List<T>.replacing(index: Int, change: (T) -> T): List<T> = mapIndexed { i, item -> if (i == index) change(item) else item }
 
-private fun <T> List<T>.inserting(index: Int, item: T): List<T> = subList(0, index) + listOf(item) + subList(index, size)
+internal fun <T> List<T>.inserting(index: Int, item: T): List<T> = subList(0, index) + listOf(item) + subList(index, size)
 
-private fun <T> List<T>.removing(index: Int): List<T> = filterIndexed { i, _ -> i != index }
+internal fun <T> List<T>.removing(index: Int): List<T> = filterIndexed { i, _ -> i != index }
 
 /** Inserts a copy of the entry at [like]. A list that is empty, or that ends before the new column, stays as it is. */
 private fun <T> List<T>.insertingLike(index: Int, like: Int): List<T> =

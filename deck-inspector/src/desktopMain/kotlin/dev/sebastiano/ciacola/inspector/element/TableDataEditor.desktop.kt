@@ -7,25 +7,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.TablePayload
-import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
-import dev.sebastiano.ciacola.ui.StudioDialog
-import dev.sebastiano.ciacola.ui.StudioDialogUndoRedo
 import dev.sebastiano.ciacola.ui.inspectorSecondaryTextColor
 import org.jetbrains.jewel.ui.component.OutlinedButton
 import org.jetbrains.jewel.ui.component.Text
-
-/** The table whose cells the table data editor shows. */
-data class EditedTable(val slideId: String, val nodeId: String)
 
 /** Test tags of the table data editor. The grid adds its own, such as `ciacola-table-data-cell-0-0`. */
 object TableDataEditorTags {
@@ -35,41 +25,14 @@ object TableDataEditorTags {
     const val ADD_CELL: String = "ciacola-table-data-add-cell"
 }
 
-private val TableDataEditorSize = DpSize(780.dp, 480.dp)
-
-/** Whether the table data editor can open: for one selected table, in a document that can be edited. */
-internal val DocumentElementInspectorController.canEditTableData: Boolean
-    get() = !store.isReadOnly && selectedNodeIds.size == 1
-
-/** Opens the table data editor for the selected table. */
-internal fun DocumentElementInspectorController.openTableData() {
-    val slideId = activeSlide()?.id ?: return
-    val nodeId = selectedNodeIds.singleOrNull() ?: return
-    if (canEditTableData) editedTable = EditedTable(slideId, nodeId)
-}
-
-/** [table] on the active build, while it is still the only selected element of the active slide. */
-private fun DocumentElementInspectorController.shownTable(table: EditedTable): TablePayload? {
-    val slide = activeSlide()?.takeIf { it.id == table.slideId } ?: return null
-    if (selectedNodeIds.singleOrNull() != table.nodeId) return null
-    val node = DocumentThemeResolver.findNode(slide.nodes, table.nodeId) ?: return null
-    return JsonMergePatch.resolveNodeAtBeat(node, activeBeat).table
-}
-
 /**
  * Edits the cells of the table in [at] on its build, or on all builds that show the same cells, in one
  * undo step. [edit] gets the table as the document has it now. Writes nothing when it changes nothing.
  */
 internal fun DocumentElementInspectorController.editTableData(label: String, at: NodeEditTarget, edit: (TablePayload) -> TablePayload): Boolean {
-    val nodeId = at.nodeIds.singleOrNull() ?: return false
-    val slide = store.document.slides.firstOrNull { it.id == at.slideId } ?: return false
-    val node = DocumentThemeResolver.findNode(slide.nodes, nodeId) ?: return false
-    val table = JsonMergePatch.resolveNodeAtBeat(node, at.beat).table ?: return false
+    val table = dataNodeAt(at)?.table ?: return false
     if (tablePatch(table, edit(table)) == null) return false
-    return applyMutation(label, useActiveGesture = false, at = at) { doc ->
-        val anchorBeats = doc.slides.firstOrNull { it.id == at.slideId }?.let { JsonMergePatch.referencedNodeAnchorBeats(it, nodeId) }.orEmpty()
-        DocumentThemeResolver.updateNodeInSlide(doc, at.slideId, nodeId) { withTableEdit(it, at.beat, at.allBuilds, anchorBeats, edit) }
-    }
+    return editNodeData(label, at) { node, anchorBeats -> withTableEdit(node, at.beat, at.allBuilds, anchorBeats, edit) }
 }
 
 /** Saves the edits of a [DataGrid] to the table in [at], whatever is selected by then. */
@@ -110,44 +73,9 @@ private class TableDataActions(private val controller: DocumentElementInspectorC
     override fun redo() = controller.performRedo()
 }
 
-/**
- * The table data editor, while [DocumentElementInspectorController.editedTable] is set: a dialog with
- * the cells of the selected table in a [DataGrid]. The dialog is a window of its own that can be moved,
- * so the stage behind it shows each edit.
- *
- * It closes when its table is no longer the only selected element of the active slide. What was typed
- * by then is saved to the cell where it was typed, or is dropped when that cell is gone.
- */
+/** The cells of [table] in a [DataGrid]. The edits go to [at]. */
 @Composable
-fun TableDataEditorHost(controller: DocumentElementInspectorController) {
-    val edited = controller.editedTable ?: return
-    val table = controller.shownTable(edited)
-    val at = controller.nodeEditTarget(listOf(edited.nodeId))
-    if (table == null || at == null) {
-        LaunchedEffect(edited) { if (controller.editedTable == edited) controller.editedTable = null }
-        return
-    }
-    val close = { controller.editedTable = null }
-    StudioDialog(
-        title = "Table Data",
-        subtitle = when {
-            controller.activeBeat == 0 -> null
-            at.allBuilds -> "Changes all builds that show these cells"
-            else -> "Changes this build"
-        },
-        size = TableDataEditorSize,
-        testTag = TableDataEditorTags.DIALOG,
-        closeTestTag = TableDataEditorTags.CLOSE,
-        onClose = close,
-        undoRedo = StudioDialogUndoRedo(onUndo = controller::performUndo, onRedo = controller::performRedo),
-    ) {
-        // Another table or build starts anew: the fields of the old one save to it and go away.
-        key(edited, at) { TableDataEditor(controller, table, at) }
-    }
-}
-
-@Composable
-private fun TableDataEditor(controller: DocumentElementInspectorController, table: TablePayload, at: NodeEditTarget) {
+internal fun TableDataEditor(controller: DocumentElementInspectorController, table: TablePayload, at: NodeEditTarget) {
     val actions = remember { TableDataActions(controller, at) }
     val state = remember { DataGridState() }
     val content = remember(table) { DataGridContent(table.rows, table.headerRows, table.headerColumns) }
