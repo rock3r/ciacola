@@ -27,6 +27,7 @@ import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.PaddingSpec
 import dev.sebastiano.ciacola.document.RenderSession
+import dev.sebastiano.ciacola.document.drawnContainerPadding
 import dev.sebastiano.ciacola.presenter.DeckSpeakerNotes
 import dev.sebastiano.ciacola.presenter.SceneSpeakerNotes
 import kotlin.time.Duration
@@ -81,21 +82,19 @@ fun Double.toStageSp(density: Density): TextUnit = (this / density.density.toDou
 /** Converts a value in 1920x1080 document units into stage [TextUnit] (`sp`) under [density]. */
 fun Float.toStageSp(density: Density): TextUnit = (this / density.density).sp
 
-/** Converts a [PaddingSpec] in document units into stage [PaddingValues] under [density]. */
+/**
+ * Converts a [PaddingSpec] in document units into stage [PaddingValues] under [density]. A negative
+ * side counts as 0, as in `deferredPadding`: [PaddingValues] throws for it.
+ */
 fun PaddingSpec.toPaddingValues(density: Density): PaddingValues = PaddingValues(
-    start = left.toStageDp(density),
-    top = top.toStageDp(density),
-    end = right.toStageDp(density),
-    bottom = bottom.toStageDp(density),
+    start = left.coerceAtLeast(0.0).toStageDp(density),
+    top = top.coerceAtLeast(0.0).toStageDp(density),
+    end = right.coerceAtLeast(0.0).toStageDp(density),
+    bottom = bottom.coerceAtLeast(0.0).toStageDp(density),
 )
 
-/** Combines two optional [PaddingSpec]s by summing each edge. */
-fun combinePadding(a: PaddingSpec?, b: PaddingSpec?): PaddingSpec = PaddingSpec(
-    left = (a?.left ?: 0.0) + (b?.left ?: 0.0),
-    top = (a?.top ?: 0.0) + (b?.top ?: 0.0),
-    right = (a?.right ?: 0.0) + (b?.right ?: 0.0),
-    bottom = (a?.bottom ?: 0.0) + (b?.bottom ?: 0.0),
-)
+/** Combines two optional [PaddingSpec]s by summing each edge. A negative sum counts as 0, as it is drawn. */
+fun combinePadding(a: PaddingSpec?, b: PaddingSpec?): PaddingSpec = drawnContainerPadding(a, b)
 
 /**
  * Builds [DeckSpeakerNotes] from all non-skipped slides in [document], mapping each beat's `notes`

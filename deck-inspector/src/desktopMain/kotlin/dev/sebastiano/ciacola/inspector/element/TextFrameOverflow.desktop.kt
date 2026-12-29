@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.document.drawn
 import dev.sebastiano.ciacola.document.render.DocumentTextHeightMeasurer
 import dev.sebastiano.ciacola.document.render.textAreaTop
 import dev.sebastiano.ciacola.theme.LocalDeckTheme
@@ -56,7 +57,7 @@ internal fun textFrameOverflow(text: TextPayload, frame: FrameSpec?, measurer: D
  */
 internal fun textFrameSpill(text: TextPayload, frameHeight: Double, overflow: Double): Double {
     if (overflow <= 0.0) return 0.0
-    val padding = text.surface?.padding
+    val padding = text.surface?.padding?.drawn()
     val top = padding?.top ?: 0.0
     val room = frameHeight - top - (padding?.bottom ?: 0.0)
     val textHeight = room + overflow

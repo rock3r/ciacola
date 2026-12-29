@@ -96,6 +96,7 @@ import dev.sebastiano.ciacola.document.SegmentPlan
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SurfaceSpec
 import dev.sebastiano.ciacola.document.TrackKind
+import dev.sebastiano.ciacola.document.drawn
 import dev.sebastiano.ciacola.document.mirroredWarpWindow
 import dev.sebastiano.ciacola.document.rootSegmentStructure
 import dev.sebastiano.ciacola.effects.LocalWarpSegmentObserver
@@ -280,7 +281,7 @@ fun WarpCodeAdapter(
 
     val textMeasurer = rememberTextMeasurer()
     val horizontalPadPx = with(density) {
-        (surface.padding?.let { (it.left + it.right).roundToInt() }
+        (surface.padding?.drawn()?.let { (it.left + it.right).roundToInt() }
             ?: (theme.styles.codeCard.padding * 2).roundToPx())
     }
     val innerMaxWidthPx = fixedWidthPx?.let { (it - horizontalPadPx).coerceAtLeast(1) } ?: Int.MAX_VALUE
@@ -724,14 +725,15 @@ internal fun resolveDocumentCodeTextStyle(
     val override = if (isCompact) roles["codeCompact"] else roles["code"]
     val base = if (override != null) {
         val fontSizeSp = override.size?.toStageSp(density) ?: fallback.fontSize
-        val explicitLineHeight = override.lineHeight
+        // A text style throws for a negative line height, so it counts as none.
+        val explicitLineHeight = override.lineHeight?.takeIf { it >= 0.0 }
         val lineHeightSp = when {
             explicitLineHeight != null -> if (explicitLineHeight < 6.0) {
-                (explicitLineHeight * fontSizeSp.value.toDouble()).sp
+                (explicitLineHeight * fontSizeSp.value.toDouble()).coerceAtLeast(0.0).sp
             } else {
                 explicitLineHeight.toStageSp(density)
             }
-            override.size != null -> (fontSizeSp.value * 1.35f).sp
+            override.size != null -> (fontSizeSp.value * 1.35f).coerceAtLeast(0f).sp
             else -> fallback.lineHeight
         }
         fallback.copy(

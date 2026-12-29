@@ -350,6 +350,7 @@ object DeckDocumentCodec {
                     )
                 }
                 validateAxisTags(style.axes, "<root>/themes/$themeName/$role", issues)
+                DrawnNumberChecks.checkRole(style, "<root>/themes/$themeName/$role", issues)
             }
             themeSpec.motion?.let { motion ->
                 // Checked apart: the default duration goes with a spring, because animations with another curve use it.
@@ -492,11 +493,8 @@ object DeckDocumentCodec {
             node.text?.let { text ->
                 validateAxisTags(text.axes, addr, issues)
                 (text.value as? RichTextValue.Runs)?.runs?.forEach { run -> validateAxisTags(run.axes, addr, issues) }
-                text.morph?.let { morph ->
-                    validatePhases(morph.phases, "$addr/morph", issues)
-                    validateStagger(morph.stagger, "$addr/morph", isTextContext = true, issues = issues)
-                }
             }
+            NodeValueChecks.validate(node, addr, issues)
 
             val imageSources = node.imageSources()
             if (imageSources.isNotEmpty()) hasImageRefs = true
@@ -510,8 +508,6 @@ object DeckDocumentCodec {
             node.specimen?.let { spec ->
                 validateSpecimenNode(spec, slide, addr, specimens, issues)
             }
-
-            node.text?.let { text -> validateTextLayoutFields(text, addr, issues) }
 
             node.loupe?.let { loupe ->
                 DeckLoupeValidation.validateLoupePayload(node, loupe, addr, issues)
@@ -596,19 +592,6 @@ object DeckDocumentCodec {
                     issues = issues,
                 )
             }
-        }
-    }
-
-    private fun validateTextLayoutFields(text: TextPayload, addr: String, issues: MutableList<DocumentIssue>) {
-        if (text.layout != null && text.layout !in TextLayouts.ALL) {
-            issues += lintError("INVALID_TEXT_LAYOUT", addr, "Text layout must be one of ${TextLayouts.ALL.joinToString()}, got '${text.layout}'.")
-        }
-        if (text.verticalAlign != null && text.verticalAlign !in TextVerticalAligns.ALL) {
-            issues += lintError(
-                "INVALID_TEXT_VERTICAL_ALIGN",
-                addr,
-                "Text verticalAlign must be one of ${TextVerticalAligns.ALL.joinToString()}, got '${text.verticalAlign}'.",
-            )
         }
     }
 
@@ -899,6 +882,7 @@ object DeckDocumentCodec {
             issues += loadError("OPACITY_OUT_OF_RANGE", buildAddr, "Patched opacity ${afterNode.opacity} must be in 0..1.")
         }
         if (build.set["image"] is JsonObject) afterNode.image?.let { validateImagePlaybackFields(it, "$buildAddr/set/image", issues) }
+        NodeValueChecks.validatePatched(beforeNode, afterNode, "$buildAddr/set", issues)
 
         // Validate patched specimen params if present
         if (afterNode.specimen != null) {

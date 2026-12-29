@@ -22,6 +22,8 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SurfaceSpec
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TextRun
+import dev.sebastiano.ciacola.document.drawn
+import dev.sebastiano.ciacola.document.drawnContainerPadding
 import dev.sebastiano.ciacola.document.explicitPosition
 import dev.sebastiano.ciacola.document.isWidthlessTextBox
 import dev.sebastiano.ciacola.document.layoutFrameHeight
@@ -418,7 +420,7 @@ internal object DocumentDeckLintLayout {
         val style = DocumentThemeResolver.resolveTypographyRole(role, themeSpec)
         val lines = code.value.lines()
         val maxCols = lines.maxOfOrNull { it.length } ?: 0
-        val pad = code.surface?.padding ?: PaddingSpec(24.0)
+        val pad = (code.surface?.padding ?: PaddingSpec(24.0)).drawn()
         // Monospace average advance ~0.62 * fontSize; lineHeight ~1.35 * fontSize.
         val fullAdvance = style.size * 0.62
         val room = node.frame?.w?.let { it - pad.left - pad.right - 16.0 }
@@ -823,7 +825,7 @@ internal object DocumentDeckLintLayout {
                 val fontSize = (t.size ?: style.size).toFloat()
                 val inherited = if (t.size != null) 0.0 else inheritedLineHeight(t.style, style, themeSpec)
                 val lineHeight = max((t.lineHeight ?: inherited).toFloat(), fontSize * 1.25f)
-                val pad = t.surface?.padding ?: PaddingSpec()
+                val pad = t.surface?.padding?.drawn() ?: PaddingSpec()
                 val maxW = (f?.w?.toFloat() ?: parentRect.width.coerceAtLeast(64f)) - (pad.left + pad.right).toFloat()
                 val rawLines = t.value.plainText.split('\n')
                 val avgCharW = fontSize * 0.56f
@@ -869,14 +871,11 @@ internal object DocumentDeckLintLayout {
     }
 
     private fun insetRect(rect: Rect, padding: PaddingSpec?, surfacePadding: PaddingSpec?): Rect {
-        val l = ((padding?.left ?: 0.0) + (surfacePadding?.left ?: 0.0)).toFloat()
-        val t = ((padding?.top ?: 0.0) + (surfacePadding?.top ?: 0.0)).toFloat()
-        val r = ((padding?.right ?: 0.0) + (surfacePadding?.right ?: 0.0)).toFloat()
-        val b = ((padding?.bottom ?: 0.0) + (surfacePadding?.bottom ?: 0.0)).toFloat()
-        val left = rect.left + l
-        val top = rect.top + t
-        val right = (rect.right - r).coerceAtLeast(left)
-        val bottom = (rect.bottom - b).coerceAtLeast(top)
+        val drawn = drawnContainerPadding(padding, surfacePadding)
+        val left = rect.left + drawn.left.toFloat()
+        val top = rect.top + drawn.top.toFloat()
+        val right = (rect.right - drawn.right.toFloat()).coerceAtLeast(left)
+        val bottom = (rect.bottom - drawn.bottom.toFloat()).coerceAtLeast(top)
         return Rect(left, top, right, bottom)
     }
 

@@ -193,10 +193,9 @@ internal class SlideMotionProbe(
             scale *= local.averageScale()
             turnAndScale *= local
             val payload = frame(container, moment).resolvedNode.let { it.stack ?: it.row ?: it.column }
-            val padLeft = (payload?.padding?.left ?: 0.0) + (payload?.surface?.padding?.left ?: 0.0)
-            val padTop = (payload?.padding?.top ?: 0.0) + (payload?.surface?.padding?.top ?: 0.0)
+            val padding = combinePadding(payload?.padding, payload?.surface?.padding)
             val hasPlace = known.isPlaced && frame(container, moment).resolvedNode.frame.explicitPosition != null
-            toStage = if (hasPlace) toStage?.let { it * local * Affine2D.translation(padLeft, padTop) } else null
+            toStage = if (hasPlace) toStage?.let { it * local * Affine2D.translation(padding.left, padding.top) } else null
         }
         return Surroundings(toStage, scale, visibility, turnAndScale)
     }

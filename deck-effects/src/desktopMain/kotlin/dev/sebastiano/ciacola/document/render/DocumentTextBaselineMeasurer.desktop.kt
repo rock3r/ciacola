@@ -10,6 +10,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import dev.sebastiano.ciacola.core.fonts.DeckFontResolver
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.document.drawn
 import kotlin.math.roundToInt
 
 /** First and last line baselines of a text payload, measured from the top of its frame, in document units. */
@@ -62,7 +63,7 @@ fun documentTextBaselineMeasurer(
         defaultLayoutDirection = LayoutDirection.Ltr,
     )
     fun baselines(payload: TextPayload, frameWidth: Double): DocumentTextBaselines? {
-        val padding = payload.surface?.padding
+        val padding = payload.surface?.padding?.drawn()
         val innerWidth = (frameWidth - (padding?.left ?: 0.0) - (padding?.right ?: 0.0)).roundToInt().coerceAtLeast(1)
         val styled = buildStyledTextV2(
             payload = payload,

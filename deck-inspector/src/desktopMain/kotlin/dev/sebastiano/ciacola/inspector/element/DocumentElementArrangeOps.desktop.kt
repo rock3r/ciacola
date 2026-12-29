@@ -14,6 +14,7 @@ import dev.sebastiano.ciacola.document.NodeContentExtent
 import dev.sebastiano.ciacola.document.NodeDrawTransform
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.drawnContainerPadding
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.document.snapHalfUnit
 import dev.sebastiano.ciacola.review.ReviewAgentRequester
@@ -106,9 +107,8 @@ object DocumentElementArrangeOps {
             node.column != null -> node.column!!.padding to node.column!!.surface?.padding
             else -> null to null
         }
-        val padLeft = (containerPad?.left ?: 0.0) + (surfacePad?.left ?: 0.0)
-        val padTop = (containerPad?.top ?: 0.0) + (surfacePad?.top ?: 0.0)
-        return padLeft to padTop
+        val padding = drawnContainerPadding(containerPad, surfacePad)
+        return padding.left to padding.top
     }
 
     /** Stage-coordinate top-left of the direct parent's content box (`Offset.Zero` for top-level nodes). */

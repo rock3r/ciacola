@@ -10,6 +10,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import dev.sebastiano.ciacola.core.fonts.DeckFontResolver
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.document.drawn
 import kotlin.math.roundToInt
 
 /** How tall a text payload lays out in a frame of a given width, in document units. */
@@ -80,7 +81,7 @@ fun documentTextHeightMeasurer(
         defaultLayoutDirection = LayoutDirection.Ltr,
     )
     return DocumentTextHeightMeasurer { payload, frameWidth ->
-        val padding = payload.surface?.padding
+        val padding = payload.surface?.padding?.drawn()
         val innerWidth = (frameWidth - (padding?.left ?: 0.0) - (padding?.right ?: 0.0)).roundToInt().coerceAtLeast(1)
         val styled = buildStyledTextV2(
             payload = payload,

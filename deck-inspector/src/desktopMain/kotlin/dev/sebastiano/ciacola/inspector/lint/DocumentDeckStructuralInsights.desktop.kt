@@ -17,6 +17,7 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SurfaceSpec
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TrackKind
+import dev.sebastiano.ciacola.document.drawn
 import dev.sebastiano.ciacola.inspector.design.humanizeTokenKey
 import dev.sebastiano.ciacola.inspector.design.toHexString
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
@@ -278,7 +279,7 @@ internal object DocumentDeckStructuralInsights {
         val scaleY = (node.scale?.scaleY ?: 1.0).toFloat()
         val pivotX = bounds.left + bounds.width * (node.origin?.x ?: 0.5).toFloat()
         val pivotY = bounds.top + bounds.height * (node.origin?.y ?: 0.5).toFloat()
-        val contentLeft = bounds.left + (node.text?.surface?.padding?.left ?: 0.0).toFloat()
+        val contentLeft = bounds.left + (node.text?.surface?.padding?.drawn()?.left ?: 0.0).toFloat()
         val inContainer = Rect(
             left = pivotX + (contentLeft - pivotX) * scaleX,
             top = pivotY + (bounds.top - pivotY) * scaleY,

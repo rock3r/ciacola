@@ -6,10 +6,12 @@ import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.PaddingSpec
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.StageSize
 import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.inspector.element.DocumentElementArrangeOps
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.coroutines.runBlocking
@@ -83,5 +85,19 @@ class StackPlacementLintTest {
         val frame = FrameSpec(w = 200.0, h = 100.0)
         assertEquals(Rect(500f, 400f, 700f, 500f), boundsOfLabel(inStack(label(frame))))
         assertEquals(Rect(100f, 100f, 300f, 200f), boundsOfLabel(inStack(label(frame, align = "topStart"))))
+    }
+
+    /** The deck check, the size handles and the arrange commands ask for the same place. */
+    @Test
+    fun `a negative padding does not move the elements inside`() {
+        val child = label(FrameSpec(x = 10.0, y = 10.0, w = 200.0, h = 100.0))
+        fun stack(padding: Double) = NodeSpec(
+            id = "box",
+            frame = FrameSpec(x = 300.0, y = 300.0, w = 600.0, h = 400.0),
+            stack = ContainerPayload(children = listOf(child), padding = PaddingSpec(padding)),
+        )
+        assertEquals(Rect(310f, 310f, 510f, 410f), boundsOfLabel(stack(-40.0)))
+        assertEquals(0.0 to 0.0, DocumentElementArrangeOps.containerContentInset(stack(-40.0)))
+        assertEquals(12.0 to 12.0, DocumentElementArrangeOps.containerContentInset(stack(12.0)))
     }
 }

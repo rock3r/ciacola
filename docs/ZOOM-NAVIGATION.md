@@ -161,7 +161,8 @@ transitions. It does the reverse when the option is turned off.
 
 - **Overrides** are JSON merge patches keyed by node id (`"overrides": { "toBasics": { "opacity":
   0.4 } }`), the same shape as a `change` build's `set`. An override for a node the hub doesn't have
-  warns `REPRISE_OVERRIDE_UNKNOWN`.
+  warns `REPRISE_OVERRIDE_UNKNOWN`. An override that gives an invalid node is ignored, with the lint
+  error `REPRISE_OVERRIDE_INVALID`.
 - **Reprises** render exactly like the hub resting on its last beat. Enter, exit, emphasis and
   change builds are settled into the nodes (so nodes that exited stay gone); beat-dependent state
   the nodes don't carry themselves (specimen tracks, clip playback and particle simulations) is

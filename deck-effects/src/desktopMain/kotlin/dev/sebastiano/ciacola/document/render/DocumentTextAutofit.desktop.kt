@@ -17,6 +17,7 @@ import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TextStyleOverride
+import dev.sebastiano.ciacola.document.drawn
 import dev.sebastiano.ciacola.theme.DeckTheme
 import kotlin.math.roundToInt
 
@@ -96,7 +97,7 @@ internal fun documentTextFitter(
         disableLigatures = false,
     )
     fun heightOf(payload: TextPayload, frameWidth: Double): Double {
-        val padding = payload.surface?.padding
+        val padding = payload.surface?.padding?.drawn()
         val innerWidth = (frameWidth - (padding?.left ?: 0.0) - (padding?.right ?: 0.0)).roundToInt().coerceAtLeast(1)
         val s = styled(payload, innerWidth)
         val layout = textMeasurer.measure(text = s.text, style = s.style, constraints = Constraints(maxWidth = innerWidth), density = measureDensity)

@@ -55,6 +55,7 @@ import dev.sebastiano.ciacola.document.SlotPhase
 import dev.sebastiano.ciacola.document.SurfaceSpec
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TextStyleOverride
+import dev.sebastiano.ciacola.document.drawn
 import dev.sebastiano.ciacola.document.rootSegment
 import dev.sebastiano.ciacola.effects.v2.CurveV2
 import dev.sebastiano.ciacola.effects.v2.EffectBuildKind
@@ -111,7 +112,7 @@ actual fun DocumentTextPayloadView(
         autofitHeightProvider = autofitHeightProvider,
     )
 
-    val surfaceHorizontalPadPx = surface?.padding?.let { (it.left + it.right).roundToInt() } ?: 0
+    val surfaceHorizontalPadPx = surface?.padding?.drawn()?.let { (it.left + it.right).roundToInt() } ?: 0
     LocalLookaheadTextMetricsHolder.current?.surfaceHorizontalPadPx = surfaceHorizontalPadPx
     val innerMaxWidthPx = if (maxWidthPx == Int.MAX_VALUE) {
         Int.MAX_VALUE
@@ -447,7 +448,7 @@ private class DeferredTextPayloadHolder {
         return provider().horizontalPadPx()
     }
 
-    private fun SurfaceSpec?.horizontalPadPx(): Int = this?.padding?.let { (it.left + it.right).roundToInt() } ?: 0
+    private fun SurfaceSpec?.horizontalPadPx(): Int = this?.padding?.drawn()?.let { (it.left + it.right).roundToInt() } ?: 0
 
     /** The padding as [deferredPadding] takes it from the constraints: each side is rounded on its own. */
     private fun SurfaceSpec?.drawnHorizontalPadPx(): Int =
@@ -716,6 +717,7 @@ private class DeferredTextPayloadHolder {
 /**
  * Resolves effective `lineHeight` honoring both unitless `< 6.0` `em` multipliers and
  * resetting stale inherited theme `lineHeight` when an explicit `size` is set without `lineHeight` (#269).
+ * A negative `lineHeight` counts as none, and the result is never negative: a text style throws for one.
  */
 internal fun resolveEffectiveLineHeight(
     explicitLineHeight: Double?,
@@ -724,9 +726,9 @@ internal fun resolveEffectiveLineHeight(
     inheritedLineHeight: TextUnit,
     density: Density,
 ): TextUnit = when {
-    explicitLineHeight != null -> {
+    explicitLineHeight != null && explicitLineHeight >= 0.0 -> {
         if (explicitLineHeight < 6.0) {
-            (explicitLineHeight * effectiveFontSizeSp.value.toDouble()).sp
+            (explicitLineHeight * effectiveFontSizeSp.value.toDouble()).coerceAtLeast(0.0).sp
         } else {
             explicitLineHeight.toStageSp(density)
         }

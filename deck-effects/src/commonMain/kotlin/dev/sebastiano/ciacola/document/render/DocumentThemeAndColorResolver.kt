@@ -721,7 +721,8 @@ fun Modifier.applyDocumentSurfaceChrome(
     eagerClipToShape: Boolean = true,
 ): Modifier {
     if (surface == null) return this
-    val radiusDp = (surface.cornerRadius ?: 0.0).toStageDp(density)
+    // A negative radius counts as 0: drawing a border with a negative corner throws.
+    val radiusDp = (surface.cornerRadius ?: 0.0).coerceAtLeast(0.0).toStageDp(density)
     val shape: Shape = RoundedCornerShape(radiusDp)
     val fill = surface.fill
     val stroke = surface.stroke
@@ -847,7 +848,7 @@ fun Modifier.applyDocumentSurfaceChrome(
     assetsRootDir: String? = null,
     surfaceAlphaProvider: (() -> Float)? = null,
 ): Modifier {
-    val initialRadiusDp = (fallbackSurface?.cornerRadius ?: 0.0).toStageDp(density)
+    val initialRadiusDp = (fallbackSurface?.cornerRadius ?: 0.0).coerceAtLeast(0.0).toStageDp(density)
     val initialShape: Shape = RoundedCornerShape(initialRadiusDp)
     val imageClipPath = Path()
     val imagePainter = deckId?.let { DocumentImageHolder(it, assetsRootDir, ::loadDocumentImagePainter) }

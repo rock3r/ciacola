@@ -33,7 +33,7 @@ private fun TransitionType.playsDirection(direction: String): Boolean = when (th
  * with `DocumentThemeAndColorResolver.toSlideTransitionV2`, returning `(canonicalOptionValue, label)`.
  */
 fun resolveTransitionDirection(type: TransitionType, rawDirection: String?): Pair<String, String>? {
-    val normalized = rawDirection?.trim()?.lowercase()?.replace("-", "")?.replace("_", "")?.replace(" ", "")
+    val normalized = rawDirection?.let(::normalizedDirection)
     return when (type) {
         TransitionType.Iris -> when (normalized) {
             "out", "close", "shrink", "tocenter" -> "out" to "Out"
@@ -50,20 +50,38 @@ fun resolveTransitionDirection(type: TransitionType, rawDirection: String?): Pai
         TransitionType.Wipe,
         TransitionType.Flip,
         TransitionType.Cube,
-        -> when (normalized) {
-            "lefttoright", "right", "fromleft", "starttoend", "11" -> "right" to "Right"
-            "righttoleft", "left", "fromright", "endtostart", "12" -> "left" to "Left"
-            "bottomtotop", "up", "frombottom", "13" -> "up" to "Up"
-            "toptobottom", "down", "fromtop", "14" -> "down" to "Down"
-            "bottomlefttotopright", "frombottomleft", "upright", "21" -> "bottomLeftToTopRight" to "Up-Right"
-            "toplefttobottomright", "fromtopleft", "downright", "22" -> "topLeftToBottomRight" to "Down-Right"
-            "bottomrighttotopleft", "frombottomright", "upleft", "23" -> "bottomRightToTopLeft" to "Up-Left"
-            "toprighttobottomleft", "fromtopright", "downleft", "24" -> "topRightToBottomLeft" to "Down-Left"
-            else -> if (type == TransitionType.Wipe) "right" to "Right" else "left" to "Left"
-        }
+        -> namedSide(normalized) ?: if (type == TransitionType.Wipe) "right" to "Right" else "left" to "Left"
 
         else -> null
     }
+}
+
+/**
+ * Whether [direction] names a direction for a `push`, `slide`, `reveal`, `wipe` or `iris`. Any other
+ * name plays the default. Always `true` for the other types, which have their own names or none.
+ */
+internal fun isKnownTransitionDirection(type: TransitionType, direction: String): Boolean = when (type) {
+    TransitionType.Push, TransitionType.Slide, TransitionType.Reveal, TransitionType.Wipe ->
+        namedSide(normalizedDirection(direction)) != null
+    TransitionType.Iris -> normalizedDirection(direction) in IRIS_DIRECTIONS
+    else -> true
+}
+
+private val IRIS_DIRECTIONS = setOf("in", "open", "expand", "fromcenter", "out", "close", "shrink", "tocenter")
+
+private fun normalizedDirection(raw: String): String = raw.trim().lowercase().replace("-", "").replace("_", "").replace(" ", "")
+
+/** The direction that a normalized name stands for, or `null` for an unknown name. */
+private fun namedSide(normalized: String?): Pair<String, String>? = when (normalized) {
+    "lefttoright", "right", "fromleft", "starttoend", "11" -> "right" to "Right"
+    "righttoleft", "left", "fromright", "endtostart", "12" -> "left" to "Left"
+    "bottomtotop", "up", "frombottom", "13" -> "up" to "Up"
+    "toptobottom", "down", "fromtop", "14" -> "down" to "Down"
+    "bottomlefttotopright", "frombottomleft", "upright", "21" -> "bottomLeftToTopRight" to "Up-Right"
+    "toplefttobottomright", "fromtopleft", "downright", "22" -> "topLeftToBottomRight" to "Down-Right"
+    "bottomrighttotopleft", "frombottomright", "upleft", "23" -> "bottomRightToTopLeft" to "Up-Left"
+    "toprighttobottomleft", "fromtopright", "downleft", "24" -> "topRightToBottomLeft" to "Down-Left"
+    else -> null
 }
 
 /** The directions of a `split`, each with its name. */
