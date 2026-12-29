@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.DeckDocumentStore
+import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.presenter.stepOfNote
 import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.LineFeedsOnly
@@ -175,9 +176,6 @@ internal fun StudioSpeakerNotesPanel(
     }
 }
 
-/** Where a notes field writes, to give back text that the deck refused (see `PendingTextEdits.keepRefused`). */
-private data class NotesPlace(val store: DeckDocumentStore, val slideId: String, val beatIndex: Int)
-
 @Composable
 private fun SpeakerNotesField(
     store: DeckDocumentStore,
@@ -193,8 +191,9 @@ private fun SpeakerNotesField(
     val step = remember { TypedNoteStep(slideId, beatIndex) { latestStore } }
     val draft = remember { SpeakerNotesDraft(slideId, beatIndex, scope) { _, _, text -> step.save(text) } }
     val typing = LocalPendingTextEdits.current
-    val place = remember { NotesPlace(store, slideId, beatIndex) }
-    val refusedBefore = remember { typing?.refusedText(place) }
+    // The step of kept text can have another number now, or be gone. Then this field is not its place.
+    val placeBefore = remember { typing?.refusedPlace { it is TypedNoteStep && it.isAt(store, slideId, beatIndex) } }
+    val refusedBefore = remember { placeBefore?.let { typing?.refusedText(it) } }
     val state = remember { TextFieldState(refusedBefore ?: documentNotes) }
     var focused by remember { mutableStateOf(false) }
 
@@ -224,14 +223,16 @@ private fun SpeakerNotesField(
     }
     // Moving to another slide or beat disposes this field (it is keyed by location), which saves. When the
     // deck refuses that (a drag is open, or the deck became read-only), the text is kept until it does not.
+    // Text whose slide or Build Step another program removed or renamed is kept too: Studio asks about it
+    // before it leaves the deck.
     DisposableEffect(draft) {
-        if (refusedBefore != null) {
+        if (placeBefore != null && refusedBefore != null) {
             draft.restore(refusedBefore)
-            typing?.takeBackRefused(place)
+            typing?.takeBackRefused(placeBefore)
         }
         onDispose {
             val text = draft.pendingText
-            if (!draft.flush() && text != null && !step.isGone) typing?.keepRefused(place, store, text) { step.isGone || step.save(text) }
+            if (!draft.flush() && text != null) typing?.keepRefused(step, store, text) { step.save(text) }
         }
     }
     // The deck refused the text of this open field, and now it takes edits again.
@@ -291,35 +292,50 @@ private fun SpeakerNotesField(
 /**
  * The Build Step that the notes field writes to. It is the one that the field shows, [beatIndex], until another
  * program adds or removes steps while the author types: the text then stays with its step (see [stepOfNote]).
+ *
+ * Once the step was gone, what the deck has in its place can be another step or another slide. So the text then
+ * only goes to a slide that is exactly the one from before, for example after Undo.
  */
 private class TypedNoteStep(private val slideId: String, private val beatIndex: Int, private val store: () -> DeckDocumentStore) {
     private var step = beatIndex
-    private var notes = notesNow()
+    private var slide = slideNow()
+    private var wasGone = false
 
-    private fun notesNow(): List<String?> =
-        store().document.slides.firstOrNull { it.id == slideId }?.beats?.map { it.notes }.orEmpty()
+    private fun slideNow(): SlideSpec? = store().document.slides.firstOrNull { it.id == slideId }
 
-    /** The field shows the note of its own step again. */
-    fun startOver() {
-        step = beatIndex
-        notes = notesNow()
+    /** The number of the step in the deck now, or `null` when the deck does not have the step. */
+    private fun stepNow(): Int? {
+        val now = slideNow()
+        val found = if (now == null || (wasGone && now != slide)) null else stepOfNote(slide.notes(), step, now.notes())
+        if (found == null) wasGone = true
+        return found
     }
 
-    /** Whether the deck does not have the step any more. */
-    val isGone: Boolean
-        get() = stepOfNote(notes, step, notesNow()) == null
+    /** The field shows the note of its own step again. */
+    fun startOver() = isNowAt(beatIndex)
 
-    fun savedNote(): String = stepOfNote(notes, step, notesNow())?.let { latestDocumentNotes(store(), slideId, it) }.orEmpty()
+    private fun isNowAt(number: Int) {
+        step = number
+        slide = slideNow()
+        wasGone = false
+    }
+
+    /** Whether the step is the one that a field for [beatIndex] of [slideId] in [deck] shows now. */
+    fun isAt(deck: DeckDocumentStore, slideId: String, beatIndex: Int): Boolean =
+        deck === store() && slideId == this.slideId && stepNow() == beatIndex
+
+    fun savedNote(): String = stepNow()?.let { latestDocumentNotes(store(), slideId, it) }.orEmpty()
 
     /** Saves [text] to the step. `false` when the step is gone or the deck refuses the edit. */
     fun save(text: String): Boolean {
-        val now = stepOfNote(notes, step, notesNow()) ?: return false
+        val now = stepNow() ?: return false
         if (!saveSpeakerNote(store(), slideId, now, text)) return false
-        step = now
-        notes = notesNow()
+        isNowAt(now)
         return true
     }
 }
+
+private fun SlideSpec?.notes(): List<String?> = this?.beats?.map { it.notes }.orEmpty()
 
 /** The notes the document holds now for [slideId] at [beatIndex], read outside composition. */
 private fun latestDocumentNotes(store: DeckDocumentStore, slideId: String, beatIndex: Int): String =

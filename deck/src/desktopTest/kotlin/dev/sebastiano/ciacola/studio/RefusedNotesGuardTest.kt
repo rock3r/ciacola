@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -23,6 +24,7 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.DeckEntry
+import dev.sebastiano.ciacola.SaveRefusedNotesEffect
 import dev.sebastiano.ciacola.decks.AllDocumentDecks
 import dev.sebastiano.ciacola.decks.DeckSource
 import dev.sebastiano.ciacola.document.BeatSpec
@@ -59,7 +61,10 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 
-/** Leaving a deck that refuses typed speaker notes asks first. The deck, its file and its close guard are real. */
+/**
+ * Leaving a deck that has no typed speaker notes in it, because it refuses them or because their place is gone,
+ * asks first. The deck, its file and its close guard are real.
+ */
 @OptIn(ExperimentalTestApi::class)
 class RefusedNotesGuardTest {
     private val dir: Path = Files.createTempDirectory("ciacola-refused-notes-")
@@ -74,6 +79,7 @@ class RefusedNotesGuardTest {
     private var clipboardWorks = true
     private var leaves = 0
     private var slide by mutableStateOf("s1")
+    private var step by mutableIntStateOf(0)
 
     @BeforeTest
     fun openDeck() {
@@ -136,7 +142,7 @@ class RefusedNotesGuardTest {
             ) {
                 CiacolaJewelTheme(isDark = true) {
                     Box(Modifier.size(900.dp, 600.dp)) {
-                        Column(Modifier.size(360.dp, 400.dp)) { StudioSpeakerNotesPanel(store = store, slideId = slide, beatIndex = 0) }
+                        Column(Modifier.size(360.dp, 400.dp)) { StudioSpeakerNotesPanel(store = store, slideId = slide, beatIndex = step) }
                         RefusedNotesDialogHost(guard)
                         extra()
                     }
@@ -327,6 +333,121 @@ class RefusedNotesGuardTest {
         leaveTheDeck()
 
         assertDoesNotAsk()
+    }
+
+    /** Shows the notes and types in them. As in the app, Studio tries to save kept notes when the deck changes. */
+    private fun ComposeUiTest.typeWithoutAPause() {
+        showNotes { SaveRefusedNotesEffect(store, workspace.pendingTextEdits, presenter = null) }
+        type(TYPED)
+    }
+
+    /** Another program saves the deck file with other slides, and Studio reads it. The stage then shows [show]. */
+    private fun ComposeUiTest.anotherProgramSaves(slides: List<SlideSpec>, show: String = slide, showStep: Int = 0) {
+        runOnIdle {
+            Files.writeString(deckFile, CanonicalJson.print(store.document.copy(slides = slides)))
+            runBlocking { fileSync.pollExternalChangesNow() }
+            assertEquals(slides, store.document.slides, "precondition: Studio has read the file")
+            slide = show
+            step = showStep
+        }
+        frames()
+    }
+
+    private fun slide(id: String, vararg notes: String?) = SlideSpec(id = id, title = "Slide", beats = notes.map { BeatSpec(notes = it) })
+
+    private fun allNotes(): Map<String, List<String?>> = store.document.slides.associate { it.id to it.beats.map { beat -> beat.notes } }
+
+    @Test
+    fun notesOfASlideThatAnotherProgramRemovedAsk() = runComposeUiTest {
+        typeWithoutAPause()
+        anotherProgramSaves(listOf(slide("s2", "Two")), show = "s2")
+        field().assertTextEquals("Two")
+
+        leaveTheDeck()
+
+        assertAsks()
+        assertEquals(mapOf("s2" to listOf<String?>("Two")), allNotes(), "no other slide gets the notes")
+        click(RefusedNotesTestTags.BTN_COPY_AND_LEAVE)
+        assertEquals(listOf(TYPED), copied)
+        assertDoesNotAsk()
+    }
+
+    @Test
+    fun notesOfASlideWithANewIdAskAndDoNotGoToThatSlide() = runComposeUiTest {
+        typeWithoutAPause()
+        val renamed = store.document.slides.map { if (it.id == "s1") it.copy(id = "intro") else it }
+        anotherProgramSaves(renamed, show = "intro")
+        field().assertTextEquals("Hello")
+
+        leaveTheDeck()
+
+        assertAsks()
+        assertEquals(listOf<String?>("Hello"), allNotes()["intro"])
+    }
+
+    @Test
+    fun notesOfARemovedBuildStepAskAndDoNotGoToTheStepWithItsNumber() = runComposeUiTest {
+        anotherProgramSavesBeforeTyping(slide("s1", "A", "B", "C"), slide("s2", "Two"))
+        step = 1
+        typeWithoutAPause()
+        anotherProgramSaves(listOf(slide("s1", "A", "C"), slide("s2", "Two")), show = "s2")
+
+        // The step with its number is another one now, also when the slide has as many steps as before.
+        runOnIdle { slide = "s1"; step = 1 }
+        frames()
+        field().assertTextEquals("C")
+        anotherProgramSaves(listOf(slide("s1", "A", "C", "D"), slide("s2", "Two")), showStep = 1)
+        field().assertTextEquals("C")
+
+        leaveTheDeck()
+
+        assertAsks()
+        assertEquals(mapOf("s1" to listOf<String?>("A", "C", "D"), "s2" to listOf<String?>("Two")), allNotes())
+    }
+
+    @Test
+    fun notesDoNotGoToANewSlideWithTheIdOfTheRemovedOne() = runComposeUiTest {
+        typeWithoutAPause()
+        anotherProgramSaves(listOf(slide("s2", "Two")), show = "s2")
+        anotherProgramSaves(listOf(slide("s1", "New"), slide("s2", "Two")), show = "s1")
+        field().assertTextEquals("New")
+
+        leaveTheDeck()
+
+        assertAsks()
+        assertEquals(listOf<String?>("New"), allNotes()["s1"])
+    }
+
+    @Test
+    fun notesAreSavedWhenTheirSlideComesBackAsItWas() = runComposeUiTest {
+        typeWithoutAPause()
+        val before = store.document.slides
+        anotherProgramSaves(before.drop(1), show = "s2")
+        anotherProgramSaves(before)
+        assertEquals(TYPED.trimEnd(), savedNote())
+        assertEquals(listOf<String?>(null), allNotes()["s2"])
+
+        leaveTheDeck()
+
+        assertDoesNotAsk()
+    }
+
+    @Test
+    fun unchangedNotesOfASlideThatAnotherProgramRemovedDoNotAsk() = runComposeUiTest {
+        showNotes()
+        type("Hello again")
+        type("Hello")
+        anotherProgramSaves(listOf(slide("s2", "Two")), show = "s2")
+
+        leaveTheDeck()
+
+        assertDoesNotAsk()
+    }
+
+    private fun anotherProgramSavesBeforeTyping(vararg slides: SlideSpec) = runBlocking {
+        Files.writeString(deckFile, CanonicalJson.print(store.document.copy(slides = slides.toList())))
+        fileSync.pollExternalChangesNow()
+        assertEquals(slides.toList(), store.document.slides, "precondition: Studio has read the file")
     }
 
     @Test
