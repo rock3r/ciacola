@@ -110,11 +110,15 @@ fun DocumentElementInspectorController.setSpecimenParamRaw(
  * of the first present node, which is not the primary selection when that one is absent.
  */
 internal fun DocumentElementInspectorController.specimenPeerIds(): List<String> {
-    val slide = activeSlide() ?: return emptyList()
-    fun refOf(id: String) = DocumentThemeResolver.findNode(slide.nodes, id)?.specimen?.ref
     val ids = targetsFor(null)
-    val shownRef = ids.firstOrNull()?.let(::refOf) ?: return emptyList()
-    return ids.filter { refOf(it) == shownRef }
+    val shownRef = ids.firstOrNull()?.let(::shownSpecimenRef) ?: return emptyList()
+    return ids.filter { shownSpecimenRef(it) == shownRef }
+}
+
+/** The `specimen.ref` that [nodeId] shows on the active build: a `change` build can set another one. */
+private fun DocumentElementInspectorController.shownSpecimenRef(nodeId: String): String? {
+    val node = activeSlide()?.let { DocumentThemeResolver.findNode(it.nodes, nodeId) } ?: return null
+    return JsonMergePatch.resolveNodeAtBeat(node, activeBeat).specimen?.ref
 }
 
 /** Resets a declared parameter on the specimens in [specimenPeerIds] only. */
@@ -129,8 +133,7 @@ fun DocumentElementInspectorController.resetSpecimenParam(paramName: String): Bo
  * specimen, else the key as words. Never `specimen.<key>` (#180).
  */
 internal fun DocumentElementInspectorController.specimenParamWords(paramName: String): String {
-    val shownId = targetsFor(null).firstOrNull()
-    val ref = activeSlide()?.let { slide -> shownId?.let { DocumentThemeResolver.findNode(slide.nodes, it) } }?.specimen?.ref
+    val ref = targetsFor(null).firstOrNull()?.let(::shownSpecimenRef)
     val declared = ref?.let { specimens.find(it)?.param(paramName)?.label }?.trim()?.takeIf { it.isNotEmpty() && it != paramName }
     return declared?.replaceFirstChar { it.lowercaseChar() } ?: InspectorDisplayNames.fieldWords(paramName)
 }
