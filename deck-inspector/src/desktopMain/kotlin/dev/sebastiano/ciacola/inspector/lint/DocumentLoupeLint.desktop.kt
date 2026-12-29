@@ -62,7 +62,7 @@ internal object DocumentLoupeLint {
             if (highestZoom(loupeNode) <= 1.0) continue
             for ((node, beats) in DocumentThemeResolver.flattenNodes(loupe.children).flatMap(::drawnStates)) {
                 val image = node.image ?: continue
-                val zoom = highestZoom(loupeNode, beats)
+                val zoom = shownSpans(node, beats, slide.beats.lastIndex.coerceAtLeast(0)).maxOfOrNull { highestZoom(loupeNode, it) } ?: continue
                 // Without a zoom on these beats, the lens is gone or does not magnify.
                 if (zoom <= 1.0) continue
                 val (srcW, srcH) = probe.nativeSize(image.src) ?: continue
@@ -102,6 +102,24 @@ internal object DocumentLoupeLint {
             runCatching { build.beat to JsonMergePatch.resolveNodeAfterBuild(node, index) }.getOrNull()
         }
         return states.mapIndexed { i, (beat, state) -> state to beat..(states.getOrNull(i + 1)?.first ?: Int.MAX_VALUE) }
+    }
+
+    /**
+     * The parts of [beats] up to [lastBeat] in which [node] is on the slide. The step on which it enters or
+     * leaves counts, because the slide shows it for a part of that step.
+     */
+    private fun shownSpans(node: NodeSpec, beats: IntRange, lastBeat: Int): List<IntRange> {
+        if (node.builds.none { it is Build.Enter || it is Build.Exit }) return listOf(beats)
+        val spans = mutableListOf<IntRange>()
+        for (beat in beats.first..minOf(beats.last, lastBeat)) {
+            val isShown = JsonMergePatch.isNodePresentAtBeat(node, beat) ||
+                node.builds.any { it.beat == beat && (it is Build.Enter || it is Build.Exit) }
+            if (!isShown) continue
+            val open = spans.lastOrNull()?.takeIf { it.last == beat - 1 }
+            if (open != null) spans.removeAt(spans.lastIndex)
+            spans.add((open?.first ?: beat)..beat)
+        }
+        return spans
     }
 
     /**
@@ -149,7 +167,7 @@ internal object DocumentLoupeLint {
     /**
      * Screen pixels per source pixel at rest: the node's frame (in slide units, one per pixel at the
      * reference output) fitted like `Image(contentScale)`. A node without a frame shows the image
-     * at its intrinsic size.
+     * at its intrinsic size. With only one side in the frame, an image that fits inside is never enlarged.
      */
     internal fun displayScale(node: NodeSpec, fit: String?, srcW: Int, srcH: Int): Double? {
         if (srcW <= 0 || srcH <= 0) return null
@@ -164,7 +182,7 @@ internal object DocumentLoupeLint {
             "fitwidth" -> sx
             "fitheight" -> sy
             "none" -> 1.0
-            else -> min(sx, sy)
+            else -> if (frameW == null || frameH == null) min(1.0, min(sx, sy)) else min(sx, sy)
         }
     }
 

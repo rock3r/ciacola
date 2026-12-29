@@ -174,6 +174,45 @@ class LoupeBitmapLintTest {
     }
 
     @Test
+    fun `an image that is not on the slide together with the lens is not flagged`() {
+        val overview = NodeSpec(
+            id = "overview",
+            frame = FrameSpec(w = 800.0, h = 600.0),
+            image = ImagePayload(src = "small.png"),
+            builds = listOf(Build.Exit(beat = 1, effect = "dissolve")),
+        )
+        val detail = NodeSpec(
+            id = "detail",
+            frame = FrameSpec(w = 800.0, h = 600.0),
+            image = ImagePayload(src = "big.png"),
+            builds = listOf(Build.Enter(beat = 1, effect = "dissolve")),
+        )
+        fun slideWithLensOn(beat: Int) = SlideSpec(
+            id = "s",
+            beats = listOf(BeatSpec(), BeatSpec(), BeatSpec()),
+            nodes = listOf(
+                NodeSpec(
+                    id = "lens",
+                    loupe = LoupePayload(target = "detail", mode = "glass", zoom = 3.0, children = listOf(overview, detail)),
+                    builds = listOf(Build.Enter(beat = beat, effect = LoupeGlass.EMERGE)),
+                ),
+            ),
+        )
+        // The low-resolution overview left on the step before the lens comes.
+        assertEquals(emptyList(), lint(slideWithLensOn(2)))
+        // On the step where both play, the lens still shows it.
+        assertEquals(listOf<String?>("overview"), lint(slideWithLensOn(1)).map { it.nodeId })
+    }
+
+    @Test
+    fun `an image with only a width is not enlarged to it`() {
+        // The stage shows the 400x300 image at its own size in the middle of the 800 wide frame.
+        val node = NodeSpec(id = "n", frame = FrameSpec(w = 800.0), image = ImagePayload(src = "x"))
+        assertEquals(1.0, DocumentLoupeLint.displayScale(node, null, 400, 300))
+        assertEquals(0.25, DocumentLoupeLint.displayScale(node, null, 3200, 2400))
+    }
+
+    @Test
     fun `display scale follows the image fit`() {
         val node = NodeSpec(id = "n", frame = FrameSpec(w = 400.0, h = 400.0), image = ImagePayload(src = "x"))
         assertEquals(0.5, DocumentLoupeLint.displayScale(node, null, 800, 400))
