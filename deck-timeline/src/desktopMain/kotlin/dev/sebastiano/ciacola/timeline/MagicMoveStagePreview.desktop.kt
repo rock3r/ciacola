@@ -1,10 +1,12 @@
 package dev.sebastiano.ciacola.timeline
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.vector.PathParser
 import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.MatchedPair
 import dev.sebastiano.ciacola.document.MotionPath
 import dev.sebastiano.ciacola.sim.SvgPathTokens
 import kotlin.math.abs
@@ -14,7 +16,8 @@ import kotlin.math.abs
  *
  * [start] and [end] are the element's centres as the renderer lays them out: they come from the
  * matched pair's document transforms, so nested containers and flow layout are included. A raw
- * `frame` would place a nested or flowed element in the wrong spot.
+ * `frame` would place a nested or flowed element in the wrong spot. A side that no slide sets, such
+ * as the height of a text box, comes from the size the stage measured, as in the path editor.
  */
 internal data class MagicMoveStagePreview(val start: Offset, val end: Offset, val pathData: String?)
 
@@ -22,15 +25,19 @@ internal fun magicMoveStagePreview(
     doc: DeckDocument,
     themeName: String?,
     ref: DocumentTimelineTrackRef.TransitionTrackBar,
+    stageSize: (MatchedPair) -> Size? = { null },
 ): MagicMoveStagePreview? {
     val pair = MagicMovePathPresets.pair(doc, ref.fromSlideId, ref.toSlideId, ref.nodeId) ?: return null
     val fromFrame = pair.fromNode.frame
     val toFrame = pair.toNode.frame
     val s = pair.fromAffine.mapPoint((fromFrame?.w ?: 0.0) / 2, (fromFrame?.h ?: 0.0) / 2)
     val e = pair.toAffine.mapPoint((toFrame?.w ?: 0.0) / 2, (toFrame?.h ?: 0.0) / 2)
+    val open = pair.openSides(stageSize)
+    val dx = open.width?.let { (it - (fromFrame?.w ?: 0.0)) / 2 } ?: 0.0
+    val dy = open.height?.let { (it - (fromFrame?.h ?: 0.0)) / 2 } ?: 0.0
     val path = MagicMoveElementEdits.effectiveTransition(doc, themeName, ref.fromSlideId)
         ?.elements?.get(ref.nodeId)?.path?.takeIf { it.isNotBlank() }
-    return MagicMoveStagePreview(Offset(s.x.toFloat(), s.y.toFloat()), Offset(e.x.toFloat(), e.y.toFloat()), path)
+    return MagicMoveStagePreview(Offset((s.x + dx).toFloat(), (s.y + dy).toFloat()), Offset((e.x + dx).toFloat(), (e.y + dy).toFloat()), path)
 }
 
 /**

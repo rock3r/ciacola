@@ -210,11 +210,17 @@ private fun TimelineStageChrome(
     val editedByPathEditor = hoveredRef == null && selectedRef is DocumentTimelineTrackRef.TransitionTrackBar &&
         controller.currentPresentedSlideId?.let { magicMoveEditRef(controller.store.document, it, selectedRef, stageSelectedNodeIds) } != null &&
         !controller.hasMultiRowSelection
-    val motionPreview: MagicMoveStagePreview? = remember(selectedRef, controller.store.document, controller.activeThemeName) {
-        (selectedRef as? DocumentTimelineTrackRef.TransitionTrackBar)?.let {
-            magicMoveStagePreview(controller.store.document, controller.activeThemeName, it)
+    val restingSizes = remember(controller, inspectionRegistry) { inspectionRegistry?.let { RestingStageSizes(controller, it) } }
+    // Derived, and read in the draw, so a new measured size redraws the path without recomposing.
+    val motionPreviewState = remember(selectedRef, controller.store.document, controller.activeThemeName, restingSizes) {
+        derivedStateOf {
+            (selectedRef as? DocumentTimelineTrackRef.TransitionTrackBar)?.let { bar ->
+                magicMoveStagePreview(controller.store.document, controller.activeThemeName, bar) { pair ->
+                    restingSizes?.of(if (controller.currentPresentedSlideId == bar.fromSlideId) pair.fromNodeId else pair.nodeId)
+                }
+            }
         }
-    }?.takeUnless { editedByPathEditor }
+    }
 
     Canvas(
         // Clipped to the slide, so the inflated dashed outline of a node at the edge stays on it (#206).
@@ -233,6 +239,7 @@ private fun TimelineStageChrome(
         // 1. Draw cross-slide motion path preview if selected track is a travelling transition node.
         //    Only while hovering the track or during an active drag; a bent path also shows while
         //    its bar is selected, so the author sees the arc they chose.
+        val motionPreview = motionPreviewState.value.takeUnless { editedByPathEditor }
         if (motionPreview != null && (decision.drawMotionPath || motionPreview.pathData != null)) {
             val s = Offset(motionPreview.start.x * scaleX, motionPreview.start.y * scaleY)
             val e = Offset(motionPreview.end.x * scaleX, motionPreview.end.y * scaleY)

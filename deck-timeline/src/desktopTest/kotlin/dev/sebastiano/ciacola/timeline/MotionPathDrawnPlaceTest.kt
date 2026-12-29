@@ -1,19 +1,25 @@
 package dev.sebastiano.ciacola.timeline
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import dev.bnorm.storyboard.easel.LocalSceneMode
+import dev.bnorm.storyboard.easel.SceneMode
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.Curve
@@ -37,8 +43,12 @@ import dev.sebastiano.ciacola.document.Vec2
 import dev.sebastiano.ciacola.inspector.LocalStageInspectionRegistry
 import dev.sebastiano.ciacola.inspector.StageInspectionRegistry
 import dev.sebastiano.ciacola.inspector.StageNodeSnapshot
+import dev.sebastiano.ciacola.theme.DeckThemes
+import dev.sebastiano.ciacola.theme.LocalDeckTheme
+import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -184,18 +194,53 @@ class MotionPathDrawnPlaceTest {
         assertPoint(400.0, 120.0, parsed(studio.path).end, "the end point is still where the resting box puts it")
     }
 
+    /** A Magic Move of a text box, 800 to the right. */
+    private fun textBoxMove() = deck(
+        SlideSpec(
+            id = "one",
+            transition = TransitionSpec(type = TransitionType.MagicMove, durationMs = 600, curve = Curve.Linear),
+            nodes = listOf(textBox(100.0)),
+        ),
+        SlideSpec(id = "two", nodes = listOf(textBox(900.0))),
+    )
+
+    @Test
+    fun `the path shown for a hovered Magic Move row of a text box ends in the measured centre`() = runComposeUiTest {
+        val controller = studio(textBoxMove()).controller
+        val theme = DeckThemes.stageDark()
+        val registry = registryWith(Rect(100f, 100f, 500f, 300f))
+        setKeymapContent {
+            CompositionLocalProvider(
+                LocalStageInspectionRegistry provides registry,
+                LocalSceneMode provides SceneMode.Story,
+                LocalDeckTheme provides theme,
+            ) {
+                CiacolaJewelTheme(isDark = true) {
+                    Column {
+                        // A quarter of the stage's size.
+                        Box(Modifier.size(480.dp, 270.dp)) { DocumentTimelineStageOverlay(controller = controller, enabled = true) }
+                        Box(Modifier.size(900.dp, 420.dp)) { DocumentTimelineStudioPanel(controller = controller, showInlineInspector = false) }
+                    }
+                }
+            }
+        }
+        waitForIdle()
+        val row = controller.snapshot.trackRefsByTrackId.entries.single { (_, ref) -> ref.magicMoveElement()?.nodeId == "a" }.key
+        onNodeWithTag("ciacola-doc-track-row-$row", useUnmergedTree = true).performMouseInput { moveTo(Offset(20f, height / 2f)) }
+        waitForIdle()
+        val pixels = onNodeWithTag("ciacola-stage-selection-overlay", useUnmergedTree = true).captureToImage().toPixelMap()
+        // The box is 200 high, so it lands with its centre at (1100, 200).
+        val dot = pixels[275, 50]
+        val color = theme.colors.motionPathPreview
+        assertTrue(
+            abs(dot.red - color.red) < 0.05f && abs(dot.green - color.green) < 0.05f && abs(dot.blue - color.blue) < 0.05f,
+            "the end dot is in the centre of the box: expected $color, got $dot",
+        )
+    }
+
     @Test
     fun `the Magic Move path of a text box is drawn from the measured centre and keeps its stored end`() = runComposeUiTest {
-        val studio = studio(
-            deck(
-                SlideSpec(
-                    id = "one",
-                    transition = TransitionSpec(type = TransitionType.MagicMove, durationMs = 600, curve = Curve.Linear),
-                    nodes = listOf(textBox(100.0)),
-                ),
-                SlideSpec(id = "two", nodes = listOf(textBox(900.0))),
-            ),
-        )
+        val studio = studio(textBoxMove())
         val bar = studio.controller.snapshot.trackRefsByTrackId.entries.single { (_, ref) ->
             ref is DocumentTimelineTrackRef.TransitionTrackBar && ref.nodeId == "a" && ref.magicMoveElement() != null
         }.key
