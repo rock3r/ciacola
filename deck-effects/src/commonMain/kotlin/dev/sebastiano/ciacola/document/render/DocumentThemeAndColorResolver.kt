@@ -867,6 +867,10 @@ fun Modifier.applyDocumentSurfaceChrome(
             val surfaceAlpha = surfaceAlphaProvider?.invoke() ?: 1f
             if (surfaceAlpha <= 0f) return@drawBehind
             val radiusPx = s.drawnCornerRadius(size)
+            // At rest the image is a child of the surface, so it covers the inner half of a dashed stroke. The same here.
+            val dashed = !s.stroke?.dash.isNullOrEmpty()
+            val dashesUnderFill = s.fill is Fill.Image
+            if (dashed && dashesUnderFill) drawSurfaceStroke(s, colorResolver, density, surfaceAlpha)
             when (val fill = s.fill) {
                 is Fill.Image -> if (imagePainter != null) {
                     val painter = imagePainter.resolve(fill.image.src)
@@ -902,7 +906,7 @@ fun Modifier.applyDocumentSurfaceChrome(
                 null -> Unit
                 else -> drawDocumentFill(fill, colorResolver, cornerRadiusPx = radiusPx, alpha = surfaceAlpha)
             }
-            if (!s.stroke?.dash.isNullOrEmpty()) drawSurfaceStroke(s, colorResolver, density, surfaceAlpha)
+            if (dashed && !dashesUnderFill) drawSurfaceStroke(s, colorResolver, density, surfaceAlpha)
         }
         .drawWithContent {
             drawContent()
