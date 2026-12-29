@@ -6,6 +6,7 @@ import dev.sebastiano.ciacola.document.DecomposedTransform
 import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.ScaleValue
 import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.SlideSpec
@@ -26,8 +27,8 @@ class MagicMoveTurnTest {
         shape = ShapePayload(geometry = ShapeGeometry.Rect, fill = Fill.Solid("#FF0000")),
     )
 
-    /** The middle of what is red halfway from [from] to [to]. */
-    private fun redCentreHalfway(from: NodeSpec, to: NodeSpec): Pair<Double, Double> {
+    /** The pixels that are red at [fraction] of the move from [from] to [to]. */
+    private fun redPixels(from: NodeSpec, to: NodeSpec, fraction: Float): List<Pair<Int, Int>> {
         val black = Fill.Solid("#000000")
         val doc = DeckDocument(
             id = "turn",
@@ -44,10 +45,15 @@ class MagicMoveTurnTest {
         )
         val frame = DocumentStageHarness(doc).use { h ->
             h.settle(4)
-            h.seekSegment(h.crossFromStateIndex(0), 0.5f)
+            h.seekSegment(h.crossFromStateIndex(0), fraction)
         }
-        val red = (0 until frame.height).flatMap { y -> (0 until frame.width).map { x -> x to y } }
+        return (0 until frame.height).flatMap { y -> (0 until frame.width).map { x -> x to y } }
             .filter { (x, y) -> frame.pixelRgba(x, y).let { it[0] > 128 && it[1] < 64 } }
+    }
+
+    /** The middle of what is red halfway from [from] to [to]. */
+    private fun redCentreHalfway(from: NodeSpec, to: NodeSpec): Pair<Double, Double> {
+        val red = redPixels(from, to, 0.5f)
         return red.map { it.first + 0.5 }.average() to red.map { it.second + 0.5 }.average()
     }
 
@@ -72,6 +78,20 @@ class MagicMoveTurnTest {
         fun hinged(rotation: Double) = bar(200.0, rotation).copy(origin = Vec2(0.0, 0.5))
         // The bar starts at 120, 120 and is 160 long, so at 45 degrees its centre is 80 along the diagonal.
         assertCentre(176.6, 176.6, redCentreHalfway(hinged(0.0), hinged(90.0)))
+    }
+
+    @Test
+    fun `a bar that only one slide mirrors flips without a turn`() {
+        val plain = bar(200.0, 0.0)
+        val mirrored = plain.copy(scale = ScaleValue.NonUniform(-1.0, 1.0))
+        for ((from, to) in listOf(mirrored to plain, plain to mirrored)) {
+            // A quarter of the way the bar is half as wide, and still flat and 20 high.
+            val red = redPixels(from, to, 0.25f)
+            assertEquals(160.0, red.minOf { it.first }.toDouble(), 1.5, "left")
+            assertEquals(239.0, red.maxOf { it.first }.toDouble(), 1.5, "right")
+            assertEquals(110.0, red.minOf { it.second }.toDouble(), 1.5, "top")
+            assertEquals(129.0, red.maxOf { it.second }.toDouble(), 1.5, "bottom")
+        }
     }
 
     @Test
