@@ -159,16 +159,6 @@ class CiacolaDocumentWriter(
         "${destination.fileName} was changed or removed by something else, so it was not replaced.",
     )
 
-    /** A document that is written again keeps its access rights. */
-    private fun keepPermissions(from: Path, to: Path) {
-        if (!Files.exists(from)) return
-        try {
-            Files.setPosixFilePermissions(to, Files.getPosixFilePermissions(from))
-        } catch (_: UnsupportedOperationException) {
-            // Windows gives the file the rights of its folder.
-        }
-    }
-
     private fun checkTarget(destination: Path, overwrite: Boolean) {
         if (!Files.exists(destination, LinkOption.NOFOLLOW_LINKS)) return
         if (Files.isDirectory(destination)) throw alreadyExists(destination, "$destination is a folder.")

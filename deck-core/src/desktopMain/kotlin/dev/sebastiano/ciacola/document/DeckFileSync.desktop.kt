@@ -708,7 +708,7 @@ class DeckFileSync(
 
         // Step 3: Write & fsync tmp, meta, journal; sync Q then S.
         try {
-            fileOps.writeFileAndFsync(tmpPath, serializedBytes)
+            fileOps.writeReplacementAndFsync(tmpPath, serializedBytes, replaced = targetFile)
             stepHook(SyncStep.WriteAfterTmp)
 
             fileOps.writeFileAndFsync(metaPath, metaBytes)
