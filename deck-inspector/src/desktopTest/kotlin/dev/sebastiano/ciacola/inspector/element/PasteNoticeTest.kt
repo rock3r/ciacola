@@ -150,6 +150,25 @@ class PasteNoticeTest {
         onNodeWithTag(NOTICE).assertDoesNotExist()
     }
 
+    @Test
+    fun anElementCopiedBeforeAnotherProgramChangesTheDeckIdIsPasted() = runComposeUiTest {
+        mountStage()
+        runOnIdle {
+            controller.selectLocation("from", 0)
+            controller.selectNodes(setOf("a"))
+        }
+        onNodeWithTag("test-stage-root").requestFocus()
+        onNodeWithTag("test-stage-root").performKeyInput { withKeyDown(PrimaryModifierKey) { pressKey(Key.C) } }
+        waitForIdle()
+        runOnIdle {
+            controller.store.applyExternalChange(controller.store.document.copy(id = "renamed-deck"))
+            controller.selectLocation("to", 0)
+        }
+        onNodeWithTag("test-stage-root").performKeyInput { withKeyDown(PrimaryModifierKey) { pressKey(Key.V) } }
+        waitForIdle()
+        assertEquals(2, elementsOnTheOtherSlide(), "the copied box arrives")
+    }
+
     private companion object {
         const val NOTICE = "ciacola-stage-paste-notice"
     }
