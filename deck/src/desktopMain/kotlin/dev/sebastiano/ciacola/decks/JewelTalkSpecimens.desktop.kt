@@ -100,7 +100,7 @@ fun buildJewelTalkSpecimens(): DeckSpecimenRegistry = deckSpecimens {
                 else -> {
                     content {
                         val isPresent = purpose == RenderPurpose.Present
-                        val elapsed = if (reducedMotion || timeLoop == null) 0L else timeLoop.declaredLoopMillis()
+                        val elapsed = if (reducedMotion || timeLoop == null) desc.restMillis else timeLoop.declaredLoopMillis()
                         ProvideSurfaceBackground(if (desc.isDark) JEWEL_DARK_SURFACE else JEWEL_LIGHT_SURFACE) {
                             RenderJewelOrNjptSpecimen(
                                 ref = desc.ref,

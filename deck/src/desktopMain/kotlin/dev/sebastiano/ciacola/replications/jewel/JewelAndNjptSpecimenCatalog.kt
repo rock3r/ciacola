@@ -18,6 +18,8 @@ data class JewelSpecimenDescriptor(
     val label: String,
     val periodMs: Long,
     val isDark: Boolean,
+    /** The loop time to show with reduced motion and in still exports, when the start has no content yet. */
+    val restMillis: Long = 0L,
 )
 
 /**
@@ -42,7 +44,7 @@ fun buildAllJewelAndNjptSpecimens(): List<JewelSpecimenDescriptor> = listOf(
     JewelSpecimenDescriptor("jewel.adaptiveWireframePanes", "Adaptive Wireframe Panes", 6_400L, isDark = true),
     JewelSpecimenDescriptor("jewel.m3ExpressiveShowcase", "Material 3 Expressive Showcase", 9_400L, isDark = false),
     JewelSpecimenDescriptor("jewel.springTokenTree", "Spring Motion Token Tree", 0L, isDark = false),
-    JewelSpecimenDescriptor("jewel.geminiLoadingChoreography", "Gemini Loading Choreography", 2_400L, isDark = false),
+    JewelSpecimenDescriptor("jewel.geminiLoadingChoreography", "Gemini Loading Choreography", 2_400L, isDark = false, restMillis = 2_160L),
     JewelSpecimenDescriptor("jewel.referencesBouncySpringV2", "References Bouncy Spring v2", 2_200L, isDark = false),
     JewelSpecimenDescriptor("jewel.cohesionIdeShowcase", "Cohesive IDE & Emulator Showcase", 0L, isDark = true),
     JewelSpecimenDescriptor("njpt.jewelMarkdownSplitDemo", "NJPT Jewel Markdown Split Demo", 14_000L, isDark = false),
