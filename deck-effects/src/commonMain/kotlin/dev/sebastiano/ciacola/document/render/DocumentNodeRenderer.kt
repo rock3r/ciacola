@@ -946,6 +946,8 @@ internal fun DocumentNodeItem(
                     fontResolverHandle = ctx.fontResolverHandle,
                     resolvedNodeProvider = if (desc.hasBeatChangeBuild) ({ evalProvider().resolvedNode }) else null,
                     contentExtent = contentExtent,
+                    deckId = ctx.document.id,
+                    assetsRootDir = ctx.config.assetsRootDir,
                 )
             }
             NodeKind.Shape -> {

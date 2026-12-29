@@ -89,6 +89,7 @@ import dev.bnorm.storyboard.easel.LocalStoryboardTransition
 import dev.bnorm.storyboard.easel.stableSegment
 import dev.sebastiano.ciacola.core.fonts.FontAxes
 import dev.sebastiano.ciacola.document.CodePayload
+import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeContentExtent
 import dev.sebastiano.ciacola.document.NodeSpec
@@ -134,6 +135,26 @@ internal val LocalWarpTimingObserver = compositionLocalOf<((WarpMountedTimingSna
 /** Optional test observer invoked during [DocWarpStateHost] measure with the child [Constraints]. */
 internal val LocalWarpChildConstraintsObserver = compositionLocalOf<((String, Constraints) -> Unit)?> { null }
 
+/** The card of code that no step changes. Only the live chrome draws an image fill itself. */
+internal fun Modifier.codeCardChrome(
+    surface: SurfaceSpec,
+    colorResolver: DocumentColorResolver,
+    density: Density,
+    deckId: String?,
+    assetsRootDir: String?,
+): Modifier = if (surface.fill is Fill.Image) {
+    applyDocumentSurfaceChrome(
+        surfaceProvider = { surface },
+        fallbackSurface = surface,
+        colorResolver = colorResolver,
+        density = density,
+        deckId = deckId,
+        assetsRootDir = assetsRootDir,
+    )
+} else {
+    applyDocumentSurfaceChrome(surface, colorResolver, density)
+}
+
 /**
  * Document renderer adapter for `code` nodes backed by Storyboard Warp.
  *
@@ -166,6 +187,9 @@ fun WarpCodeAdapter(
      * `fillWidth` / `compact` hugs the code), so Studio outlines the card, not the empty frame.
      */
     contentExtent: NodeContentExtent? = null,
+    /** The deck and the folder that an image fill of the card is loaded from. Without a deck, no image draws. */
+    deckId: String? = null,
+    assetsRootDir: String? = null,
 ) {
     val beatCount = slide.beats.size.coerceAtLeast(1)
     val density = LocalDensity.current
@@ -332,12 +356,14 @@ fun WarpCodeAdapter(
                         fallbackSurface = surface,
                         colorResolver = colorResolver,
                         density = density,
+                        deckId = deckId,
+                        assetsRootDir = assetsRootDir,
                     )
                     .deferredPadding(density) { resolvedNodeProvider().code?.drawnPadding(defaultSurface.padding) ?: defaultSurface.padding }
             } else {
                 Modifier
                     .testTag("$tagPrefix-surface-${rawNode.id}")
-                    .applyDocumentSurfaceChrome(surface, colorResolver, density)
+                    .codeCardChrome(surface, colorResolver, density, deckId, assetsRootDir)
                     .padding(effectivePadding)
             }
             Box(
