@@ -11,18 +11,23 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import dev.bnorm.storyboard.easel.LocalStoryboardTransition
 import dev.sebastiano.ciacola.document.ClipPlayback
@@ -37,6 +42,7 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.document.SegmentPlan
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.StrokeSpec
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.document.ZoomBackground
@@ -147,6 +153,23 @@ fun zoomContentRectShown(node: NodeSpec, stageSize: Size): Rect? {
     )
 }
 
+/** Draws [stroke] in [color] over the thumbnail, just inside its frame. The width and the dashes are in stage units. */
+private fun Modifier.zoomBorder(stroke: StrokeSpec, color: Color, density: Density): Modifier {
+    val line = stroke.toComposeStroke(density)
+    if (line.pathEffect == null) return border(stroke.width.toStageDp(density), color, RoundedCornerShape(0.dp))
+    return drawWithContent {
+        drawContent()
+        // In a frame that is too small for the border, the two sides share the room.
+        val width = minOf(line.width, size.minDimension / 2f)
+        drawRect(
+            color = color,
+            topLeft = Offset(width / 2f, width / 2f),
+            size = Size(size.width - width, size.height - width),
+            style = Stroke(width, line.miter, line.cap, line.join, line.pathEffect),
+        )
+    }
+}
+
 /**
  * Draws a `zoom` node: the target slide as it rests on its first or last beat, scaled into the
  * node's frame (stage aspect, centred) and kept in its own graphics layer, so after the first frame
@@ -170,7 +193,7 @@ internal fun DocumentZoomPayloadView(
     val border = payload.border
     val borderColor = border?.let { ctx.colorResolver.resolve(it.color, Color.Unspecified) }
     val framed = if (border != null && borderColor != null && borderColor != Color.Unspecified) {
-        modifier.border(border.width.toFloat().dp, borderColor, RoundedCornerShape(0.dp))
+        modifier.zoomBorder(border, borderColor, LocalDensity.current)
     } else {
         modifier
     }
