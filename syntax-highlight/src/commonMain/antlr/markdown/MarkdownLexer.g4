@@ -364,7 +364,7 @@ FI_NEWLINE
 mode FENCE_BODY_MODE;
 
 FB_BODY
-    : ( ~[\r\n] | '\r' | '\n' ) { consumeFenceBody(); } -> mode(FENCE_CLOSE_MODE)
+    : ( ~[\r\n] | '\r' | '\n' ) { consumeFenceBody(); }
     ;
 
 mode FENCE_CLOSE_MODE;
