@@ -22,6 +22,7 @@ internal object PhpSyntaxLexer : SyntaxLexer {
         if (source.isEmpty()) return emptyList()
 
         val lexer = PhpLexer(antlrCharStream(source))
+        if (isPhpFragment(source)) lexer.pushMode(PhpLexer.Modes.PHP_MODE)
         val raw = ArrayList<RawPhpToken>(source.length / 3 + 8)
 
         driveAntlrLexer(
@@ -50,6 +51,16 @@ internal object PhpSyntaxLexer : SyntaxLexer {
 
         return spliceHtmlAndPhpTokens(source, raw)
     }
+}
+
+/**
+ * Slides often show PHP without `<?php`. Such code is PHP from the first character, unless it starts
+ * like a page: with an HTML tag, or with a Blade directive (`@if`).
+ */
+private fun isPhpFragment(source: String): Boolean {
+    if ("<?" in source) return false
+    val first = source.firstOrNull { !it.isWhitespace() } ?: return false
+    return first != '<' && first != '@'
 }
 
 private class PhpIsland(
