@@ -38,6 +38,7 @@ import dev.sebastiano.ciacola.document.isWidthlessTextBox
 import dev.sebastiano.ciacola.document.layoutFrameHeight
 import dev.sebastiano.ciacola.document.parseBoxAlignment
 import dev.sebastiano.ciacola.effects.loupeClipBoundary
+import dev.sebastiano.ciacola.inspector.LocalEffectiveBackgroundColor
 import dev.sebastiano.ciacola.inspector.LocalStageParentElementId
 import kotlin.math.roundToInt
 
@@ -444,37 +445,41 @@ internal fun RenderStaticOverlaySubtree(
                 it.kind == NodeKind.Loupe || if (isFromSide) JsonMergePatch.isNodePresentAtBeat(it, restingBeat) else JsonMergePatch.isNodePresentAtStart(it)
             }
             val rawChildrenById = remember(rawNode) { rawNode.children.associateBy { it.id } }
-            DocumentLoupeStage(
-                loupe = loupe,
-                progress = {
-                    val eval = leavingLoop?.invoke()
-                    when {
-                        !isLensVisible -> 0f
-                        eval == null -> 1f
-                        else -> eval.layerState.alpha.coerceIn(0f, 1f) * loupeGlassPresentation(eval.contentEffect, ctx.reducedMotion).second
+            // As on the slide at rest: a lens without a fill of its own shows the background of the slide.
+            val effectiveBg = ctx.effectiveSolidBg ?: ctx.theme.colors.background
+            CompositionLocalProvider(LocalEffectiveBackgroundColor provides effectiveBg) {
+                DocumentLoupeStage(
+                    loupe = loupe,
+                    progress = {
+                        val eval = leavingLoop?.invoke()
+                        when {
+                            !isLensVisible -> 0f
+                            eval == null -> 1f
+                            else -> eval.layerState.alpha.coerceIn(0f, 1f) * loupeGlassPresentation(eval.contentEffect, ctx.reducedMotion).second
+                        }
+                    },
+                    ctx = ctx,
+                    modifier = effectiveMod.fillMaxSize(),
+                    emergence = { loupeGlassPresentation(leavingLoop?.invoke()?.contentEffect, ctx.reducedMotion).first },
+                ) {
+                    val childCtx = ctx.copy(loupeTargets = ctx.loupeTargets + LoupeTarget(this, loupe.target))
+                    CompositionLocalProvider(LocalStageParentElementId provides node.id, LocalLeavingChildDeliveries provides childDeliveries) {
+                        StaticOverlayStackChildren(
+                            children = visibleChildren,
+                            rawChildrenById = rawChildrenById,
+                            defaultAlign = "topStart",
+                            slide = slide,
+                            restingBeat = restingBeat,
+                            isFromSide = isFromSide,
+                            transitionSpec = transitionSpec,
+                            toSlideTransition = toSlideTransition,
+                            ctx = childCtx,
+                            modifier = Modifier.fillMaxSize(),
+                            effectiveAlpha = nodeAlpha,
+                            hooksEnabled = hooksEnabled,
+                            effectiveAlphaProvider = childEffectiveAlphaProvider,
+                        )
                     }
-                },
-                ctx = ctx,
-                modifier = effectiveMod.fillMaxSize(),
-                emergence = { loupeGlassPresentation(leavingLoop?.invoke()?.contentEffect, ctx.reducedMotion).first },
-            ) {
-                val childCtx = ctx.copy(loupeTargets = ctx.loupeTargets + LoupeTarget(this, loupe.target))
-                CompositionLocalProvider(LocalStageParentElementId provides node.id, LocalLeavingChildDeliveries provides childDeliveries) {
-                    StaticOverlayStackChildren(
-                        children = visibleChildren,
-                        rawChildrenById = rawChildrenById,
-                        defaultAlign = "topStart",
-                        slide = slide,
-                        restingBeat = restingBeat,
-                        isFromSide = isFromSide,
-                        transitionSpec = transitionSpec,
-                        toSlideTransition = toSlideTransition,
-                        ctx = childCtx,
-                        modifier = Modifier.fillMaxSize(),
-                        effectiveAlpha = nodeAlpha,
-                        hooksEnabled = hooksEnabled,
-                        effectiveAlphaProvider = childEffectiveAlphaProvider,
-                    )
                 }
             }
         }
