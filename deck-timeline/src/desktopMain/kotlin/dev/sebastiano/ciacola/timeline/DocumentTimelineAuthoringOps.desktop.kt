@@ -467,6 +467,49 @@ internal fun DocumentTimelineController.moveBuildImpl(
     return ok
 }
 
+/**
+ * The index in [builds] of the build that plays just before the one at [index] on its step, or just after it
+ * with [down]. `null` when there is none. Builds of other steps can be between the two: a property edit
+ * adds its Change behind an Exit of a later step.
+ */
+internal fun neighbourOnStep(builds: List<Build>, index: Int, down: Boolean): Int? {
+    val beat = builds.getOrNull(index)?.beat ?: return null
+    val candidates = if (down) index + 1..builds.lastIndex else index - 1 downTo 0
+    return candidates.firstOrNull { builds[it].beat == beat }
+}
+
+/**
+ * Moves an animation one place up on its step, or [down], and selects it. It changes places with its
+ * [neighbourOnStep]. A build of another step between the two keeps its place in the playback of its own
+ * step: a `perBeat` build plays on later steps too, so it does not pass that build when the other one can.
+ */
+internal fun DocumentTimelineController.moveBuildOnStep(slideId: String, nodeId: String, buildIndex: Int, down: Boolean): Boolean {
+    fun builds() = DocumentTimelineMutationSupport.findNodeOnSlide(store.document, slideId, nodeId)?.builds.orEmpty()
+    val neighbour = neighbourOnStep(builds(), buildIndex, down) ?: return false
+    // Each on its own: the saved text can add a Change between the two.
+    val places = saveTypingBeforeBuildEdits(listOf(buildIndex, neighbour).map { BuildPlace(slideId, nodeId, it) })
+    val picked = places[0]?.index ?: return false
+    val other = places[1]?.index ?: return false
+    val first = minOf(picked, other)
+    val second = maxOf(picked, other)
+    val now = builds()
+    fun playsOnLaterSteps(index: Int) = (now.getOrNull(index) as? Build.Enter)?.perBeat == true
+    val secondMoves = !playsOnLaterSteps(second) || playsOnLaterSteps(first)
+    val ok = applyDocumentMutation("Reorder animation", useActiveGesture = false) { doc ->
+        if (secondMoves) {
+            DeckStructureEdits.moveBuild(doc, slideId, nodeId, second, first)
+        } else {
+            DeckStructureEdits.moveBuild(doc, slideId, nodeId, first, second)
+        }
+    }
+    val landed = when {
+        secondMoves -> if (down) first + 1 else first
+        else -> if (down) second else second - 1
+    }
+    if (ok) selectSlideBuildTrackImpl(slideId, nodeId, landed)
+    return ok
+}
+
 internal fun DocumentTimelineController.duplicateBuildImpl(
     slideId: String,
     nodeId: String,
