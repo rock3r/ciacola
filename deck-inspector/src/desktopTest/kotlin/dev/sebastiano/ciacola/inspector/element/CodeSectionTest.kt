@@ -163,6 +163,23 @@ class CodeSectionTest {
     }
 
     @Test
+    fun aBlockWithAFitThatIsNotOnTheListSelectsNoneAndCanBePicked() {
+        // The stage draws `shrinkToWidth`, and any other value like a block without a fit.
+        for (fit in listOf("shrinkToWidth", "contain")) runComposeUiTest {
+            val (store, c) = setup()
+            c.selectNode(null)
+            assertTrue(c.setCodeField("fit", JsonPrimitive(fit), "Edit code fit", nodeId = "snippet"))
+            show(c)
+            runOnIdle { c.selectNode("snippet") }
+            waitForIdle()
+            assertNoneSelected("ciacola-doc-code-fit-default", "ciacola-doc-code-fit-fillwidth", "ciacola-doc-code-fit-compact")
+            assertEquals(fit, store.code().fit, "showing the block does not change it")
+            press(segment("ciacola-doc-code-fit-default"))
+            assertNull(store.code().fit)
+        }
+    }
+
+    @Test
     fun aBlockWithoutALanguageShowsTheKotlinThatTheStageDraws() = runComposeUiTest {
         val (store, c) = setup()
         assertTrue(c.setCodeField("language", JsonNull, "Edit code language"))
