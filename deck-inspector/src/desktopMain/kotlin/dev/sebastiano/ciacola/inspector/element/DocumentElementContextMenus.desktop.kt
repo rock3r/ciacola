@@ -52,6 +52,8 @@ internal object DocumentElementAuthoringOps {
         val isCut: Boolean = false,
         /** The elements that a paste last put in the place of the cut ones, on the slide of the cut. */
         val putBackIds: Set<String> = emptySet(),
+        /** The document before the cut elements came back themselves. The store shows it again when that paste is undone. */
+        val documentBeforeReturn: DeckDocument? = null,
     )
 
     private val nodeClipboards = WeakHashMap<DeckDocumentStore, NodeClipboard>()
@@ -346,13 +348,16 @@ internal object DocumentElementAuthoringOps {
         val inPlaceIds = idsInTreeOrder(clipboard.nodes.filter { it.id !in clipboard.markIds }) + clipboard.putBackIds
         val goesBack = clipboard.isCut && sameSlide && idsInTreeOrder(slide.nodes).none { it in inPlaceIds }
         // Only the first paste brings the same elements back, with their ids and settings. Later ones are copies.
-        val isSameElement = goesBack && clipboard.putBackIds.isEmpty()
+        // After Undo of that paste, the next one is the first again.
+        val isReturnUndone = controller.store.document === clipboard.documentBeforeReturn
+        val isSameElement = goesBack && (clipboard.putBackIds.isEmpty() || isReturnUndone)
         val nextCount = if (goesBack) prevCount else prevCount + 1
         val staysInPlace = goesBack || targetStagePoint != null
         // On the slide of the copied elements every paste moves. On another slide the first one goes to the same place.
         val firstPaste = if (sameSlide && !staysInPlace) 1 else 0
         val stagePt = targetStagePoint?.let { it.x.toDouble() to it.y.toDouble() }
         var createdIds: List<String> = emptyList()
+        var documentBeforePaste: DeckDocument? = null
         var noticeText: String? = null
         val reservedIds = reservedIds(controller, slide.id)
         val copied = clipboard.nodes.filter { it.id !in clipboard.markIds }
@@ -389,6 +394,7 @@ internal object DocumentElementAuthoringOps {
         val ok = controller.applyMutation(label, useActiveGesture = false) { doc ->
             val (updated, ids) = if (doc === before) ready else pastedInto(doc)
             createdIds = ids
+            documentBeforePaste = doc
             noticeText = pasteNoticeText(copied, updated.slides.first { it.id == slide.id }.nodes.filter { it.id in ids })
             updated
         }
@@ -397,6 +403,7 @@ internal object DocumentElementAuthoringOps {
                 nodeClipboards[controller.store] = clipboard.copy(
                     pasteCountsBySlideId = clipboard.pasteCountsBySlideId + (slide.id to nextCount),
                     putBackIds = if (goesBack) createdIds.toSet() else clipboard.putBackIds,
+                    documentBeforeReturn = if (isSameElement) documentBeforePaste else clipboard.documentBeforeReturn,
                 )
             }
             controller.selectNodes(createdIds.toSet(), primaryId = createdIds.first())
