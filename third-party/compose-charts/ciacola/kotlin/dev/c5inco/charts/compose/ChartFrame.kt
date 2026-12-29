@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -31,6 +32,9 @@ import dev.c5inco.charts.core.SceneTween
  * them; [progress] is read only while drawing, so stepping it redraws without recomposing. There is
  * no input, focus, tooltip or haptic: the chart is a picture. When [visible] is given, only the
  * guides, marks and labels it accepts are drawn (a chart part-way through a piece-by-piece build).
+ *
+ * [fromPalette] is the palette of [from], when it is not the one of [style]. Each mark goes
+ * from its colour in [from] to its colour in [spec] ([ChartChangeColors]).
  */
 @Composable
 public fun ChartFrame(
@@ -40,6 +44,7 @@ public fun ChartFrame(
     from: ChartSpec? = null,
     style: ChartStyle = ChartStyle.clean(),
     visible: ((Node) -> Boolean)? = null,
+    fromPalette: List<Color>? = null,
 ) {
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
@@ -53,8 +58,17 @@ public fun ChartFrame(
         fun compile(chart: ChartSpec): ChartScene? =
             BaseInputs.of(chart, size, metrics, texts, fonts)?.let { SceneInputs(it, null).compileHere() }
         val to = remember(spec, size, metrics, texts, fonts) { compile(spec) }
-        val start = remember(from, to, size, metrics, texts, fonts) {
-            if (to == null) null else if (from == null) SceneMotion.reveal(to) else compile(from)?.let { changeStart(it, from, to, spec) }
+        val old = remember(from, size, metrics, texts, fonts) { from?.let { compile(it) } }
+        val start = remember(from, old, to) {
+            if (to == null) null else if (from == null) SceneMotion.reveal(to) else old?.let { changeStart(it, from, to, spec) }
+        }
+        val colors = remember(old, start, to, fromPalette, style.palette) {
+            if (old == null || start == null || to == null) {
+                null
+            } else {
+                // After the marks of the old chart, the start has the empty marks that changeStart adds: those are new.
+                ChartChangeColors(start.marks.take(old.marks.size), to.marks, fromPalette ?: style.palette, style.palette)
+            }
         }
         val tween = remember(start, to) { if (start != null && to != null) SceneTween(start, to) else null }
         Spacer(
@@ -62,7 +76,8 @@ public fun ChartFrame(
                 .fillMaxSize()
                 .graphicsLayer()
                 .drawBehind {
-                    val full = tween?.at(progress().coerceIn(0f, 1f)) ?: to ?: return@drawBehind
+                    val share = progress().coerceIn(0f, 1f)
+                    val full = tween?.at(share) ?: to ?: return@drawBehind
                     val scene = if (visible == null) {
                         full
                     } else {
@@ -75,7 +90,8 @@ public fun ChartFrame(
                             leavingMarks = full.marks.take(full.leavingMarks).count(visible),
                         )
                     }
-                    with(painter) { paint(scene, style, { null }, texts) }
+                    val (painted, paintedStyle) = colors?.at(scene, style, share) ?: (scene to style)
+                    with(painter) { paint(painted, paintedStyle, { null }, texts) }
                 },
         )
     }

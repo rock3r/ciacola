@@ -150,7 +150,8 @@ private fun evaluateChartPhase(
             }
             is Build.Change -> {
                 val after = chartAfter(index) ?: continue
-                val styleChanged = before.colors != after.colors || before.labelSize != after.labelSize
+                // The labels switch to their new size halfway. [ChartFrame] changes the colours.
+                val styleChanged = before.labelSize != after.labelSize
                 if (visibility.hidden) {
                     val key = ChartPhaseKey(PHASE_HIDDEN, index, 0)
                     if (stopAt == key || (stopAt == null && progressOf(track) < 1f)) {
@@ -372,13 +373,17 @@ internal fun DocumentChartPayloadView(
     // The defaults go through the resolver, so a slide palette replaces them, as it does the background.
     val ink = remember(ctx.colorResolver, colors) { ctx.colorResolver.resolveToken("ink") ?: colors.foreground }
     val surface = ctx.effectiveSolidBg ?: colors.background
-    val palette = remember(stylePayload.colors, ctx.colorResolver, colors) {
+    fun paletteOf(chart: ChartPayload): List<Color> {
         val accent = ctx.colorResolver.resolveToken("accent") ?: colors.accent
-        stylePayload.colors.map { ctx.colorResolver.resolve(it, accent) }.ifEmpty {
+        return chart.colors.map { ctx.colorResolver.resolve(it, accent) }.ifEmpty {
             val muted = ctx.colorResolver.resolveToken("mutedInk") ?: colors.muted
             listOf(accent, colors.secondary, colors.positive, colors.warning, colors.danger, muted)
         }
     }
+    // The chart that the frame changes to, or the only one there is.
+    val drawn = (if (leaves) fromPayload else null) ?: shown
+    val palette = remember(drawn.colors, ctx.colorResolver, colors) { paletteOf(drawn) }
+    val fromPalette = remember(fromPayload?.colors, ctx.colorResolver, colors) { fromPayload?.let(::paletteOf) }
     val density = LocalDensity.current
     val style = remember(ink, surface, palette, stylePayload.labelSize, density, ctx.colorResolver) {
         val labelSize = stylePayload.labelSize?.takeIf { it > 0.0 } ?: DEFAULT_CHART_LABEL_SIZE
@@ -427,6 +432,7 @@ internal fun DocumentChartPayloadView(
         from = if (leaves) null else from,
         style = style,
         visible = visible,
+        fromPalette = fromPalette,
         modifier = modifier.testTag("doc-chart-${rawNode.id}").then(fade),
     )
 }

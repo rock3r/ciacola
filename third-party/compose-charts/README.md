@@ -48,6 +48,8 @@ same pixels. `ChartFrame` compiles both scenes in place during composition, twee
 public `SceneTween` at a caller-supplied progress read in the draw phase, and takes no input.
 `ChartChangeStart.kt` prepares the first scene of a data change. It relies on the keys that the
 library gives to bars, category labels, category grid lines and pie slices.
+`ChartChangeColors.kt` gives each mark its colour during a data change, so a series that gets another
+place in the palette does not jump to its new colour.
 `ChartPieceStart.kt` gives the first scene of each piece in `ChartPiecesFrame`: a slice or a part of a
 stack that grows apart from the others starts in its own place.
 
