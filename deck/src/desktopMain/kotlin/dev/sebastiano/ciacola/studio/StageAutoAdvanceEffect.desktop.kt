@@ -11,7 +11,8 @@ import dev.sebastiano.ciacola.presenter.StageCurtain
  * Runs the deck's timed steps (`autoAdvanceMs`) on the stage. While a curtain blanks the screen the
  * timer waits: a step would move the deck unseen, and moving the deck also lifts the curtain. It also
  * waits while the speaker writes a note: a step would close the editor, and the next letters would then
- * be shortcuts that control the show.
+ * be shortcuts that control the show. And it waits while the Overview covers the stage: nobody would see
+ * the step, and the Overview's selection would move by itself while the speaker looks for a slide.
  *
  * They do not run while Studio's timeline drives the stage ([StudioWorkspaceController.isStudioOnStage]).
  */
@@ -30,6 +31,6 @@ internal fun StageAutoAdvanceEffect(
         session = session,
         enabled = !workspace.isStudioOnStage,
         isScrubbing = isScrubbing,
-        isHeld = curtain != StageCurtain.None || controller?.isEditingNotes == true,
+        isHeld = curtain != StageCurtain.None || controller?.isEditingNotes == true || workspace.isStageCoveredByOverview,
     )
 }
