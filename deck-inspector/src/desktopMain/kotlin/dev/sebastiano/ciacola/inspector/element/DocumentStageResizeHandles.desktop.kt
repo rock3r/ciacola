@@ -698,13 +698,16 @@ internal fun StageSelectionHandlesOverlay(
                                         if (gestureOpen && rotateDrag == null) resizeWithModifiers = { resizeTo(it, moved = false) }
                                     }
                                 }
-                                // Esc cancelled the gesture: the rest of this drag does nothing. Without this
-                                // check the next move would open a new gesture and the release would commit it.
+                                // Esc, or a deck that another program changed, ended the gesture: the rest of this drag does nothing.
+                                // Without this check the next move would open a new gesture and the release would commit it.
                                 if (dragged && gestureOpen && !controller.hasActiveTransaction) {
                                     gestureOpen = false
                                     smartGuides?.clear()
                                     rotateDrag?.end(commit = false)
-                                    if (group != null) controller.endGroupResizeGesture(commit = false)
+                                    when {
+                                        group != null -> controller.endGroupResizeGesture(commit = false)
+                                        rotateDrag == null -> controller.cancelResizeGesture() // Esc has ended the preview, a changed deck has not.
+                                    }
                                 }
                                 // Rotating: Shift snaps to 45° steps; it is read on every event, so it toggles mid-drag.
                                 val rotating = rotateDrag
