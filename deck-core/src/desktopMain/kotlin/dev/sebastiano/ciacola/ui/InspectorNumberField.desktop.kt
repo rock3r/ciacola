@@ -235,6 +235,7 @@ fun InspectorNumberField(
  * [editTarget] names what the field edits (a track, a loop, an element). When it changes while the
  * field holds a typed edit, the edit goes to the old target and the field then shows the new one, also
  * when both have the same value. Without it, only a change of [value] or [mixed] tells the field.
+ * A label drag in progress changes nothing more while the field shows another target.
  */
 @Composable
 fun InspectorNumberField(
@@ -536,6 +537,7 @@ private fun InspectorNumberFieldContent(
     val latestTypedTexts by rememberUpdatedState(LocalPendingTextEdits.current)
     var scrubBase by remember(tag) { mutableStateOf(0.0) }
     var scrubAccum by remember(tag) { mutableStateOf(0.0) }
+    var scrubTarget by remember(tag) { mutableStateOf<Any?>(null) }
     val scrubber = remember(tag, isEnabled) {
         NumberScrubber(
             enabled = isEnabled,
@@ -549,12 +551,16 @@ private fun InspectorNumberFieldContent(
                 // The host has the typed value now, but `latestValue` waits for the next composition.
                 scrubBase = typed ?: latestValue
                 scrubAccum = 0.0
+                scrubTarget = latestEditTarget
                 latestBegin()
             },
             onDrag = { dxDp, multiplier ->
                 scrubAccum += dxDp * multiplier * scrubUnitsPerDp(latestStep, latestUnit, latestRange)
                 val nudge = latestNudge
-                if (nudge != null) nudge(round(scrubAccum), true) else emit(snap(scrubBase + scrubAccum), inGesture = true)
+                // The target can change with the button down (playback goes to the next slide): the scrub is not for the new one.
+                if (latestEditTarget == scrubTarget) {
+                    if (nudge != null) nudge(round(scrubAccum), true) else emit(snap(scrubBase + scrubAccum), inGesture = true)
+                }
             },
             onEnd = { latestCommit() },
         )
