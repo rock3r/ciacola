@@ -36,6 +36,16 @@ class LiveMarkdownLineBreaksTest {
     }
 
     @Test
+    fun `a line of spaced markers after a list is a divider`() {
+        for (divider in listOf("* * *", "- - -", "***")) {
+            val blocks = parseMarkdownDocument("- one\n$divider\n- two")
+            assertEquals(listOf("one", "two"), blocks.filterIsInstance<MarkdownBlock.BulletList>().map { (it.items.single().inlines.single() as Plain).text }, divider)
+            assertEquals(MarkdownBlock.ThematicBreak, blocks[1], divider)
+            assertEquals(3, blocks.size, divider)
+        }
+    }
+
+    @Test
     fun `the first line under an empty list marker is its text, or code from four columns further in`() {
         fun item(source: String): MarkdownListItem = when (val list = parseMarkdownDocument(source).single()) {
             is MarkdownBlock.BulletList -> list.items.single()
