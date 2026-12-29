@@ -1,6 +1,8 @@
 package dev.sebastiano.ciacola.document.render
 
 import dev.bnorm.storyboard.Storyboard
+import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.CodePayload
 import dev.sebastiano.ciacola.document.ContainerPayload
 import dev.sebastiano.ciacola.document.Curve
@@ -18,6 +20,9 @@ import dev.sebastiano.ciacola.document.TransitionType
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertTrue
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 
 /**
  * A code card that changes its size in a Magic Move holds the words that stay, although they have a timing of
@@ -37,7 +42,7 @@ class CodeMagicMoveFitTest {
         ),
     )
 
-    private fun <T> onStage(from: NodeSpec, to: NodeSpec, motionBlur: Double? = null, block: DocumentStageHarness.() -> T): T {
+    private fun <T> onStage(from: NodeSpec, to: NodeSpec, motionBlur: Double? = null, fromBeats: Int = 1, block: DocumentStageHarness.() -> T): T {
         val white = listOf("foreground", "keyword", "number", "operator", "punctuation", "property", "constant")
         val deck = DeckDocument(
             id = "code-magic-move-fit",
@@ -54,6 +59,7 @@ class CodeMagicMoveFitTest {
             slides = listOf(
                 SlideSpec(
                     id = "a",
+                    beats = List(fromBeats) { BeatSpec() },
                     background = Fill.Solid("#000000"),
                     nodes = listOf(from),
                     transition = TransitionSpec(type = TransitionType.MagicMove, durationMs = 1000, curve = Curve.Linear),
@@ -191,6 +197,26 @@ class CodeMagicMoveFitTest {
                     val actual = move(fraction).comment().width
                     assertTrue(abs(actual - expected) <= 4f, "at $fraction the comment is $actual wide, not $expected")
                 }
+            }
+        }
+    }
+
+    /** The slide sizes the text for the long line of the first step, so the card must leave with that size too. */
+    @Test
+    fun `a card that only the old slide has leaves with the text size of the slide`() {
+        val card = code(WIDE, width = 350, fit = "shrinkToWidth")
+        val shorter = Build.Change(beat = 1, set = buildJsonObject { putJsonObject("code") { put("value", SHORT) } })
+        val other = code("val b = 2", y = 380).copy(id = "other")
+        val fullSize = onStage(code(SHORT, width = 350, fit = "shrinkToWidth"), other) { atRest(0).comment() }
+        onStage(card.copy(builds = listOf(shorter)), other, fromBeats = 2) {
+            val whole = jumpAndSettle(Storyboard.Index(0, 1)).comment()
+            assertTrue(whole.width > 20 && whole.width < fullSize.width - 10, "the text is smaller at rest: $whole, not $fullSize")
+            for (fraction in listOf(0.02f, 0.05f, 0.1f)) {
+                val seen = move(fraction).comment()
+                assertTrue(
+                    abs(seen.width - whole.width) <= 2 && abs(seen.height - whole.height) <= 2,
+                    "at $fraction the comment shows $seen of $whole",
+                )
             }
         }
     }
