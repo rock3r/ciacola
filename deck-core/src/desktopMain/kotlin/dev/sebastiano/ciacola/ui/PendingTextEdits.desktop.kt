@@ -32,6 +32,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
  * The deck can refuse a save while the field goes away: during a drag, or when the deck became read-only.
  * The field then hands its text over with [keepRefused]. It is saved when the deck takes edits again
  * ([saveRefused]), and the field takes it back when it is shown again before that ([takeBackRefused]).
+ * Text whose slide or Build Step is gone from the deck is handed over too, and may never be saved.
  */
 @Stable
 class PendingTextEdits {
@@ -46,7 +47,10 @@ class PendingTextEdits {
     val hasRefused: Boolean
         get() = refused.isNotEmpty()
 
-    /** Keeps [text], which [deck] refused, for the field at [place]. [save] saves it and returns whether that is done with. */
+    /**
+     * Keeps [text], which [deck] refused or has no place for any more, for the field at [place]. [save] saves it
+     * and returns whether that is done with.
+     */
     fun keepRefused(place: Any, deck: Any, text: String, save: () -> Boolean) {
         takeBackRefused(place)
         refused += Refused(place, deck, text, save)
@@ -59,6 +63,9 @@ class PendingTextEdits {
      */
     fun textRefusedBy(deck: Any): List<String> =
         refused.filter { it.deck === deck }.map { it.text } + entries.mapNotNull { it.refusedText() }
+
+    /** The place of kept text that [isHere] finds, or `null`. A place can move or go away while its text is kept. */
+    fun refusedPlace(isHere: (place: Any) -> Boolean): Any? = refused.firstOrNull { isHere(it.place) }?.place
 
     /** The text kept for the field at [place], or `null`. */
     fun refusedText(place: Any): String? = refused.firstOrNull { it.place == place }?.text
