@@ -252,7 +252,8 @@ object MarkEdits {
      * whose text did not change, the mark keeps its range. On a step whose text changed, the range
      * moves through that step's edit: [knownEdit] when it turns the old text into the new one,
      * otherwise the edits inferred from the two texts ([remapBetween]). On a step where the mark is anchored to
-     * another text, it keeps its range.
+     * another text, it keeps its range. A mark with an open end over an empty text also keeps it, so it
+     * covers the text that is typed there.
      */
     fun remapMarksForTextEdit(before: SlideSpec, after: SlideSpec, textNodeId: String, knownEdit: TextRangeEdit?): SlideSpec {
         val textBefore = findNode(before.nodes, textNodeId) ?: return after
@@ -275,7 +276,9 @@ object MarkEdits {
                 val was = marks[beat] ?: continue
                 val old = plainTextAt(textBefore, beat)
                 val new = plainTextAt(textAfter, beat)
-                val want = if (was.anchor != textNodeId || old == null || new == null || old == new) {
+                // A mark over the whole of an empty text takes in the text typed there: [remap] would leave it behind that text.
+                val waitsForText = old.isNullOrEmpty() && was.start == 0 && was.end == null
+                val want = if (was.anchor != textNodeId || old == null || new == null || old == new || waitsForText) {
                     was
                 } else {
                     val edit = knownEdit?.takeIf { it.oldEnd <= old.length && it.applyTo(old) == new }
