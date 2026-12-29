@@ -267,11 +267,11 @@ internal fun DocumentTravellingOverlayNode(
         .then(stageHooksMod)
         .approachSlideConstraints(
             store = lookaheadStore,
-            progressKeyProvider = { evalProvider().moveProgress.coerceIn(0f, 1f) },
+            progressKeyProvider = { evalProvider().moveProgress },
         ) { _ ->
             // Compose guarantees approachMeasure executes strictly after SceneA/SceneB Lookahead
             // placements have populated lookaheadStore on the very same frame (zero 1-frame lag).
-            val p = evalProvider().moveProgress.coerceIn(0f, 1f)
+            val p = evalProvider().moveProgress
             val stageW = ctx.stageSize.width.roundToInt().coerceAtLeast(1)
             val stageH = ctx.stageSize.height.roundToInt().coerceAtLeast(1)
             val fromGeo = lookaheadStore?.get(fromSlideId, pair.fromNodeId)
@@ -597,19 +597,28 @@ internal fun buildTravellingSpecimenTrackProgress(
 /** An unmatched mark in the overlay: placed at the stage origin, like on its slide. */
 private val MARK_OVERLAY_TRANSFORM = DecomposedTransform(tx = 0.0, ty = 0.0, rotationDeg = 0.0, scaleX = 1.0, scaleY = 1.0)
 
-/** The transform of a travelling element, without its [EvaluatedTravellingNode.pathOffset]. */
+/**
+ * The transform of a travelling element, without its [EvaluatedTravellingNode.pathOffset]. A curve such
+ * as a spring can take it past its end, but not turn it over.
+ */
 private fun travelTransform(
     pair: MatchedPair,
     eval: EvaluatedTravellingNode,
     fromGeo: MeasuredEndpointGeometry?,
     toGeo: MeasuredEndpointGeometry?,
-): DecomposedTransform = DecomposedTransform.lerpAboutPivot(
-    from = fromGeo?.decomposed ?: pair.fromTransform,
-    to = toGeo?.decomposed ?: pair.toTransform,
-    p = eval.moveProgress.coerceIn(0f, 1f).toDouble(),
-    fromPivot = pivotOf(pair.fromNode, fromGeo?.widthPx, fromGeo?.heightPx),
-    toPivot = pivotOf(pair.toNode, toGeo?.widthPx, toGeo?.heightPx),
-)
+): DecomposedTransform {
+    val from = fromGeo?.decomposed ?: pair.fromTransform
+    val to = toGeo?.decomposed ?: pair.toTransform
+    val now = DecomposedTransform.lerpAboutPivot(
+        from = from,
+        to = to,
+        p = eval.moveProgress.toDouble(),
+        fromPivot = pivotOf(pair.fromNode, fromGeo?.widthPx, fromGeo?.heightPx),
+        toPivot = pivotOf(pair.toNode, toGeo?.widthPx, toGeo?.heightPx),
+    )
+    fun scale(a: Double, b: Double, at: Double): Double = if (a >= 0.0 && b >= 0.0) at.coerceAtLeast(0.0) else at
+    return now.copy(scaleX = scale(from.scaleX, to.scaleX, now.scaleX), scaleY = scale(from.scaleY, to.scaleY, now.scaleY))
+}
 
 /** Where a travelling element is, and its size when both slides tell it. */
 private fun travelPlace(
@@ -618,8 +627,9 @@ private fun travelPlace(
     fromGeo: MeasuredEndpointGeometry?,
     toGeo: MeasuredEndpointGeometry?,
 ): TravelPlace {
-    val p = eval.moveProgress.coerceIn(0f, 1f)
-    fun between(from: Double?, to: Double?): Float? = if (from == null || to == null) null else (from + (to - from) * p).toFloat()
+    val p = eval.moveProgress
+    fun between(from: Double?, to: Double?): Float? =
+        if (from == null || to == null) null else (from + (to - from) * p).toFloat().coerceAtLeast(0f)
     return TravelPlace(
         transform = travelTransform(pair, eval, fromGeo, toGeo),
         dx = eval.pathOffset.x,

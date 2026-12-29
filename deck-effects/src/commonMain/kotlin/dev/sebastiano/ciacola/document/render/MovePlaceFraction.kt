@@ -53,11 +53,9 @@ internal fun travellingPlaceFraction(
     if (lookaheadStore == null || entry !is TravellingChildEntry.Matched) return Offset.Zero
     val from = lookaheadStore.get(fromSlideId, entry.fromNode.id) ?: return Offset.Zero
     val to = lookaheadStore.get(toSlideId, entry.toNode.id) ?: return Offset.Zero
-    // As in the layout, a curve that overshoots moves the padding past its end, but not the child's own place.
-    val p = moveProgress.coerceIn(0f, 1f)
     fun pixels(padding: Double): Int = with(density) { padding.toStageDp(density).roundToPx() }.coerceAtLeast(0)
     fun fraction(a: Double, b: Double, padA: Double, padB: Double): Float {
-        val place = between(a, b, p)
+        val place = between(a, b, moveProgress)
         val padding = between(pixels(padA).toDouble(), pixels(padB).toDouble(), moveProgress)
         return (place - place.roundToInt() + padding - pixels(between(padA, padB, moveProgress))).toFloat()
     }

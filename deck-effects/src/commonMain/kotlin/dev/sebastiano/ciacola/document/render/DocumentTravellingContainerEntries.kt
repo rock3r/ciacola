@@ -219,7 +219,8 @@ internal fun resolveChildLookaheadBox(
         is TravellingChildEntry.Matched -> {
             val geoA = lookaheadStore.get(fromSlideId, entry.fromNode.id) ?: return null
             val geoB = lookaheadStore.get(toSlideId, entry.toNode.id) ?: return null
-            val p = moveProgress.coerceIn(0f, 1f)
+            // Not limited to 0..1: a child bounces on a spring like its container.
+            val p = moveProgress
             ResolvedLookaheadChildBox(
                 x = (geoA.localX + (geoB.localX - geoA.localX) * p).roundToInt(),
                 y = (geoA.localY + (geoB.localY - geoA.localY) * p).roundToInt(),
