@@ -36,15 +36,18 @@ class LeavingGroupOrderTest {
     )
 
     /** On the next slide the photo is the first element, so it draws below the title. */
-    private fun nearTheStart(title: NodeSpec, card: NodeSpec = this.card): RenderedFrame {
+    private fun nearTheStart(title: NodeSpec, card: NodeSpec = this.card): RenderedFrame =
+        nearTheStart(from = listOf(title, card), to = listOf(box("photo", 240.0, 80.0, 80.0, "#FF0000"), title))
+
+    private fun nearTheStart(from: List<NodeSpec>, to: List<NodeSpec>): RenderedFrame {
         val black = Fill.Solid("#000000")
         val transition = TransitionSpec(type = TransitionType.MagicMove, durationMs = 1000, curve = Curve.Linear)
         val doc = DeckDocument(
             id = "leaving-group",
             stage = compactStage(400, 240),
             slides = listOf(
-                SlideSpec(id = "a", background = black, transition = transition, nodes = listOf(title, card)),
-                SlideSpec(id = "b", background = black, nodes = listOf(box("photo", 240.0, 80.0, 80.0, "#FF0000"), title)),
+                SlideSpec(id = "a", background = black, transition = transition, nodes = from),
+                SlideSpec(id = "b", background = black, nodes = to),
             ),
         )
         return DocumentStageHarness(doc).use { h ->
@@ -182,16 +185,27 @@ class LeavingGroupOrderTest {
         val caption = box("caption", 60.0, 60.0, 40.0, "#00FF00")
         val inGroup = NodeSpec(id = "group", frame = FrameSpec(0.0, 0.0, 160.0, 160.0), stack = ContainerPayload(children = listOf(caption)))
         for ((name, content) in listOf("caption" to caption, "caption in a group" to inGroup)) {
-            val middle = leaving(cardWith(content)).pixelRgba(280, 120)
+            val frame = leaving(cardWith(content))
+            val middle = frame.pixelRgba(280, 120)
             assertTrue(middle[1] > 200 && middle[0] < 60, "the $name is above the photo (${middle.toList()})")
+            assertColorNear(frame.pixelColor(250, 90), 255, 0, 0, 4, "the card does not cover the photo next to the $name")
         }
     }
 
     @Test
-    fun `a text of unknown height over the photo holds the card back`() {
+    fun `a caption over the photo still covers it when only the photo stays`() {
+        val caption = box("caption", 60.0, 60.0, 40.0, "#00FF00")
+        val frame = nearTheStart(from = listOf(cardWith(caption)), to = listOf(box("photo", 240.0, 80.0, 80.0, "#FF0000")))
+        val middle = frame.pixelRgba(280, 120)
+        assertTrue(middle[1] > 200 && middle[0] < 60, "the caption is above the photo (${middle.toList()})")
+        assertColorNear(frame.pixelColor(250, 90), 255, 0, 0, 4, "the photo shows next to the caption")
+        assertTrue(frame.pixelRgba(210, 50)[2] > 200, "the card is still fading")
+    }
+
+    @Test
+    fun `a text of unknown height over the photo does not hide the photo`() {
         val text = NodeSpec(id = "text", frame = FrameSpec(40.0, 20.0, 80.0), text = TextPayload(RichTextValue.Plain("Text"), size = 12.0))
-        val middle = leaving(cardWith(text)).pixelRgba(280, 120)
-        assertTrue(middle[2] > 200, "the card stays where it was (${middle.toList()})")
+        assertColorNear(leaving(cardWith(text)).pixelColor(280, 120), 255, 0, 0, 4, "the photo shows")
     }
 
     @Test
