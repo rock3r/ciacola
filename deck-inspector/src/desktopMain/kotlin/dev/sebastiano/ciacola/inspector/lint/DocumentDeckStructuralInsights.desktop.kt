@@ -450,7 +450,11 @@ internal object DocumentDeckStructuralInsights {
                 !isFullBleedOrBackdrop(entry, stageRect)
         }
         val cardIds = cardEntries.mapTo(HashSet()) { it.node.id }
-        val topLevelCards = cardEntries.filter { entry -> entry.ancestorIds.none { it in cardIds } }
+        // A card with only a picture or a chart boxes no text.
+        val topLevelCards = cardEntries.filter { entry ->
+            entry.ancestorIds.none { it in cardIds } &&
+                nonDecorativeTexts.any { it.node.id == entry.node.id || entry.node.id in it.ancestorIds }
+        }
         if (topLevelCards.size < 3 || nonDecorativeTexts.isEmpty()) return
 
         val uncoveredNonHeadingTexts = nonDecorativeTexts.filter { textEntry ->
