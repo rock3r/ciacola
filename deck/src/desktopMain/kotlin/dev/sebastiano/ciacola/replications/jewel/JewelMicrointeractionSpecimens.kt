@@ -128,7 +128,9 @@ fun ConfettiPartyPopperSpecimen(
             // Parabolic confetti particles launching from the popper mouth
             val gravity = 0.52f
             CONFETTI_PIECES.forEachIndexed { idx, piece ->
-                val localP = ((burstProgress + idx * 0.03f) % 1.0f).coerceIn(0f, 1f)
+                // Later pieces start a little ahead, and all of them land together at the end of the burst.
+                val headStart = idx * 0.03f
+                val localP = headStart + (1f - headStart) * burstProgress
                 val px = mouthCenter.x + piece.vx * unit * 0.82f * localP
                 val py = mouthCenter.y + (piece.vy * localP + gravity * localP * localP) * unit * 0.88f
                 val alpha = (tailFade * (0.35f + 0.65f * (1f - localP * 0.45f))).coerceIn(0f, 1f)
