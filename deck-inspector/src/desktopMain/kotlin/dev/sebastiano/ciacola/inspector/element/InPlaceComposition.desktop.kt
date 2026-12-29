@@ -13,7 +13,8 @@ import dev.sebastiano.ciacola.document.TextRangeEdit
  * not final until the input method commits it. The editor keeps a checkpoint of the session from
  * before the composition began ([InPlaceTextSession.Checkpoint]): a session that ends, or any other
  * action taken, during a composition rolls back to it, so the deck and the undo history are as if
- * the composition never began. A committed composition becomes one plain edit.
+ * the composition never began. A committed composition becomes one plain edit, and so does the text
+ * that the input method committed before the part it still composes ([committedPart]).
  */
 internal object InPlaceComposition {
     /** One straight underline piece, in the text's own space. */
@@ -81,6 +82,16 @@ internal object InPlaceComposition {
         }
         if (start < 0) return null
         return TextRangeEdit(start, oldEnd - start, after.subSequence(start, newEnd).toString())
+    }
+
+    /**
+     * The part of [edit] that the input method committed, when it still composes the end of it at
+     * [composition]. [edit] is everything since the composition began ([combined]). `null` when nothing
+     * is committed, or when the composition is not the end of the edit.
+     */
+    fun committedPart(edit: TextRangeEdit?, composition: TextRange): TextRangeEdit? {
+        if (edit == null || composition.min <= edit.start || composition.max != edit.start + edit.insertedText.length) return null
+        return edit.copy(insertedText = edit.insertedText.take(composition.min - edit.start))
     }
 
     private fun matches(before: CharSequence, after: CharSequence, edit: TextRangeEdit): Boolean {
