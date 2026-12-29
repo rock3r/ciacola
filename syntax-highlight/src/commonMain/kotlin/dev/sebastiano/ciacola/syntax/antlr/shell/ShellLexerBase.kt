@@ -67,6 +67,7 @@ internal abstract class ShellLexerBase(input: CharStream) : Lexer(input) {
     private val arithIsCommandStack = ArrayList<Boolean>()
     private val arithBalanceCache = HashMap<Int, Boolean>()
     private val heredocStack = ArrayList<HeredocFrame>()
+    private val paramExpStack = ArrayList<ShellParamExpansion>()
     private var pendingStripTabs: Boolean = false
 
     private fun currentScope(): ScopeFrame {
@@ -408,10 +409,20 @@ internal abstract class ShellLexerBase(input: CharStream) : Lexer(input) {
 
     protected fun pushParamExp(paramExpMode: Int) {
         onNonCommandArgToken()
+        val inQuotes = when (_mode) {
+            ShellLexer.Modes.DQUOTE, ShellLexer.Modes.HEREDOC_EXPAND -> true
+            // In the key of an array or in a pattern, the double quotes around it do not count.
+            paramExpMode -> paramExpStack.lastOrNull()?.isSingleQuoteLiteral(_tokenStartCharIndex) == true
+            else -> false
+        }
+        paramExpStack.add(ShellParamExpansion(inQuotes, defaultWordStart = defaultWordStartAhead(_input)))
         pushMode(paramExpMode)
     }
 
+    protected fun opensSingleQuotedString(): Boolean = paramExpStack.lastOrNull()?.isSingleQuoteLiteral(_tokenStartCharIndex) != true
+
     protected fun onParamExpRBrace() {
+        if (paramExpStack.isNotEmpty()) paramExpStack.removeAt(paramExpStack.lastIndex)
         if (!_modeStack.isEmpty) {
             popMode()
         }
@@ -1305,6 +1316,7 @@ internal abstract class ShellLexerBase(input: CharStream) : Lexer(input) {
         arithIsCommandStack.clear()
         arithBalanceCache.clear()
         heredocStack.clear()
+        paramExpStack.clear()
         pendingStripTabs = false
     }
 
