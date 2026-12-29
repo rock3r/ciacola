@@ -40,6 +40,40 @@ Like every payload, `table` can change on a later beat with a `change` build tha
 patch is a merge patch, so a change replaces the whole `rows` list. [Changes](#changes) says how the
 table moves from the old cells to the new ones.
 
+## Editing in Studio
+
+Select one table and click **Edit Data…** in the **Table** section of the inspector. The **Table Data**
+window opens. You can move it, so you see the slide change while you edit. The window has one field for
+each cell. Header cells are bold, on a darker or lighter fill, and an empty one shows `Header`.
+
+- **Saving.** A cell is saved when you leave it. Each saved cell is one undo step.
+- **Keys.** `Tab` and `Shift+Tab` go to the next and the previous cell. `Enter` goes to the cell below.
+  `Esc` puts back the text of the cell. If there is nothing to put back, `Esc` closes the window.
+- **Rows and columns.** The **Row** and **Column** menus insert or delete at the cell with the focus.
+  You cannot delete the last row or the last column.
+- **Header rows and columns.** A row that you insert above a header row is a header row too, so
+  `headerRows` goes up by one. A row below the last header row is a normal row. When you delete a header
+  row, `headerRows` goes down by one. Columns follow the same rules.
+- **Widths and alignment.** If the table has `columnWidths` or `columnAlign`, a new column copies the
+  value of the column that you inserted it from. A deleted column takes its value with it.
+- **Pasting from a spreadsheet.** The cells fill the table from the cell with the focus to the right and
+  down. The table gets more rows and columns when it needs them. This is one undo step.
+- **Line breaks.** A cell shows a line break as `↵`. The deck file keeps the line break. You cannot type
+  one in this window, but you can paste a spreadsheet cell that has one.
+
+On a later build, the **All builds** and **This build** choice of the inspector also works here:
+
+- **This build** writes the complete new `rows` list to the `change` of that build.
+- **All builds** changes the cells where they come from: the table itself, or the last `change` that has
+  `rows`. All builds that show these cells change.
+
+A later `change` that has its own `rows` always keeps its cells. So a new row or a new text does not
+appear there. But if this `change` does not set `columnWidths`, `columnAlign`, `headerRows` or
+`headerColumns`, it uses the new values of the build before it. Check these builds after you insert or
+delete rows or columns.
+
+The colours, the text size and the column widths are edited in the deck file.
+
 ## Rendering
 
 Ciacola draws a table as a grid inside the node's `frame`:

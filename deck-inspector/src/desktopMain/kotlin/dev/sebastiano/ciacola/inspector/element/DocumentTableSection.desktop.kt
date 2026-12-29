@@ -17,6 +17,7 @@ import dev.sebastiano.ciacola.ui.inspectorSecondaryTextColor
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
+import org.jetbrains.jewel.ui.component.OutlinedButton
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.TriStateCheckboxRow
 
@@ -56,7 +57,8 @@ internal fun DocumentElementInspectorController.setTableHeaderCount(field: Strin
 /**
  * `Table` section of the Design inspector for a table node: its size, its header rows and columns
  * and banding. The rows edit every selected table, and show a value the tables do not share as mixed.
- * Cell text and colours are edited in the deck file.
+ * Edit Data… opens the [TableDataEditorHost] with the cells, for one selected table. The colours are
+ * edited in the deck file.
  */
 @Composable
 internal fun DocumentTableSection(controller: DocumentElementInspectorController, node: NodeSpec, targets: List<EditTarget>) {
@@ -75,6 +77,11 @@ internal fun DocumentTableSection(controller: DocumentElementInspectorController
             color = inspectorSecondaryTextColor(),
             modifier = Modifier.height(InspectorTokens.RowHeight).testTag("ciacola-table-summary"),
         )
+        OutlinedButton(
+            onClick = { controller.openTableData() },
+            enabled = LocalInspectorEnabled.current && controller.canEditTableData,
+            modifier = Modifier.testTag("ciacola-table-edit-data"),
+        ) { Text("Edit Data…") }
         // The label column is narrow, so the header counts sit under their own heading.
         Text(
             "Header cells",
