@@ -52,6 +52,14 @@ internal data class LintCliRequest(
 internal object DeckAgentCliLint {
 
     fun runLint(request: LintCliRequest): Int {
+        // Before any work: the lint and the playback check can take minutes.
+        if (request.visualCritique && request.insightsLevel != InsightsLevel.All) {
+            return emitLintCliError(
+                request = request,
+                code = "VISUAL_CRITIQUE_REQUIRES_ALL",
+                message = "--visual-critique needs --insights=all (a configured SystemOne model).",
+            )
+        }
         val resolved = runCatching {
             DeckAgentCli.resolveAndDecodeDeck(request.deckArg, request.dirArg)
         }.getOrElse { err ->
@@ -232,13 +240,6 @@ internal object DeckAgentCliLint {
 
         var styleGuide: SpeakerStyleGuide? = null
         val visualInsights: List<DocumentLintIssue> = if (request.visualCritique) {
-            if (request.insightsLevel != InsightsLevel.All) {
-                return emitLintCliError(
-                    request = request,
-                    code = "VISUAL_CRITIQUE_REQUIRES_ALL",
-                    message = "--visual-critique needs --insights=all (a configured SystemOne model).",
-                )
-            }
             styleGuide = try {
                 val library = DeckStyleGuidesCli.libraryFactory()
                 request.styleGuide?.let(library::resolve) ?: library.selected()

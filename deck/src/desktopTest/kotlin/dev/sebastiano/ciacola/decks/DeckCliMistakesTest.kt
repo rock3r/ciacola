@@ -196,6 +196,13 @@ class DeckCliMistakesTest {
     }
 
     @Test
+    fun `a visual critique without every insight is refused before the deck is opened, linted and played`() {
+        val result = cli("lint", "--deck=nope", "--playback-check", "--visual-critique", "--insights=structure", "--json")
+        assertEquals(1, result.code, result.out)
+        assertTrue("VISUAL_CRITIQUE_REQUIRES_ALL" in result.out, result.out)
+    }
+
+    @Test
     fun `usage goes to stderr after an error and to stdout when asked for`() {
         val mistake = cli("lint", "--deck=foundation", "--json", "--no-such-flag")
         assertEquals(1, mistake.code)
