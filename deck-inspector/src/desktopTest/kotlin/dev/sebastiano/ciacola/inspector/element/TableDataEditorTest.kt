@@ -68,12 +68,12 @@ class TableDataEditorTest {
         controller.selectLocation("s1", beat)
         controller.selectNode("t")
         if (beat > 0) controller.editAllBuilds = false
-        if (isOpen) controller.openTableData()
+        if (isOpen) controller.openDataEditor()
         setKeymapContent {
             CiacolaJewelTheme(isDark = isDark) {
                 Box(Modifier.size(1000.dp, 740.dp)) {
                     Box(Modifier.width(388.dp).fillMaxHeight()) { DocumentElementInspectorUi(controller = controller) }
-                    TableDataEditorHost(controller)
+                    DataEditorHost(controller)
                 }
             }
         }
@@ -110,7 +110,7 @@ class TableDataEditorTest {
     fun `Edit Data opens the grid with the first cell focused`() = runComposeUiTest {
         val studio = show(deck(NodeSpec(id = "t", table = table)), isOpen = false)
         press(onNodeWithTag("ciacola-table-edit-data"))
-        assertNotNull(studio.controller.editedTable)
+        assertNotNull(studio.controller.editedData)
         cell(0, 0).assertIsFocused()
         assertEquals("63 s", cell(2, 1).shownText())
     }
@@ -220,9 +220,9 @@ class TableDataEditorTest {
         type(1, 0, "typed")
         press(1, 0, Key.Escape)
         assertEquals("Gradle", cell(1, 0).shownText())
-        assertNotNull(studio.controller.editedTable)
+        assertNotNull(studio.controller.editedData)
         press(1, 0, Key.Escape)
-        assertNull(studio.controller.editedTable)
+        assertNull(studio.controller.editedData)
         onNodeWithTag(TableDataEditorTags.DIALOG).assertDoesNotExist()
         assertEquals(table.rows, studio.rows)
     }
@@ -233,7 +233,7 @@ class TableDataEditorTest {
         type(2, 0, "Bazel")
         onNodeWithTag(TableDataEditorTags.CLOSE).performClick()
         waitForIdle()
-        assertNull(studio.controller.editedTable)
+        assertNull(studio.controller.editedData)
         assertEquals("Bazel", studio.rows[2][0])
     }
 
@@ -392,7 +392,7 @@ class TableDataEditorTest {
         type(1, 0, "typed")
         runOnIdle { studio.controller.selectNode("other") }
         waitForIdle()
-        assertNull(studio.controller.editedTable)
+        assertNull(studio.controller.editedData)
         assertEquals("typed", studio.rows[1][0])
         assertEquals(table, studio.node("other").table)
     }
@@ -403,11 +403,11 @@ class TableDataEditorTest {
         runOnIdle { studio.store.markReadOnlyNewerFormat(foundVersion = 99, supportedVersion = 1, message = "newer") }
         waitForIdle()
         cell(0, 0).assertIsNotEnabled()
-        runOnIdle { studio.controller.editedTable = null }
+        runOnIdle { studio.controller.editedData = null }
         waitForIdle()
         onNodeWithTag("ciacola-table-edit-data").assertIsNotEnabled()
-        runOnIdle { studio.controller.openTableData() }
-        assertNull(studio.controller.editedTable)
+        runOnIdle { studio.controller.openDataEditor() }
+        assertNull(studio.controller.editedData)
     }
 
     @Test

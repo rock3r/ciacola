@@ -29,10 +29,29 @@ internal fun columnLetters(column: Int): String {
     return letters.toString()
 }
 
-/** The texts that a [DataGrid] shows. A row can be shorter than the others: its missing cells show empty. */
+/**
+ * The texts that a [DataGrid] shows. A row can be shorter than the others: its missing cells show empty.
+ *
+ * With [hasFixedHeaders], the header rows and columns always stay: they cannot be deleted, and nothing goes
+ * before them. The corner, where they meet, is then no cell that can be edited.
+ */
 @Immutable
-internal data class DataGridContent(val rows: List<List<String>>, val headerRows: Int = 0, val headerColumns: Int = 0) {
+internal data class DataGridContent(
+    val rows: List<List<String>>,
+    val headerRows: Int = 0,
+    val headerColumns: Int = 0,
+    val hasFixedHeaders: Boolean = false,
+) {
     val columnCount: Int = rows.maxOfOrNull { it.size } ?: 0
+
+    /** How many rows and columns at the start always stay. */
+    val fixedRows: Int get() = if (hasFixedHeaders) headerRows else 0
+    val fixedColumns: Int get() = if (hasFixedHeaders) headerColumns else 0
+
+    /** The first cell that can be edited. */
+    val firstCell: GridCell get() = if (isCorner(GridCell(0, 0))) GridCell(0, fixedColumns) else GridCell(0, 0)
+
+    fun isCorner(cell: GridCell): Boolean = cell.row < fixedRows && cell.column < fixedColumns
 
     fun text(cell: GridCell): String = rows.getOrNull(cell.row)?.getOrNull(cell.column).orEmpty()
 
@@ -45,8 +64,14 @@ internal data class DataGridContent(val rows: List<List<String>>, val headerRows
         GridCell(cell.row.coerceIn(0, (rows.size - 1).coerceAtLeast(0)), cell.column.coerceIn(0, (columnCount - 1).coerceAtLeast(0)))
 }
 
-/** What a [DataGrid] and its [DataGridActionsRow] do to the data behind them. Each call is one undo step. */
+/** What a [DataGrid] and its [DataGridActionsRow] do to the data behind them. Each edit is one undo step. */
 internal interface DataGridActions {
+    /**
+     * What a screen reader says when [text] cannot be saved in [cell], or `null` when it can. Such text shows
+     * as an error, and goes away when the person leaves the cell.
+     */
+    fun problemWith(cell: GridCell, text: String): String? = null
+
     /** Saves [text] in [cell]. [typedIn] has the rows from when the person began to type, or is `null` for the rows of now. */
     fun setCell(cell: GridCell, text: String, typedIn: List<List<String>>?)
 
@@ -60,6 +85,14 @@ internal interface DataGridActions {
     fun deleteColumn(index: Int)
     fun undo()
     fun redo()
+}
+
+/** The words of a [DataGridActionsRow]. With [hasPlace], a menu also names its row or column, such as `Row 3`. */
+@Immutable
+internal data class DataGridWords(val row: String, val column: String, val hasPlace: Boolean) {
+    companion object {
+        val Table = DataGridWords(row = "Row", column = "Column", hasPlace = true)
+    }
 }
 
 /** Which cell of a [DataGrid] has the keyboard, and what is in view. */

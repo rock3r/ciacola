@@ -44,6 +44,7 @@ import androidx.compose.ui.layout.LocalPinnableContainer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -64,6 +65,7 @@ import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
 import org.jetbrains.jewel.foundation.shortcut.claimShortcut
 import org.jetbrains.jewel.foundation.shortcut.shortcut
 import org.jetbrains.jewel.foundation.theme.JewelTheme
+import org.jetbrains.jewel.ui.Outline
 import org.jetbrains.jewel.ui.component.HorizontalScrollbar
 import org.jetbrains.jewel.ui.component.MenuScope
 import org.jetbrains.jewel.ui.component.Text
@@ -90,6 +92,9 @@ private val ScrollbarSpace: Dp = 12.dp
  *
  * Only the rows and columns in view are composed, and the cell that is being edited, so a big grid stays
  * fast and scrolling never ends an edit. Each cell has the test tag `[tag]-cell-<row>-<column>`.
+ *
+ * Text that [actions] has a problem with shows as an error. `Enter` then stays in the cell, and the old text
+ * comes back when the focus leaves it.
  */
 @Composable
 internal fun DataGrid(
@@ -166,20 +171,25 @@ private fun DataGridRow(
         for (column in columns.value) {
             key(column) {
                 val cell = remember(row, column) { GridCell(row, column) }
-                DataGridCell(
-                    cell = cell,
-                    text = content.text(cell),
-                    isHeader = content.isHeader(cell),
-                    isFirst = row == 0 && column == 0,
-                    isLast = row == content.rows.lastIndex && column == content.columnCount - 1,
-                    latestContent = latestContent,
-                    state = state,
-                    metrics = metrics,
-                    actions = actions,
-                    enabled = enabled,
-                    tag = "$tag-cell-$row-$column",
-                    modifier = Modifier.offset { IntOffset(metrics.numbersWidth + column * metrics.columnWidth, 0) },
-                )
+                val place = Modifier.offset { IntOffset(metrics.numbersWidth + column * metrics.columnWidth, 0) }
+                if (content.isCorner(cell)) {
+                    Box(place.size(ColumnWidth, RowHeight).background(studioTrackFill()).testTag("$tag-cell-$row-$column"))
+                } else {
+                    DataGridCell(
+                        cell = cell,
+                        text = content.text(cell),
+                        isHeader = content.isHeader(cell),
+                        isFirst = cell == content.firstCell,
+                        isLast = row == content.rows.lastIndex && column == content.columnCount - 1,
+                        latestContent = latestContent,
+                        state = state,
+                        metrics = metrics,
+                        actions = actions,
+                        enabled = enabled,
+                        tag = "$tag-cell-$row-$column",
+                        modifier = place,
+                    )
+                }
             }
         }
         PinnedNumber(state) { GridLabel("${row + 1}", isActive = state.active?.row == row) }
@@ -229,10 +239,13 @@ private fun DataGridCell(
 ) {
     val typedIn = remember { TypedIn() }
     val edit = rememberElementTextEdit(text) { typed ->
-        actions.setCell(cell, typed, typedIn.rows)
-        true
+        val isAccepted = actions.problemWith(cell, typed) == null
+        if (isAccepted) actions.setCell(cell, typed, typedIn.rows)
+        isAccepted
     }
+    fun problem(): String? = edit.state.text.toString().let { if (it == text) null else actions.problemWith(cell, it) }
     val isTyped = edit.state.text.toString() != text
+    val shownProblem = problem()
     SideEffect { typedIn.rows = if (isTyped) typedIn.rows ?: latestContent.value.rows else null }
 
     val requester = remember { FocusRequester() }
@@ -276,6 +289,7 @@ private fun DataGridCell(
             state = edit.state,
             enabled = enabled,
             readOnly = edit.readOnly,
+            outline = if (shownProblem != null) Outline.Error else Outline.None,
             inputTransformation = pasteFilter,
             outputTransformation = VisibleLineBreaks,
             textStyle = if (isHeader) inspectorBodyStyle().copy(fontWeight = FontWeight.Bold) else inspectorBodyStyle(),
@@ -289,6 +303,7 @@ private fun DataGridCell(
                 }
                 .trackAuthoringTextInputFocus()
                 .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.Enter))) {
+                    if (problem() != null) return@claimShortcut
                     val rows = latestContent.value.rows
                     if (cell.row < rows.lastIndex) goTo(cell.copy(row = cell.row + 1)) else save()
                 }
@@ -310,7 +325,10 @@ private fun DataGridCell(
                 }
                 .shortcut(StudioActions.Redo, enabled = !isTyped && !edit.state.undoState.canRedo) { actions.redo() }
                 .focusRequester(requester)
-                .semantics { contentDescription = if (isHeader) "Header cell ${cell.name}" else "Cell ${cell.name}" }
+                .semantics {
+                    contentDescription = if (isHeader) "Header cell ${cell.name}" else "Cell ${cell.name}"
+                    if (shownProblem != null) error(shownProblem)
+                }
                 .testTag(tag),
         )
     }
@@ -351,6 +369,7 @@ internal fun DataGridActionsRow(
     tag: String,
     enabled: Boolean,
     modifier: Modifier = Modifier,
+    words: DataGridWords = DataGridWords.Table,
 ) {
     val cell = state.active?.takeIf { it in content }
     // Saves the typed text first, because the edit moves the cells. Then the focus goes to [target].
@@ -360,27 +379,31 @@ internal fun DataGridActionsRow(
         state.focusAfterChange(target)
     }
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        ActionsMenu(if (cell == null) "Row" else "Row ${cell.row + 1}", "$tag-row-menu", enabled && cell != null) {
+        val rowLabel = if (cell != null && words.hasPlace) "${words.row} ${cell.row + 1}" else words.row
+        ActionsMenu(rowLabel, "$tag-row-menu", enabled && cell != null) {
             if (cell == null) return@ActionsMenu
-            menuAction("Insert Row Above", "$tag-insert-row-above") { change(cell) { actions.insertRow(cell.row) } }
-            menuAction("Insert Row Below", "$tag-insert-row-below") {
+            val isFixed = cell.row < content.fixedRows
+            menuAction("Insert ${words.row} Above", "$tag-insert-row-above", enabled = !isFixed) { change(cell) { actions.insertRow(cell.row) } }
+            menuAction("Insert ${words.row} Below", "$tag-insert-row-below") {
                 change(cell.copy(row = cell.row + 1)) { actions.insertRow(cell.row + 1) }
             }
             separator()
-            menuAction("Delete Row", "$tag-delete-row", enabled = content.rows.size > 1) {
+            menuAction("Delete ${words.row}", "$tag-delete-row", enabled = !isFixed && content.rows.size > content.fixedRows + 1) {
                 change(cell.copy(row = cell.row.coerceAtMost(content.rows.size - 2))) { actions.deleteRow(cell.row) }
             }
         }
-        ActionsMenu(if (cell == null) "Column" else "Column ${columnLetters(cell.column)}", "$tag-column-menu", enabled && cell != null) {
+        val columnLabel = if (cell != null && words.hasPlace) "${words.column} ${columnLetters(cell.column)}" else words.column
+        ActionsMenu(columnLabel, "$tag-column-menu", enabled && cell != null) {
             if (cell == null) return@ActionsMenu
-            menuAction("Insert Column Before", "$tag-insert-column-before") {
+            val isFixed = cell.column < content.fixedColumns
+            menuAction("Insert ${words.column} Before", "$tag-insert-column-before", enabled = !isFixed) {
                 change(cell) { actions.insertColumn(cell.column, like = cell.column) }
             }
-            menuAction("Insert Column After", "$tag-insert-column-after") {
+            menuAction("Insert ${words.column} After", "$tag-insert-column-after") {
                 change(cell.copy(column = cell.column + 1)) { actions.insertColumn(cell.column + 1, like = cell.column) }
             }
             separator()
-            menuAction("Delete Column", "$tag-delete-column", enabled = content.columnCount > 1) {
+            menuAction("Delete ${words.column}", "$tag-delete-column", enabled = !isFixed && content.columnCount > content.fixedColumns + 1) {
                 change(cell.copy(column = cell.column.coerceAtMost(content.columnCount - 2))) { actions.deleteColumn(cell.column) }
             }
         }

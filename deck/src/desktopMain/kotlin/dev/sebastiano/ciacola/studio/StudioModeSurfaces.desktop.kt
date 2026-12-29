@@ -77,10 +77,10 @@ enum class StudioSurface(
     FontSheets(setOf(StudioMode.Edit), restoresOnReturn = false, command = StudioActions.DeckTheme),
 
     /**
-     * The table data editor, which opens from the inspector's Table section. The section is in the
-     * inspector and needs a selected table, so the editor follows the Inspector command.
+     * The data editor of a table or a chart, which opens from the inspector's Table or Chart section. The
+     * section is in the inspector and needs a selected element, so the editor follows the Inspector command.
      */
-    TableDataEditor(setOf(StudioMode.Edit), restoresOnReturn = false, command = StudioActions.Inspector),
+    DataEditor(setOf(StudioMode.Edit), restoresOnReturn = false, command = StudioActions.Inspector),
 
     /**
      * The presentation warm-up notice. The Studio shell shows it only in these modes, so it has no
@@ -216,8 +216,8 @@ internal fun StudioWorkspaceController.bindModeSurfaces() {
     surfaces.bind(StudioSurface.DeckThemeDialog, { themeSheetOpen }) { themeSheetOpen = it }
     surfaces.bind(StudioSurface.InsightsSettingsDialog, { insightsSettingsOpen }) { insightsSettingsOpen = it }
     surfaces.bind(StudioSurface.FontSheets, { fontSheets.isOpen }) { open -> if (!open) fontSheets.close() }
-    surfaces.bind(StudioSurface.TableDataEditor, { elementController.editedTable != null }) { open ->
-        if (!open) elementController.editedTable = null
+    surfaces.bind(StudioSurface.DataEditor, { elementController.editedData != null }) { open ->
+        if (!open) elementController.editedData = null
     }
     surfaces.bind(StudioSurface.PresenterWindow, { isPresenterOpenProvider() }) { open ->
         if (open != isPresenterOpenProvider()) onTogglePresenter?.invoke()
