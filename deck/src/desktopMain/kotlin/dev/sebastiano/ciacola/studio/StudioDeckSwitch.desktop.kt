@@ -28,6 +28,9 @@ internal class DeckChoice
  * calls [start] at the moment of the choice, before it reads any file. That stops the earlier choice at
  * whatever step it is: while it reads its file, saves the open deck, asks a question or loads the new deck.
  *
+ * Close Deck cannot be stopped any more once it closes the review comments, because Studio cannot use them after
+ * that. A choice from then on waits in [openAfterClose] until the open deck is closed.
+ *
  * Only the UI thread uses it.
  *
  * @param onStopEarlier Stops the steps that come after the file was read.
@@ -43,6 +46,8 @@ internal class LatestDeckChoice(private val onStopEarlier: () -> Unit = {}) {
         val choice = DeckChoice()
         latest = choice
         reading?.cancel()
+        // A deck that waits for Close Deck is an earlier choice too, also while this one still reads its file.
+        closing?.let { it.end = it.close }
         onStopEarlier()
         reading = read()
         return choice
@@ -50,6 +55,52 @@ internal class LatestDeckChoice(private val onStopEarlier: () -> Unit = {}) {
 
     /** Whether the user chose nothing after [choice]. */
     fun isLatest(choice: DeckChoice): Boolean = latest === choice
+
+    /** A Close Deck that cannot be stopped. [end] is what the user wants when the rest of the deck is saved. */
+    private class Closing(val close: () -> Unit, var end: () -> Unit = close, var isClosed: Boolean = false)
+
+    private var closing: Closing? = null
+
+    /** Whether Close Deck cannot be stopped any more. It stays `true` when the deck is closed. */
+    val isClosing: Boolean get() = closing != null
+
+    /** Close Deck cannot be stopped from now on. [close] closes the deck when [finishClosing] runs. */
+    fun startClosing(close: () -> Unit) {
+        closing = Closing(close)
+    }
+
+    /**
+     * Keeps [open], which opens the deck that the user chose, until the open deck is closed. The newest one
+     * replaces an earlier one. It does not start a choice. It runs [open] at once when the deck is closed already,
+     * for example because a file dialog was open for that long. Returns `false`, and does nothing, when no deck closes.
+     */
+    fun openAfterClose(open: () -> Unit): Boolean {
+        val current = closing ?: return false
+        if (current.isClosed) open() else current.end = { current.close(); open() }
+        return true
+    }
+
+    /** As [openAfterClose], for a new choice: it stops an earlier one that still reads its file. */
+    fun chooseAfterClose(open: () -> Unit): Boolean {
+        if (!isClosing) return false
+        start()
+        return openAfterClose(open)
+    }
+
+    /** As [chooseAfterClose], for Close Deck and Quit: [leave] takes the place of the deck that would open. */
+    fun leaveInstead(leave: (close: () -> Unit) -> Unit): Boolean {
+        val current = closing?.takeUnless { it.isClosed } ?: return false
+        start()
+        current.end = { leave(current.close) }
+        return true
+    }
+
+    /** Everything of the open deck is saved: closes it, and then does what the user chose last. */
+    fun finishClosing() {
+        val current = closing?.takeUnless { it.isClosed } ?: return
+        current.isClosed = true
+        current.end()
+    }
 }
 
 /**
@@ -58,6 +109,7 @@ internal class LatestDeckChoice(private val onStopEarlier: () -> Unit = {}) {
  *
  * @param loads Runs [openSession]. It knows the loads that were stopped but did not end yet.
  * @param openSession Opens a deck off the UI thread, with the load token that it gets.
+ * @param openWithoutStudio Opens a deck once Studio closed the open one, as the welcome window does.
  * @param onSwap Runs just before the next deck shows, to end what belongs to the open one.
  */
 @Stable
@@ -68,6 +120,7 @@ internal class StudioDeckSwitch(
     private val scope: CoroutineScope,
     private val loads: DeckLoads,
     private val openSession: suspend (DeckEntry, Int) -> ActiveDeckSession,
+    private val openWithoutStudio: (DeckEntry) -> Unit,
     private val onSwap: () -> Unit,
 ) {
     val choices = LatestDeckChoice(::stopEarlierChoice)
@@ -100,15 +153,36 @@ internal class StudioDeckSwitch(
         openDeck(target)
     }
 
-    /** The user chose the deck at [index] of a list that [refresh] first reads again. */
-    fun chooseDeckAt(index: Int, refresh: (onResult: (List<DeckEntry>) -> Unit) -> Job) {
+    /**
+     * The user chose the deck at [index] of a list that [refresh] first reads again. While the open deck closes,
+     * Studio can go away before that ends, so the deck comes from [shown], the list that the user sees.
+     */
+    fun chooseDeckAt(index: Int, shown: () -> List<DeckEntry>, refresh: (onResult: (List<DeckEntry>) -> Unit) -> Job) {
+        if (choices.isClosing) return shown().getOrNull(index)?.let(::chooseDeck) ?: Unit
         choices.start { refresh { decks -> decks.getOrNull(index)?.let { openDeck(it) } } }
     }
 
     /** The user chose to leave the open deck. Saves it, then calls [onLeft]. */
     fun chooseToLeave(onLeft: () -> Unit) {
+        // The deck that closes is saved already.
+        if (choices.leaveInstead { onLeft() }) return
         choices.start()
         leaveOpenDeck(onLeft)
+    }
+
+    /**
+     * The user chose Close Deck. Saves the open deck, writes the rest with [writeRest], and calls [close]. A deck
+     * that the user chooses while [writeRest] runs opens after that.
+     */
+    fun chooseToClose(writeRest: suspend () -> Unit, close: () -> Unit) {
+        if (choices.leaveInstead { closeNow -> closeNow() }) return
+        chooseToLeave {
+            choices.startClosing(close)
+            scope.launch {
+                writeRest()
+                choices.finishClosing()
+            }
+        }
     }
 
     /**
@@ -116,6 +190,7 @@ internal class StudioDeckSwitch(
      * from work that a newer choice stops. [fromFilePicker] is explained at [keepsOpenDeck].
      */
     fun openDeck(target: DeckEntry, fromFilePicker: Boolean = false) {
+        if (choices.openAfterClose { openWithoutStudio(target) }) return
         if (keepsOpenDeck(target, fromFilePicker)) return
         leaveOpenDeck { load(target, fromFilePicker) }
     }
@@ -233,11 +308,12 @@ internal fun rememberStudioDeckSwitch(
     scope: CoroutineScope,
     loads: DeckLoads,
     openSession: suspend (DeckEntry, Int) -> ActiveDeckSession,
+    openWithoutStudio: (DeckEntry) -> Unit,
     onSwap: () -> Unit,
 ): StudioDeckSwitch {
     val latestOnSwap by rememberUpdatedState(onSwap)
     val deckSwitch = remember(sessions, workspace, notesGuard, scope, loads) {
-        StudioDeckSwitch(sessions, workspace, notesGuard, scope, loads, openSession) { latestOnSwap() }
+        StudioDeckSwitch(sessions, workspace, notesGuard, scope, loads, openSession, openWithoutStudio) { latestOnSwap() }
     }
     SideEffect {
         workspace.pendingTextEdits.leavingProvider = deckSwitch.isLeavingDeck

@@ -537,6 +537,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
     val deckSwitch = rememberStudioDeckSwitch(
         sessions, studioWorkspace, notesGuard, appScope, host.deckLoads,
         openSession = { entry, loadToken -> preOpenDeckSession(entry, recoveryRootDir, loadToken) },
+        openWithoutStudio = host::openDeck,
     ) {
         elementController.selectNode(null)
         timelineController.clearSelection()
@@ -554,27 +555,24 @@ private fun ApplicationScope.CiacolaStudioApplication(
     }
 
     val latestReviewStore by rememberUpdatedState(reviewStore)
-    fun leaveWithReviewFlush(onLeft: () -> Unit) {
-        appScope.launch {
-            latestReviewStore.closeAndAwait(timeoutMs = 1_500L)
-            onLeft()
-        }
-    }
+    val writeReviews: suspend () -> Unit = { latestReviewStore.closeAndAwait(timeoutMs = 1_500L) }
 
-    // Saves the deck, then calls [onLeft]: the app quits, or Close Deck goes back to the welcome window.
-    fun requestLeaveDeck(onLeft: () -> Unit) {
+    // Saves the deck with [leave], then calls [onLeft]: the app quits, or Close Deck goes back to the welcome window.
+    fun requestLeaveDeck(onLeft: () -> Unit, leave: () -> Unit) {
         // A stuck Studio composition cannot show the close-hold dialog: save from outside it instead.
         if (StudioHotReload.isActive && HotReloadCompositionRecovery.currentErrors().isNotEmpty()) {
             return launch.safeExit.saveThenExit(appScope, restart = false, onLeft)
         }
         // Ends gestures and saves typed text BEFORE flushing/closing. It asks first when the deck refuses typed notes.
-        deckSwitch.chooseToLeave { leaveWithReviewFlush(onLeft) }
+        leave()
     }
-    fun requestExitApplication() = requestLeaveDeck(onExitApplication)
+    fun requestExitApplication() = requestLeaveDeck(onExitApplication) {
+        deckSwitch.chooseToLeave { appScope.launch { writeReviews(); onExitApplication() } }
+    }
 
     val deckFiles = studioDeckFileCommands(
         host, studioWorkspace, appScope, deckSwitch.choices, openFile = { (sessions.active.source as? DeckSource.File)?.place },
-        openDeck = ::openChosenDeck, closeDeck = { requestLeaveDeck(host::closeDeck) },
+        openDeck = ::openChosenDeck, closeDeck = { requestLeaveDeck(host::closeDeck) { deckSwitch.chooseToClose(writeReviews, host::closeDeck) } },
     )
     fun requestOpenDeckFile() {
         pickDeckJsonFile()?.let(deckFiles.onOpenFile)
@@ -613,7 +611,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         isStudioTextInputActive(textInputTracker, elementController, reviewStageCoordinator, presenterWindowHolder?.controller)
     }
     val selectDeckByIndex: (Int) -> Unit = { idx ->
-        deckSwitch.chooseDeckAt(idx) { onResult ->
+        deckSwitch.chooseDeckAt(idx, shown = currentAvailableDecks) { onResult ->
             catalogRefreshCoordinator.launchActionRefresh(
                 scope = appScope,
                 forceRefresh = true,

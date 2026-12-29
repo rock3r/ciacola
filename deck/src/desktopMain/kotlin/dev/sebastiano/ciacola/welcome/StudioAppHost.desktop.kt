@@ -99,7 +99,10 @@ internal class StudioAppHost(
         openFile(file, item.deck.title, rememberedId = item.deck.id)
     }
 
-    fun openExample(example: DeckEntry) = open(example.title, { deckOpenFailedMessage(example.title, it) }) { example }
+    fun openExample(example: DeckEntry) = openDeck(example)
+
+    /** Opens [deck] while Studio is closed. */
+    fun openDeck(deck: DeckEntry) = open(deck.title, { deckOpenFailedMessage(deck.title, it) }) { deck }
 
     /** Creates the deck that [choice] asks for and opens it. */
     fun createDeck(choice: NewDeckChoice) =
