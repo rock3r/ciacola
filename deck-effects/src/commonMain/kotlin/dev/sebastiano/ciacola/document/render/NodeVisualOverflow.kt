@@ -72,6 +72,11 @@ class NodeVisualOverflow internal constructor(
         if (!isNone) scope.outsets = outsets(scope)
     }
 
+    /** Sets this overflow and [morePx] on top of it as the layer's outsets. */
+    internal fun applyTo(scope: GraphicsLayerScope, morePx: Float) {
+        if (morePx <= 0f) applyTo(scope) else scope.outsets = LayerOutsets(((reachPx + morePx) / scope.density).dp)
+    }
+
     override fun equals(other: Any?): Boolean = other is NodeVisualOverflow && other.px == px && other.reachPx == reachPx
 
     override fun hashCode(): Int = 31 * px.hashCode() + reachPx.hashCode()

@@ -115,6 +115,8 @@ internal data class TravelSmearSource(
     val toNode: NodeSpec,
     val halfMs: Float,
     val overflow: NodeVisualOverflow,
+    /** What the element can draw past [overflow] only during the move. */
+    val growthPx: () -> Float,
     val travel: (offsetMs: Float) -> TravelPlace,
 ) : MotionSmearSource {
     private val hasKnownBounds = staysInFrame(fromNode) && staysInFrame(toNode)
@@ -124,7 +126,7 @@ internal data class TravelSmearSource(
     override fun smearOf(size: Size): MotionSmear? {
         val corners = travel(0f).corners(size)
         val smear = MotionSmear.of(before = travel(-halfMs).corners(size), now = corners, after = travel(halfMs).corners(size)) ?: return null
-        return if (hasKnownBounds) smear.copy(bounds = corners.cornerBox().grownFor(corners, size, overflow, blurPx = 0f)) else smear
+        return if (hasKnownBounds) smear.copy(bounds = corners.cornerBox().grownFor(corners, size, overflow, blurPx = 0f, morePx = growthPx())) else smear
     }
 }
 
@@ -161,12 +163,12 @@ private data class SlideSmearSource(
 /** How far around the frame the blur looks for more of the element: a glow, a soft edge, text that is a little too tall. */
 private const val BOUNDS_MARGIN_PX = 64f
 
-private fun Rect.grownFor(corners: DoubleArray, size: Size, overflow: NodeVisualOverflow, blurPx: Float): Rect {
+private fun Rect.grownFor(corners: DoubleArray, size: Size, overflow: NodeVisualOverflow, blurPx: Float, morePx: Float = 0f): Rect {
     // The overflow is in the element's own pixels. It grows with the element.
     val width = hypot(corners[2] - corners[0], corners[3] - corners[1]).toFloat()
     val height = hypot(corners[6] - corners[0], corners[7] - corners[1]).toFloat()
     val scale = max(1f, max(width / max(size.width, 1f), height / max(size.height, 1f)))
-    return inflate(BOUNDS_MARGIN_PX + (overflow.reachPx + blurPx * 3) * scale)
+    return inflate(BOUNDS_MARGIN_PX + (overflow.reachPx + morePx + blurPx * 3) * scale)
 }
 
 /** A `change` that gives a container other children can put them anywhere. */

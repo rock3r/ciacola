@@ -216,12 +216,19 @@ internal fun DocumentTravellingOverlayNode(
                 )
     }
     val overflow = ctx.textReach.let { text -> remember(pair, text) { NodeVisualOverflow.of(pair.fromNode, pair.toNode, text = text) } }
+    val codeGrowthPx: () -> Float = remember(pair, lookaheadStore, fromSlideId, toSlideId) {
+        if (containsCode(pair.toNode)) {
+            { travellingCodeGrowthPx(lookaheadStore?.get(fromSlideId, pair.fromNodeId), lookaheadStore?.get(toSlideId, pair.nodeId)) }
+        } else {
+            { 0f }
+        }
+    }
     val shutterMs = LocalLiveMotionBlurMs.current
-    val smearSource = remember(pair, evalProvider, evalNear, shutterMs, overflow, lookaheadStore, fromSlideId, toSlideId) {
+    val smearSource = remember(pair, evalProvider, evalNear, shutterMs, overflow, codeGrowthPx, lookaheadStore, fromSlideId, toSlideId) {
         if (shutterMs <= 0f || containsLoupe(pair.fromNode) || containsLoupe(pair.toNode)) {
             null
         } else {
-            TravelSmearSource(pair.fromNode, pair.toNode, shutterMs / 2, overflow) { offsetMs ->
+            TravelSmearSource(pair.fromNode, pair.toNode, shutterMs / 2, overflow, codeGrowthPx) { offsetMs ->
                 val fromGeo = lookaheadStore?.get(fromSlideId, pair.fromNodeId)
                 val toGeo = lookaheadStore?.get(toSlideId, pair.nodeId)
                 travelPlace(pair, if (offsetMs == 0f) evalProvider() else evalNear(offsetMs), fromGeo, toGeo)
@@ -246,7 +253,7 @@ internal fun DocumentTravellingOverlayNode(
             // A particles system fades itself (see LocalParticlesLayerAlpha), and a container that
             // holds one fades in a layer without bounds (see unboundedFade).
             alpha = if (baseNode.particles != null || holdsNestedParticles) 1f else eval.opacity
-            overflow.applyTo(this)
+            overflow.applyTo(this, codeGrowthPx())
         }
         .unboundedFade(holdsNestedParticles) { evalProvider().opacity }
         // The copies follow the move: they blend from the outgoing slide's repeat to the incoming one's.
