@@ -317,11 +317,15 @@ internal fun prepareToLeaveDeck(
  * Repeats the guarded close flush right before swapping sessions if the outgoing deck received new
  * edits while the incoming deck was pre-opening asynchronously. Returns `true` when it is safe to
  * dispose the outgoing session and swap, or `false` when the sync close guard is holding the swap.
+ *
+ * With [documentLeftBehind], the user already chose to leave a document that Studio could not write, for example
+ * with a recovery copy. Then only a new edit asks again.
  */
 internal suspend fun flushOutgoingBeforeSwap(
     syncController: DocumentSyncController?,
     revisionAtSwitchStart: Long,
     dirtyAtSwitchStart: Boolean,
+    documentLeftBehind: Boolean = false,
 ): Boolean {
     val sync = syncController ?: return true
     var baselineRevision = revisionAtSwitchStart
@@ -329,8 +333,9 @@ internal suspend fun flushOutgoingBeforeSwap(
     repeat(3) {
         val store = sync.store
         if (store.sync is SyncState.ReadOnly && !store.isDirty) return true
-        val needsFlush = store.revision != baselineRevision || (!baselineDirty && store.isDirty) ||
-            sync.documentSync?.hasLocalEdits() == true
+        // This waits for the disk, so it comes first: the check after it also sees an edit made in that time.
+        val documentLacksEdits = !documentLeftBehind && sync.documentSync?.hasLocalEdits() == true
+        val needsFlush = documentLacksEdits || store.revision != baselineRevision || (!baselineDirty && store.isDirty)
         if (!needsFlush) return true
         val revBeforeFlush = store.revision
         val result = sync.requestClose(onAllowClose = {})
