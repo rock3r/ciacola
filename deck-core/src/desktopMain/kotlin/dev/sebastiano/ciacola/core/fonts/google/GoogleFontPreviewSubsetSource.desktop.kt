@@ -4,6 +4,7 @@ import dev.sebastiano.ciacola.core.fonts.catalog.GoogleFontFamily
 import java.io.IOException
 import java.net.URI
 import java.net.URLEncoder
+import kotlin.math.abs
 
 /**
  * Fetches a tiny TrueType subset of one Google Fonts family, with only the glyphs of a preview text.
@@ -18,39 +19,55 @@ import java.net.URLEncoder
 class GoogleFontPreviewSubsetSource(private val transport: GoogleFontsTransport) {
 
     /**
-     * The CSS2 address for [family] limited to the characters of [text]. A family with no upright
-     * style asks for its italic instead, because CSS2 answers 400 for a style a family lacks.
+     * The CSS2 address for [family] limited to the characters of [text]. CSS2 answers 400 for a style
+     * that a family lacks, and an address with no style means upright at weight 400. So a family with no
+     * upright style asks for its italic instead, and one without weight 400 for the weight closest to it.
      */
     fun cssUrl(family: GoogleFontFamily, text: String): String {
         val name = URLEncoder.encode(family.family.trim(), Charsets.UTF_8)
-        val style = if (family.hasUpright) "" else ":ital@1"
+        val style = if (family.hasUpright) weightAxis(family) else ":ital@1"
         val sample = URLEncoder.encode(text, Charsets.UTF_8).replace("+", "%20")
         return "$CSS_ENDPOINT?family=$name$style&text=$sample"
+    }
+
+    private fun weightAxis(family: GoogleFontFamily): String {
+        val inAxis = family.axis("wght")?.let { DEFAULT_WEIGHT.toFloat() in it.minValue..it.maxValue } ?: false
+        if (inAxis || DEFAULT_WEIGHT in family.weights) return ""
+        val closest = family.weights.minByOrNull { abs(it - DEFAULT_WEIGHT) } ?: return ""
+        return ":wght@$closest"
     }
 
     /**
      * The subset font bytes of [family] for [text], or `null` when Google Fonts does not serve the
      * family (an HTTP 400 or 404, or a stylesheet with no TrueType file).
      *
-     * Throws [IOException] for a network error, so the caller can try again later.
+     * Throws [IOException] for a network error, so the caller can try again later. A web page in place
+     * of an answer, such as the login page of a network, is a network error too.
      */
     fun fetch(family: GoogleFontFamily, text: String): ByteArray? {
         // The subset comes from a second host. Its connection opens while the stylesheet loads,
         // so the two TLS handshakes of a first preview overlap instead of running one after the other.
         transport.preconnect(FONT_HOST_URL)
         val css = try {
-            transport.get(cssUrl(family, text), MAX_CSS_BYTES).decodeToString()
+            transport.get(cssUrl(family, text), MAX_CSS_BYTES).orThrowIfWebPage().decodeToString()
         } catch (error: GoogleFontsHttpStatusException) {
             if (error.status == 400 || error.status == 404) return null
             throw error
         }
         val fontUrl = fontUrlIn(css) ?: return null
         return try {
-            transport.get(fontUrl, MAX_SUBSET_BYTES)
+            transport.get(fontUrl, MAX_SUBSET_BYTES).orThrowIfWebPage()
         } catch (error: GoogleFontsHttpStatusException) {
             if (error.status == 404) return null
             throw error
         }
+    }
+
+    /** These bytes, unless they start like an HTML page. Neither a stylesheet nor a font starts with `<`. */
+    private fun ByteArray.orThrowIfWebPage(): ByteArray {
+        val start = decodeToString(endIndex = minOf(size, PAGE_START_BYTES)).trimStart { it.isWhitespace() || it == '\uFEFF' }
+        if (start.startsWith('<')) throw IOException("A web page came in place of a font")
+        return this
     }
 
     /** Prepares [transport] for the first fetch, without a request. Blocks: call it off the UI thread. */
@@ -66,6 +83,12 @@ class GoogleFontPreviewSubsetSource(private val transport: GoogleFontsTransport)
 
         /** A subset of a short text stays small even for a CJK family; this only stops a runaway answer. */
         const val MAX_SUBSET_BYTES: Long = 2L shl 20
+
+        /** The weight that CSS2 serves when an address names none. */
+        private const val DEFAULT_WEIGHT = 400
+
+        /** How much of an answer to look at for the start of a web page. */
+        private const val PAGE_START_BYTES = 256
 
         private val TRUETYPE_SRC = Regex("""src:\s*url\(\s*['"]?([^'")\s]+)['"]?\s*\)\s*format\(\s*['"]truetype['"]\s*\)""")
 
