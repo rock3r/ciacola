@@ -28,7 +28,7 @@ import org.jetbrains.skiko.graphicapi.MetalOffscreenContext
 /** The deck check code for a shader that compiles as SkSL but draws nothing on the GPU. */
 internal const val SKSL_GPU_DRAW_FAILED: String = "SKSL_GPU_DRAW_FAILED"
 
-/** The document checks that need no render: codec validation, fonts, and specimen shader draws. */
+/** The document checks that need no render: codec validation, fonts, specimen shader draws and unknown names. */
 internal fun DocumentDeckLintEngine.staticDeckIssues(
     document: DeckDocument,
     assetExists: ((String) -> Boolean)?,
@@ -37,7 +37,7 @@ internal fun DocumentDeckLintEngine.staticDeckIssues(
     onlySlideId: String? = null,
 ): List<DocumentIssue> =
     DeckDocumentCodec.validate(document, specimens, effects, assetExists) + deckFontIssues(document, deckDir, assetsDir) +
-        shaderDrawIssues(document, specimens, shaderDrawProbe, onlySlideId)
+        shaderDrawIssues(document, specimens, shaderDrawProbe, onlySlideId) + unknownNameIssues(document, effects)
 
 /** Tells whether an SkSL shader that compiles as SkSL draws on the GPU backend that Studio uses. */
 fun interface SkslDrawProbe {
