@@ -250,7 +250,8 @@ internal fun RenderStaticOverlaySubtree(
             restDirections = { ctx.magicMoveRestDirections?.of(node, isFromSide) },
         )
         NodeKind.Code -> WarpCodeAdapter(
-            rawNode = node,
+            // The `shrinkToWidth` size depends on the code of every step, also the ones before this one.
+            rawNode = rawNode,
             resolvedNode = node,
             slide = slide,
             frameTransition = null,
