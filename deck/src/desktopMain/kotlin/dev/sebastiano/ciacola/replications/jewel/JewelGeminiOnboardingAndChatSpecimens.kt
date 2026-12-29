@@ -755,7 +755,7 @@ fun GeminiChatComposerSpecimen(
                         attachHighlighted = attachActive,
                         contextPill = if (attachActive) "@MainActivity.kt" else null,
                         tokenCounterText = if (attachActive) "$tokenCount / 32k tokens" else null,
-                        onSubmit = { if (isInteractive) manualAttach = !(manualAttach ?: false) },
+                        onSubmit = { if (isInteractive) manualAttach = !attachActive },
                     )
                 }
             }
