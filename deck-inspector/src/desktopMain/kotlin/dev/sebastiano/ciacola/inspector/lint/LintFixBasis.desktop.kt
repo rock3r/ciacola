@@ -84,6 +84,9 @@ internal class LintFixBasis(
                 sameSetup && checkedSlide.background == slide.background && checkedSlide.palette == slide.palette &&
                     drawnAround(checked, checkedSlide, issue) == drawnAround(document, slide, issue)
             }
+            DocumentOffSlideLint.CODE -> DocumentOffSlideLint.now(issue, document)
+                ?.let { LintFindingNow.Present(issue.copy(stageBounds = it.stageBounds, beatIndex = it.beatIndex)) }
+                ?: LintFindingNow.Solved
             DocumentTextOverflowLint.CODE -> overflowNow(issue, document, slide, fontsDir)
             else -> LintFindingNow.Present(issue)
         }

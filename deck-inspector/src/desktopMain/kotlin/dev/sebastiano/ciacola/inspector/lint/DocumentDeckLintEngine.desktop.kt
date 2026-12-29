@@ -689,7 +689,7 @@ class DocumentDeckLintEngine(
             putCachedSlide(cacheKey, computed)
             return CheckedSlide(computed, cached = false)
         }
-        val stored = checkInput(inputs.stored)
+        val stored = checkInput(inputs.stored).let { CheckedSlide(it.result.copy(issues = DocumentOffSlideLint.withoutTravellers(it.result.issues, document)), it.cached) }
         val drawn = checkInput(inputs.drawn ?: return stored)
         val ofHub = inputs.ofHub?.let { checkInput(it) }
         val parts = listOfNotNull(stored, drawn, ofHub)
@@ -738,6 +738,7 @@ class DocumentDeckLintEngine(
         val textOverflow = DocumentTextOverflowLint(document, slide, slideIndex, themeName, lintFontsDir(deckDir, assetsDir))
         val fonts = createDocumentFontResolver(document, lintFontsDir(deckDir, assetsDir)?.toAbsolutePath()?.toString())
         val pushed = PushedOutByContainer(slide, document, themeSpec)
+        issues += DocumentOffSlideLint.check(slide, slideIndex, pushed, document, themeSpec)
 
         for (beat in 0 until beatCount) {
             currentCoroutineContext().ensureActive()

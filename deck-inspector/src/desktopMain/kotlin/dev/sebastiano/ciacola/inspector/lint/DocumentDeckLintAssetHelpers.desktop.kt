@@ -384,12 +384,13 @@ private fun endsSlideId(address: String, end: Int): Boolean =
  * slide they are listed:
  * - the findings of a slide that is no longer in the deck;
  * - the findings about a pair of slides that no longer follow each other;
+ * - the findings about an element off the slide that another slide now brings onto the stage;
  * - the static findings about the whole deck, because each slide check lists the current ones again.
  */
 internal fun List<DocumentLintIssue>.withoutOutdated(document: DeckDocument): List<DocumentLintIssue> {
     val slideIds = document.slides.mapTo(HashSet()) { it.id }
     val pairs = document.slides.filter { !it.skipped }.zipWithNext { from, to -> "${from.id}->${to.id}/" }
-    return filter { issue ->
+    return DocumentOffSlideLint.withoutTravellers(this, document).filter { issue ->
         issue.slideId in slideIds && when (issue.source) {
             DocumentLintSource.CrossSlide, DocumentLintSource.Motion -> !issue.isAboutPair() || issue.isAboutPairIn(pairs)
             // The detail starts with the address: see [DocumentDeckLintAssets.mapDocumentIssue].

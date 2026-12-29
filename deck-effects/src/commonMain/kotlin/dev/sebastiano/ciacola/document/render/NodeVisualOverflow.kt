@@ -115,6 +115,12 @@ class NodeVisualOverflow internal constructor(
 
 private const val ANTIALIAS_MARGIN_PX = 1f
 
+/**
+ * How far [node] draws past its frame at most, on any step, in its own units: strokes, line heads, and content
+ * outside a group. The lines of a text that do not fit are not in it.
+ */
+fun nodeReachPx(node: NodeSpec): Float = NodeVisualOverflow.acrossBuilds(node, node).px
+
 /** Square root of 2: how far a square stroke corner reaches, in half stroke widths. */
 private const val SQRT2 = 1.4142135f
 

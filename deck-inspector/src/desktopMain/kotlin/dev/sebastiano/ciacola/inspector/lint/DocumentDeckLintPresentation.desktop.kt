@@ -178,6 +178,7 @@ fun plainLintSentence(issue: DocumentLintIssue, document: DeckDocument? = null):
         }
         "CONTRAST_UNKNOWN" -> "Couldn\u2019t measure the contrast of $name."
         "STAGE_OUT_OF_BOUNDS" -> "$name extends past the edge of the slide."
+        DocumentOffSlideLint.CODE -> "$name is completely off the slide, so nobody sees it."
         "SAFE_AREA_BLEED" -> "$name sits inside the safe margin near the slide edge."
         "TEXT_OVERLAP" -> {
             val ids = QUOTED_IDS.findAll(issue.detail).map { it.groupValues[1] }.toList()
@@ -291,7 +292,7 @@ private fun fixChangesDocument(option: LintFixOption, issue: DocumentLintIssue, 
     document == null || option.id != DEFAULT_LINT_FIX || lintFixPatch(issue, document) != null
 
 private fun lintStandardFixDescription(issue: DocumentLintIssue): String? = when (issue.code) {
-    "STAGE_OUT_OF_BOUNDS" -> "Move it back inside the slide"
+    "STAGE_OUT_OF_BOUNDS", DocumentOffSlideLint.CODE -> "Move it back inside the slide"
     "SAFE_AREA_BLEED" -> "Move it inside the safe margin"
     "LOW_CONTRAST" -> "Use the theme\u2019s foreground text color"
     else -> null
@@ -336,6 +337,7 @@ internal fun lintFixPatch(
     if (fixId != DEFAULT_LINT_FIX) return null
     return when (issue.code) {
         "STAGE_OUT_OF_BOUNDS", "SAFE_AREA_BLEED" -> moveInsidePatch(issue, document, slide, node)
+        DocumentOffSlideLint.CODE -> if (DocumentOffSlideLint.drawsBesideFrame(node)) null else moveInsidePatch(issue, document, slide, node)
         "LOW_CONTRAST" -> contrastPatch(issue, node, slide, document)
         else -> null
     }
