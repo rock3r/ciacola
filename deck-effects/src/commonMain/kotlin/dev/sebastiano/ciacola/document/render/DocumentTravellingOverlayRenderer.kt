@@ -13,6 +13,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Constraints
 import dev.sebastiano.ciacola.document.CrossSlideGeometry
@@ -307,8 +308,9 @@ internal fun DocumentMagicMoveOverlayLayer(
     val resolveToAfterBuild: (NodeSpec, Int) -> NodeSpec = remember(toSlide.id, renderCache) {
         { raw, idx -> renderCache.resolveNodeAfterBuild(toSlide.id, raw, idx) }
     }
+    val density = LocalDensity.current.density
     val unmatchedEffectsCache = remember(
-        transitionSpec, plan, reducedMotion, fromSlide, toSlide, colorResolverB, stageSize, lookaheadStore,
+        transitionSpec, plan, reducedMotion, fromSlide, toSlide, colorResolverB, stageSize, density, lookaheadStore,
     ) {
         UnmatchedEffectsEvalCache(
             transitionSpec = transitionSpec,
@@ -318,6 +320,7 @@ internal fun DocumentMagicMoveOverlayLayer(
             toSlide = toSlide,
             colorResolver = colorResolverB,
             stageSize = stageSize,
+            density = density,
             lookaheadStore = lookaheadStore,
         )
     }
@@ -820,6 +823,7 @@ internal class UnmatchedEffectsEvalCache(
     private val toSlide: SlideSpec,
     private val colorResolver: DocumentColorResolver,
     private val stageSize: Size,
+    private val density: Float,
     private val lookaheadStore: CrossSlideLookaheadGeometryStore?,
 ) {
     private var lastT: Float = Float.NaN
@@ -835,14 +839,19 @@ internal class UnmatchedEffectsEvalCache(
             tMs = tMs,
             nodesById = { id -> fromSlide.nodes.firstOrNull { it.id == id } ?: toSlide.nodes.firstOrNull { it.id == id } },
             stageSize = stageSize,
-            density = 1f,
+            density = density,
             reducedMotion = reducedMotion,
             colorResolver = colorResolver,
             measuredSizeOf = { id, exiting ->
                 lookaheadStore?.get(if (exiting) fromSlide.id else toSlide.id, id)
                     ?.let { Size(it.widthPx.toFloat(), it.heightPx.toFloat()) }
             },
-            nodeOnSide = { id, exiting -> (if (exiting) fromSlide else toSlide).findNodeDeep(id) },
+            // The node as the move shows it: a build of an earlier step can have changed its text size.
+            nodeOnSide = { id, exiting ->
+                val slide = if (exiting) fromSlide else toSlide
+                val beat = if (exiting) slide.beats.lastIndex.coerceAtLeast(0) else 0
+                slide.findNodeDeep(id)?.let { JsonMergePatch.resolveNodeAtBeat(it, beat) }
+            },
         )
         lastT = tMs
         lastLookaheadVersion = lv

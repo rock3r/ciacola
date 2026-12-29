@@ -1012,6 +1012,7 @@ class DocumentDeferredRenderingDeterminismTest {
             toSlide = toSlide,
             colorResolver = DocumentColorResolver(null, theme),
             stageSize = Size(300f, 200f),
+            density = 1f,
             lookaheadStore = lookahead,
         )
 
