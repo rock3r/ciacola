@@ -41,6 +41,14 @@ internal abstract class MarkdownLexerBase(input: CharStream) : Lexer(input) {
     private var currentLineHasListMarker: Boolean = false
     private var currentLineIsRefDef: Boolean = false
 
+    // Content columns of the open list items, outermost first, and the one that holds the current line.
+    private val openListIndents = ArrayList<Int>()
+    private var enclosingListIndent: Int = 0
+    private var prevLineListIndent: Int = 0
+
+    // Content column of the list item that holds the open HTML block.
+    private var htmlBlockItemIndent: Int = 0
+
     // Per-line memoized thematic-break failure positions (-1 = none on current line)
     private var tbFailedDashLinePos: Int = -1
     private var tbFailedStarLinePos: Int = -1
@@ -54,6 +62,7 @@ internal abstract class MarkdownLexerBase(input: CharStream) : Lexer(input) {
     private var fenceLen: Int = 0
     private var fenceBlockquoteDepth: Int = 0
     private var fenceContainerIndent: Int = 0
+    private var fenceItemIndent: Int = 0
     private var fenceLangEmitted: Boolean = false
 
     private var bqFenceSpacesAfterLastMarker: Int = 0
@@ -113,6 +122,10 @@ internal abstract class MarkdownLexerBase(input: CharStream) : Lexer(input) {
         canMatchTaskCheckbox = false
         currentLineHasListMarker = false
         currentLineIsRefDef = false
+        openListIndents.clear()
+        enclosingListIndent = 0
+        prevLineListIndent = 0
+        htmlBlockItemIndent = 0
 
         tbFailedDashLinePos = -1
         tbFailedStarLinePos = -1
@@ -123,6 +136,7 @@ internal abstract class MarkdownLexerBase(input: CharStream) : Lexer(input) {
         fenceLen = 0
         fenceBlockquoteDepth = 0
         fenceContainerIndent = 0
+        fenceItemIndent = 0
         fenceLangEmitted = false
         bqFenceSpacesAfterLastMarker = 0
         bqFenceJustSawMarker = false
@@ -274,7 +288,53 @@ internal abstract class MarkdownLexerBase(input: CharStream) : Lexer(input) {
         tbFailedDashLinePos = -1
         tbFailedStarLinePos = -1
         tbFailedUnderscoreLinePos = -1
+        prevLineListIndent = enclosingListIndent
+        enclosingListIndent = 0
+        val next = _input.LA(1)
+        if (next != ' '.code && !isSpaceTabEolOrEof(next)) {
+            // Text in the first column is outside every list item.
+            openListIndents.clear()
+        }
     }
+
+    /** Closes the list items in [indents] that a line at [column] is not in, and returns the column of the innermost open one. */
+    private fun closeListItemsAfter(indents: ArrayList<Int>, column: Int): Int {
+        while (indents.isNotEmpty() && indents.last() > column) {
+            indents.removeAt(indents.lastIndex)
+        }
+        return indents.lastOrNull() ?: 0
+    }
+
+    /** Content column of the list item that holds the current line, or 0 outside a list and in a block quote. */
+    private fun currentItemIndent(): Int = when {
+        blockquoteDepth > 0 -> 0
+        currentLineHasListMarker -> currentLineListIndent
+        else -> enclosingListIndent
+    }
+
+    /** True for a line with text that starts before [itemIndent]. Such a line ends the list item and every open block in it. */
+    private fun isOutsideListItem(lineStart: Int, itemIndent: Int): Boolean {
+        val size = _input.size()
+        var idx = lineStart
+        var col = 0
+        while (idx < size && col < itemIndent) {
+            when (codePointAtIndex(idx)) {
+                ' '.code -> col++
+                '\t'.code -> col += 4 - (col % 4)
+                '\r'.code, '\n'.code -> return false
+                else -> return true
+            }
+            idx++
+        }
+        return false
+    }
+
+    /**
+     * Returns the column below which a line ends a fence, or 0 when no line does.
+     * In "- ```kotlin" with code that starts in the first column, the code is still a part of the fence.
+     */
+    private fun fenceItemIndentFor(firstBodyLine: Int, itemIndent: Int, openedOnMarkerLine: Boolean): Int =
+        if (openedOnMarkerLine && isOutsideListItem(firstBodyLine, itemIndent)) 0 else itemIndent
 
     protected fun onLineStartWs() {
         val start = _tokenStartCharIndex
@@ -321,6 +381,9 @@ internal abstract class MarkdownLexerBase(input: CharStream) : Lexer(input) {
                 return
             }
             currentLineListIndent += (streamCol - oldStreamCol)
+            if (blockquoteDepth == 0) {
+                openListIndents[openListIndents.lastIndex] = currentLineListIndent
+            }
             canMatchTaskCheckbox = true
             leadingIndent = col
             // Stay in DEFAULT_MODE so list items with 0..3 extra indent cols can nest blocks or checkboxes.
@@ -333,8 +396,12 @@ internal abstract class MarkdownLexerBase(input: CharStream) : Lexer(input) {
         }
 
         leadingIndent += col
+        if (blockquoteDepth == 0) {
+            enclosingListIndent = closeListItemsAfter(openListIndents, leadingIndent)
+        }
         val canIndentCode = atDocStart || prevLineAllowsIndentedCode
-        if (canIndentCode && leadingIndent >= 4) {
+        val indentInItem = leadingIndent - enclosingListIndent
+        if (canIndentCode && indentInItem >= 4) {
             currentLineIsBlank = false
             currentLineIsParagraph = false
             currentLineIsIndentedCode = true
@@ -342,12 +409,12 @@ internal abstract class MarkdownLexerBase(input: CharStream) : Lexer(input) {
             currentLineHasOnlyBqAndWs = false
             atDocStart = false
             mode(indentedCodeModeId())
-        } else if (leadingIndent >= 4) {
+        } else if (indentInItem >= 4) {
             // 4+ spaces on a paragraph continuation cannot start a block marker.
             markInlineParagraphStart()
             mode(inlineModeId())
         }
-        // Else 0..3 spaces: remain in DEFAULT_MODE for block markers.
+        // Else 0..3 spaces in the enclosing list item: remain in DEFAULT_MODE for block markers.
     }
 
     protected fun onBlockquoteMarker() {
@@ -356,6 +423,8 @@ internal abstract class MarkdownLexerBase(input: CharStream) : Lexer(input) {
         currentLineHasOnlyBqAndWs = true
         currentLineAllowsNextIndentedCode = false
         blockquoteDepth++
+        openListIndents.clear()
+        enclosingListIndent = 0
         justSawBlockquoteMarker = true
         leadingIndent = 0
         lineStreamCol++
@@ -420,7 +489,7 @@ internal abstract class MarkdownLexerBase(input: CharStream) : Lexer(input) {
         fenceChar = fenceCh
         fenceLen = count
         fenceBlockquoteDepth = blockquoteDepth
-        fenceContainerIndent = if (currentLineHasListMarker) currentLineListIndent else 0
+        fenceContainerIndent = if (currentLineHasListMarker) currentLineListIndent else enclosingListIndent
         fenceLangEmitted = false
         type = fenceOpenTokenType()
         mode(if (blockquoteDepth > 0) bqFenceInfoModeId() else fenceInfoModeId())
@@ -447,6 +516,7 @@ internal abstract class MarkdownLexerBase(input: CharStream) : Lexer(input) {
             prevLineWasParagraph &&
             !afterBlankLine &&
             blockquoteDepth == prevLineBlockquoteDepth &&
+            enclosingListIndent == prevLineListIndent &&
             isOnlyWsBeforeEolOrEof()
         ) {
             atDocStart = false
@@ -564,6 +634,7 @@ internal abstract class MarkdownLexerBase(input: CharStream) : Lexer(input) {
             prevLineWasParagraph &&
             !afterBlankLine &&
             blockquoteDepth == prevLineBlockquoteDepth &&
+            enclosingListIndent == prevLineListIndent &&
             isOnlyWsBeforeEolOrEof()
         ) {
             atDocStart = false
@@ -630,6 +701,9 @@ internal abstract class MarkdownLexerBase(input: CharStream) : Lexer(input) {
         val markerLen = _input.index() - _tokenStartCharIndex
         currentLineListIndent += markerLen
         lineStreamCol += markerLen
+        if (blockquoteDepth == 0) {
+            openListIndents.add(currentLineListIndent + 1)
+        }
         afterListMarker = true
         canMatchTaskCheckbox = false
         type = listMarkerTokenType()
@@ -868,8 +942,14 @@ internal abstract class MarkdownLexerBase(input: CharStream) : Lexer(input) {
             fenceContainerIndent = 0
             resetLineState()
             mode(defaultModeId())
-        } else if (isClosingFenceAt(nextPos)) {
+            return
+        }
+        fenceItemIndent = fenceItemIndentFor(nextPos, currentItemIndent(), currentLineHasListMarker)
+        if (isClosingFenceAt(nextPos)) {
             mode(fenceCloseModeId())
+        } else if (isOutsideListItem(nextPos, fenceItemIndent)) {
+            onFenceCloseNewline()
+            mode(defaultModeId())
         } else {
             mode(fenceBodyModeId())
         }
@@ -879,11 +959,18 @@ internal abstract class MarkdownLexerBase(input: CharStream) : Lexer(input) {
         val size = _input.size()
         var idx = advancePastLine(_tokenStartCharIndex, size)
         while (idx < size) {
-            if (isClosingFenceAt(idx)) break
+            if (isClosingFenceAt(idx) || isOutsideListItem(idx, fenceItemIndent)) break
             idx = advancePastLine(idx, size)
         }
         _input.seek(idx)
         type = fenceBodyTokenType()
+        if (idx < size && !isClosingFenceAt(idx)) {
+            // The list item ends here, and the fence ends with it.
+            onFenceCloseNewline()
+            mode(defaultModeId())
+        } else {
+            mode(fenceCloseModeId())
+        }
     }
 
     private fun isClosingFenceAt(lineStart: Int): Boolean {
@@ -1170,6 +1257,8 @@ internal abstract class MarkdownLexerBase(input: CharStream) : Lexer(input) {
         var prevLineWasBlank = true
         var prevLineWasPara = false
         var prevLineAllowsIndent = true
+        var prevListIndent = 0
+        val listIndents = ArrayList<Int>()
 
         while (i < size) {
             // 1. Parse blockquote prefix ('>' markers with <= 3 columns of spaces/tabs before each)
@@ -1228,6 +1317,11 @@ internal abstract class MarkdownLexerBase(input: CharStream) : Lexer(input) {
                 paraId++
             }
 
+            // Columns count from the content of the enclosing list item, as in onLineStartWs.
+            if (bqDepth > 0) listIndents.clear()
+            val enclosingIndent = closeListItemsAfter(listIndents, col)
+            col -= enclosingIndent
+
             // 4. Indented code block (>= 4 columns when allowed)
             if (prevLineAllowsIndent && col >= 4) {
                 paraId++
@@ -1247,7 +1341,8 @@ internal abstract class MarkdownLexerBase(input: CharStream) : Lexer(input) {
             var sawListMarker = false
             var listContentIndent = 0
             var listIndentedCode = false
-            val canSetextBeforeList = prevLineWasPara && !prevLineWasBlank && bqDepth == prevBqDepth
+            val isAfterParagraph = prevLineWasPara && !prevLineWasBlank && bqDepth == prevBqDepth
+            val canSetextBeforeList = isAfterParagraph && enclosingIndent == prevListIndent
             while (col <= 3 && pos < size) {
                 val fch = codePointAtIndex(pos)
                 if (!sawListMarker && canSetextBeforeList &&
@@ -1297,13 +1392,14 @@ internal abstract class MarkdownLexerBase(input: CharStream) : Lexer(input) {
                 }
                 if (markerEnd < 0) break
                 if (!sawListMarker) {
-                    listContentIndent = col
+                    listContentIndent = col + enclosingIndent
                 }
                 sawListMarker = true
                 paraId++
                 val markerLen = markerEnd - pos
                 listContentIndent += markerLen
                 streamCol += markerLen
+                if (bqDepth == 0) listIndents.add(listContentIndent + 1)
                 pos = markerEnd
                 val beforeWsStreamCol = streamCol
                 var postCol = 0
@@ -1333,6 +1429,13 @@ internal abstract class MarkdownLexerBase(input: CharStream) : Lexer(input) {
                     listIndentedCode = true
                     break
                 }
+                if (bqDepth == 0) listIndents[listIndents.lastIndex] = listContentIndent
+            }
+
+            val itemIndent = when {
+                bqDepth > 0 -> 0
+                sawListMarker -> listContentIndent
+                else -> enclosingIndent
             }
 
             if (listIndentedCode) {
@@ -1369,7 +1472,9 @@ internal abstract class MarkdownLexerBase(input: CharStream) : Lexer(input) {
                             fChar = firstCh,
                             fLen = fenceCount,
                             bqDepth = bqDepth,
-                            containerIndent = if (sawListMarker) listContentIndent else 0,
+                            containerIndent = if (sawListMarker) listContentIndent else enclosingIndent,
+                            itemIndent = itemIndent,
+                            openedOnMarkerLine = sawListMarker,
                         )
                         paraId++
                         prevBqDepth = bqDepth
@@ -1430,7 +1535,7 @@ internal abstract class MarkdownLexerBase(input: CharStream) : Lexer(input) {
                 if (firstCh == '<'.code) {
                     if (matchesLiteralCaseSensitive(pos, "<!--", size)) {
                         paraId++
-                        val (closedAt, stopPos) = findType2HtmlCommentEnd(pos + 4, size, bqDepth)
+                        val (closedAt, stopPos) = findType2HtmlCommentEnd(pos + 4, size, bqDepth, itemIndent)
                         if (closedAt > 0) {
                             i = indexBackticksOnLine(closedAt, size, paraId, paraIds, byLen)
                             paraId++
@@ -1448,8 +1553,8 @@ internal abstract class MarkdownLexerBase(input: CharStream) : Lexer(input) {
                         }
                         continue
                     }
-                    val allowType7 = !canSetextBeforeList
-                    val htmlEnd = skipHtmlBlockForBacktickIndex(pos, size, bqDepth, allowType7)
+                    val allowType7 = !isAfterParagraph
+                    val htmlEnd = skipHtmlBlockForBacktickIndex(pos, size, bqDepth, itemIndent, allowType7)
                     if (htmlEnd > pos) {
                         paraId++
                         i = htmlEnd
@@ -1469,6 +1574,7 @@ internal abstract class MarkdownLexerBase(input: CharStream) : Lexer(input) {
             prevBqDepth = bqDepth
             prevLineWasBlank = false
             prevLineWasPara = !sawListMarker && !isRefDef
+            prevListIndent = enclosingIndent
             prevLineAllowsIndent = false
         }
 
@@ -1534,9 +1640,12 @@ internal abstract class MarkdownLexerBase(input: CharStream) : Lexer(input) {
         fLen: Int,
         bqDepth: Int,
         containerIndent: Int,
+        itemIndent: Int,
+        openedOnMarkerLine: Boolean,
     ): Int {
         val maxIndent = containerIndent + 3
         var idx = advancePastLine(afterOpenerChars, size)
+        val endIndent = fenceItemIndentFor(idx, itemIndent, openedOnMarkerLine)
         while (idx < size) {
             var pos = idx
             var streamCol = 0
@@ -1591,6 +1700,7 @@ internal abstract class MarkdownLexerBase(input: CharStream) : Lexer(input) {
                     return advancePastLine(pos + closeCount, size)
                 }
             }
+            if (isOutsideListItem(idx, endIndent)) return idx
             idx = advancePastLine(idx, size)
         }
         return size
@@ -1644,10 +1754,11 @@ internal abstract class MarkdownLexerBase(input: CharStream) : Lexer(input) {
     // HTML comments, HTML blocks (CommonMark §4.6 types 1-7), autolinks, and inline tags
     // -------------------------------------------------------------------------
 
-    private fun findType2HtmlCommentEnd(scanStart: Int, size: Int, bqDepth: Int): Pair<Int, Int> {
+    private fun findType2HtmlCommentEnd(scanStart: Int, size: Int, bqDepth: Int, itemIndent: Int): Pair<Int, Int> {
         var idx = scanStart
         var firstLine = true
         while (idx < size) {
+            if (!firstLine && isOutsideListItem(idx, itemIndent)) return -1 to idx
             if (!firstLine && bqDepth > 0) {
                 if (!hasBlockquotePrefixAhead(idx, bqDepth)) {
                     return -1 to idx
@@ -1676,7 +1787,7 @@ internal abstract class MarkdownLexerBase(input: CharStream) : Lexer(input) {
 
     protected fun handleLineStartHtmlComment() {
         val size = _input.size()
-        val (closedAt, stopPos) = findType2HtmlCommentEnd(_input.index(), size, blockquoteDepth)
+        val (closedAt, stopPos) = findType2HtmlCommentEnd(_input.index(), size, blockquoteDepth, currentItemIndent())
         if (closedAt > 0) {
             _input.seek(closedAt)
             onNonParagraphLineStart()
@@ -1685,22 +1796,20 @@ internal abstract class MarkdownLexerBase(input: CharStream) : Lexer(input) {
             mode(inlineModeId())
             return
         }
-        // Unclosed Type 2 HTML comment block runs to blockquote exit or EOF per CommonMark §4.6.
-        _input.seek(stopPos)
+        // Unclosed Type 2 HTML comment block runs to the end of the list item or blockquote, or to EOF, per CommonMark §4.6.
+        // The line break before the next block stays outside the comment, so that the block starts on a line of its own.
+        _input.seek(if (stopPos < size) lineBreakBefore(stopPos) else size)
         onNonParagraphLineStart()
         currentLineAllowsNextIndentedCode = true
         type = htmlBlockCommentTokenType()
-        if (stopPos < size) {
-            prevLineWasParagraph = false
-            prevLineBlockquoteDepth = 0
-            prevLineWasIndentedCode = false
-            prevLineAllowsIndentedCode = true
-            afterBlankLine = false
-            resetLineState()
-            mode(defaultModeId())
-        } else {
-            mode(inlineModeId())
-        }
+        mode(inlineModeId())
+    }
+
+    /** Index of the line break that ends just before [lineStart]. */
+    private fun lineBreakBefore(lineStart: Int): Int {
+        val last = lineStart - 1
+        val isCrLf = last > 0 && codePointAtIndex(last) == '\n'.code && codePointAtIndex(last - 1) == '\r'.code
+        return if (isCrLf) last - 1 else last
     }
 
     protected fun consumeInlineHtmlComment() {
@@ -1746,7 +1855,7 @@ internal abstract class MarkdownLexerBase(input: CharStream) : Lexer(input) {
             if (ch == '\r'.code || ch == '\n'.code) {
                 val afterNl = skipNewlineAt(idx, size)
                 val stopHere = if (_mode == htmlBlockModeId()) {
-                    isBlankLineAt(afterNl, size) ||
+                    isBlankLineAt(afterNl, size) || isOutsideListItem(afterNl, htmlBlockItemIndent) ||
                         (htmlBlockBqDepth > 0 && (!hasBlockquotePrefixAhead(afterNl, htmlBlockBqDepth) || isBlankBqLineAt(afterNl, htmlBlockBqDepth, size)))
                 } else {
                     isBlockInterruptingLineAt(afterNl, size, blockquoteDepth)
@@ -1800,6 +1909,7 @@ internal abstract class MarkdownLexerBase(input: CharStream) : Lexer(input) {
             htmlBlockClosed = false
             htmlBlockStartPos = start
             htmlBlockBqDepth = blockquoteDepth
+            htmlBlockItemIndent = currentItemIndent()
             hbrAtLineStart = false
             hbrBqConsumed = blockquoteDepth
             if (hasValidHtmlTagClose(start)) {
@@ -1884,6 +1994,7 @@ internal abstract class MarkdownLexerBase(input: CharStream) : Lexer(input) {
         htmlBlockClosed = false
         htmlBlockStartPos = startPos
         htmlBlockBqDepth = blockquoteDepth
+        htmlBlockItemIndent = currentItemIndent()
         hbrAtLineStart = false
         hbrBqConsumed = blockquoteDepth
         type = htmlBlockTextTokenType()
@@ -1901,6 +2012,7 @@ internal abstract class MarkdownLexerBase(input: CharStream) : Lexer(input) {
         htmlBlockType = blockType
         htmlBlockClosed = false
         htmlBlockBqDepth = blockquoteDepth
+        htmlBlockItemIndent = currentItemIndent()
         hbAtLineStart = false
         hbBqConsumed = blockquoteDepth
         if (hasValidHtmlTagClose(ltStart)) {
@@ -1943,6 +2055,7 @@ internal abstract class MarkdownLexerBase(input: CharStream) : Lexer(input) {
         val nextPos = _input.index()
         val shouldExit = htmlBlockClosed ||
             nextPos >= size ||
+            isOutsideListItem(nextPos, htmlBlockItemIndent) ||
             (htmlBlockBqDepth == 0 && isBlankLineAt(nextPos, size)) ||
             (htmlBlockBqDepth > 0 && (!hasBlockquotePrefixAhead(nextPos, htmlBlockBqDepth) || isBlankBqLineAt(nextPos, htmlBlockBqDepth, size)))
         if (shouldExit) {
@@ -2014,6 +2127,7 @@ internal abstract class MarkdownLexerBase(input: CharStream) : Lexer(input) {
         val nextPos = _input.index()
         val shouldExit = htmlBlockClosed ||
             nextPos >= size ||
+            isOutsideListItem(nextPos, htmlBlockItemIndent) ||
             (htmlBlockBqDepth > 0 && !hasBlockquotePrefixAhead(nextPos, htmlBlockBqDepth))
         if (shouldExit) {
             htmlBlockType = 0
@@ -2591,27 +2705,28 @@ internal abstract class MarkdownLexerBase(input: CharStream) : Lexer(input) {
         ltStart: Int,
         size: Int,
         bqDepth: Int,
+        itemIndent: Int,
         allowType7: Boolean,
     ): Int {
         // Type 1: <pre, <script, <style, <textarea
         val type1Tag = matchHtmlBlockType1TagName(ltStart, size)
         if (type1Tag != null) {
-            return skipRawHtmlLinesForBacktickIndex(ltStart, size, bqDepth, blockType = 1, closeTag = "</$type1Tag")
+            return skipRawHtmlLinesForBacktickIndex(ltStart, size, bqDepth, itemIndent, blockType = 1, closeTag = "</$type1Tag")
         }
 
         // Type 3: <? ... ?>
         if (ltStart + 1 < size && codePointAtIndex(ltStart + 1) == '?'.code) {
-            return skipRawHtmlLinesForBacktickIndex(ltStart + 2, size, bqDepth, blockType = 3, closeTag = "")
+            return skipRawHtmlLinesForBacktickIndex(ltStart + 2, size, bqDepth, itemIndent, blockType = 3, closeTag = "")
         }
 
         // Type 5: <![CDATA[ ... ]]>
         if (matchesLiteralCaseSensitive(ltStart, "<![CDATA[", size)) {
-            return skipRawHtmlLinesForBacktickIndex(ltStart + 9, size, bqDepth, blockType = 5, closeTag = "")
+            return skipRawHtmlLinesForBacktickIndex(ltStart + 9, size, bqDepth, itemIndent, blockType = 5, closeTag = "")
         }
 
         // Type 4: <! + ASCII letter ... >
         if (ltStart + 2 < size && codePointAtIndex(ltStart + 1) == '!'.code && isAsciiLetter(codePointAtIndex(ltStart + 2))) {
-            return skipRawHtmlLinesForBacktickIndex(ltStart + 3, size, bqDepth, blockType = 4, closeTag = "")
+            return skipRawHtmlLinesForBacktickIndex(ltStart + 3, size, bqDepth, itemIndent, blockType = 4, closeTag = "")
         }
 
         // Type 6 or Type 7
@@ -2622,7 +2737,7 @@ internal abstract class MarkdownLexerBase(input: CharStream) : Lexer(input) {
             var idx = advancePastLine(ltStart, size)
             while (idx < size) {
                 if (bqDepth == 0) {
-                    if (isBlankLineAt(idx, size)) return idx
+                    if (isBlankLineAt(idx, size) || isOutsideListItem(idx, itemIndent)) return idx
                 } else {
                     if (!hasBlockquotePrefixAhead(idx, bqDepth) || isBlankBqLineAt(idx, bqDepth, size)) return idx
                 }
@@ -2673,12 +2788,14 @@ internal abstract class MarkdownLexerBase(input: CharStream) : Lexer(input) {
         scanStart: Int,
         size: Int,
         bqDepth: Int,
+        itemIndent: Int,
         blockType: Int,
         closeTag: String,
     ): Int {
         var idx = scanStart
         var firstLine = true
         while (idx < size) {
+            if (!firstLine && isOutsideListItem(idx, itemIndent)) return idx
             if (!firstLine && bqDepth > 0) {
                 if (!hasBlockquotePrefixAhead(idx, bqDepth)) {
                     return idx
