@@ -382,4 +382,37 @@ class PowerShellSyntaxLexerTest {
             assertMatchesOracleFixture(fixture)
         }
     }
+
+    @Test
+    fun coloursThePartsOfAPathArgumentAsPlainText() {
+        val code = """
+            Set-Location C:\Projects\Site
+            Copy-Item .\src\app .\dist
+            SqlServer\Invoke-Sqlcmd "select 1"
+            My-Module.Tools\Get-Thing "a"
+        """.trimIndent()
+        val tokens = assertValidSnippetHasNoInvalidTokens(PowerShellSyntaxLexer, code, "powershell-path-arguments")
+        for (name in listOf("Projects", "Site", "src", "app", "dist")) {
+            assertEquals(SyntaxTokenKind.Plain, tokens.first { it.slice(code) == name }.kind, name)
+        }
+        assertEquals(SyntaxTokenKind.Function, tokens.first { it.slice(code) == "Invoke-Sqlcmd" }.kind)
+        assertEquals(SyntaxTokenKind.Function, tokens.first { it.slice(code) == "Get-Thing" }.kind)
+    }
+
+    @Test
+    fun coloursTheCommandInAPathToAScript() {
+        val code = """
+            .\scripts\run.ps1 .\data\first.csv
+            C:\tools\build\start.ps1 -Fast
+            Get-Item (Get-Location)\logs\today
+            Write-Output "a"; .\scripts\stop.ps1
+        """.trimIndent()
+        val tokens = assertValidSnippetHasNoInvalidTokens(PowerShellSyntaxLexer, code, "powershell-script-paths")
+        for (name in listOf("run", "start", "stop")) {
+            assertEquals(SyntaxTokenKind.Function, tokens.first { it.slice(code) == name }.kind, name)
+        }
+        for (name in listOf("data", "first", "logs", "today")) {
+            assertEquals(SyntaxTokenKind.Plain, tokens.first { it.slice(code) == name }.kind, name)
+        }
+    }
 }
