@@ -5,6 +5,7 @@ import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TextStyleOverride
 import dev.sebastiano.ciacola.document.drawn
+import dev.sebastiano.ciacola.document.forStyle
 import dev.sebastiano.ciacola.document.isWidthlessTextBox
 import dev.sebastiano.ciacola.document.layoutFrameHeight
 import dev.sebastiano.ciacola.theme.DeckTypography
@@ -55,7 +56,7 @@ internal data class TextReach(
         return if (missing > 0.0) missing.toFloat() else 0f
     }
 
-    private fun override(text: TextPayload): TextStyleOverride? = text.style?.let { overrides[it] }
+    private fun override(text: TextPayload): TextStyleOverride? = overrides.forStyle(text.style)
 
     private fun largestSize(text: TextPayload): Double {
         val base = text.size ?: override(text)?.size ?: (typography.roleStyle(text.style).fontSize.value * pxPerSp).toDouble()

@@ -13,6 +13,7 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextRangeEdit
 import dev.sebastiano.ciacola.document.TextStyleOverride
 import dev.sebastiano.ciacola.document.ThemeColorTokens
+import dev.sebastiano.ciacola.document.forStyle
 import dev.sebastiano.ciacola.document.isLightThemePreset
 import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
 import dev.sebastiano.ciacola.document.resolveDeckCodeScheme
@@ -249,7 +250,7 @@ object DocumentThemeResolver {
     private fun resolveStyle(name: String?, inheritedFont: String?, themeSpec: DeckThemeSpec): ResolvedTypographyStyle {
         val typography = DeckThemes.buildTypography()
         val preset = typography.roleStyle(name)
-        val override: TextStyleOverride? = name?.let { themeSpec.typography[it] }
+        val override: TextStyleOverride? = themeSpec.typography.forStyle(name)
         val defaultSize = preset.fontSize.value.toDouble().takeIf { it > 0.0 } ?: 30.0
         val defaultLineHeight = preset.lineHeight.value.toDouble().takeIf { it > 0.0 } ?: (defaultSize * 1.3)
         val defaultWeight = preset.fontWeight?.weight ?: 400

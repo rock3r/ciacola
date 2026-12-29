@@ -15,6 +15,7 @@ import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TextStyleOverride
+import dev.sebastiano.ciacola.document.forStyle
 import dev.sebastiano.ciacola.document.render.createDocumentFontResolver
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.theme.DeckThemes
@@ -117,7 +118,7 @@ internal fun DocumentElementInspectorController.textAxisModels(
     text: TextPayload,
     typography: Map<String, TextStyleOverride>,
 ): List<FontAxisSliderModel> {
-    val role = text.style?.let { typography[it] }
+    val role = typography.forStyle(text.style)
     val axes = fontAxisCatalog.axesFor(text.font ?: role?.font, text.italic ?: role?.italic ?: false)
     return fontAxisSliderModels(axes, textAxisValues(text, role), modifiedTags = emptySet())
 }
