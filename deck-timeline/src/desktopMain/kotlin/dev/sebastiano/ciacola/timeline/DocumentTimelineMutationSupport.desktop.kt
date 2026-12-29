@@ -207,7 +207,7 @@ internal object DocumentTimelineMutationSupport {
     }
 
     /** The tracks of a Build Step that [phase] times. */
-    private fun trackKindsOf(phase: SlotPhase): List<TrackKind> = when (phase) {
+    fun trackKindsOf(phase: SlotPhase): List<TrackKind> = when (phase) {
         SlotPhase.Exit -> listOf(TrackKind.Exit)
         SlotPhase.Move -> listOf(TrackKind.Change, TrackKind.Emphasis)
         SlotPhase.Enter -> listOf(TrackKind.Enter)
@@ -492,7 +492,9 @@ internal object DocumentTimelineMutationSupport {
             val build = node.builds.getOrNull(ref.buildIndex) as? Build.Change ?: return@updateNodeOnSlide node
             val baseMorph = BuildChangeEdits.effectiveMorph(node, ref.buildIndex)
             val basePhases = baseMorph.phases ?: stepPhasesForText(doc, ref)
-            val nextMorph = baseMorph.copy(phases = updatePhases(basePhases, phase, delayMs, durationMs, curve))
+            val nextMorph = baseMorph.copy(
+                phases = updatePhases(basePhases, phase, delayMs, durationMs, curve, keepExistingDuration = curve !is Curve.Spring),
+            )
             val updatedBuilds = node.builds.toMutableList()
             updatedBuilds[ref.buildIndex] = build.copy(morph = nextMorph)
             node.copy(builds = updatedBuilds)
@@ -504,7 +506,9 @@ internal object DocumentTimelineMutationSupport {
             val element = tr.elements[ref.nodeId].takeIf { ref.trackPlan.kind == TrackKind.TransitionMove }
             val basePhases = baseMorph.phases
                 ?: MagicMoveElementTiming.textParentPhases(element, tr.phases?.relativeToMove())
-            val nextMorph = baseMorph.copy(phases = updatePhases(basePhases, phase, delayMs, durationMs, curve))
+            val nextMorph = baseMorph.copy(
+                phases = updatePhases(basePhases, phase, delayMs, durationMs, curve, keepExistingDuration = curve !is Curve.Spring),
+            )
             val nextMap = LinkedHashMap(tr.text)
             nextMap[ref.nodeId] = nextMorph
             tr.copy(text = nextMap)
@@ -512,6 +516,7 @@ internal object DocumentTimelineMutationSupport {
         else -> doc
     }
 
+    /** Changes the timing of one build. A new spring curve clears its duration ([SpringDurations]). */
     fun updateBuildTimingDoc(
         doc: DeckDocument,
         slideId: String,
@@ -523,10 +528,12 @@ internal object DocumentTimelineMutationSupport {
     ): DeckDocument = updateNodeOnSlide(doc, slideId, nodeId) { node ->
         if (buildIndex !in node.builds.indices) return@updateNodeOnSlide node
         val updated = node.builds.toMutableList()
-        updated[buildIndex] = updated[buildIndex].withTiming(
+        val build = updated[buildIndex]
+        updated[buildIndex] = build.withTiming(
             delayMs = delayMs?.coerceAtLeast(0),
             durationMs = durationMs?.coerceAtLeast(0),
             curve = curve,
+            keepsDuration = curve !is Curve.Spring || SpringDurations.typesWholeText(node, build),
         )
         node.copy(builds = updated)
     }
@@ -544,7 +551,7 @@ internal object DocumentTimelineMutationSupport {
         val prev = sp.tracks[trackName] ?: SpecimenTrackOverride()
         val next = prev.copy(
             delayMs = delayMs?.coerceAtLeast(0) ?: prev.delayMs,
-            durationMs = durationMs?.coerceAtLeast(0) ?: prev.durationMs,
+            durationMs = durationMs?.coerceAtLeast(0) ?: prev.durationMs.takeIf { curve !is Curve.Spring },
             curve = curve ?: prev.curve,
         )
         val nextMap = LinkedHashMap(sp.tracks)
@@ -978,25 +985,25 @@ internal object DocumentTimelineMutationSupport {
         else -> null
     }
 
-    private fun Build.withTiming(delayMs: Int?, durationMs: Int?, curve: Curve?): Build = when (this) {
+    private fun Build.withTiming(delayMs: Int?, durationMs: Int?, curve: Curve?, keepsDuration: Boolean): Build = when (this) {
         is Build.Enter -> copy(
             delayMs = delayMs ?: this.delayMs,
-            durationMs = durationMs ?: this.durationMs,
+            durationMs = durationMs ?: this.durationMs.takeIf { keepsDuration },
             curve = curve ?: this.curve,
         )
         is Build.Exit -> copy(
             delayMs = delayMs ?: this.delayMs,
-            durationMs = durationMs ?: this.durationMs,
+            durationMs = durationMs ?: this.durationMs.takeIf { keepsDuration },
             curve = curve ?: this.curve,
         )
         is Build.Emphasis -> copy(
             delayMs = delayMs ?: this.delayMs,
-            durationMs = durationMs ?: this.durationMs,
+            durationMs = durationMs ?: this.durationMs.takeIf { keepsDuration },
             curve = curve ?: this.curve,
         )
         is Build.Change -> copy(
             delayMs = delayMs ?: this.delayMs,
-            durationMs = durationMs ?: this.durationMs,
+            durationMs = durationMs ?: this.durationMs.takeIf { keepsDuration },
             curve = curve ?: this.curve,
         )
         is Build.Playback, is Build.Sim -> this

@@ -43,6 +43,7 @@ internal fun DocumentTimelineController.updateBeatPhaseTimingImpl(
     keepExistingCurve: Boolean,
     useActiveGesture: Boolean,
 ): Boolean = applyDocumentMutation("Update build step ${phase.name.lowercase()} phase", useActiveGesture) { doc ->
+    val clearsDuration = curve is Curve.Spring && !SpringDurations.stepPhaseIsRead(doc, snapshot, slideId, beatIndex, phase)
     val timed = DocumentTimelineMutationSupport.updateOwnTimingOfPhase(doc, snapshot, slideId, beatIndex, phase, durationMs, curve)
     DocumentTimelineMutationSupport.updateBeatSpec(timed, slideId, beatIndex) { beat ->
         beat.copy(
@@ -53,7 +54,7 @@ internal fun DocumentTimelineController.updateBeatPhaseTimingImpl(
                 durationMs = durationMs,
                 curve = curve,
                 keepExistingDelay = keepExistingDelay,
-                keepExistingDuration = keepExistingDuration,
+                keepExistingDuration = keepExistingDuration && !clearsDuration,
                 keepExistingCurve = keepExistingCurve,
             ),
         )
@@ -152,6 +153,7 @@ internal fun DocumentTimelineController.updateTransitionPhaseTimingImpl(
     useActiveGesture: Boolean,
 ): Boolean = applyDocumentMutation("Update transition ${phase.name.lowercase()} phase", useActiveGesture) { doc ->
     DocumentTimelineMutationSupport.updateSlideTransition(doc, activeThemeName, fromSlideId) { tr ->
+        val clearsDuration = curve is Curve.Spring && !SpringDurations.transitionPhaseIsRead(doc, snapshot, tr, fromSlideId, phase)
         tr.copy(
             phases = DocumentTimelineMutationSupport.updatePhases(
                 phases = tr.phases,
@@ -160,7 +162,7 @@ internal fun DocumentTimelineController.updateTransitionPhaseTimingImpl(
                 durationMs = durationMs,
                 curve = curve,
                 keepExistingDelay = keepExistingDelay,
-                keepExistingDuration = keepExistingDuration,
+                keepExistingDuration = keepExistingDuration && !clearsDuration,
                 keepExistingCurve = keepExistingCurve,
             ),
         )

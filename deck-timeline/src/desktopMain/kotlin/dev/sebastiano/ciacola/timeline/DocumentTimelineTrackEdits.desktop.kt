@@ -339,7 +339,8 @@ internal object DocumentTimelineTrackEdits {
             } else {
                 c.applyDocumentMutation("Update transition curve", useActiveGesture) { d ->
                     DocumentTimelineMutationSupport.updateSlideTransition(d, c.activeThemeName, ref.fromSlideId) {
-                        it.copy(curve = curve)
+                        // A spring settles in its own time, so it never keeps a duration of its own.
+                        if (curve is Curve.Spring) it.copy(curve = curve, durationMs = null) else it.copy(curve = curve)
                     }
                 }
             }
