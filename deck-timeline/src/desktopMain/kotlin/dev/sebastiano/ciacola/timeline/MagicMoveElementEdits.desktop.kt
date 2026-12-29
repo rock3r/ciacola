@@ -49,7 +49,10 @@ internal object MagicMoveElementEdits {
         update(c, ref, "Change move duration", useActiveGesture) { it.copy(durationMs = durationMs.coerceAtLeast(0)) }
 
     fun setCurve(c: DocumentTimelineController, ref: DocumentTimelineTrackRef.TransitionTrackBar, curve: Curve?, useActiveGesture: Boolean) =
-        update(c, ref, "Change move easing", useActiveGesture) { it.copy(curve = curve) }
+        update(c, ref, "Change move easing", useActiveGesture) {
+            // A spring settles in its own time, so it never keeps a duration of its own.
+            if (curve is Curve.Spring) it.copy(curve = curve, durationMs = null) else it.copy(curve = curve)
+        }
 
     fun setPath(c: DocumentTimelineController, ref: DocumentTimelineTrackRef.TransitionTrackBar, path: String?, useActiveGesture: Boolean) =
         update(c, ref, "Change move path", useActiveGesture) { it.copy(path = path) }

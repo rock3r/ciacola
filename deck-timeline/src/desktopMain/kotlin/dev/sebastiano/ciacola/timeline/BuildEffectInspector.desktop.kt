@@ -755,16 +755,37 @@ internal object BuildEffectEdits {
     /**
      * [build] delivered by [by]. The hand-set starts of the old pieces go: their addresses name pieces
      * that are gone, or by chance other ones. `perBeat` goes too when the new unit has no pieces for it.
+     * A build that then plays whole keeps only the stagger that [onWhole] leaves.
      */
     fun withBy(build: Build, by: DeliveryBy): Build {
         if (by == byOf(build)) return build
-        fun Stagger.withoutPieces() = copy(manual = emptyMap()).pruneIfDefault()
+        fun Stagger.withoutPieces(): Stagger? {
+            val kept = copy(manual = emptyMap()).pruneIfDefault()
+            return if (by == DeliveryBy.Whole) kept?.onWhole(DocumentTimelineAxisEdits.effectOf(build)) else kept
+        }
+        // Whole typing fits into its duration also with a spring. Pieces with a spring take their own time.
+        val stopsTyping = DocumentTimelineAxisEdits.effectOf(build) == KeyboardTyping.EFFECT_ID && byOf(build) == DeliveryBy.Whole
+        val durationMs = build.durationMs.takeUnless { stopsTyping && build.curve is Curve.Spring }
         return when (build) {
-            is Build.Enter -> build.copy(by = by, stagger = build.stagger?.withoutPieces(), perBeat = build.perBeat && DataDelivery.isDataUnit(by))
-            is Build.Exit -> build.copy(by = by, stagger = build.stagger?.withoutPieces())
-            is Build.Emphasis -> build.copy(by = by, stagger = build.stagger?.withoutPieces())
+            is Build.Enter -> build.copy(
+                by = by, stagger = build.stagger?.withoutPieces(), durationMs = durationMs, perBeat = build.perBeat && DataDelivery.isDataUnit(by),
+            )
+            is Build.Exit -> build.copy(by = by, stagger = build.stagger?.withoutPieces(), durationMs = durationMs)
+            is Build.Emphasis -> build.copy(by = by, stagger = build.stagger?.withoutPieces(), durationMs = durationMs)
             else -> build
         }
+    }
+
+    /**
+     * What stays of a stagger on a build of [effect] that plays whole, where Studio shows no stagger
+     * controls. Typing would still read all of it, and its `ms` would replace the typing speed. Any other
+     * effect reads none of it, and the gap and the order wait for the next time the build plays in pieces.
+     * Reverse without a gap goes, because the deck check would report it.
+     */
+    private fun Stagger.onWhole(effect: String?): Stagger? = when {
+        effect == KeyboardTyping.EFFECT_ID -> null
+        reverse && ms == 0 && (totalMs ?: 0) == 0 -> copy(reverse = false).pruneIfDefault()
+        else -> this
     }
 
     /**
@@ -773,7 +794,8 @@ internal object BuildEffectEdits {
      * default arguments (see [AccentTintStart] for a tint) and drops the old one's channel overrides. A zoom that changes between enter and
      * exit swaps its start and end scale, so it shrinks to the size it grew from. Kind-only fields (an enter's `perBeat`, an emphasis's repeat)
      * stay only within the same kind. When [decl] cannot split the element into the old pieces, the
-     * build plays whole, and the stagger and `perBeat` that only pieces use go too (#486). An instant [decl],
+     * build plays whole, and the stagger and `perBeat` that only pieces use go too (#486). A whole build that
+     * gets another effect keeps only the stagger that [onWhole] leaves. An instant [decl],
      * such as Appear, takes no time, whatever the duration was.
      */
     fun withEffect(build: Build, kind: Kind, decl: BuildEffectDeclaration, node: NodeSpec): Build {
@@ -794,7 +816,7 @@ internal object BuildEffectEdits {
             is Build.Exit -> build.stagger
             is Build.Emphasis -> build.stagger
             else -> null
-        }?.takeIf { keepsPieces }
+        }?.takeIf { keepsPieces }?.let { if (sameEffect || by != DeliveryBy.Whole) it else it.onWhole(decl.id) }
         val perBeat = keepsPieces && (build as? Build.Enter)?.perBeat == true
         // The default duration of these effects is not a choice of the author, and does not suit another effect:
         // the 0 ms of an instant effect, such as Appear, and the one keystroke of Keyboard. Nor does the
@@ -804,9 +826,15 @@ internal object BuildEffectEdits {
             (old.defaultDurationMs == 0 || KeyboardTyping.EFFECT_ID in listOf(old.id, decl.id))
         // An instant effect plays nothing during the old duration: an exit would only wait, and then hide the element.
         val becomesInstant = !sameEffect && decl.defaultDurationMs == 0
-        val durationMs = if (takesNewDuration || becomesInstant) KeyboardTyping.newBuildDurationMs(decl) else build.durationMs
         // A spring sets how long the build takes, whatever its duration is.
         val curve = if (becomesInstant && build.curve is Curve.Spring) decl.defaultCurve else build.curve
+        // Only the typing of a whole text has a duration next to a spring.
+        val stopsTyping = SpringDurations.typesWholeText(node, build) && !KeyboardTyping.typesWholeText(decl.id, by, node)
+        val durationMs = when {
+            stopsTyping && curve is Curve.Spring -> null
+            takesNewDuration || becomesInstant -> KeyboardTyping.newBuildDurationMs(decl)
+            else -> build.durationMs
+        }
         return when (kind) {
             Kind.Enter -> Build.Enter(
                 beat = build.beat, id = build.id, effect = decl.id, direction = direction, args = args, channels = channels,
