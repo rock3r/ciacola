@@ -59,16 +59,9 @@ internal object DocumentTimelineTrackEdits {
                 val buildDelay = DocumentTimelineMutationSupport.findBuildDelayMs(doc, ref)
                 if (buildDelay > 0 && clamped < phaseDelay + buildDelay) {
                     val newBuildDelay = (clamped - phaseDelay).coerceAtLeast(0)
+                    val base = c.editBaseSnapshot
                     c.applyDocumentMutation("Move animation start", useActiveGesture) { d ->
-                        val withBuild = DocumentTimelineMutationSupport.updateBuildTimingDoc(
-                            doc = d,
-                            slideId = ref.slideId,
-                            nodeId = ref.nodeId,
-                            buildIndex = ref.buildIndex,
-                            delayMs = newBuildDelay,
-                            durationMs = null,
-                            curve = null,
-                        )
+                        val withBuild = lowerBuildDelayOfOneBar(d, base, ref, newBuildDelay)
                         DocumentTimelineMutationSupport.updateBeatSpec(withBuild, ref.slideId, ref.beatIndex) { beat ->
                             val prev = beat.stagger ?: Stagger()
                             val nextManual = LinkedHashMap(prev.manual).apply { put(ref.nodeId, 0) }
