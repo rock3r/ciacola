@@ -11,7 +11,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
-import dev.sebastiano.ciacola.DeckEntry
 import dev.sebastiano.ciacola.inspector.design.revealInFileManager
 import dev.sebastiano.ciacola.inspector.design.revealInFileManagerLabel
 import java.nio.file.Path
@@ -55,15 +54,6 @@ internal fun deckOpenFailedMessage(deckTitle: String, error: Throwable): String 
 fun StudioWorkspaceController.showDeckOpenFailed(deckTitle: String, error: Throwable) {
     showNotice(deckOpenFailedMessage(deckTitle, error), StudioNotice.Kind.Error)
 }
-
-/**
- * The deck of the [file] the author chose to open, or `null`, with a banner that says why, when it is not a deck file.
- * [entry] is what [externalDeckEntryFor] gave. It reads the file, so on the UI thread always pass it.
- */
-fun StudioWorkspaceController.chosenDeckEntry(file: Path, entry: DeckEntry? = externalDeckEntryFor(file)): DeckEntry? =
-    entry ?: null.also {
-        showNotice("Could not open “${file.fileName}”: $DECK_FILE_ENDINGS_TEXT", StudioNotice.Kind.Error)
-    }
 
 /** Says that an export wrote [file]. The message stays until the author dismisses it, also after more edits. */
 internal fun StudioWorkspaceController.showExported(file: Path) {

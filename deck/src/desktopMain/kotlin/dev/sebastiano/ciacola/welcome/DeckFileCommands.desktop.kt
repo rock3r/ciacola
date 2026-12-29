@@ -6,12 +6,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.window.MenuBarScope
 import androidx.compose.ui.window.MenuScope
 import dev.sebastiano.ciacola.DeckEntry
 import dev.sebastiano.ciacola.core.logging.CiacolaLogging
+import dev.sebastiano.ciacola.studio.LatestDeckChoice
 import dev.sebastiano.ciacola.studio.StudioNotice
 import dev.sebastiano.ciacola.studio.StudioWorkspaceController
 import dev.sebastiano.ciacola.studio.deckOpenFailedMessage
@@ -20,14 +20,16 @@ import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import java.nio.file.Path
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.JewelAction
 
-/** What New Deck, Open Recent and Close Deck in the File menu do. */
+/** What New Deck, Open…, Open Recent and Close Deck in the File menu do. */
 class DeckFileCommands(
     val onNewDeck: () -> Unit = {},
+    /** Opens the file that the user chose with Open…. */
+    val onOpenFile: (Path) -> Unit = {},
     /** The menu reads it, so it follows the list. */
     val recentDecks: () -> List<RecentDeckItem> = { emptyList() },
     val onOpenRecent: (RecentDeckItem) -> Unit = {},
@@ -36,16 +38,17 @@ class DeckFileCommands(
 )
 
 /**
- * The File commands of Studio. A new or recent deck is first created or read off the UI thread. Then
+ * The File commands of Studio. A new, recent or chosen deck is first created or read off the UI thread. Then
  * [openDeck] opens it the way that choosing a deck in the deck list does, so the open deck is saved.
- * The files that the system asks the app to open take the same way. When the user chooses another deck
- * while a slow disk still reads the first one, only the newer choice opens.
+ * The files that the system asks the app to open take the same way. Each one is a choice of [choices], so
+ * only the newest one opens when a slow disk still reads an earlier one.
  */
 @Composable
 internal fun studioDeckFileCommands(
     host: StudioAppHost,
     workspace: StudioWorkspaceController,
     scope: CoroutineScope,
+    choices: LatestDeckChoice,
     openFile: () -> Path?,
     openDeck: (DeckEntry) -> Unit,
     closeDeck: () -> Unit,
@@ -53,21 +56,20 @@ internal fun studioDeckFileCommands(
     LaunchedEffect(host) { host.recentDecks.refresh() }
     // Reading the file can take a while. The deck then opens with what Studio has open by that time.
     val latestOpenDeck by rememberUpdatedState(openDeck)
-    val latest = remember(scope) { LatestDeckChoice() }
-    OpenRequestedFilesInStudio(host, workspace) { entry ->
-        latest.job?.cancel()
-        latestOpenDeck(entry)
-    }
+    OpenRequestedFilesInStudio(host, workspace, choices) { latestOpenDeck(it) }
     fun open(describe: (Throwable) -> String, entry: suspend () -> DeckEntry) {
-        latest.job?.cancel()
-        latest.job = scope.launch {
-            try {
-                latestOpenDeck(entry())
-            } catch (c: CancellationException) {
-                throw c
-            } catch (t: Throwable) {
-                workspace.showNotice(describe(t), StudioNotice.Kind.Error)
-                host.recentDecks.refresh()
+        choices.start {
+            scope.launch {
+                try {
+                    latestOpenDeck(entry())
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (t: Throwable) {
+                    // The read can fail just when the user chooses another deck.
+                    ensureActive()
+                    workspace.showNotice(describe(t), StudioNotice.Kind.Error)
+                    host.recentDecks.refresh()
+                }
             }
         }
     }
@@ -77,16 +79,14 @@ internal fun studioDeckFileCommands(
                 open({ newDeckFailedMessage(choice, it) }) { host.createDeckFile(choice, openFile()) }
             }
         },
+        onOpenFile = { file ->
+            open({ deckOpenFailedMessage((file.fileName ?: file).toString(), it) }) { host.entryOf(file) }
+        },
         recentDecks = { host.recentDecks.items },
         onOpenRecent = { item -> open({ deckOpenFailedMessage(item.deck.title, it) }) { host.entryOf(item) } },
         onClearRecentDecks = { host.recentDecks.clear() },
         onCloseDeck = closeDeck,
     )
-}
-
-/** The new or recent deck that the user chose last in Studio, while it is created or read. Only the UI thread uses it. */
-private class LatestDeckChoice {
-    var job: Job? = null
 }
 
 /** File ▸ Open Recent. [run] runs a command the way the window's other menu items do. */

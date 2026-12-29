@@ -8,12 +8,10 @@ import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
 import dev.sebastiano.ciacola.loadFoundationTestDocument
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import java.io.IOException
-import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 /** The workspace outlives the deck: a message about one deck must not stay on screen over the next one. */
 class NoticeLeavesWithItsDeckTest {
@@ -45,19 +43,6 @@ class NoticeLeavesWithItsDeckTest {
         workspace.open(store())
         assertNull(workspace.notice)
         assertNull(workspace.imageImportError)
-    }
-
-    @Test
-    fun `a chosen file that is not a deck says why it does not open`() {
-        val workspace = workspace(store())
-        assertNull(workspace.chosenDeckEntry(Path.of("/talks/notes.json")))
-        val notice = assertNotNull(workspace.notice, "nothing says why the file does not open")
-        assertEquals(StudioNotice.Kind.Error, notice.kind)
-        assertTrue("notes.json" in notice.message && ".deck.json" in notice.message, notice.message)
-
-        workspace.dismissNotice(notice.seq)
-        assertEquals("talk", workspace.chosenDeckEntry(Path.of("/talks/talk.deck.json"))?.id)
-        assertNull(workspace.notice)
     }
 
     @Test

@@ -25,7 +25,6 @@ import dev.sebastiano.ciacola.core.logging.CiacolaLogging
 import dev.sebastiano.ciacola.core.logging.StartupTrace
 import dev.sebastiano.ciacola.core.logging.LoggingWindowExceptionHandlerFactory
 import dev.sebastiano.ciacola.decks.AllDocumentDecks
-import dev.sebastiano.ciacola.decks.DECKS_DIR_SYSTEM_PROPERTY
 import dev.sebastiano.ciacola.decks.DeckSource
 import dev.sebastiano.ciacola.decks.resolveInsightsIgnoreStore
 import dev.sebastiano.ciacola.document.HotReloadCompositionRecovery
@@ -43,7 +42,6 @@ import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorControll
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintWindow
 import dev.sebastiano.ciacola.inspector.element.saveOpenTextEdits
-import dev.sebastiano.ciacola.inspector.sync.CloseGuardState
 import dev.sebastiano.ciacola.inspector.sync.DocumentSyncController
 import dev.sebastiano.ciacola.presenter.PresenterWindow
 import dev.sebastiano.ciacola.review.ReviewCommentStore
@@ -51,18 +49,13 @@ import dev.sebastiano.ciacola.review.SlideReviewWindow
 import dev.sebastiano.ciacola.review.rememberReviewStageCoordinator
 import dev.sebastiano.ciacola.review.rememberSlideReviewWindow
 import dev.sebastiano.ciacola.studio.ActiveDeckFileSyncEffect
-import dev.sebastiano.ciacola.studio.ActiveDeckSession
 import dev.sebastiano.ciacola.studio.CiacolaVisualSmokeWindow
 import dev.sebastiano.ciacola.studio.DebugFrameTimeRecorderEffect
 import dev.sebastiano.ciacola.studio.DeckSessionNavigationEffect
 import dev.sebastiano.ciacola.studio.DeckSwitchProbeEffect
-import dev.sebastiano.ciacola.studio.chosenDeckEntry
-import dev.sebastiano.ciacola.studio.externalDeckEntryFor
 import dev.sebastiano.ciacola.studio.rememberDeckReviewFolder
-import dev.sebastiano.ciacola.studio.showDeckOpenFailed
 import dev.sebastiano.ciacola.studio.StageAutoAdvanceEffect
 import dev.sebastiano.ciacola.studio.studioCommandBindings
-import dev.sebastiano.ciacola.studio.DeckSwitchTimer
 import dev.sebastiano.ciacola.studio.DeckSwitcherDropdown
 import dev.sebastiano.ciacola.studio.HotReloadSpecimensSyncEffect
 import dev.sebastiano.ciacola.studio.StudioAppBarHost
@@ -77,13 +70,11 @@ import dev.sebastiano.ciacola.studio.StudioDeckThemeDialog
 import dev.sebastiano.ciacola.studio.StudioWorkspaceController
 import dev.sebastiano.ciacola.studio.StudioWorkspaceSyncEffects
 import dev.sebastiano.ciacola.studio.TimelineAnimaticSyncEffects
-import dev.sebastiano.ciacola.studio.awaitNextDrawnFrame
 import dev.sebastiano.ciacola.studio.closeStudioAuthoringChrome
 import dev.sebastiano.ciacola.studio.rememberStudioDeckLintWindow
 import dev.sebastiano.ciacola.studio.clearDesktopQuitHandler
 import dev.sebastiano.ciacola.studio.createDebouncedNotesFontSizeSaver
 import dev.sebastiano.ciacola.studio.exportWithTypedText
-import dev.sebastiano.ciacola.studio.flushOutgoingBeforeSwap
 import dev.sebastiano.ciacola.studio.formatStudioBreadcrumb
 import dev.sebastiano.ciacola.studio.installDesktopQuitHandler
 import dev.sebastiano.ciacola.studio.isLiveLoopPreviewActive
@@ -115,6 +106,7 @@ import dev.sebastiano.ciacola.studio.rememberFreeLoopClock
 import dev.sebastiano.ciacola.studio.rememberFreeLoopClockDecorator
 import dev.sebastiano.ciacola.studio.rememberFreeLoopClockWindow
 import dev.sebastiano.ciacola.studio.StudioMenuWindows
+import dev.sebastiano.ciacola.studio.rememberStudioDeckSwitch
 import dev.sebastiano.ciacola.studio.rememberStudioDeckTheme
 import dev.sebastiano.ciacola.studio.rememberStudioShellWindow
 import dev.sebastiano.ciacola.studio.warmup.loadPresentationWarmUpEnabled
@@ -138,11 +130,7 @@ import dev.sebastiano.ciacola.welcome.WelcomeWindow
 import dev.sebastiano.ciacola.welcome.studioDeckFileCommands
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.JewelFlags
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlin.system.exitProcess
 import dev.sebastiano.ciacola.decks.DeckCli
 import dev.sebastiano.ciacola.cli.AppCommandServerEffect
@@ -284,9 +272,6 @@ private fun ApplicationScope.CiacolaStudioApplication(
     val sessions = launch.sessions
     val activeSession = sessions.active
     val deckSwitchCount = sessions.switchCount
-    var switchJob by remember { mutableStateOf<Job?>(null) }
-    var switchingToDeckId by remember { mutableStateOf<String?>(null) }
-    val deckSwitchTimer = remember { DeckSwitchTimer() }
     val activeDeck = activeSession.entry
     val deckSource = activeSession.source
     val store = activeSession.store
@@ -343,7 +328,6 @@ private fun ApplicationScope.CiacolaStudioApplication(
     ActiveDeckFileSyncEffect(fileSync, activeSession.documentSync)
     DisposableEffect(Unit) {
         onDispose {
-            switchJob?.cancel()
             catalogRefreshCoordinator.cancelAll()
         }
     }
@@ -548,124 +532,25 @@ private fun ApplicationScope.CiacolaStudioApplication(
         restoreOnEnter = deckSwitchCount == 0,
     )
 
-    // Guarded close & deck-switch flow.
-    var pendingCloseAction by remember { mutableStateOf<(() -> Unit)?>(null) }
-    // `true` while a switch/quit flush is in flight; speaker-note editing is disabled meanwhile.
-    var closingDeckTransition by remember { mutableStateOf(false) }
+    // Guarded close & deck-switch flow. The choice that the user made last wins, by whatever way (LatestDeckChoice).
     val notesGuard = remember(studioWorkspace) { RefusedNotesGuard(studioWorkspace) { presenterWindowHolder?.controller } }
-    // A switch, open or quit is in progress, including while an unsaved-changes prompt is open. Typed
-    // text was flushed before it began, so neither the Presenter's notes nor any Studio text field
-    // takes new text until the leave completes or is cancelled.
-    val leavingDeck: () -> Boolean = remember(syncController, notesGuard) {
-        {
-            switchingToDeckId != null || closingDeckTransition || notesGuard.isAsking ||
-                (syncController != null && syncController.closeGuard !is CloseGuardState.Idle)
-        }
+    val deckSwitch = rememberStudioDeckSwitch(
+        sessions, studioWorkspace, notesGuard, appScope,
+        openSession = { entry, loadToken -> preOpenDeckSession(entry, recoveryRootDir, loadToken) },
+    ) {
+        elementController.selectNode(null)
+        timelineController.clearSelection()
+        keyboardController.exitInteractive()
+        reviewStageCoordinator.preferredTargetNodeId = null
+        reviewStageCoordinator.dismissActivePopups()
+        presenterWindowHolder?.controller?.cancelEditingNotes()
     }
-    SideEffect { studioWorkspace.pendingTextEdits.leavingProvider = leavingDeck }
     SideEffect { launch.safeExit.bindTypedText(notesGuard) }
 
-    fun keepActiveDeck(target: DeckEntry, decksDirOverride: String?, fromFilePicker: Boolean): Boolean = keepOpenDeck(
-        target = target,
-        sessions = sessions,
-        isSwitching = switchingToDeckId != null,
-        decksDirProperty = decksDirOverride ?: System.getProperty(DECKS_DIR_SYSTEM_PROPERTY),
-        fromFilePicker = fromFilePicker,
-    ) {
-        switchJob?.cancel()
-        switchingToDeckId = null
-    }
-
-    fun performSwitchToDeck(target: DeckEntry, decksDirOverride: String? = null, fromFilePicker: Boolean = false) {
-        if (keepActiveDeck(target, decksDirOverride, fromFilePicker)) return
-        if (target.id == switchingToDeckId && target.externalFilePath == null) return
-        switchJob?.cancel()
-        val token = sessions.nextSwitchToken()
-        val outgoingRevision = store.revision
-        val outgoingDirty = store.isDirty
-        switchingToDeckId = target.id
-        deckSwitchTimer.markRequested(activeSession.entry.id, target.id)
-        switchJob = appScope.launch {
-            // The opened deck until Studio shows it. Its file lock is released on every other way out.
-            var unusedSession: ActiveDeckSession? = null
-            try {
-                val nextSession = preOpenDeckSession(
-                    entry = target,
-                    recoveryRootDir = recoveryRootDir,
-                    loadToken = token,
-                    decksDirProperty = decksDirOverride ?: System.getProperty(DECKS_DIR_SYSTEM_PROPERTY),
-                )
-                unusedSession = nextSession
-                deckSwitchTimer.markPreOpened()
-                if (!sessions.isLatestSwitchToken(token)) return@launch
-                if (notesGuard.asksBeforeLeaving { performSwitchToDeck(target, decksDirOverride, fromFilePicker) }) return@launch
-                if (!flushOutgoingBeforeSwap(syncController, outgoingRevision, outgoingDirty)) {
-                    pendingCloseAction = { performSwitchToDeck(target, decksDirOverride, fromFilePicker) }
-                    return@launch
-                }
-                if (!sessions.isLatestSwitchToken(token)) return@launch
-                elementController.selectNode(null)
-                timelineController.clearSelection()
-                keyboardController.exitInteractive()
-                reviewStageCoordinator.preferredTargetNodeId = null
-                reviewStageCoordinator.dismissActivePopups()
-                presenterWindowHolder?.controller?.cancelEditingNotes()
-                sessions.switchTo(nextSession) { switchingToDeckId = null }
-                unusedSession = null
-                awaitNextDrawnFrame()
-                deckSwitchTimer.markFirstFrameDrawn()
-            } catch (c: CancellationException) {
-                throw c
-            } catch (t: Throwable) {
-                studioWorkspace.showDeckOpenFailed(target.title, t)
-            } finally {
-                unusedSession?.closeFiles()
-                if (sessions.isLatestSwitchToken(token)) switchingToDeckId = null
-            }
-        }
-    }
-
-    fun requestSwitchToDeck(target: DeckEntry, decksDirOverride: String? = null, fromFilePicker: Boolean = false) {
-        if (keepActiveDeck(target, decksDirOverride, fromFilePicker)) return
-        if (target.id == switchingToDeckId && target.externalFilePath == null) return
-        // Ends gestures and saves typed text BEFORE flushing/closing. It asks first when the deck refuses typed notes.
-        notesGuard.leaveDeck {
-            val sync = syncController
-            if (sync != null) {
-                val action = { performSwitchToDeck(target, decksDirOverride, fromFilePicker) }
-                pendingCloseAction = action
-                closingDeckTransition = true
-                appScope.launch {
-                    try {
-                        sync.requestClose(onAllowClose = {
-                            pendingCloseAction = null
-                            action()
-                        })
-                    } finally {
-                        closingDeckTransition = false
-                    }
-                }
-            } else {
-                performSwitchToDeck(target, decksDirOverride, fromFilePicker)
-            }
-        }
-    }
-
     fun openChosenDeck(entry: DeckEntry) {
-        if (keepActiveDeck(entry, decksDirOverride = null, fromFilePicker = true)) return
+        if (deckSwitch.keepsOpenDeck(entry, fromFilePicker = true)) return
         val listed = listChosenDeck(entry, activeSession.entry, discoveredCatalogEntries, sessionOpenedExternalDecks)
-        requestSwitchToDeck(listed, fromFilePicker = true)
-    }
-    fun requestOpenDeckFile() {
-        val file = pickDeckJsonFile() ?: return
-        appScope.launch {
-            val entry = withContext(Dispatchers.IO) { externalDeckEntryFor(file) }
-            studioWorkspace.chosenDeckEntry(file, entry)?.let(::openChosenDeck)
-        }
-    }
-    BindNoUsableDeck(studioWorkspace.deckFallback, activeSession, ::requestOpenDeckFile, { requestSwitchToDeck(it) }) {
-        host.onDeckLoaded(it, activeSession)
-        if (deckSwitchCount > 0 || launch.firstDeckWasChosen) persistActiveDeck(rootStoryboardDir, it, discoveredCatalogEntries)
+        deckSwitch.openDeck(listed, fromFilePicker = true)
     }
 
     val latestReviewStore by rememberUpdatedState(reviewStore)
@@ -683,27 +568,21 @@ private fun ApplicationScope.CiacolaStudioApplication(
             return launch.safeExit.saveThenExit(appScope, restart = false, onLeft)
         }
         // Ends gestures and saves typed text BEFORE flushing/closing. It asks first when the deck refuses typed notes.
-        notesGuard.leaveDeck {
-            val sync = syncController
-            if (sync != null) {
-                pendingCloseAction = { leaveWithReviewFlush(onLeft) }
-                closingDeckTransition = true
-                appScope.launch {
-                    try {
-                        sync.requestClose(onAllowClose = {
-                            pendingCloseAction = null
-                            leaveWithReviewFlush(onLeft)
-                        })
-                    } finally {
-                        closingDeckTransition = false
-                    }
-                }
-            } else {
-                leaveWithReviewFlush(onLeft)
-            }
-        }
+        deckSwitch.chooseToLeave { leaveWithReviewFlush(onLeft) }
     }
     fun requestExitApplication() = requestLeaveDeck(onExitApplication)
+
+    val deckFiles = studioDeckFileCommands(
+        host, studioWorkspace, appScope, deckSwitch.choices, openFile = { (sessions.active.source as? DeckSource.File)?.place },
+        openDeck = ::openChosenDeck, closeDeck = { requestLeaveDeck(host::closeDeck) },
+    )
+    fun requestOpenDeckFile() {
+        pickDeckJsonFile()?.let(deckFiles.onOpenFile)
+    }
+    BindNoUsableDeck(studioWorkspace.deckFallback, activeSession, ::requestOpenDeckFile, deckSwitch::chooseDeck) {
+        host.onDeckLoaded(it, activeSession)
+        if (deckSwitchCount > 0 || launch.firstDeckWasChosen) persistActiveDeck(rootStoryboardDir, it, discoveredCatalogEntries)
+    }
 
     // Intercept macOS ⌘Q / Dock Quit / app menu Quit through the guarded close-hold flow.
     val latestRequestExit by rememberUpdatedState(::requestExitApplication)
@@ -734,20 +613,19 @@ private fun ApplicationScope.CiacolaStudioApplication(
         isStudioTextInputActive(textInputTracker, elementController, reviewStageCoordinator, presenterWindowHolder?.controller)
     }
     val selectDeckByIndex: (Int) -> Unit = { idx ->
-        catalogRefreshCoordinator.launchActionRefresh(
-            scope = appScope,
-            forceRefresh = true,
-            onPublish = publishCatalogEntries,
-        ) { refreshed ->
-            mergeDiscoveredAndExternalDecks(
-                discovered = refreshed,
-                sessionOpenedExternalDecks = sessionOpenedExternalDecks,
-            ).getOrNull(idx)?.let { requestSwitchToDeck(it) }
+        deckSwitch.chooseDeckAt(idx) { onResult ->
+            catalogRefreshCoordinator.launchActionRefresh(
+                scope = appScope,
+                forceRefresh = true,
+                onPublish = publishCatalogEntries,
+            ) { refreshed ->
+                onResult(mergeDiscoveredAndExternalDecks(discovered = refreshed, sessionOpenedExternalDecks = sessionOpenedExternalDecks))
+            }
         }
     }
     DeckSwitchProbeEffect(
-        timer = deckSwitchTimer,
-        onRequestSwitch = { requestSwitchToDeck(it) },
+        timer = deckSwitch.timer,
+        onRequestSwitch = deckSwitch::chooseDeck,
         entriesProvider = { currentAvailableDecks() },
     )
 
@@ -822,7 +700,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         presenterWindowProvider = { presenterWindowHolder },
         previewStoryboardProvider = renderPipelines.presenterCurrentStoryboard?.let { sb -> { sb } },
         nextPreviewStoryboardProvider = renderPipelines.presenterNextStoryboard?.let { sb -> { sb } },
-        notesEditingBlockedProvider = leavingDeck, // No new note edits mid switch/quit (drafts commit first).
+        notesEditingBlockedProvider = deckSwitch.isLeavingDeck, // No new note edits mid switch/quit (drafts commit first).
         initialNotesFontSizeSp = remember(rootStoryboardDir) { loadPersistedPresenterNotesFontSizeSp(rootStoryboardDir) },
         onNotesFontSizeChanged = remember(appScope, rootStoryboardDir) {
             createDebouncedNotesFontSizeSaver(appScope, rootStoryboardDir)
@@ -885,10 +763,6 @@ private fun ApplicationScope.CiacolaStudioApplication(
         closeAuthoringChrome = ::closeAuthoringChrome, restoreStageFocus = restoreStageFocus, appScope = appScope,
     )
 
-    val deckFiles = studioDeckFileCommands(
-        host, studioWorkspace, appScope, openFile = { (sessions.active.source as? DeckSource.File)?.place },
-        openDeck = ::openChosenDeck, closeDeck = { requestLeaveDeck(host::closeDeck) },
-    )
     val studioCommands = StudioMenuActions(
         onOpenDeck = ::requestOpenDeckFile,
         onExportPdf = { exportWithTypedText(studioWorkspace, exportActionsHolder) { it.exportPdf() } },
@@ -929,7 +803,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
                         val availableDecks = currentAvailableDecks()
                         DeckSwitcherDropdown(
                             activeDeck = activeDeck,
-                            onSelectDeck = { requestSwitchToDeck(it) },
+                            onSelectDeck = deckSwitch::chooseDeck,
                             entries = availableDecks,
                             entriesProvider = {
                                 catalogRefreshCoordinator.launchBackgroundRefresh(
@@ -965,7 +839,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
 
     val deckMenuWindow = rememberDeckMenuWindow(
         activeDeckProvider = { activeDeck },
-        onSelectDeck = { requestSwitchToDeck(it) },
+        onSelectDeck = deckSwitch::chooseDeck,
         animaticProvider = { animatic },
         isTextInputActiveProvider = isAnyTextInputActive,
         isStudioOpenProvider = { studioWorkspace.isStudioOnStage },
@@ -979,11 +853,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
     val syncGateWindow = rememberDocumentSyncGateWindow(
         syncController = syncController,
         store = store,
-        onAllowClose = {
-            val action = pendingCloseAction ?: { leaveWithReviewFlush(onExitApplication) }
-            pendingCloseAction = null
-            action()
-        },
+        onAllowClose = deckSwitch::finishHeldLeave,
         // Sync notices about the agent's edits hide only while the stage is in front of an audience.
         isAudiencePresentingProvider = studioWorkspace.stageShownToAudienceProvider,
         dialogs = { RefusedNotesDialogHost(notesGuard) },

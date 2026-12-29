@@ -154,6 +154,10 @@ class DocumentSyncController(
     override fun close() {
         ownScope.cancel()
     }
+
+    /** Runs when the author chose a recovery copy, before it opens. Studio then stops a deck that still loads. */
+    var onRecoveryCopyChosen: () -> Unit = {}
+
     var recoveryPickerOpen: Boolean by mutableStateOf(false)
         private set
 
@@ -529,6 +533,7 @@ class DocumentSyncController(
      * when all work for the copy is done. When the copy cannot be opened, the status notice says so.
      */
     fun openRecoveryEntry(entry: RecoveryCopyEntry): Job? {
+        onRecoveryCopyChosen()
         if (store.load != DeckLoadState.Loaded) {
             return ownScope.launch {
                 val opened = fileSync.openRecoveryCopy(entry.path)

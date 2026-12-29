@@ -14,6 +14,7 @@ import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
+import dev.sebastiano.ciacola.studio.LatestDeckChoice
 import dev.sebastiano.ciacola.studio.StudioMode
 import dev.sebastiano.ciacola.studio.StudioNotice
 import dev.sebastiano.ciacola.studio.StudioWorkspaceController
@@ -56,6 +57,7 @@ class OpenFileRequestsTest {
     /** The decks that Studio was asked to open, the way Open… asks. */
     private val opened = mutableListOf<DeckEntry>()
     private lateinit var fileCommands: DeckFileCommands
+    private val choices = LatestDeckChoice()
     private val workspace = createLoadedTestDeckStore().let { store ->
         StudioWorkspaceController(
             store = store,
@@ -105,7 +107,7 @@ class OpenFileRequestsTest {
     @Composable
     private fun StudioPart(host: StudioAppHost) {
         fileCommands = studioDeckFileCommands(
-            host, workspace, rememberCoroutineScope(), openFile = { null }, openDeck = { opened += it }, closeDeck = {},
+            host, workspace, rememberCoroutineScope(), choices, openFile = { null }, openDeck = { opened += it }, closeDeck = {},
         )
     }
 
@@ -359,22 +361,22 @@ class OpenFileRequestsTest {
             assertNull(OpenFileRequests.fromArguments(args).pending, args.joinToString())
         }
     }
+}
 
-    /** A disk that does not answer until [runAll]. While [answers] is true, new reads go through. */
-    private class StalledDispatcher : CoroutineDispatcher() {
-        private val waiting = ConcurrentLinkedQueue<Runnable>()
+/** A disk that does not answer until [runAll]. While [answers] is true, new reads go through. */
+internal class StalledDispatcher : CoroutineDispatcher() {
+    private val waiting = ConcurrentLinkedQueue<Runnable>()
 
-        @Volatile
-        var answers = false
+    @Volatile
+    var answers = false
 
-        val isWaiting: Boolean get() = waiting.isNotEmpty()
+    val isWaiting: Boolean get() = waiting.isNotEmpty()
 
-        override fun dispatch(context: CoroutineContext, block: Runnable) {
-            if (answers) Dispatchers.IO.dispatch(context, block) else waiting += block
-        }
+    override fun dispatch(context: CoroutineContext, block: Runnable) {
+        if (answers) Dispatchers.IO.dispatch(context, block) else waiting += block
+    }
 
-        fun runAll() {
-            while (true) (waiting.poll() ?: return).run()
-        }
+    fun runAll() {
+        while (true) (waiting.poll() ?: return).run()
     }
 }
