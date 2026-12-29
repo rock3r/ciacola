@@ -58,7 +58,7 @@ import dev.sebastiano.ciacola.studio.DeckSessionNavigationEffect
 import dev.sebastiano.ciacola.studio.DeckSwitchProbeEffect
 import dev.sebastiano.ciacola.studio.chosenDeckEntry
 import dev.sebastiano.ciacola.studio.externalDeckEntryFor
-import dev.sebastiano.ciacola.studio.reviewDirForDeckFile
+import dev.sebastiano.ciacola.studio.rememberDeckReviewFolder
 import dev.sebastiano.ciacola.studio.showDeckOpenFailed
 import dev.sebastiano.ciacola.studio.StageAutoAdvanceEffect
 import dev.sebastiano.ciacola.studio.studioCommandBindings
@@ -301,9 +301,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
     val resolvedDeckFilePath: String? = remember(deckSource, workspaceRoot) {
         resolveDeckFilePath(deckSource, workspaceRoot)
     }
-    val deckStoryboardDir = remember(rootStoryboardDir, activeDeck.id, resolvedDeckFilePath) {
-        reviewDirForDeckFile(rootStoryboardDir, activeDeck.id, resolvedDeckFilePath?.let { java.nio.file.Path.of(it) })
-    }
+    val deckStoryboardDir = rememberDeckReviewFolder(rootStoryboardDir, activeSession, resolvedDeckFilePath)
     val reviewStore = remember(deckStoryboardDir, workspaceRoot) {
         ReviewCommentStore(deckStoryboardDir, agentWorkspaceFor(workspaceRoot, resolvedDeckFilePath), defaultDeckId = activeDeck.id, defaultDeckFilePath = resolvedDeckFilePath)
     }

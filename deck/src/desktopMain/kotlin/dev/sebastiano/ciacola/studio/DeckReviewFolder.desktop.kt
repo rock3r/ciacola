@@ -48,6 +48,10 @@ const val REVIEW_OWNER_FILE_NAME = "review-owner.json"
  * 4. A single other folder of this id whose owner is gone goes to [deckFile]: a copy that was renamed.
  * 5. Any other file gets a new folder.
  *
+ * The id in a deck file can change while Studio has the deck open. Then the deck keeps its folder, and Studio
+ * adds the new id to the owner file ([recordDeckId]). Such a folder is one of the new id in the rules above. Under
+ * an older id, only the owner itself still finds it, so a copy with the old id does not take the comments.
+ *
  * Studio has one [storageRoot] for the whole app. It holds the decks of every checkout of a repository, and
  * a checkout that was deleted is not a deck that was moved. So there, the comments of a file in a
  * repository go only to the same file on disk or to another file in the same checkout.
@@ -104,6 +108,34 @@ internal fun reviewDirForDeckFile(
 }
 
 /**
+ * Writes to [folder], the review folder of [deckFile], that the id of the deck is now [to]. Studio had the deck open
+ * when the id changed from [from], so it knows that this still is the same deck. The folder stays where it is, so a
+ * comment that somebody writes at the same moment is not lost.
+ *
+ * It throws [ReviewQueueFile.Busy] when another process holds the lock for too long. Call it off the UI thread.
+ *
+ * @return `false` when [folder] is not the one of [deckFile] with the id [from], or when it cannot write.
+ */
+internal fun recordDeckId(storageRoot: Path, folder: Path, deckFile: Path, from: String, to: String): Boolean {
+    val ownerFile = realPathOf(documentOfWorkingFile(deckFile) ?: deckFile)
+    val isForApp = isAppReviewsDir(storageRoot, CiacolaAppPaths.current())
+    val folders = DeckReviewFolders(storageRoot, from, ownerFile, isForApp) { listedDeckFor(from) }
+    if (folders.currentIdOf(folder) == sanitizeDeckId(to)) return true
+    return try {
+        ReviewQueueFile.withLock(storageRoot.resolve("decks").normalize(), CLAIM_LOCK_WAIT) {
+            val isOwn = isSameFile(folders.find(), folder)
+            if (isOwn) folders.claim(folder, newId = to)
+            isOwn
+        }
+    } catch (e: ReviewQueueFile.Busy) {
+        throw e
+    } catch (e: IOException) {
+        CiacolaLoggers.Review.warn("Could not record the new deck id in the review folder {}: {}", folder, e.javaClass.simpleName)
+        false
+    }
+}
+
+/**
  * The deck that the catalog shows for an id. [files] are the places of its file, best first. It has none
  * when Studio reads a built-in deck from the app itself.
  */
@@ -130,8 +162,10 @@ internal class DeckReviewFolders(
     isForApp: Boolean,
     private val listedDeck: () -> ListedDeck?,
 ) {
-    private class OwnedFolder(val dir: Path, val owner: ReviewFolderOwner)
+    /** [ids] are the ids that the deck of [owner] had while it used [dir], the current one first. */
+    private class OwnedFolder(val dir: Path, val owner: ReviewFolderOwner, val ids: List<String>)
 
+    private val root: Path = storageRoot.normalize()
     private val idFolder: Path = storyboardDirForDeck(storageRoot, deckId)
     private val decksRoot: Path = storageRoot.resolve("decks").normalize()
 
@@ -144,14 +178,19 @@ internal class DeckReviewFolders(
     private val safeId = sanitizeDeckId(deckId)
 
     fun find(): Path {
-        val owned = (listOf(idFolder) + copyFolders()).mapNotNull { dir -> readOwner(dir)?.let { OwnedFolder(dir, it) } }
-        owned.firstOrNull { isSameFile(it.owner.file, file) }?.let { return it.dir }
+        val owned = allFolders().mapNotNull { dir -> readOwner(dir)?.let { OwnedFolder(dir, it, idsOf(dir, it)) } }
+            .filter { safeId in it.ids }
+        // A command can make a folder for a new id just before Studio records that id. The recorded folder has the comments.
+        owned.filter { isSameFile(it.owner.file, file) }
+            .minByOrNull { if (it.owner.deckIds.isEmpty()) Int.MAX_VALUE else it.ids.indexOf(safeId) }
+            ?.let { return it.dir }
 
-        val idOwner = owned.firstOrNull { it.dir == idFolder }
+        val isIdFolderFree = readOwner(idFolder) == null
         if (Files.notExists(file)) {
-            return if (idOwner == null && fileForUnownedIdFolder() == file) idFolder else newFolder()
+            return if (isIdFolderFree && fileForUnownedIdFolder() == file) idFolder else newFolder()
         }
-        val gone = owned.filterNot { belongsTo(it.owner.file) }
+        // Another file with an older id of the deck is a copy from before the change, not the deck that was moved.
+        val gone = owned.filter { it.ids.first() == safeId }.filterNot { isStillThere(it) }
         // The files of a deleted checkout were not moved to another one: each checkout has its own comments.
         val left = gone.filter { it.owner.repository == null || it.owner.repository == repository }
         val number = fileNumberOf(file)
@@ -159,8 +198,8 @@ internal class DeckReviewFolders(
             ?: left.filter { it.owner.file.fileName == file.fileName }.singleOrNull()
         return when {
             moved != null -> moved.dir
-            idOwner == null && fileForUnownedIdFolder() == file -> idFolder
-            idOwner != null && idOwner in left -> idFolder
+            isIdFolderFree && fileForUnownedIdFolder() == file -> idFolder
+            left.any { it.dir == idFolder } -> idFolder
             else -> left.singleOrNull()?.dir ?: newFolder()
         }
     }
@@ -171,14 +210,20 @@ internal class DeckReviewFolders(
         return owner.text == textOf(file) && owner.fileNumber == fileNumberOf(file)
     }
 
-    fun claim(dir: Path) {
+    /** The id that the deck of [dir] has now, as far as the folder says. */
+    fun currentIdOf(dir: Path): String = idsOf(dir, readOwner(dir)).first()
+
+    /** Makes [file] the owner of [dir]. [newId] is the id that the deck has from now on, or null when it did not change. */
+    fun claim(dir: Path, newId: String? = null) {
         // Comments of an older release stay with the file they were made on, also when a copy is opened first.
         val original = if (dir != idFolder && Files.isDirectory(idFolder) && readOwner(idFolder) == null) {
             fileForUnownedIdFolder()
         } else {
             null
         }
-        writeOwner(dir, file)
+        val before = readOwner(dir)
+        val ids = if (newId == null) before?.deckIds.orEmpty() else (listOf(sanitizeDeckId(newId)) + idsOf(dir, before)).distinct()
+        writeOwner(dir, file, ids)
         if (original != null) writeOwner(idFolder, original)
     }
 
@@ -209,22 +254,31 @@ internal class DeckReviewFolders(
         return commented.firstOrNull { it in listedFiles }
             ?: commented.firstOrNull()
             ?: file.takeIf { it in listedFiles }
-            ?: listedFiles.firstOrNull(::belongsTo)
+            ?: listedFiles.firstOrNull { belongsTo(it) }
             ?: file.takeUnless { listed?.isBuiltIn == true }
     }
 
     /**
-     * Whether [owner] still is a deck file with this id. In doubt the answer is yes, because a wrong no gives
+     * Whether the owner of [folder] still is the deck with these comments. The same file on disk is, also when its id
+     * changed while no Studio had it open.
+     */
+    private fun isStillThere(folder: OwnedFolder): Boolean {
+        val number = folder.owner.fileNumber
+        return (number != null && number == fileNumberOf(folder.owner.file)) || belongsTo(folder.owner.file, folder.ids)
+    }
+
+    /**
+     * Whether [owner] still is a deck file with one of [ids]. In doubt the answer is yes, because a wrong no gives
      * its comments to another file: the file can be damaged for a moment, or on a disk that is not connected.
      */
-    private fun belongsTo(owner: Path): Boolean {
+    private fun belongsTo(owner: Path, ids: List<String> = listOf(safeId)): Boolean {
         val disk = diskOf(owner)
         if (disk != null && Files.notExists(disk)) return true
         if (Files.notExists(owner)) return false
         // This also looks into a document. Studio asks on the UI thread, but only while the deck file has no folder yet,
         // and the answer is kept until the owner changes.
         val id = declaredDeckId(owner) ?: return true
-        return sanitizeDeckId(id).equals(safeId, ignoreCase = true)
+        return ids.any { it.equals(sanitizeDeckId(id), ignoreCase = true) }
     }
 
     /** The deck files that the comments in the folder of the id name, oldest comment first. */
@@ -235,11 +289,16 @@ internal class DeckReviewFolders(
             .map { documentOfWorkingFile(it) ?: it }
     }.getOrDefault(emptyList())
 
-    private fun copyFolders(): List<Path> = runCatching {
-        Files.list(decksRoot).use { dirs ->
-            dirs.filter { it.fileName.toString().startsWith("$safeId@") }.sorted().toList()
-        }
-    }.getOrDefault(emptyList())
+    /** The folder of the id first, then every other review folder: after an id change, its name has an older id. */
+    private fun allFolders(): List<Path> {
+        val others = runCatching { Files.list(decksRoot).use { dirs -> dirs.sorted().toList() } }.getOrDefault(emptyList())
+        return listOf(idFolder) + (listOf(root) + others).filterNot { isSameFile(it, idFolder) }
+    }
+
+    /** The recorded ids of the deck in [dir], the current one first. Without a record, the id is in the name of [dir]. */
+    private fun idsOf(dir: Path, owner: ReviewFolderOwner?): List<String> = owner?.deckIds.orEmpty().ifEmpty {
+        listOf(if (dir == root) DeckCatalog.FOUNDATION_ID else dir.fileName.toString().substringBefore('@'))
+    }
 
     /** `<id>@<hash>`. A second name is needed when the first one belongs to a deck that has moved away from here. */
     private fun newFolder(): Path = generateSequence(1) { it + 1 }
@@ -257,18 +316,28 @@ internal class DeckReviewFolders(
 
     private fun readOwner(dir: Path): ReviewFolderOwner? = readReviewFolderOwner(dir, workspace)
 
-    private fun writeOwner(dir: Path, owner: Path) {
+    private fun writeOwner(dir: Path, owner: Path, deckIds: List<String> = emptyList()) {
         val json = buildJsonObject {
             put("deckFile", textOf(owner))
             fileNumberOf(owner)?.let { put("fileNumber", it) }
             if (workspace == null) repositoryOf(owner)?.let { put("repository", it.toString()) }
+            if (deckIds.isNotEmpty()) put("deckIds", JsonArray(deckIds.map { JsonPrimitive(it) }))
         }
         ReviewQueueFile.writeAtomically(dir.resolve(REVIEW_OWNER_FILE_NAME), "$json\n")
     }
 }
 
-/** The deck file that a review folder belongs to. [repository] is the checkout with the file, in the folder of the app. */
-internal class ReviewFolderOwner(val text: String, val file: Path, val fileNumber: Long?, val repository: Path?)
+/**
+ * The deck file that a review folder belongs to. [repository] is the checkout with the file, in the folder of the app.
+ * [deckIds] are the ids that the deck had, the current one first. It is empty while the id never changed.
+ */
+internal class ReviewFolderOwner(
+    val text: String,
+    val file: Path,
+    val fileNumber: Long?,
+    val repository: Path?,
+    val deckIds: List<String>,
+)
 
 /** Reads who owns the review folder [dir]. A relative path is one in [workspace]. */
 internal fun readReviewFolderOwner(dir: Path, workspace: Path?): ReviewFolderOwner? = runCatching {
@@ -279,6 +348,7 @@ internal fun readReviewFolderOwner(dir: Path, workspace: Path?): ReviewFolderOwn
             file = (workspace?.resolve(text) ?: Path.of(text)).normalize(),
             fileNumber = (json["fileNumber"] as? JsonPrimitive)?.longOrNull,
             repository = json.text("repository")?.let { Path.of(it) },
+            deckIds = (json["deckIds"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull },
         )
     }
 }.getOrNull()

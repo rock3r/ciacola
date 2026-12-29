@@ -93,7 +93,7 @@ internal fun reviewDirFor(storyboardDirArg: String?, deckArg: String, createFold
 
 /** The id and the file of [deckArg]. The file is null for a deck that has none, or when nothing says where it is. */
 private fun reviewDeckFor(deckArg: String, session: StudioSessionState): Pair<String, Path?> {
-    val openFile = session.activeDeckFile?.takeIf { it.isNotBlank() }?.let { runCatching { Path.of(it) }.getOrNull() }
+    val openFile = session.openDeckFile()
     if (looksLikeAPath(deckArg)) {
         val file = Path.of(deckArg).toAbsolutePath().normalize()
         // Studio opens a file that gives no id, for example a damaged one, under the id it remembers.
@@ -103,7 +103,7 @@ private fun reviewDeckFor(deckArg: String, session: StudioSessionState): Pair<St
     // An id means the deck in the decks folder, as in the other commands, and only then the file that
     // Studio has open from somewhere else.
     val listed = DeckCatalog.byIdOrNull(deckArg)
-    if (listed == null) return deckArg to openFile?.takeIf { session.activeDeckId == deckArg }
+    if (listed == null) return deckArg to openFile?.takeIf { session.hasOpen(deckArg) }
     val source = resolveDeckSource(listed, resolveDefaultDecksDirectory()?.toString())
     val file = resolveDeckFilePath(source, resolveStoryboardWorkspaceRoot())?.let { Path.of(it) }
     val isOtherFileOpen = openFile != null && session.activeDeckId == listed.id && Files.isRegularFile(openFile) &&
@@ -117,6 +117,13 @@ private fun reviewDeckFor(deckArg: String, session: StudioSessionState): Pair<St
     return listed.id to file
 }
 
+private fun StudioSessionState.openDeckFile(): Path? =
+    activeDeckFile?.takeIf { it.isNotBlank() }?.let { runCatching { Path.of(it) }.getOrNull() }
+
+/** Whether Studio opened the deck [deckId] last. The session keeps the id from the open, and the file can have a new one. */
+private fun StudioSessionState.hasOpen(deckId: String): Boolean =
+    activeDeckId == deckId || openDeckFile()?.let { declaredDeckId(it) } == deckId
+
 private fun storyboardRootFor(storyboardDirArg: String?): Path =
     storyboardDirArg?.takeIf { it.isNotEmpty() }
         ?.let { Path.of(it).toAbsolutePath().normalize() }
@@ -129,7 +136,7 @@ private fun storyboardRootFor(storyboardDirArg: String?): Path =
  */
 private fun missingDeckError(storyboardDirArg: String?, deckArg: String, reviewDir: Path): String? {
     if (Files.exists(reviewDir.resolve(DeckReviewCli.COMMENTS_FILE_NAME))) return null
-    if (studioSessionStore(storyboardRootFor(storyboardDirArg)).load().activeDeckId == reviewDeckIdFor(deckArg)) return null
+    if (studioSessionStore(storyboardRootFor(storyboardDirArg)).load().hasOpen(reviewDeckIdFor(deckArg))) return null
     return runCatching { DeckAgentCli.locateDeck(deckArg.trim(), dirArg = null) }.exceptionOrNull()?.message
 }
 

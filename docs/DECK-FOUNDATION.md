@@ -55,6 +55,12 @@ The rules are:
   is deleted, the same deck in another checkout does not get its comments. Only a file with the same file
   number, or a file in the same checkout, can get them.
 - When the disk of the owner is not connected, or the owner is damaged, the folder keeps its owner.
+- When the id in the deck file changes while Studio has the deck open, the deck keeps its folder. Studio adds
+  `deckIds` to `review-owner.json`: every id that the deck had, the current one first. The folder name keeps the
+  old id. The owner finds the folder under each of these ids. A moved file finds it only under the current id,
+  and a copy never takes it.
+- When the id changes while no Studio has the deck open, Studio cannot tell the deck from a new one at the same
+  path. The comments stay in the old folder, and the deck starts without comments.
 - For a `.ciacola` document, the document owns the folder, never the unpacked deck file.
 - Studio never deletes, moves or changes comments for this. It only writes `review-owner.json`.
 

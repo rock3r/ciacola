@@ -139,6 +139,31 @@ class DeckReviewFolderTest {
     }
 
     @Test
+    fun `a new deck at the path of a deleted deck gets no old comments`() {
+        val folder = studio(original)
+        val comments = writeComments(folder, original)
+        Files.delete(original)
+        deck(original, "other")
+
+        assertNotEquals(folder, studio(original, "other"))
+        assertNotEquals(folder, command(original))
+        assertEquals(comments, commentsIn(folder))
+    }
+
+    @Test
+    fun `a copy does not take the comments when the original got a new id while no Studio had it open`() {
+        // Without a file number, nothing shows that this still is the same file.
+        if (runCatching { Files.getAttribute(original, "unix:ino") }.isFailure) return
+        val folder = studio(original)
+        val comments = writeComments(folder, original)
+        val copy = copyOf(original, "talk copy.deck.json")
+        deck(original, "other")
+
+        assertNotEquals(folder, studio(copy))
+        assertEquals(comments, commentsIn(folder))
+    }
+
+    @Test
     fun `a renamed copy keeps its own comments`() {
         val copy = copyOf(original, "talk copy.deck.json")
         studio(original)
