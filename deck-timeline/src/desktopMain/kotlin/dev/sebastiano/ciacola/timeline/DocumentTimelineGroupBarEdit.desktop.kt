@@ -124,7 +124,8 @@ internal class TimelineGroupBarEdit private constructor(
         return when (val ref = m.ref) {
             is DocumentTimelineTrackRef.SlideBuildTrack -> if (ref.isUnsequenced) {
                 val phaseDelay = support.phaseDelayForBuild(baseDoc, ref)
-                val buildDelay = support.findBuildDelayMs(baseDoc, ref)
+                // From [doc]: another bar of the same build, on another step, can have lowered the delay already.
+                val buildDelay = support.findBuildDelayMs(doc, ref)
                 // As a lone drag: eat into the build's own delay first, then the step's stagger offset.
                 val (newBuildDelay, manual) = if (buildDelay > 0 && target < phaseDelay + buildDelay) {
                     (target - phaseDelay).coerceAtLeast(0) to 0
@@ -134,7 +135,7 @@ internal class TimelineGroupBarEdit private constructor(
                 val withBuild = if (newBuildDelay == buildDelay) {
                     doc
                 } else {
-                    support.updateBuildTimingDoc(doc, ref.slideId, ref.nodeId, ref.buildIndex, newBuildDelay, null, null)
+                    lowerBuildDelayOfOneBar(doc, baseSnapshot, ref, newBuildDelay)
                 }
                 support.updateBeatSpec(withBuild, ref.slideId, ref.beatIndex) { beat ->
                     val prev = beat.stagger ?: Stagger()
