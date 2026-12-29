@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
+import dev.sebastiano.ciacola.inspector.StageRootCoordinatesHolder
 
 /**
  * The slide background as the stage draws it, for the glass lenses above it.
@@ -40,6 +41,13 @@ internal class GlassLensBackdrop(
  * [MagnifierLoupeStage] uses it only when it is [GlassLensBackdrop.isSolid].
  */
 internal val LocalGlassLensBackdrop = compositionLocalOf<GlassLensBackdrop?> { null }
+
+/**
+ * The place of the slide that holds the content, inside the layer that a slide transition moves. A point of the
+ * slide, such as the anchor of a glass lens, goes through this one: the stage does not move with the slide.
+ * `null` outside a slide.
+ */
+internal val LocalSlideRootCoordinates = compositionLocalOf<StageRootCoordinatesHolder?> { null }
 
 @Composable
 internal fun rememberGlassLensBackdrop(isSolid: Boolean = false): GlassLensBackdrop {

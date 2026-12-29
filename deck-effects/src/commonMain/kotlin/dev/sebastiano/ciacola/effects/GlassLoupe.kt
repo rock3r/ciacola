@@ -544,7 +544,7 @@ internal fun GlassLens(
     onLens: ((outline: Path?, coordinates: LayoutCoordinates?) -> Unit)?,
 ) {
     val effectiveBg = effectiveBackgroundColor()
-    val rootHolder = LocalStageRootCoordinates.current
+    val rootHolder = LocalSlideRootCoordinates.current ?: LocalStageRootCoordinates.current
     val geometryObserver = LocalGlassLoupeGeometryObserver.current
     val lensLayer = rememberGraphicsLayer()
     val lensEffects = remember { GlassLensEffectCache() }
@@ -888,7 +888,7 @@ private fun DrawScope.withAncestorClips(stage: LayoutCoordinates, clips: List<Lo
 }
 
 /**
- * Maps a point in slide (stage root) coordinates into the loupe stage's local coordinates through
+ * Maps a point in slide coordinates ([rootHolder]) into the loupe stage's local coordinates through
  * every transform in between (scale and rotation included), not only the bounding-box offset.
  */
 private fun stageToLocal(point: Offset, local: LayoutCoordinates?, rootHolder: StageRootCoordinatesHolder?): Offset {
