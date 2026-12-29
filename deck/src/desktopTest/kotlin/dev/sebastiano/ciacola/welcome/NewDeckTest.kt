@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.welcome
 
+import dev.sebastiano.ciacola.core.fonts.DeckFontFamilyChoices
 import dev.sebastiano.ciacola.decks.AllDocumentDecks
 import dev.sebastiano.ciacola.decks.DeckSource
 import dev.sebastiano.ciacola.document.DeckDecodeResult
@@ -10,6 +11,7 @@ import dev.sebastiano.ciacola.document.CiacolaDocumentReader
 import dev.sebastiano.ciacola.document.CloseFlushResult
 import dev.sebastiano.ciacola.document.SyncState
 import dev.sebastiano.ciacola.document.isCiacolaDocument
+import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintEngine
 import dev.sebastiano.ciacola.isValidDeckId
 import dev.sebastiano.ciacola.studio.preOpenDeckSession
@@ -111,6 +113,28 @@ class NewDeckTest {
     @Test
     fun aNewDeckOpensForEditing() {
         for (name in listOf("Talk.ciacola", "Loose.deck.json")) opensForEditing(createNewDeck(NewDeckChoice(root, name)))
+    }
+
+    @Test
+    fun theFirstFontOfANewDeckGivesNoFontErrors() {
+        val dataDir = root.resolve("data")
+        val recovery = root.resolve("recovery")
+        val file = createNewDeck(NewDeckChoice(root, "Talk"), dataDir = dataDir, recoveryRootDir = recovery)
+        val session = runBlocking {
+            preOpenDeckSession(deckEntryToOpen(file), recoveryRootDir = recovery, loadToken = 0, dataDir = dataDir)
+        }
+        try {
+            // The font menu of the Title style makes this call for a font under Built-in.
+            val fredoka = DeckFontFamilyChoices.builtInDeclarations("Fredoka")
+            assertTrue(DocumentThemeInspectorController(session.store).setTypographyFamily("title", "Fredoka", fredoka))
+
+            val document = session.store.document
+            assertEquals("Fredoka", document.themes.getValue("dark").typography["title"]?.font)
+            val issues = runBlocking { DocumentDeckLintEngine().use { it.lintSingleSlide(document, 0).issues } }
+            assertEquals(emptyList(), issues.filter { it.code == "UNKNOWN_FONT" }.map { it.detail })
+        } finally {
+            session.closeFiles()
+        }
     }
 
     private fun opensForEditing(file: Path) {

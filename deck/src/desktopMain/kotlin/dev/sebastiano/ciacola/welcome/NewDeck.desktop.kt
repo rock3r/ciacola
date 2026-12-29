@@ -13,7 +13,6 @@ import dev.sebastiano.ciacola.document.CiacolaDocumentManifest
 import dev.sebastiano.ciacola.document.CiacolaDocumentWriter
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckLoadState
-import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
@@ -90,13 +89,18 @@ internal fun newDeckId(
     return generateSequence(1) { it + 1 }.map { if (it == 1) base else "$base-$it" }.first { it !in takenIds }
 }
 
-/** The content of a new deck: the dark and light themes of the built-in decks, and a title slide. */
-internal fun newDeckDocument(id: String, title: String, themes: Map<String, DeckThemeSpec> = newDeckThemes()): DeckDocument =
+/**
+ * The content of a new deck: the dark and light themes of [template] with the fonts that they name, and a title
+ * slide. Without the fonts, the first font that the author adds would make every other font of the themes an error:
+ * the deck check looks at font names as soon as a deck declares a font.
+ */
+internal fun newDeckDocument(id: String, title: String, template: DeckDocument = newDeckTemplate()): DeckDocument =
     DeckDocument(
         id = id,
         title = title,
-        themes = themes,
-        defaultTheme = "dark".takeIf { it in themes } ?: themes.keys.firstOrNull(),
+        fonts = template.fonts,
+        themes = template.themes,
+        defaultTheme = "dark".takeIf { it in template.themes } ?: template.themes.keys.firstOrNull(),
         slides = listOf(
             SlideSpec(
                 id = "slide-1",
@@ -124,14 +128,14 @@ internal fun newDeckDocument(id: String, title: String, themes: Map<String, Deck
         ),
     )
 
-/** The themes of the built-in Foundation deck. They set every text style for a slide of 1920 by 1080. */
-internal fun newDeckThemes(): Map<String, DeckThemeSpec> {
+/** The built-in Foundation deck. Its themes set every text style for a slide of 1920 by 1080, and its fonts come with Ciacola. */
+internal fun newDeckTemplate(): DeckDocument {
     val foundation = AllDocumentDecks.foundation
     val store = openReadOnlyResourceDeckStore(
         DeckEntry(foundation.id, foundation.title, foundation.resourcePath, foundation.specimens),
     )
     check(store.load == DeckLoadState.Loaded) { "The themes for a new deck could not be read." }
-    return store.document.themes
+    return store.document
 }
 
 /**
