@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -145,17 +146,28 @@ internal fun QuickSlideJumpContent(
     val inputState = rememberTextFieldState(initialText = "")
     var validationError by remember { mutableStateOf<String?>(null) }
     // The result picked with the arrow keys, or null before that.
-    var pickedIndex by remember { mutableStateOf<Int?>(null) }
+    var picked by remember { mutableStateOf<PickedSlide?>(null) }
     val listState = rememberLazyListState()
     val focusRequester = remember { FocusRequester() }
     var cancelFocused by remember { mutableStateOf(false) }
 
-    val query = inputState.text.toString().trim()
+    fun currentQuery(): String = inputState.text.toString().trim()
+    val query = currentQuery()
     var previousQuery by remember { mutableStateOf(query) }
     val matches = remember(query, allEntries) { filterJumpEntries(query, allEntries) }
 
+    /** What stays the same when a reload moves slide [slideNum]: its id, or its number without a document. */
+    fun slideKey(slideNum: Int): Any =
+        controller.documentProvider?.invoke()?.slides?.filterNot { it.skipped }?.getOrNull(slideNum - 1)?.id ?: slideNum
+
+    /** The row of the picked slide in [matches], or null when nothing in the results of [query] is picked. */
+    fun pickedIndex(query: String, matches: List<Pair<Int, String>>): Int? {
+        val slide = picked?.takeIf { it.query == query }?.slide ?: return null
+        return matches.indexOfFirst { (slideNum, _) -> slideKey(slideNum) == slide }.takeIf { it >= 0 }
+    }
+
     /** Without a picked result: the current slide in the full list, or the first match of a query. */
-    fun highlightedIndex(): Int = pickedIndex
+    fun highlightedIndex(query: String, matches: List<Pair<Int, String>>): Int = pickedIndex(query, matches)
         ?: if (query.isEmpty()) matches.indexOfFirst { (slide, _) -> slide == controller.currentSceneIndex + 1 }.coerceAtLeast(0) else 0
 
     LaunchedEffect(Unit) {
@@ -168,11 +180,11 @@ internal fun QuickSlideJumpContent(
             if (validationError != null) {
                 validationError = null
             }
-            pickedIndex = null
+            if (picked?.query != query) picked = null
         }
     }
 
-    val highlightedIndex = highlightedIndex()
+    val highlightedIndex = highlightedIndex(query, matches)
     LaunchedEffect(highlightedIndex, matches.size) {
         if (highlightedIndex in matches.indices) {
             val layoutInfo = listState.layoutInfo
@@ -187,9 +199,20 @@ internal fun QuickSlideJumpContent(
         }
     }
 
+    fun moveHighlight(by: Int) {
+        val now = currentQuery()
+        val results = filterJumpEntries(now, allEntries)
+        if (results.isEmpty()) return
+        val (slideNum, _) = results[(highlightedIndex(now, results) + by).coerceIn(results.indices)]
+        picked = PickedSlide(now, slideKey(slideNum))
+    }
+
     fun submitJump() {
+        // Enter can come before the dialog draws the last typed letter, so nothing here is what it shows.
+        val query = currentQuery()
+        val matches = filterJumpEntries(query, allEntries)
         val numeric = query.toIntOrNull()
-        if (numeric != null && pickedIndex == null) {
+        if (numeric != null && pickedIndex(query, matches) == null) {
             if (numeric in 1..slideCount) {
                 controller.jumpToSlide(navigationScope, numeric)
                 return
@@ -199,7 +222,7 @@ internal fun QuickSlideJumpContent(
                 return
             }
         }
-        val target = matches.getOrNull(highlightedIndex().coerceIn(0, (matches.size - 1).coerceAtLeast(0)))?.first
+        val target = matches.getOrNull(highlightedIndex(query, matches).coerceIn(0, (matches.size - 1).coerceAtLeast(0)))?.first
         // Already there: a jump would go back to the slide's first Build Step.
         if (query.isEmpty() && target == controller.currentSceneIndex + 1) {
             onDismiss()
@@ -225,16 +248,12 @@ internal fun QuickSlideJumpContent(
                 if (ev.type == KeyEventType.KeyDown) {
                     when (ev.key.toMainKeyboardKey()) {
                         Key.DirectionDown -> {
-                            if (matches.isNotEmpty()) {
-                                pickedIndex = (highlightedIndex() + 1).coerceAtMost(matches.lastIndex)
-                            }
+                            moveHighlight(1)
                             true
                         }
 
                         Key.DirectionUp -> {
-                            if (matches.isNotEmpty()) {
-                                pickedIndex = (highlightedIndex() - 1).coerceAtLeast(0)
-                            }
+                            moveHighlight(-1)
                             true
                         }
 
@@ -292,6 +311,8 @@ internal fun QuickSlideJumpContent(
                                 Color.Transparent
                             },
                         )
+                        // The arrow keys pick a result. Enter jumps to that one, so no other row may have the focus.
+                        .focusProperties { canFocus = false }
                         .clickable { controller.jumpToSlide(navigationScope, slideNum) }
                         .padding(horizontal = 8.dp, vertical = 5.dp)
                         .testTag("ciacola-presenter-jump-option-$slideNum"),
@@ -348,6 +369,9 @@ internal fun QuickSlideJumpContent(
         }
     }
 }
+
+/** The slide that the arrow keys picked in the results of [query]. */
+private data class PickedSlide(val query: String, val slide: Any)
 
 internal fun filterJumpEntries(query: String, entries: List<Pair<Int, String>>): List<Pair<Int, String>> {
     val trimmed = query.trim()
