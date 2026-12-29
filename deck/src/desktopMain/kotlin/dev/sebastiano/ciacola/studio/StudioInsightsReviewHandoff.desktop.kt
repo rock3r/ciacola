@@ -151,13 +151,6 @@ internal fun prepareIssueReviewPayload(
     }
 
     val slideTitle = lintSlideTitle(rawSlide ?: slide)
-    val sceneHeader = formatStudioBreadcrumb(
-        sceneIndex = sceneIndex,
-        sceneCount = nonSkipped.size,
-        title = slideTitle,
-        beatIndex = frameIndex,
-        beatCount = frameCount,
-    )
     val note = plainLintSentence(issue, document)
 
     return PreparedIssueReviewPayload(
@@ -166,7 +159,8 @@ internal fun prepareIssueReviewPayload(
         sceneCount = nonSkipped.size,
         frameCount = frameCount,
         sceneTitle = slideTitle,
-        sceneHeader = sceneHeader,
+        // As on the stage: only the title. A slide number in it would be wrong once slides are added or moved.
+        sceneHeader = slideTitle,
         themePresetName = presetName,
         stageFormatSize = stageSize,
         stageX = anchor.x,

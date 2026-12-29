@@ -220,6 +220,7 @@ internal fun AnchoredCommentComposerPopup(
         initialFocusDone = true
     }
 
+    val slideEdits = rememberComposerSlideEdits(store, pending)
     fun buildCommentDraft(noteText: String): SlideReviewComment = SlideReviewComment(
         id = commentId,
         sceneIndex = pending.sceneIndex,
@@ -243,7 +244,7 @@ internal fun AnchoredCommentComposerPopup(
         additionalTargets = pending.additionalTargets,
         stageWidth = pending.stageFormatSize.width,
         stageHeight = pending.stageFormatSize.height,
-    )
+    ).let(slideEdits::follow)
 
     // Only an ID the author typed: a saved one wins over the detected one of every later session.
     // An ID that became known after the author typed here is the newer one, and stays.
@@ -346,7 +347,7 @@ internal fun AnchoredCommentComposerPopup(
                 ) {
                     ComposerPopupHeader(
                         sceneNumber = pending.sceneIndex + 1,
-                        frameNumber = pending.frameIndex + 1,
+                        frameNumber = buildCommentDraft("").frameIndex + 1,
                         sceneTitle = pending.sceneTitle,
                         targetKind = composerTargetKind(pending),
                         accentColor = statusPalette.inspectAccent,
