@@ -854,4 +854,37 @@ class SqlSyntaxLexerTest {
             assertMatchesOracleFixture(fixture)
         }
     }
+
+    @Test
+    fun readsAMySqlProcedureBetweenDelimiterLines() {
+        val code = """
+            DELIMITER ${'$'}${'$'}
+            CREATE PROCEDURE add_user(IN user_name VARCHAR(50))
+            BEGIN
+              INSERT INTO users (name) VALUES (user_name);
+            END${'$'}${'$'}
+            DELIMITER ;
+            SELECT id FROM users;
+        """.trimIndent()
+        val tokens = assertValidSnippetHasNoInvalidTokens(SqlSyntaxLexer, code, "sql-mysql-delimiter")
+        for (name in listOf("INSERT", "END", "SELECT")) {
+            assertEquals(SyntaxTokenKind.Keyword, tokens.first { it.slice(code) == name }.kind, name)
+        }
+        val dollars = tokens.filter { it.slice(code) == "\$\$" }.map { it.kind }
+        assertEquals(listOf(SyntaxTokenKind.Punctuation, SyntaxTokenKind.Punctuation), dollars)
+    }
+
+    @Test
+    fun coloursTheValuesOfNestedArrays() {
+        val code = """
+            SELECT ARRAY[[1, 2], [3, 4]] AS grid, ARRAY[['a', 'b'], ['c', 'd']] AS names;
+        """.trimIndent()
+        val tokens = assertValidSnippetHasNoInvalidTokens(SqlSyntaxLexer, code, "sql-nested-arrays")
+        for (name in listOf("1", "2", "3", "4")) {
+            assertEquals(SyntaxTokenKind.Number, tokens.first { it.slice(code) == name }.kind, name)
+        }
+        for (name in listOf("'a'", "'b'", "'c'", "'d'")) {
+            assertEquals(SyntaxTokenKind.String, tokens.first { it.slice(code) == name }.kind, name)
+        }
+    }
 }
