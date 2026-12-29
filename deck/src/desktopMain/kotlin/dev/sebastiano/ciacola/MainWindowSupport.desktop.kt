@@ -452,6 +452,7 @@ internal fun rememberMainPresenterWindow(
         animatic = animatic,
         speakerNotesProvider = { speakerNotesMemo.notesFor(document) },
         documentProvider = { document },
+        openDeckProvider = { store },
         deckTitleProvider = { activeDeck.title },
         onSaveSpeakerNote = if (store.isReadOnly) null else { id, beat, note -> saveSpeakerNote(store, id, beat, note) },
         initialNotesFontSizeSp = initialNotesFontSizeSp,

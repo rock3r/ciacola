@@ -28,7 +28,7 @@ import org.jetbrains.jewel.ui.icons.AllIconsKeys
 const val REFUSED_NOTES_TITLE = "Unsaved Speaker Notes"
 
 /** Why typed speaker notes are lost when Studio leaves the deck. */
-const val REFUSED_NOTES_REASON = "The deck can\u2019t be edited now, so the notes you typed are not in it. If you leave, they are lost."
+const val REFUSED_NOTES_REASON = "The notes you typed are not in the deck. If you leave, they are lost."
 
 /** Shown when the notes did not reach the clipboard. */
 const val COPY_NOTES_FAILED = "The notes could not be copied. Try again."

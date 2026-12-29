@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
@@ -377,6 +378,84 @@ class PresenterNotesEditorKeysTest {
         assertEquals("Draft", firstNote())
     }
 
+    /** Another program saves the deck file while the author types here, and Studio loads it. */
+    private fun ComposeUiTest.changeOutside(change: (DeckDocument) -> DeckDocument) {
+        runOnIdle { store.applyExternalChange(change(store.document)) }
+        waitForIdle()
+    }
+
+    @Test
+    fun `a draft stays open when another program changes the deck's id, and Save writes it`() = runComposeUiTest {
+        showBothWindows()
+        typeADraft()
+
+        changeOutside { it.copy(id = "renamed") }
+        assertTrue(controller.isEditingNotes, "the editor stays open")
+        assertEquals("Draft", fieldText())
+
+        onNodeWithTag(SAVE).performClick()
+        waitForIdle()
+        assertEquals("Draft", firstNote())
+        assertFalse(controller.isEditingNotes)
+    }
+
+    /** The draft has no place in the deck after [change]: it stays in its editor, and leaving asks about it. */
+    private fun assertDraftIsKept(change: (DeckDocument) -> DeckDocument) = runComposeUiTest {
+        showBothWindows()
+        val copied = mutableListOf<String>()
+        val guard = RefusedNotesGuard(workspace, copyText = { copied.add(it) }) { controller }
+        var leaves = 0
+        typeADraft()
+
+        val changed = change(store.document)
+        changeOutside { changed }
+        assertTrue(controller.isEditingNotes, "the editor stays open")
+        assertEquals("Draft", fieldText())
+        onNodeWithTag(GONE).assertExists()
+        onNodeWithTag(SAVE).assertIsNotEnabled()
+
+        runOnIdle { guard.leaveDeck { leaves++ } }
+        assertTrue(guard.isAsking)
+        assertEquals(0, leaves)
+        runOnIdle { guard.copyAndLeave() }
+        assertEquals(listOf("Draft"), copied)
+        assertEquals(1, leaves)
+        assertEquals(changed, store.document, "the draft is on no other slide")
+    }
+
+    @Test
+    fun `a draft for a slide that another program deleted is kept`() = assertDraftIsKept { it.copy(slides = it.slides.drop(1)) }
+
+    @Test
+    fun `a draft for a slide that another program gave another id is kept`() = assertDraftIsKept { deck ->
+        deck.copy(slides = deck.slides.mapIndexed { i, slide -> if (i == 0) slide.copy(id = "renamed") else slide })
+    }
+
+    @Test
+    fun `a draft for a deleted slide is saved when undo brings the slide back`() = runComposeUiTest {
+        showBothWindows()
+        typeADraft()
+        changeOutside { it.copy(slides = it.slides.drop(1)) }
+        assertTrue(controller.isEditingNotes, "the editor stays open")
+
+        runOnIdle { store.undo() }
+        waitForIdle()
+
+        assertEquals("Draft", firstNote())
+        assertFalse(controller.isEditingNotes)
+    }
+
+    @Test
+    fun `an unchanged note of a deleted slide closes its editor`() = runComposeUiTest {
+        showBothWindows()
+        press(DASHBOARD, Key.N)
+        assertTrue(controller.isEditingNotes, "precondition: N edits the notes")
+
+        changeOutside { it.copy(slides = it.slides.drop(1)) }
+
+        assertFalse(controller.isEditingNotes)
+    }
+
     @Test
     fun `the curtain button gives the keyboard back to the open notes editor`() = runComposeUiTest {
         showBothWindows()
@@ -424,6 +503,7 @@ class PresenterNotesEditorKeysTest {
         const val FIELD = "ciacola-presenter-notes-input"
         const val CANCEL = "ciacola-presenter-notes-cancel"
         const val CURTAIN = "ciacola-presenter-curtain-pill"
+        const val GONE = "ciacola-presenter-notes-gone"
         const val SAVE = "ciacola-presenter-notes-save"
     }
 }

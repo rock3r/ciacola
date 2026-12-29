@@ -75,8 +75,8 @@ import org.jetbrains.jewel.foundation.shortcut.shortcut
  * `Add Notes` action, and slides with notes get an `Edit` action. While editing, every key types
  * into the notes field (navigation and curtain shortcuts are suspended); `⌘↵` saves, `Esc` cancels.
  * Navigating away (either window), switching decks, or closing the Presenter window auto-commits a
- * changed draft to the build it was opened on. While the deck refuses that save, the editor stays open with the
- * draft, or opens again with it when the window does.
+ * changed draft to the build it was opened on. While the deck refuses that save, or when that build is gone from
+ * the deck, the editor stays open with the draft, or opens again with it when the window does.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -436,6 +436,8 @@ private fun SpeakerNotesEditor(
                 )
             }
         }
+        val isNoteGone = controller.isEditedNoteGone
+        if (isNoteGone) InfoText(NOTE_PLACE_GONE_TEXT, modifier = Modifier.testTag("ciacola-presenter-notes-gone"))
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
@@ -457,12 +459,17 @@ private fun SpeakerNotesEditor(
             Tooltip(tooltip = { ShortcutTooltipContent("Save notes to the deck file", saveShortcut) }) {
                 DefaultButton(
                     onClick = { save() },
+                    enabled = !isNoteGone,
                     modifier = Modifier.testTag("ciacola-presenter-notes-save"),
                 ) { Text("Save") }
             }
         }
     }
 }
+
+/** Shown in the notes editor when the slide or Build Step of its note is gone from the deck, so Save has no place for it. */
+internal const val NOTE_PLACE_GONE_TEXT =
+    "This slide or Build Step is not in the deck any more, so Studio cannot save these notes. Copy them to keep them."
 
 /** A notes command (`Edit`, `Add Notes`): a stock Jewel [OutlinedButton], with the Edit Notes shortcut in its tooltip. */
 @OptIn(ExperimentalFoundationApi::class)
