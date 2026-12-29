@@ -994,6 +994,7 @@ private fun LoopRepeatRow(controller: DocumentTimelineController, ref: DocumentT
             range = 2..99,
             suffix = "×",
             tag = "loop-repeat-count",
+            editTarget = ref.loopId,
             enabled = mode == LoopRepeatMode.Count,
             onValueChange = { v, inGesture ->
                 lastCount = v // Here too: a click on Once or Forever can replace this count before it is composed.

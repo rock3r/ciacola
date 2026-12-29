@@ -299,6 +299,8 @@ internal fun InteractivePhaseBarsEditor(
     onPhaseSelected: (SlotPhase) -> Unit = {},
     /** Runs after a phase's curve preset was applied through [onPhaseUpdated]. */
     onCurvePresetPicked: () -> Unit = {},
+    /** What the number fields edit (see [InspectorNumberField]), when the editor can go from one animation to another. */
+    editTarget: Any? = null,
 ) {
     val globalColors = JewelTheme.globalColors
     val density = LocalDensity.current
@@ -598,6 +600,7 @@ internal fun InteractivePhaseBarsEditor(
             onCommitGesture = onCommitGesture,
             onPhaseUpdated = onPhaseUpdated,
             onCurvePresetPicked = onCurvePresetPicked,
+            editTarget = editTarget,
         )
     }
 }
@@ -644,6 +647,7 @@ private fun PhaseTimingGrid(
     onCommitGesture: () -> Unit,
     onPhaseUpdated: (phase: SlotPhase, delayMs: Int?, durationMs: Int?, curve: Curve?, inGesture: Boolean) -> Unit,
     onCurvePresetPicked: () -> Unit,
+    editTarget: Any?,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -672,6 +676,7 @@ private fun PhaseTimingGrid(
                     accessibleName = "Delay, ${phase.name}",
                     value = delayMs,
                     tag = "$tagPrefix-phase-$key-delay",
+                    editTarget = editTarget,
                     onValueChange = { v, g -> onPhaseUpdated(phase, v, null, null, g) },
                     onBeginGesture = { onBeginGesture(phase) },
                     onCommitGesture = onCommitGesture,
@@ -684,6 +689,7 @@ private fun PhaseTimingGrid(
                     accessibleName = "Duration, ${phase.name}",
                     value = durationMs,
                     tag = "$tagPrefix-phase-$key-duration",
+                    editTarget = editTarget,
                     enabled = !phases.isSpringTimed(phase),
                     onValueChange = { v, g -> onPhaseUpdated(phase, null, v, null, g) },
                     onBeginGesture = { onBeginGesture(phase) },

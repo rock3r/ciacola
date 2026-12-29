@@ -314,5 +314,6 @@ internal fun TextMorphPhasesEditor(controller: DocumentTimelineController, track
         selectedPhase = controller.selectedMorphPhase?.takeIf { it.first == trackRef.trackId }?.second,
         onPhaseSelected = { phase -> controller.selectedMorphPhase = trackRef.trackId to phase },
         onCurvePresetPicked = { controller.playPickedCurve(trackRef) },
+        editTarget = edited,
     )
 }
