@@ -27,9 +27,11 @@ import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.Phases
+import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.SyncState
+import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.Timing
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
@@ -177,6 +179,24 @@ class ReadOnlyAnimateInspectorTest {
     @Test
     fun `face along the path is disabled only when read-only`() =
         assertBuildControlDisabledOnlyWhenReadOnly("ciacola-track-path-face", "Face along the path", alongPath)
+
+    @Test
+    fun `rolling numbers is disabled only when read-only`() {
+        val count = Build.Change(beat = 1, set = buildJsonObject { put("text", buildJsonObject { put("value", "20 slides") }) }, durationMs = 400)
+        val deck = TimelineFixtures.deck().let { deck ->
+            val node = NodeSpec(
+                id = "count",
+                frame = FrameSpec(100.0, 500.0, 600.0, 90.0),
+                text = TextPayload(RichTextValue.Plain("10 slides")),
+                builds = listOf(count),
+            )
+            val slide = deck.slides.first()
+            deck.copy(slides = listOf(slide.copy(nodes = slide.nodes + node)) + deck.slides.drop(1))
+        }
+        assertDisabledOnlyWhenReadOnly("ciacola-animate-text-morph-digits", "Roll numbers like an odometer", deck) {
+            selectTrack(snapshot.trackRefsByTrackId.values.first { it is DocumentTimelineTrackRef.SlideBuildTrack && it.nodeId == "count" }.trackId)
+        }
+    }
 }
 
 /**

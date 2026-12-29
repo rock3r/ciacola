@@ -20,6 +20,7 @@ import dev.sebastiano.ciacola.ui.InspectorChoiceControl
 import dev.sebastiano.ciacola.ui.InspectorRow
 import dev.sebastiano.ciacola.ui.InspectorRowDefaults
 import dev.sebastiano.ciacola.ui.InspectorSection
+import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.CheckboxRow
 import org.jetbrains.jewel.ui.component.Text
@@ -198,6 +199,7 @@ internal fun TextMorphInspectorSection(
                 text = "Roll numbers like an odometer",
                 checked = rollsDigits,
                 onCheckedChange = { controller.setTextMorphDigits(slideId, nodeId, it) },
+                enabled = LocalInspectorEnabled.current,
                 textStyle = studioLabelStyle(),
                 modifier = Modifier.testTag("ciacola-animate-text-morph-digits"),
             )
