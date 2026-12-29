@@ -535,7 +535,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
     // Guarded close & deck-switch flow. The choice that the user made last wins, by whatever way (LatestDeckChoice).
     val notesGuard = remember(studioWorkspace) { RefusedNotesGuard(studioWorkspace) { presenterWindowHolder?.controller } }
     val deckSwitch = rememberStudioDeckSwitch(
-        sessions, studioWorkspace, notesGuard, appScope,
+        sessions, studioWorkspace, notesGuard, appScope, host.deckLoads,
         openSession = { entry, loadToken -> preOpenDeckSession(entry, recoveryRootDir, loadToken) },
     ) {
         elementController.selectNode(null)
