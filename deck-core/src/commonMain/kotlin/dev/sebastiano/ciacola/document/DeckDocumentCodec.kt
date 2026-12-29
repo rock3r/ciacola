@@ -1,7 +1,6 @@
 package dev.sebastiano.ciacola.document
 
 import androidx.compose.runtime.Immutable
-import androidx.compose.ui.graphics.Color
 import dev.sebastiano.ciacola.core.fonts.FontAxes
 import dev.sebastiano.ciacola.core.fonts.FontValidationSeverity
 import dev.sebastiano.ciacola.core.fonts.validateFontDeclarations
@@ -681,12 +680,13 @@ object DeckDocumentCodec {
                 )
             }
 
-            validateTimingFields(
+            DeckValidationHelpers.validateTimingFields(
                 delayMs = build.delayMs,
                 durationMs = build.durationMs,
                 curve = build.curve,
                 address = buildAddr,
                 issues = issues,
+                springKeepsDuration = KeyboardTyping.typesWholeText(build, node),
             )
             BuildStepsValidation.validate(node, build, buildAddr, issues)
 
@@ -794,34 +794,11 @@ object DeckDocumentCodec {
                 "Effect '$effectId' is not supported on node kind '${nodeKind.payloadKey}'.",
             )
         }
-        if (direction != null && decl.supportedDirections.isNotEmpty() && direction !in decl.supportedDirections) {
-            issues += lintError(
-                "EFFECT_UNSUPPORTED_DIRECTION",
-                buildAddr,
-                "Direction '$direction' is not valid for effect '$effectId'.",
-            )
-        }
-        for (diag in ParamResolver.validateMap(decl.args, args, ::buildArgColorOrNull)) {
-            issues += DocumentIssue(
-                severity = if (diag.isWarningOnly) IssueSeverity.LintWarning else IssueSeverity.LintError,
-                code = "EFFECT_ARG_${diag.kind.name.uppercase()}",
-                address = "$buildAddr/args/${diag.key}",
-                message = diag.message,
-            )
-        }
+        EffectSettingChecks.validate(decl, direction, args, buildAddr, issues)
         TextGlyphPresetDeclarations.lint(effectId, args, by, node, buildAddr, issues)
         val pieceUnit = if (KeyboardTyping.typesWholeText(effectId, by, node)) DeliveryBy.Character else by.takeIf { isTextDelivery }
         if (pieceUnit != null) BuildPieceValidation.validateManualDelays(stagger, pieceUnit, node, build, buildIdx, buildAddr, issues)
     }
-
-    private val COLOR_TOKEN: Regex = Regex("^@?[A-Za-z][A-Za-z0-9._-]*$")
-
-    /**
-     * Build colour args take a hex literal or a theme/palette token (resolved when the build plays),
-     * so a token passes validation with a placeholder colour.
-     */
-    private fun buildArgColorOrNull(raw: String): Color? =
-        ParamResolver.parseHexColorOrNull(raw) ?: Color.Unspecified.takeIf { COLOR_TOKEN.matches(raw) }
 
     private fun validateChangeSet(
         node: NodeSpec,

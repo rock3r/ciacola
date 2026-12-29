@@ -26,6 +26,14 @@ object KeyboardTyping {
     fun typesWholeText(effectId: String, by: DeliveryBy, node: NodeSpec): Boolean =
         effectId == EFFECT_ID && by == DeliveryBy.Whole && node.text != null
 
+    /** The same for a [build] of [node]. Its duration then sets the length of the typing, also next to a spring. */
+    fun typesWholeText(build: Build, node: NodeSpec): Boolean = when (build) {
+        is Build.Enter -> typesWholeText(build.effect, build.by, node)
+        is Build.Exit -> typesWholeText(build.effect, build.by, node)
+        is Build.Emphasis -> typesWholeText(build.effect, build.by, node)
+        is Build.Change, is Build.Playback, is Build.Sim -> false
+    }
+
     /**
      * Fits the keystrokes of [schedule] into [durationMs] when the build sets one: the last
      * keystroke then lands at the end of the build, and the gaps keep their (jittered) rhythm.

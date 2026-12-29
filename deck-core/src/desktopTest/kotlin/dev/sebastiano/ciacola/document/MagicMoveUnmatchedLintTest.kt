@@ -78,4 +78,40 @@ class MagicMoveUnmatchedLintTest {
         assertEquals(emptyList(), nodeCodes(nodeDeck(mm, exit, onSlide = "a")))
         assertEquals(listOf("NODE_MAGIC_MOVE_IGNORED"), nodeCodes(nodeDeck(mm.copy(type = TransitionType.Dissolve), exit, onSlide = "a")))
     }
+
+    private fun effectIssues(motion: String, side: String = "enter"): List<Pair<String, String>> {
+        val node = """{ "id": "n", "frame": { "w": 100, "h": 100 }, "shape": { "geometry": "rect" }, "magicMove": { "$side": $motion } }"""
+        val (first, second) = if (side == "enter") "" to node else node to ""
+        val result = DeckDocumentCodec.decode(
+            """
+                {
+                  "format": $CURRENT_DECK_FORMAT_VERSION,
+                  "id": "unmatched-args",
+                  "slides": [
+                    { "id": "a", "nodes": [ $first ], "transition": { "type": "magicMove" } },
+                    { "id": "b", "nodes": [ $second ] }
+                  ]
+                }
+            """.trimIndent(),
+        )
+        val success = assertIs<DeckDecodeResult.Success>(result, (result as? DeckDecodeResult.Failure)?.errors.toString())
+        return success.lintIssues.filter { it.code.startsWith("EFFECT_") }.map { it.address to it.code }
+    }
+
+    @Test
+    fun `the args and direction of a node's own effect get the checks of a build`() {
+        assertEquals(
+            listOf("b/n/magicMove/enter/args/distanse" to "EFFECT_ARG_UNDECLAREDKEY"),
+            effectIssues("""{ "effect": "fadeMove", "args": { "distanse": 120 } }"""),
+        )
+        assertEquals(
+            listOf("a/n/magicMove/exit/args/distance"),
+            effectIssues("""{ "effect": "fadeMove", "args": { "distance": "far" } }""", side = "exit").map { it.first },
+        )
+        assertEquals(
+            listOf("b/n/magicMove/enter" to "EFFECT_UNSUPPORTED_DIRECTION"),
+            effectIssues("""{ "effect": "moveIn", "direction": "top" }"""),
+        )
+        assertEquals(emptyList(), effectIssues("""{ "effect": "fadeMove", "direction": "up", "args": { "distance": 120 } }"""))
+    }
 }

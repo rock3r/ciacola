@@ -775,6 +775,8 @@ internal object DeckValidationHelpers {
         curve: Curve?,
         address: String,
         issues: MutableList<DocumentIssue>,
+        /** Whether the duration still has a use next to a spring, so it is no mistake. */
+        springKeepsDuration: Boolean = false,
     ) {
         if (delayMs != null && delayMs < 0) {
             issues += loadError("NEGATIVE_DELAY_MS", address, "delayMs must be >= 0, got $delayMs.")
@@ -798,7 +800,7 @@ internal object DeckValidationHelpers {
                         "Spring stiffness ${curve.stiffness} must be in ${CurveEvaluator.SPRING_MIN_STIFFNESS}..${CurveEvaluator.SPRING_MAX_STIFFNESS}.",
                     )
                 }
-                if (durationMs != null) {
+                if (durationMs != null && !springKeepsDuration) {
                     issues += lintError(
                         "DURATION_WITH_SPRING",
                         address,
