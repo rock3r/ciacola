@@ -148,6 +148,9 @@ class DeckCliIgnoredOptionsTest {
     @Test
     fun `capture-request prints help without a request file`() = assertPrintsHelp("capture-request")
 
+    @Test
+    fun `review-resolve prints help and does not take -h for a comment id`() = assertPrintsHelp("review-resolve")
+
     private fun assertPrintsHelp(vararg commands: String) {
         for (command in commands) for (help in listOf("--help", "-h")) {
             val result = cli(command, help)

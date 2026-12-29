@@ -214,6 +214,8 @@ object DeckCli {
                 return Invocation(DeckCliTool.Agent, args)
             }
             "review-resolve" -> {
+                // Without this, `-h` would be the id of the comment.
+                if ("--help" in rest || "-h" in rest) return Invocation(DeckCliTool.Agent, listOf("--help"))
                 val id = rest.firstOrNull { !it.startsWith("--") }
                 args += "--review-resolve=" + (id ?: "")
                 args += rest.filter { it != id }
