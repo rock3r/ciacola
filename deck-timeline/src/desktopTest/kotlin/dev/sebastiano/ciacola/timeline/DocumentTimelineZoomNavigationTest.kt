@@ -633,6 +633,19 @@ class DocumentTimelineZoomNavigationTest {
     }
 
     @Test
+    fun `turning a skipped return on again keeps the timing of the zoom-out`() {
+        val on = ZoomNavigationEdits.setReturnToHub(deck(), "hub", on = true)
+        val slower = on.copy(
+            slides = on.slides.map { slide ->
+                val zoomOut = slide.transition?.takeIf { it.direction == "out" }
+                if (zoomOut == null) slide else slide.copy(transition = zoomOut.copy(durationMs = 1500))
+            },
+        )
+        assertEquals(1, slower.slides.count { it.transition?.durationMs == 1500 })
+        assertEquals(slower, ZoomNavigationEdits.setReturnToHub(slower.withSkipped("hub-return", true), "hub", on = true))
+    }
+
+    @Test
     fun `a return slide has the one step the stage shows, takes no more, and keeps the ones in the file`() {
         val written = listOf(BeatSpec(notes = "First"), BeatSpec(notes = "Never on stage"))
         val on = ZoomNavigationEdits.setReturnToHub(deck(), "hub", on = true)
