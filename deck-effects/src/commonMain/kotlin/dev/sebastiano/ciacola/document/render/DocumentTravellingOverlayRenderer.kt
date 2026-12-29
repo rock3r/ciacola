@@ -349,6 +349,10 @@ internal fun DocumentMagicMoveOverlayLayer(
                             presentTo = presentTo,
                             matchedIds = matchedPairIds,
                             toIdOfFrom = { toIdByFromId[it] },
+                            matchedInsideFrom = { (_, fromNode) ->
+                                coloredPairs.filter { containsNodeId(fromNode, it.fromNodeId) }.map { it.nodeId }
+                            },
+                            matchedInsideTo = { (_, toNode) -> nestedPairsByToRootId[toNode.id].orEmpty().map { it.nodeId } },
                             idOfFrom = { it.second.id },
                             idOfTo = { it.second.id },
                             emitMatched = { (_, toNode) ->
@@ -697,6 +701,9 @@ internal fun DocumentMagicMoveOverlayLayer(
  * - Walking [presentTo] in document order, each unmatched entering item emits in place, and each
  *   matched item emits followed immediately by any unmatched exiting items anchored after it in
  *   [presentFrom].
+ *
+ * A matched item can also be inside an unmatched one: in a group that leaves, or in one that arrives.
+ * An exiting item after such an item in [presentFrom] stays above it too.
  */
 internal inline fun <F, T> interleaveByAnchor(
     presentFrom: List<F>,
@@ -709,18 +716,42 @@ internal inline fun <F, T> interleaveByAnchor(
     emitUnmatchedEntering: (T) -> Unit,
     /** Destination id of a matched source id (`match` keys can pair different ids), or `null` when unmatched. */
     toIdOfFrom: (String) -> String? = { it.takeIf { id -> id in matchedIds } },
+    /** Destination ids of the matched items inside an unmatched source item. */
+    matchedInsideFrom: (F) -> List<String> = { emptyList() },
+    /** Ids of the matched items inside an unmatched destination item, which [emitUnmatchedEntering] emits with it. */
+    matchedInsideTo: (T) -> List<String> = { emptyList() },
 ) {
+    val rootOrder = HashMap<String, Int>()
+    val insideOrder = HashMap<String, Int>()
+    for ((index, toItem) in presentTo.withIndex()) {
+        val id = idOfTo(toItem)
+        if (id in matchedIds) {
+            rootOrder[id] = index
+        } else {
+            for (insideId in matchedInsideTo(toItem)) insideOrder[insideId] = index
+        }
+    }
+    // An item that the destination does not place is drawn last.
+    val drawnAt = { id: String -> rootOrder[id] ?: insideOrder[id] ?: Int.MAX_VALUE }
     val exitsBeforeFirstMatch = ArrayList<F>()
     val exitsAfterAnchor = LinkedHashMap<String, MutableList<F>>()
     var currentAnchorId: String? = null
     for (fromItem in presentFrom) {
         val anchorId = toIdOfFrom(idOfFrom(fromItem))
+        val anchorBefore = currentAnchorId
         if (anchorId != null) {
-            currentAnchorId = anchorId
-        } else if (currentAnchorId == null) {
-            exitsBeforeFirstMatch += fromItem
+            // An item that goes into a group must not take what follows below an earlier anchor.
+            val staysAbove = anchorBefore != null && anchorId in insideOrder && drawnAt(anchorBefore) > drawnAt(anchorId)
+            if (!staysAbove) currentAnchorId = anchorId
         } else {
-            exitsAfterAnchor.getOrPut(currentAnchorId) { ArrayList() }.add(fromItem)
+            if (anchorBefore == null) {
+                exitsBeforeFirstMatch += fromItem
+            } else {
+                exitsAfterAnchor.getOrPut(anchorBefore) { ArrayList() }.add(fromItem)
+            }
+            // What follows was above this item, so also above the matched items that leave it.
+            val lastInside = matchedInsideFrom(fromItem).maxByOrNull(drawnAt)
+            if (lastInside != null && (anchorBefore == null || drawnAt(lastInside) > drawnAt(anchorBefore))) currentAnchorId = lastInside
         }
     }
 
@@ -741,6 +772,12 @@ internal inline fun <F, T> interleaveByAnchor(
             }
         } else {
             emitUnmatchedEntering(toItem)
+            val insideIds = matchedInsideTo(toItem).toSet()
+            visitedMatched += insideIds
+            // In the order of the source: the group can hold the items in another order.
+            for ((anchorId, exits) in exitsAfterAnchor) {
+                if (anchorId in insideIds) exits.forEach { emitUnmatchedExiting(it) }
+            }
         }
     }
     for ((anchorId, exits) in exitsAfterAnchor) {
