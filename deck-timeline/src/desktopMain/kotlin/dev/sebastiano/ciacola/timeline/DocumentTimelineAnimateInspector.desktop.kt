@@ -469,12 +469,12 @@ private fun ElementBuildsList(
                             selectableItem(
                                 selected = false,
                                 enabled = canMoveUp,
-                                onClick = { fromMenu { controller.moveBuild(slideId, nodeId, it, it - 1) } },
+                                onClick = { fromMenu { controller.moveBuildOnStep(slideId, nodeId, it, down = false) } },
                             ) { Text("Move Up", style = studioLabelStyle()) }
                             selectableItem(
                                 selected = false,
                                 enabled = canMoveDown,
-                                onClick = { fromMenu { controller.moveBuild(slideId, nodeId, it, it + 1) } },
+                                onClick = { fromMenu { controller.moveBuildOnStep(slideId, nodeId, it, down = true) } },
                             ) { Text("Move Down", style = studioLabelStyle()) }
                             if (row.canDuplicate) {
                                 selectableItem(

@@ -169,8 +169,8 @@ internal fun elementAnimationsFacts(controller: DocumentTimelineController, slid
             label = animationRowLabel(builds, idx, track?.trackPlan?.durationMs),
             trackId = track?.trackId,
             autoReverse = (build as? Build.Emphasis)?.autoReverse == true,
-            canMoveUp = idx > 0 && builds[idx - 1].beat == build.beat,
-            canMoveDown = idx < builds.lastIndex && builds[idx + 1].beat == build.beat,
+            canMoveUp = neighbourOnStep(builds, idx, down = false) != null,
+            canMoveDown = neighbourOnStep(builds, idx, down = true) != null,
             canDuplicate = build.canDuplicateOnStep,
         )
     }
