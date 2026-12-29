@@ -93,6 +93,8 @@ object DefaultInsightsCommandRunner : InsightsCommandRunner {
                 .redirectOutput(stdoutTmp.toFile())
                 .redirectError(stderrTmp.toFile())
                 .start()
+            // Nobody can answer a helper here. One that reads its input ends at once instead of waiting for the timeout.
+            runCatching { process.outputStream.close() }
             val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs.coerceAtLeast(100L))
             var finished = false
             var aborted = false
@@ -182,7 +184,7 @@ object DefaultInsightsCommandRunner : InsightsCommandRunner {
  *
  * Resolution precedence:
  * 1. Explicit `config.apiKey` reference (`op://...`, `!command`, `$ENV` / `env:VAR`, key file path,
- *    or literal token).
+ *    or literal token). A key file path can start with a variable, such as `$HOME/key`.
  * 2. When `config.apiKey` is blank/null and the normalized endpoint is loopback (`127.0.0.1`,
  *    `localhost`, `::1`), returns [CredentialResolution.Keyless].
  * 3. When `config.apiKey` is blank/null on a non-loopback endpoint, checks provider-appropriate
@@ -269,6 +271,7 @@ class InsightsCredentialResolver(
             resolveExplicitEnvVar(spec.substring(2, spec.length - 1).trim())
         spec.startsWith("$") && spec.length > 1 && ENV_VAR_NAME_REGEX.matches(spec.substring(1)) ->
             resolveExplicitEnvVar(spec.substring(1))
+        VARIABLE_PATH_REGEX.matches(spec) -> resolveVariablePath(spec)
         looksLikeFilePath(spec) -> resolveKeyFile(spec)
         else -> bearerToken(
             token = spec,
@@ -358,6 +361,17 @@ class InsightsCredentialResolver(
         )
     }
 
+    /** The key file at a path such as `$HOME/key` or `${HOME}/key`, as a shell reads it. */
+    private fun resolveVariablePath(spec: String): CredentialResolution {
+        val (braced, plain, rest) = checkNotNull(VARIABLE_PATH_REGEX.matchEntire(spec)).destructured
+        val varName = braced.ifEmpty { plain }
+        val folder = env(varName)?.trim()?.takeIf { it.isNotEmpty() }
+            ?: return CredentialResolution.MissingOrInvalid(
+                "Environment variable '$varName' is unset or blank.",
+            )
+        return resolveKeyFile(folder + rest)
+    }
+
     private fun resolveKeyFile(rawPath: String): CredentialResolution {
         val resolved = try {
             expandFilePath(rawPath)
@@ -417,6 +431,10 @@ class InsightsCredentialResolver(
         const val DEFAULT_CREDENTIAL_COMMAND_TIMEOUT_MS: Long = 10_000L
 
         private val ENV_VAR_NAME_REGEX = Regex("^[A-Za-z_][A-Za-z0-9_]*$")
+
+        /** A path that starts with a variable: `${NAME}/rest` (group 1) or `$NAME/rest` (group 2). */
+        private val VARIABLE_PATH_REGEX =
+            Regex("^\\$(?:\\{([A-Za-z_][A-Za-z0-9_]*)\\}|([A-Za-z_][A-Za-z0-9_]*))([/\\\\].+)$")
         private val WINDOWS_DRIVE_PREFIX_REGEX = Regex("^[A-Za-z]:[/\\\\]")
 
         /** `true` for references whose helper can show an authorization prompt (`op://`, `!command`). */
