@@ -142,22 +142,20 @@ internal fun <E> lowerExitsBelowOverlappingEntrances(
  * The order between them comes from the destination, which can draw that child below other objects.
  *
  * The container stays where it is when it would have to pass a matched or exiting entry that it
- * covered on the source slide ([covers]): that would change the first frame of the transition. For the
- * same reason it stays above a child that its other content covered there ([drawsOver]).
+ * covered on the source slide ([covers]): that would change the first frame of the transition. Its other
+ * content that covered the child there draws in a copy above the child (see [leavingGroupParts]).
  */
 internal fun <E> lowerExitsBelowOwnMatches(
     entries: List<E>,
     roleOf: (E) -> OverlayLayerRole,
     holds: (exit: E, match: E) -> Boolean,
-    drawsOver: (exit: E, match: E) -> Boolean,
     covers: (exit: E, other: E) -> Boolean,
 ): List<E> {
     val out = entries.toMutableList()
     for (exit in entries) {
         if (roleOf(exit) != OverlayLayerRole.Exiting) continue
         val idx = out.indexOf(exit)
-        val own = (0 until idx).filter { roleOf(out[it]) == OverlayLayerRole.Matched && holds(exit, out[it]) }
-        val target = own.takeLastWhile { !drawsOver(exit, out[it]) }.firstOrNull() ?: continue
+        val target = (0 until idx).firstOrNull { roleOf(out[it]) == OverlayLayerRole.Matched && holds(exit, out[it]) } ?: continue
         val passed = out.subList(target, idx).filter { roleOf(it) != OverlayLayerRole.Entering && !holds(exit, it) }
         if (passed.any { covers(exit, it) }) continue
         out.removeAt(idx)

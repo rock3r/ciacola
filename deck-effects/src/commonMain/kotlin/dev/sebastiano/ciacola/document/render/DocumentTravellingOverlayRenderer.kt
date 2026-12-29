@@ -42,12 +42,19 @@ import dev.sebastiano.ciacola.theme.SlidePalette
 
 private sealed interface RootOverlayEntry {
     data class Matched(val pair: MatchedPair) : RootOverlayEntry
-    data class Exiting(val rawNode: NodeSpec, val node: NodeSpec) : RootOverlayEntry
 
     /**
      * [hiddenIds] are drawn by another copy of the same node. [abovePairId] is set on the copy that holds
-     * what the node draws over that travelling pair (see [arrivingGroupParts]).
+     * what the node draws over that travelling pair (see [leavingGroupParts]).
      */
+    data class Exiting(
+        val rawNode: NodeSpec,
+        val node: NodeSpec,
+        val hiddenIds: Set<String> = emptySet(),
+        val abovePairId: String? = null,
+    ) : RootOverlayEntry
+
+    /** [hiddenIds] and [abovePairId] are as in [Exiting] (see [arrivingGroupParts]). */
     data class Entering(
         val rawNode: NodeSpec,
         val node: NodeSpec,
@@ -65,16 +72,27 @@ private fun RootOverlayEntry.sourcePaintBox(source: SlideSpec, beat: Int): Rect?
     is RootOverlayEntry.Entering -> null
 }
 
-/** Whether content of this leaving group, other than the nodes in [travellingIds], covers the travelling node of [pair] at [beat] of the [source] slide. */
-private fun RootOverlayEntry.Exiting.drawsOver(pair: MatchedPair, travellingIds: Set<String>, source: SlideSpec, beat: Int): Boolean {
-    val travelling = contentStageBounds(pair.fromNode, pair.fromAffine).takeIf { pair.isDocumentDetermined }
-    val drawnAfter = contentDrawnAfter(
-        root = node,
-        nodeId = pair.fromNodeId,
-        travels = { it.id in travellingIds },
-        isPresent = { JsonMergePatch.isNodePresentAtBeat(it, beat) },
-    )
-    return drawnAfter.any { overlayBoundsOverlap(travelling, contentStageBoundsOn(source, it, beat)) }
+/**
+ * These entries with each leaving group in parts: what the group draws over an element that travels out of
+ * it goes right above that element (see [leavingGroupParts]). A group above the element stays whole.
+ */
+private fun List<RootOverlayEntry>.withLeavingGroupParts(travellingIds: Set<String>, source: SlideSpec, lastBeat: Int): List<RootOverlayEntry> {
+    val partByPairId = HashMap<String, RootOverlayEntry.Exiting>()
+    val firstParts = mapIndexed { index, entry ->
+        if (entry !is RootOverlayEntry.Exiting) return@mapIndexed entry
+        val pairsAbove = drop(index + 1).filterIsInstance<RootOverlayEntry.Matched>().map { it.pair }
+            .filter { entry.node.holdsAny(setOf(it.fromNodeId)) }
+        if (pairsAbove.isEmpty()) return@mapIndexed entry
+        val (first, above) = leavingGroupParts(entry.node, pairsAbove, travellingIds, source, lastBeat)
+        above.forEachIndexed { i, part ->
+            val pairId = pairsAbove[i].nodeId
+            if (part != null) partByPairId[pairId] = RootOverlayEntry.Exiting(entry.rawNode, part.node, part.hiddenIds, pairId)
+        }
+        entry.copy(hiddenIds = first.hiddenIds)
+    }
+    return firstParts.flatMap { entry ->
+        listOfNotNull(entry, (entry as? RootOverlayEntry.Matched)?.let { partByPairId[it.pair.nodeId] })
+    }
 }
 
 private class RootOverlaySkeleton(
@@ -385,15 +403,11 @@ internal fun DocumentMagicMoveOverlayLayer(
                                     exit is RootOverlayEntry.Exiting && match is RootOverlayEntry.Matched &&
                                         containsNodeId(exit.node, match.pair.fromNodeId)
                                 },
-                                drawsOver = { exit, match ->
-                                    exit is RootOverlayEntry.Exiting && match is RootOverlayEntry.Matched &&
-                                        exit.drawsOver(match.pair, toIdByFromId.keys, fromSlide, fromLastBeat)
-                                },
                                 covers = { exit, other ->
                                     // An unknown box counts as covered.
                                     overlayBoundsOverlap(exit.sourcePaintBox(fromSlide, fromLastBeat), other.sourcePaintBox(fromSlide, fromLastBeat))
                                 },
-                            ),
+                            ).withLeavingGroupParts(toIdByFromId.keys, fromSlide, fromLastBeat),
                             roleOf = ::overlayRoleOf,
                             boundsOf = {
                                 when (it) {
@@ -510,7 +524,7 @@ internal fun DocumentMagicMoveOverlayLayer(
                                     ctx = overlayCtxB,
                                 )
                             }
-                            is RootOverlayEntry.Exiting -> key("overlay-exit:${entry.node.id}") {
+                            is RootOverlayEntry.Exiting -> key("overlay-exit:${entry.node.id}", entry.abovePairId) {
                                 val nodeId = entry.node.id
                                 val exitTrack = exitTracksById[nodeId]
                                 val enterTrack = enterTracksById[nodeId]
@@ -580,8 +594,11 @@ internal fun DocumentMagicMoveOverlayLayer(
                                     trackAlphaProvider = exitAlphaProvider,
                                     transitionSpec = transitionSpec,
                                     toSlideTransition = toSlideTransition,
-                                    ctx = overlayCtxA,
+                                    ctx = remember(overlayCtxA, entry.hiddenIds) {
+                                        if (entry.hiddenIds.isEmpty()) overlayCtxA else overlayCtxA.copy(suppressedNodeIds = overlayCtxA.suppressedNodeIds + entry.hiddenIds)
+                                    },
                                     hooksEnabled = hooksEnabled,
+                                    abovePairId = entry.abovePairId,
                                     effectLayerProvider = effectLayerProvider,
                                 )
                             }
