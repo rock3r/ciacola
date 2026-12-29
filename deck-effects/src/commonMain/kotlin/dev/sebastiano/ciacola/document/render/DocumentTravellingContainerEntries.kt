@@ -361,6 +361,7 @@ internal fun RenderTravellingChildEntry(
     val overflow = ctx.textReach.let { text -> remember(settledNode, fromChild, text) { NodeVisualOverflow.of(settledNode, fromChild, text = text) } }
     if (entry is TravellingChildEntry.Matched) {
         val ev = evalProvider!!
+        val holdsCode = remember(entry) { containsCode(entry.toNode) }
         childMod = childMod.graphicsLayer {
             val node = ev().resolvedNode
             val fraction = placeFraction()
@@ -371,7 +372,12 @@ internal fun RenderTravellingChildEntry(
             scaleY = (node.scale?.scaleY ?: 1.0).toFloat()
             transformOrigin = node.origin?.let { TransformOrigin(it.x.toFloat(), it.y.toFloat()) } ?: TransformOrigin.Center
             alpha = if (holdsParticles) 1f else node.opacity.toFloat().coerceIn(0f, 1f)
-            overflow.applyTo(this)
+            val growthPx = if (holdsCode) {
+                travellingCodeGrowthPx(ctx.lookaheadStore?.get(fromSlide.id, entry.fromNode.id), ctx.lookaheadStore?.get(ctx.slide.id, entry.toNode.id))
+            } else {
+                0f
+            }
+            overflow.applyTo(this, growthPx)
         }.unboundedFade(holdsParticles) { ev().resolvedNode.opacity.toFloat() }
     } else {
         val nodeTx = (settledNode.offset?.x ?: 0.0).toFloat()

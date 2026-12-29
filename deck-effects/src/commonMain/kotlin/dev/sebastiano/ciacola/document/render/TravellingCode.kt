@@ -6,11 +6,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -26,6 +29,7 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import dev.bnorm.storyboard.BasicCode
 import dev.bnorm.storyboard.DiffContents
@@ -38,6 +42,8 @@ import dev.sebastiano.ciacola.document.PaddingSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.drawn
 import dev.sebastiano.ciacola.theme.DeckCodePalette
+import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -112,10 +118,28 @@ internal fun TravellingCode(
         }
     }
     val lookaheadStore = ctx.lookaheadStore
+    val cardSize: () -> TravellingCardSize = remember(morph, progress, lookaheadStore, fromSlide.id, ctx.slide.id) {
+        {
+            val fromPlace = lookaheadStore?.get(fromSlide.id, fromNode.id)
+            val toPlace = lookaheadStore?.get(ctx.slide.id, toNode.id)
+            morph.cardSize(
+                progress(),
+                fromWidth = morph.from.cardWidth(fromPlace?.widthPx),
+                toWidth = morph.to.cardWidth(toPlace?.widthPx),
+                fromHeight = morph.from.cardHeight(fromPlace?.heightPx),
+                toHeight = morph.to.cardHeight(toPlace?.heightPx),
+            )
+        }
+    }
     Layout(
-        modifier = modifier.testTag("$tagPrefix-box-${toNode.id}").clipToBounds(),
+        // Cut at the box, as at rest. Where the card grows past its place for its words, the cut moves with it.
+        modifier = modifier.testTag("$tagPrefix-box-${toNode.id}").graphicsLayer {
+            val now = cardSize()
+            clip = true
+            shape = GrownBounds((now.width - now.linearWidth).toFloat(), (now.height - now.linearHeight).toFloat())
+        },
         content = {
-            Box(card.clipOverflowingCode(morph, progress)) {
+            Box(card.clipOverflowingCode(morph, progress, cardSize)) {
                 CodeTokensLayer(morph, morph.leaving, progress, ::leavingAlpha)
                 CodeTokensLayer(morph, morph.arriving, progress, ::arrivingAlpha)
                 Spacer(Modifier.fillMaxSize().drawBehind { drawKeptTokens(morph, progress()) })
@@ -127,22 +151,17 @@ internal fun TravellingCode(
         val toPlace = lookaheadStore?.get(ctx.slide.id, toNode.id)
         val fromWidth = morph.from.cardWidth(fromPlace?.widthPx)
         val toWidth = morph.to.cardWidth(toPlace?.widthPx)
-        val fromHeight = morph.from.cardHeight(fromPlace?.heightPx)
-        val toHeight = morph.to.cardHeight(toPlace?.heightPx)
-        val placeable = measurables.first().measure(
-            Constraints.fixed(
-                mix(fromWidth.toFloat(), toWidth.toFloat(), p).roundToInt(),
-                mix(fromHeight.toFloat(), toHeight.toFloat(), p).roundToInt(),
-            ),
-        )
-        // The box is the element's frame. The card can be smaller: it sits at the top left.
+        val now = cardSize()
+        val placeable = measurables.first().measure(Constraints.fixed(now.width, now.height))
+        // The box is the element's frame. The card can be smaller: it sits at the top left. The box keeps the pace
+        // of the move also when the card is larger for its words, so nothing around it moves.
         val boxWidth = mix(
             (morph.from.frameWidth ?: fromPlace?.widthPx ?: fromWidth).toFloat(),
             (morph.to.frameWidth ?: toPlace?.widthPx ?: toWidth).toFloat(),
             p,
         ).roundToInt()
         val width = boxWidth.coerceIn(constraints.minWidth, constraints.maxWidth)
-        val height = placeable.height.coerceIn(constraints.minHeight, constraints.maxHeight)
+        val height = now.linearHeight.coerceIn(constraints.minHeight, constraints.maxHeight)
         layout(width, height) { placeable.place(0, 0) }
     }
 }
@@ -161,6 +180,21 @@ private fun arrivingAlpha(progress: Float): Float = leavingAlpha(1f - progress)
 private fun wordShare(progress: Float): Float {
     val t = ((progress - WORDS_START) / (WORDS_END - WORDS_START)).coerceIn(0f, 1f)
     return t * t * (3f - 2f * t)
+}
+
+/** The most that [wordShare] is ahead of the move or behind it, rounded up. */
+private const val MAX_WORD_LEAD = 0.24f
+
+internal fun containsCode(node: NodeSpec): Boolean = node.code != null || node.children.any(::containsCode)
+
+/**
+ * How far a code card can draw past the frame of its element during a move [from] one place [to] the other. A card
+ * can be larger than its place for its words, by a share of its change in size. For a container that grows with a
+ * card inside, the same share of its own change is enough.
+ */
+internal fun travellingCodeGrowthPx(from: MeasuredEndpointGeometry?, to: MeasuredEndpointGeometry?): Float {
+    if (from == null || to == null) return 0f
+    return max(abs(to.widthPx - from.widthPx), abs(to.heightPx - from.heightPx)) * MAX_WORD_LEAD
 }
 
 /** Padding in whole pixels, as the layout of a code card at rest rounds it. */
@@ -196,10 +230,48 @@ private class CodeAtRest(
     }
 }
 
+/**
+ * The size of a card on its way. The linear size follows the move. The real one can be larger for a while, so
+ * that it holds the words that stay: those have a timing of their own ([wordShare]).
+ */
+private class TravellingCardSize(val linearWidth: Int, val linearHeight: Int, val width: Int, val height: Int)
+
+/** The bounds of a layer, with some more room at the right and at the bottom. */
+private data class GrownBounds(val moreWidth: Float, val moreHeight: Float) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline =
+        Outline.Rectangle(Rect(0f, 0f, size.width + moreWidth, size.height + moreHeight))
+}
+
 /** A word that both slides have. */
 private class KeptCodeToken(val from: CodeToken, val to: CodeToken) {
     /** Whether the word has the same font on both slides, apart from its size and colour. */
     val sameFont: Boolean = from.layout.layoutInput.style.fontOnly() == to.layout.layoutInput.style.fontOnly()
+
+    private val growth: Float = if (from.fontSize == to.fontSize) 1f else to.fontSize.value / from.fontSize.value
+
+    // The size of the text follows the move. Only the places of the words have their own timing.
+    fun fromScale(progress: Float): Float = mix(1f, growth, progress)
+    fun toScale(progress: Float): Float = mix(1f / growth, 1f, progress)
+
+    /** The left of the word in the code. */
+    fun x(progress: Float): Float = place(from.x, to.x, progress)
+
+    /** The baseline of the word in the code, so that a word that changes its size does not go up and down. */
+    fun baseline(progress: Float): Float =
+        place(from.y + from.layout.firstBaseline, to.y + to.layout.firstBaseline, progress)
+
+    fun right(progress: Float): Float =
+        x(progress) + max(from.layout.size.width * fromScale(progress), to.layout.size.width * toScale(progress))
+
+    fun bottom(progress: Float): Float =
+        baseline(progress) + max(from.layout.belowBaseline * fromScale(progress), to.layout.belowBaseline * toScale(progress))
+
+    private fun place(from: Float, to: Float, progress: Float): Float {
+        val share = wordShare(progress)
+        return (1f - share) * fromScale(progress) * from + share * toScale(progress) * to
+    }
+
+    private val TextLayoutResult.belowBaseline: Float get() = size.height - firstBaseline
 
     private fun TextStyle.fontOnly(): TextStyle =
         copy(color = Color.Unspecified, fontSize = TextUnit.Unspecified, lineHeight = TextUnit.Unspecified)
@@ -214,6 +286,27 @@ private class CodeMorph(val from: CodeAtRest, val to: CodeAtRest) {
     fun top(progress: Float): Float = mix(from.padding.top.toFloat(), to.padding.top.toFloat(), progress)
     fun right(progress: Float): Float = mix(from.padding.right.toFloat(), to.padding.right.toFloat(), progress)
     fun bottom(progress: Float): Float = mix(from.padding.bottom.toFloat(), to.padding.bottom.toFloat(), progress)
+
+    /** The size of the card at [progress], between its sizes at rest. */
+    fun cardSize(progress: Float, fromWidth: Int, toWidth: Int, fromHeight: Int, toHeight: Int): TravellingCardSize {
+        val linearWidth = mix(fromWidth.toFloat(), toWidth.toFloat(), progress).roundToInt()
+        val linearHeight = mix(fromHeight.toFloat(), toHeight.toFloat(), progress).roundToInt()
+        val wordsRight = left(progress) + (kept.maxOfOrNull { it.right(progress) } ?: 0f)
+        val wordsBottom = top(progress) + (kept.maxOfOrNull { it.bottom(progress) } ?: 0f)
+        return TravellingCardSize(
+            linearWidth = linearWidth,
+            linearHeight = linearHeight,
+            width = max(linearWidth, roomForWords(wordsRight, fromWidth, toWidth, progress)),
+            height = max(linearHeight, roomForWords(wordsBottom, fromHeight, toHeight, progress)),
+        )
+    }
+
+    /**
+     * How long a side must be so that the words, which end at [wordsEnd], are not cut. It is never longer than a
+     * card with the timing of the words, so code that is too large for its card at rest does not stretch it.
+     */
+    private fun roomForWords(wordsEnd: Float, from: Int, to: Int, progress: Float): Int =
+        min(ceil(wordsEnd).toInt(), mix(from.toFloat(), to.toFloat(), wordShare(progress)).roundToInt())
 }
 
 private fun codeAtRest(
@@ -304,14 +397,10 @@ private fun DrawScope.drawKeptTokens(morph: CodeMorph, progress: Float) {
     val top = morph.top(progress)
     val share = wordShare(progress)
     for (token in morph.kept) {
-        // The size of the text follows the card, so the words do not outgrow it. Only their order has its own timing.
-        val growth = if (token.from.fontSize == token.to.fontSize) 1f else token.to.fontSize.value / token.from.fontSize.value
-        val fromScale = mix(1f, growth, progress)
-        val toScale = mix(1f / growth, 1f, progress)
-        fun place(from: Float, to: Float) = (1f - share) * fromScale * from + share * toScale * to
-        val x = left + place(token.from.x, token.to.x)
-        // On the baseline, so that a word that changes its size does not go up and down.
-        val baseline = top + place(token.from.y + token.from.layout.firstBaseline, token.to.y + token.to.layout.firstBaseline)
+        val fromScale = token.fromScale(progress)
+        val toScale = token.toScale(progress)
+        val x = left + token.x(progress)
+        val baseline = top + token.baseline(progress)
         val color = if (token.from.color == token.to.color) token.to.color else lerp(token.from.color, token.to.color, share)
         val alpha = mix(token.from.alpha, token.to.alpha, share)
 
@@ -334,14 +423,24 @@ private fun DrawScope.drawKeptTokens(morph: CodeMorph, progress: Float) {
     }
 }
 
-/** At rest, code that is too large for its card ends at the padding. Code that fits is not cut. */
-private fun Modifier.clipOverflowingCode(morph: CodeMorph, progress: () -> Float): Modifier = drawWithContent {
+/**
+ * At rest, code that is too large for its card ends at the padding. Code that fits is not cut. The linear sizes
+ * tell which it is: a card that is larger for its words would look like one that its code fits.
+ */
+private fun Modifier.clipOverflowingCode(
+    morph: CodeMorph,
+    progress: () -> Float,
+    cardSize: () -> TravellingCardSize,
+): Modifier = drawWithContent {
     val p = progress()
+    val now = cardSize()
     val right = size.width - morph.right(p)
     val bottom = size.height - morph.bottom(p)
     // One pixel of room: the size of the card is rounded.
-    val isTooWide = morph.left(p) + mix(morph.from.width.toFloat(), morph.to.width.toFloat(), p) > right + 1f
-    val isTooHigh = morph.top(p) + mix(morph.from.height.toFloat(), morph.to.height.toFloat(), p) > bottom + 1f
+    val codeRight = morph.left(p) + mix(morph.from.width.toFloat(), morph.to.width.toFloat(), p)
+    val codeBottom = morph.top(p) + mix(morph.from.height.toFloat(), morph.to.height.toFloat(), p)
+    val isTooWide = codeRight > now.linearWidth - morph.right(p) + 1f
+    val isTooHigh = codeBottom > now.linearHeight - morph.bottom(p) + 1f
     if (isTooWide || isTooHigh) {
         clipRect(right = if (isTooWide) right else size.width, bottom = if (isTooHigh) bottom else size.height) {
             this@drawWithContent.drawContent()
