@@ -75,13 +75,9 @@ internal fun magicMoveEditTarget(
         // The editor shows and edits the path as it plays: corrected when the destination moved.
         ?.let { normalizeMagicMovePath(it, chord) }
     if (path == null && chord.x == 0.0 && chord.y == 0.0) return null
-    // The measured size leaves out a turn or a scale, so it only fits an element without either.
-    val upright = pair.fromAffine.isTranslation && pair.toAffine.isTranslation
-    val openWidth = upright && pair.fromNode.frame?.w == null && pair.toNode.frame?.w == null
-    val openHeight = upright && pair.fromNode.layoutFrameHeight == null && pair.toNode.layoutFrameHeight == null && fh == th
-    val measured = if (openWidth || openHeight) stageSize(pair) else null
-    val w = measured?.width?.toDouble()?.takeIf { openWidth }
-    val h = measured?.height?.toDouble()?.takeIf { openHeight }
+    val open = pair.openSides(stageSize)
+    val w = open.width
+    val h = open.height
     return MotionPathEditTarget(
         ref = ref,
         origin = MotionPath.Point(s.x + ((w ?: fw) - fw) / 2, s.y + ((h ?: fh) - fh) / 2),
@@ -96,6 +92,20 @@ internal fun magicMoveEditTarget(
             PathRect.centred(chord, w ?: tw, h ?: th),
         ),
     )
+}
+
+/** The measured [width] and [height] of a pair's element, each `null` where the frames give that side. */
+internal class OpenSides(val width: Double?, val height: Double?)
+
+/** The sides that neither slide of this pair sets, from the size [stageSize] measured. */
+internal fun MatchedPair.openSides(stageSize: (MatchedPair) -> Size?): OpenSides {
+    // The measured size leaves out a turn or a scale, so it only fits an element without either.
+    val upright = fromAffine.isTranslation && toAffine.isTranslation
+    val openWidth = upright && fromNode.frame?.w == null && toNode.frame?.w == null
+    val openHeight = upright && fromNode.layoutFrameHeight == null && toNode.layoutFrameHeight == null &&
+        (fromNode.frame?.h ?: 0.0) == (toNode.frame?.h ?: 0.0)
+    val measured = if (openWidth || openHeight) stageSize(this) else null
+    return OpenSides(measured?.width?.toDouble()?.takeIf { openWidth }, measured?.height?.toDouble()?.takeIf { openHeight })
 }
 
 private val Affine2D.isTranslation: Boolean get() = a == 1.0 && b == 0.0 && c == 0.0 && d == 1.0
