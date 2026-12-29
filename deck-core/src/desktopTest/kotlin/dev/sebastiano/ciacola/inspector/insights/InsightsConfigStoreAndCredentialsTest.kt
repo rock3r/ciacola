@@ -309,6 +309,36 @@ class InsightsConfigStoreAndCredentialsTest {
     }
 
     @Test
+    fun `a key file path can start with a variable`() {
+        val home = Files.createTempDirectory("ciacola-cred-variable-")
+        try {
+            Files.writeString(home.resolve("api.key"), "file_secret\n", StandardCharsets.UTF_8)
+            val resolver = InsightsCredentialResolver(env = { name -> if (name == "HOME") home.toString() else null })
+            fun resolve(reference: String) =
+                resolver.resolve(InsightsConfig(provider = InsightsProviderKind.TypeSafeJev, apiKey = reference))
+
+            for (reference in listOf("\$HOME/api.key", "\${HOME}/api.key")) {
+                assertEquals("file_secret", assertIs<CredentialResolution.BearerToken>(resolve(reference)).token, reference)
+            }
+            val missing = assertIs<CredentialResolution.MissingOrInvalid>(resolve("\$HOME/none.key"))
+            assertTrue("none.key" in missing.message, missing.message)
+            val unset = assertIs<CredentialResolution.MissingOrInvalid>(resolve("\$KEYS/api.key"))
+            assertTrue("'KEYS'" in unset.message, unset.message)
+        } finally {
+            home.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `a command that reads its input does not wait for the timeout`() {
+        val resolver = InsightsCredentialResolver(env = { null }, osName = "Linux", commandTimeoutMs = 5_000L)
+        val result = resolver.resolve(
+            InsightsConfig(provider = InsightsProviderKind.TypeSafeJev, apiKey = "!cat >/dev/null; echo command_secret"),
+        )
+        assertEquals("command_secret", assertIs<CredentialResolution.BearerToken>(result, "$result").token)
+    }
+
+    @Test
     fun `default command runner executes commands and enforces timeouts`() {
         val ok = DefaultInsightsCommandRunner.run(listOf("sh", "-c", "printf 'runner_ok\\n'"), timeoutMs = 5_000L)
         assertEquals(0, ok.exitCode)
