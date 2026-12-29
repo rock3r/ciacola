@@ -310,6 +310,26 @@ class CopyPlaceTest {
     }
 
     @Test
+    fun `a paste after undo goes where the undone one was`() {
+        val c = controller(shape("box", FrameSpec(100.0, 100.0, 200.0, 80.0)))
+        c.copy("box")
+        assertEquals(Vec2(124.0, 124.0), c.pastePlace())
+        c.store.undo()
+        assertEquals(Vec2(124.0, 124.0), c.pastePlace(), "on the slide of the copied element")
+        assertEquals(Vec2(148.0, 148.0), c.pastePlace(), "the one after it")
+
+        c.selectLocation("s2", 0)
+        assertEquals(Vec2(100.0, 100.0), c.pastePlace())
+        c.store.undo()
+        assertEquals(Vec2(100.0, 100.0), c.pastePlace(), "on another slide")
+        assertEquals(Vec2(124.0, 124.0), c.pastePlace())
+        c.store.undo()
+        c.store.undo()
+        c.store.redo()
+        assertEquals(Vec2(124.0, 124.0), c.pastePlace(), "the first copy is back, so the next one is beside it")
+    }
+
+    @Test
     fun `a copy of an element at an edge goes the other way there`() {
         val corner = FrameSpec(1890.0, 500.0, 200.0, 80.0)
         val c = controller(shape("box", corner))

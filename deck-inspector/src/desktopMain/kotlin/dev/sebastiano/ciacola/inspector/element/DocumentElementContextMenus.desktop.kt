@@ -46,7 +46,11 @@ internal object DocumentElementAuthoringOps {
         val drawnFrames: Map<String, FrameSpec> = emptyMap(),
         /** What the slide kept for [nodes] when they were copied. A cut removes it from the slide. */
         val settings: CopiedNodeSettings = CopiedNodeSettings.None,
-        val pasteCountsBySlideId: Map<String, Int> = emptyMap(),
+        /**
+         * Each slide as it was before each paste that counts there, by its id. The store shows the same object again
+         * when that paste is undone, so the next one takes its place.
+         */
+        val slidesBeforePastes: Map<String, List<SlideSpec>> = emptyMap(),
         /** Whether the nodes were cut: their first paste on the same slide is still the same elements. */
         val isCut: Boolean = false,
         /** The elements that a paste last put in the place of the cut ones, on the slide of the cut. */
@@ -291,7 +295,6 @@ internal object DocumentElementAuthoringOps {
                 markIds = markIds,
                 drawnFrames = drawnFramesOf(controller, slide, copied.map { it.id }),
                 settings = DeckStructureEdits.copiedNodeSettings(controller.store.document, slide.id, copiedIds),
-                pasteCountsBySlideId = emptyMap(),
             )
         }
         return true
@@ -339,7 +342,8 @@ internal object DocumentElementAuthoringOps {
         }
         saveTypedValues(controller)
         controller.yieldStageSession()
-        val prevCount = clipboard.pasteCountsBySlideId[slide.id] ?: 0
+        val slidesBefore = clipboard.slidesBeforePastes[slide.id].orEmpty()
+        val prevCount = slidesBefore.indexOfFirst { it === slide }.takeIf { it >= 0 } ?: slidesBefore.size
         val sameSlide = clipboard.sourceSlideId == slide.id
         // While nothing is in the place of the cut elements, a paste on their slide goes there.
         val inPlaceIds = idsInTreeOrder(clipboard.nodes.filter { it.id !in clipboard.markIds }) + clipboard.putBackIds
@@ -348,7 +352,6 @@ internal object DocumentElementAuthoringOps {
         // After Undo of that paste, the next one is the first again.
         val isReturnUndone = controller.store.document === clipboard.documentBeforeReturn
         val isSameElement = goesBack && (clipboard.putBackIds.isEmpty() || isReturnUndone)
-        val nextCount = if (goesBack) prevCount else prevCount + 1
         val staysInPlace = goesBack || targetStagePoint != null
         // On the slide of the copied elements every paste moves. On another slide the first one goes to the same place.
         val firstPaste = if (sameSlide && !staysInPlace) 1 else 0
@@ -396,9 +399,11 @@ internal object DocumentElementAuthoringOps {
             updated
         }
         if (ok && createdIds.isNotEmpty()) {
+            val slideBefore = if (goesBack) null else documentBeforePaste?.slides?.firstOrNull { it.id == slide.id }
+            val counted = slidesBefore.take(prevCount) + listOfNotNull(slideBefore)
             synchronized(nodeClipboards) {
                 nodeClipboards[controller.store] = clipboard.copy(
-                    pasteCountsBySlideId = clipboard.pasteCountsBySlideId + (slide.id to nextCount),
+                    slidesBeforePastes = clipboard.slidesBeforePastes + (slide.id to counted),
                     putBackIds = if (goesBack) createdIds.toSet() else clipboard.putBackIds,
                     documentBeforeReturn = if (isSameElement) documentBeforePaste else clipboard.documentBeforeReturn,
                 )
