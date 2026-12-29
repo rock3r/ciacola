@@ -29,6 +29,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -113,6 +114,33 @@ class StageHandleEscapeTest {
     fun `Esc cancels a resize handle drag`() = runComposeUiTest {
         val (store, c) = mount("box")
         dragWithEscape(store, c, "ciacola-stage-resize-handle-box-SE")
+    }
+
+    /** `Take theirs`, or a recovery copy, replaces the deck while a slow drag goes on. */
+    @Test
+    fun `a deck that is replaced during a resize ends the resize`() = runComposeUiTest {
+        val (store, c) = mount("box")
+        val start = centerOf("ciacola-stage-resize-handle-box-SE")
+        val overlay = onNodeWithTag("ciacola-doc-stage-direct-edit")
+        overlay.performMouseInput {
+            moveTo(start)
+            press()
+            for (i in 1..6) moveTo(start + Offset(i * 12f, i * 6f))
+        }
+        waitForIdle()
+        assertEquals("box", c.resizePreviewNodeId, "the resize is open")
+
+        val theirs = doc().copy(title = "Theirs")
+        runOnIdle { store.applyExternalChange(theirs, label = "Take theirs") }
+        waitForIdle()
+        overlay.performMouseInput {
+            for (i in 7..14) moveTo(start + Offset(i * 12f, i * 6f))
+            release()
+        }
+        waitForIdle()
+        assertEquals(theirs, store.document, "the rest of the drag changes nothing")
+        assertNull(c.resizePreviewNodeId, "no resize is left open, which would keep the stage from moving elements")
+        assertNull(c.resizePreviewFrame)
     }
 
     @Test
