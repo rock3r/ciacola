@@ -113,6 +113,39 @@ class CutElementIdentityTest {
     }
 
     @Test
+    fun aCutElementComesBackItselfAgainWhenItsPasteIsUndone() {
+        val move = TransitionSpec(type = TransitionType.MagicMove, elements = mapOf("title" to MagicMoveElementSpec(durationMs = 900)))
+        val doc = DeckDocument(
+            id = "cut-undo",
+            slides = listOf(SlideSpec(id = "before", transition = move), SlideSpec(id = "a", nodes = listOf(box("title", match = "headline")))),
+        )
+        val c = DocumentElementInspectorController(DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)).apply { selectLocation("a", 0) }
+        c.cut("title")
+        repeat(2) {
+            c.paste()
+            assertEquals(doc, c.store.document)
+            c.store.undo()
+        }
+        c.paste()
+        c.paste()
+        assertEquals(mapOf("title" to "headline", "title-copy" to null), c.matches(), "the element is back, so the next paste is a copy")
+    }
+
+    @Test
+    fun aPasteIsStillACopyWhenTheElementThatCameBackHasAnotherId() {
+        val c = controller(box("title", match = "headline"))
+        c.cut("title")
+        c.paste()
+        assertTrue(c.store.edit("Rename") { doc ->
+            doc.copy(slides = doc.slides.map { slide -> slide.copy(nodes = slide.nodes.map { it.copy(id = "heading") }) })
+        })
+        c.paste()
+        c.store.undo()
+        c.paste()
+        assertEquals(mapOf("heading" to "headline", "title-copy" to null), c.matches())
+    }
+
+    @Test
     fun aCutElementComesBackWithItsMagicMoveSettings() {
         val move = TransitionSpec(
             type = TransitionType.MagicMove,
