@@ -212,7 +212,6 @@ object DocumentMotionEvaluator {
 
         val heldBuilds = if (isRestingOnSlide) heldLoopBuilds(rawNode, toBeat, heldLoop, reducedMotion) else emptyList()
         val hasActiveEnter = activeBuildsWithIndex.any { it.second is Build.Enter }
-        val hasActiveExit = activeBuildsWithIndex.any { it.second is Build.Exit }
 
         // Nodes on slide B with a beat-0 `enter` build are pending entrance throughout
         // both Cross(A, B) AND AtStart(B); they only animate in during Entrance(B). A reprise arrives settled.
@@ -508,8 +507,8 @@ object DocumentMotionEvaluator {
             if (textMorphState == null) surfacePick.value?.let { surfaceAlpha = it }
         }
 
-        // If node was hidden before and has no active enter, force hidden.
-        if (!nodeVisibleByTimeline && !hasActiveExit) {
+        // If node was hidden before and has no active enter, force hidden. An exit has nothing to take away then.
+        if (!nodeVisibleByTimeline) {
             baseLayer = combineLayerStates(baseLayer, LayerState.Hidden)
         }
 
