@@ -5,7 +5,8 @@ package dev.sebastiano.ciacola.document
  *
  * - `TRANSITION_UNKNOWN_DIRECTION`: a `split` direction other than `verticalOut`, `verticalIn`,
  *   `horizontalOut` or `horizontalIn`, a `scale` direction other than `in` or `out`, or a `flip` /
- *   `cube` direction other than `left`, `right`, `up` or `down`.
+ *   `cube` direction other than `left`, `right`, `up` or `down`. For `push`, `slide`, `reveal`, `wipe`
+ *   and `iris`: a name that [resolveTransitionDirection] does not know.
  * - `TRANSITION_UNKNOWN_EFFECT` / `TRANSITION_UNMATCHED_EFFECT_UNSUPPORTED` /
  *   `TRANSITION_UNMATCHED_EFFECT_IGNORED`: Magic Move `unmatchedExit` / `unmatchedEnter` must name a
  *   layer build effect that plays on enter and exit (not an emphasis-only one), on a fading `magicMove`.
@@ -41,6 +42,13 @@ internal object TransitionValidation {
                     "'fadeUnmatched' only applies to a 'magicMove' transition.",
                 )
             }
+        }
+
+        // A theme's own transition plays on every slide without one, so it gets the same checks.
+        for ((name, theme) in document.themes) {
+            val t = theme.motion?.transition ?: continue
+            DeckValidationHelpers.validateTransition(t, "<root>/themes/$name/motion", issues)
+            validateOptions(t, "<root>/themes/$name/motion/transition", issues)
         }
 
         ZoomNavigationValidation.validate(document, issues)
@@ -154,6 +162,14 @@ internal object TransitionValidation {
                 "TRANSITION_UNKNOWN_DIRECTION",
                 "$addr/direction",
                 "${t.type.name} turns 'left', 'right', 'up' or 'down' (got '${t.direction}').",
+            )
+        }
+        if (t.direction != null && !isKnownTransitionDirection(t.type, t.direction)) {
+            val names = if (t.type == TransitionType.Iris) "'in' or 'out'" else "'left', 'right', 'up' or 'down'"
+            issues += lintWarning(
+                "TRANSITION_UNKNOWN_DIRECTION",
+                "$addr/direction",
+                "Unknown ${t.type.name.lowercase()} direction '${t.direction}'; it plays '${resolveTransitionDirection(t.type, t.direction)?.first}'. Use $names.",
             )
         }
         if (t.shape != null && t.type != TransitionType.Wipe) {

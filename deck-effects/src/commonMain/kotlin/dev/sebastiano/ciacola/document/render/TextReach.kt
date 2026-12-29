@@ -4,6 +4,7 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TextStyleOverride
+import dev.sebastiano.ciacola.document.drawn
 import dev.sebastiano.ciacola.document.isWidthlessTextBox
 import dev.sebastiano.ciacola.document.layoutFrameHeight
 import dev.sebastiano.ciacola.theme.DeckTypography
@@ -36,7 +37,7 @@ internal data class TextReach(
 
     private fun heightOf(node: NodeSpec, text: TextPayload, width: Double?): Double {
         val size = largestSize(text)
-        val padding = text.surface?.padding
+        val padding = text.surface?.padding?.drawn()
         val wrapWidth = width?.takeUnless { node.isWidthlessTextBox }
             ?.let { (it - (padding?.left ?: 0.0) - (padding?.right ?: 0.0)).coerceAtLeast(size) }
         val tracking = max(0.0, text.tracking ?: override(text)?.tracking ?: 0.0)

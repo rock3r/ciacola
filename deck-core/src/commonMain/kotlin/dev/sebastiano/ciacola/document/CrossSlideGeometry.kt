@@ -295,13 +295,11 @@ object CrossSlideGeometry {
 
             // Stack content box is inset by container padding + surface.padding.
             val stackPayload = anc.stack!!
-            val padLeft = (stackPayload.padding?.left ?: 0.0) + (stackPayload.surface?.padding?.left ?: 0.0)
-            val padTop = (stackPayload.padding?.top ?: 0.0) + (stackPayload.surface?.padding?.top ?: 0.0)
-            val padRight = (stackPayload.padding?.right ?: 0.0) + (stackPayload.surface?.padding?.right ?: 0.0)
-            if (padLeft != 0.0 || padTop != 0.0) {
-                matrix *= Affine2D.translation(padLeft, padTop)
+            val padding = drawnContainerPadding(stackPayload.padding, stackPayload.surface?.padding)
+            if (padding.left != 0.0 || padding.top != 0.0) {
+                matrix *= Affine2D.translation(padding.left, padding.top)
             }
-            availableWidth = (f.w - padLeft - padRight).coerceAtLeast(0.0)
+            availableWidth = (f.w - padding.left - padding.right).coerceAtLeast(0.0)
         }
 
         // Validate and compose the target node itself.

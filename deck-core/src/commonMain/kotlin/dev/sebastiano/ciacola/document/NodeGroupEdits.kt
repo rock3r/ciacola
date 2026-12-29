@@ -160,9 +160,9 @@ object NodeGroupEdits {
         if (SegmentStaggerOrdering.flattenSlideNodes(slide.nodes).any { groupId in it.node.connectorEnds(edits.of(it.node)) }) return null
 
         val position = group.frame.explicitPosition ?: return null
-        val insets = listOfNotNull(stack.padding, stack.surface?.padding)
-        val insetX = insets.sumOf { it.left } + (group.offset?.x ?: 0.0)
-        val insetY = insets.sumOf { it.top } + (group.offset?.y ?: 0.0)
+        val inset = drawnContainerPadding(stack.padding, stack.surface?.padding)
+        val insetX = inset.left + (group.offset?.x ?: 0.0)
+        val insetY = inset.top + (group.offset?.y ?: 0.0)
         if (insetX != round(insetX) || insetY != round(insetY)) return null
 
         if (pairInsideContainer(document, slide, entry.ancestors, stack.children)) return null
@@ -186,8 +186,8 @@ object NodeGroupEdits {
     /** Where the content of [parent] (`null` for the slide) ends, measured from its top, in the whole units of the layout. */
     private fun contentHeight(document: DeckDocument, parent: NodeSpec?): Int {
         if (parent == null) return document.stage.height
-        val paddings = listOfNotNull(parent.stack?.padding, parent.stack?.surface?.padding)
-        return (parent.frame?.h ?: 0.0).roundToInt() - paddings.sumOf { it.top }.roundToInt() - paddings.sumOf { it.bottom }.roundToInt()
+        val padding = drawnContainerPadding(parent.stack?.padding, parent.stack?.surface?.padding)
+        return (parent.frame?.h ?: 0.0).roundToInt() - padding.top.roundToInt() - padding.bottom.roundToInt()
     }
 
     /**

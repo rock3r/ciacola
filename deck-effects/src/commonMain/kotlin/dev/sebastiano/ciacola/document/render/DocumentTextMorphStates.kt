@@ -7,6 +7,7 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.TextMorphSpec
 import dev.sebastiano.ciacola.document.TrackPlan
 import dev.sebastiano.ciacola.document.autofitFrameHeight
+import dev.sebastiano.ciacola.document.drawn
 import dev.sebastiano.ciacola.document.drawnTimeAt
 import dev.sebastiano.ciacola.document.needsTextMorph
 import kotlin.math.roundToInt
@@ -63,6 +64,6 @@ internal fun buildChangeTextMorphState(
 
 /** The width that a text node with a `frame.w` fills, without the padding of its surface. */
 private fun NodeSpec.textMinWidthPx(): Int {
-    val paddingPx = text?.surface?.padding?.let { (it.left + it.right).roundToInt() } ?: 0
+    val paddingPx = text?.surface?.padding?.drawn()?.let { (it.left + it.right).roundToInt() } ?: 0
     return ((frame?.w?.roundToInt() ?: 0) - paddingPx).coerceAtLeast(0)
 }

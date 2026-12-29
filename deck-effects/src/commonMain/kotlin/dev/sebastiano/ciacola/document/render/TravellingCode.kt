@@ -36,6 +36,7 @@ import dev.sebastiano.ciacola.document.CodePayload
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.PaddingSpec
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.drawn
 import dev.sebastiano.ciacola.theme.DeckCodePalette
 import kotlin.math.max
 import kotlin.math.min
@@ -226,7 +227,7 @@ private fun codeAtRest(
     textMeasurer: TextMeasurer,
 ): CodeAtRest {
     val palette: DeckCodePalette = ctx.theme.colors.code
-    val padding = code.surface?.padding ?: drawnCodeCard(ctx.theme, density.density).padding ?: PaddingSpec(0.0)
+    val padding = (code.surface?.padding ?: drawnCodeCard(ctx.theme, density.density).padding ?: PaddingSpec(0.0)).drawn()
     val frameWidth = node.frame?.w?.roundToInt()?.coerceAtLeast(1)
     val baseStyle = resolveDocumentCodeTextStyle(ctx.theme, ctx.colorResolver, code.fit, density, ctx.fontResolverHandle)
     val style = if (code.fit == SHRINK_TO_WIDTH && frameWidth != null) {

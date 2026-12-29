@@ -12,6 +12,7 @@ import dev.bnorm.storyboard.content
 import dev.sebastiano.ciacola.document.CodePayload
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.PaddingSpec
+import dev.sebastiano.ciacola.document.drawn
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -42,7 +43,7 @@ fun documentCodeSizeMeasurer(
         defaultLayoutDirection = LayoutDirection.Ltr,
     )
     return DocumentCodeSizeMeasurer { payload, frameWidth ->
-        val padding = payload.surface?.padding ?: cardPadding
+        val padding = (payload.surface?.padding ?: cardPadding).drawn()
         val language = resolveWarpLanguage(payload.language)
         val block = BasicCode(payload.value)
         val code = buildDiffList(listOf(block, block), listOf(language, language)).last()

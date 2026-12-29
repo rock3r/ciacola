@@ -15,6 +15,7 @@ import dev.sebastiano.ciacola.core.fonts.DeckFontResolver
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ParticleFieldSpec
 import dev.sebastiano.ciacola.document.autofitFrameHeight
+import dev.sebastiano.ciacola.document.drawn
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 import org.jetbrains.skia.Bitmap
@@ -69,7 +70,7 @@ internal fun placedTextLayout(textNode: NodeSpec, ctx: DocumentNodeRenderContext
             layoutDirection = LayoutDirection.Ltr,
         ).fit(authored, outerWidth.toDouble(), height)
     } ?: authored
-    val padding = payload.surface?.padding
+    val padding = payload.surface?.padding?.drawn()
     val maxWidth = textContentMaxWidth(textNode, ctx)
     val layout = measureDocumentTextLayoutForAudit(
         payload = payload,
@@ -95,7 +96,7 @@ internal fun placedTextLayout(textNode: NodeSpec, ctx: DocumentNodeRenderContext
  * padding.
  */
 internal fun textContentMaxWidth(textNode: NodeSpec, ctx: DocumentNodeRenderContext): Double {
-    val padding = textNode.text?.surface?.padding
+    val padding = textNode.text?.surface?.padding?.drawn()
     val outer = resolveStackChildMaxWidthPx(textNode, ctx.stageSize.width.roundToInt()).toDouble()
     return (outer - (padding?.let { it.left + it.right } ?: 0.0)).coerceAtLeast(1.0)
 }

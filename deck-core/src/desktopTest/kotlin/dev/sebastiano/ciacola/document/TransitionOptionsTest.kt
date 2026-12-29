@@ -50,6 +50,21 @@ class TransitionOptionsTest {
         assertTrue(codes(TransitionSpec(type = TransitionType.Wipe, shape = WipeShape.Bars, count = 12)).none { it.startsWith("TRANSITION_") })
     }
 
+    @Test
+    fun `a direction that does not exist is a warning, and every spelling that plays is not`() {
+        val moving = listOf(TransitionType.Push, TransitionType.Slide, TransitionType.Reveal, TransitionType.Wipe)
+        for (type in moving) {
+            for (direction in listOf("top", "bottom", "rtl", "in")) {
+                assertTrue("TRANSITION_UNKNOWN_DIRECTION" in codes(TransitionSpec(type = type, direction = direction)), "$type $direction")
+            }
+            for (direction in listOf("left", "Right", "up", "top-to-bottom", "fromLeft", "upRight")) {
+                assertTrue(codes(TransitionSpec(type = type, direction = direction)).none { it.startsWith("TRANSITION_") }, "$type $direction")
+            }
+        }
+        assertTrue("TRANSITION_UNKNOWN_DIRECTION" in codes(TransitionSpec(type = TransitionType.Iris, direction = "left")))
+        assertTrue(codes(TransitionSpec(type = TransitionType.Iris, direction = "close")).none { it.startsWith("TRANSITION_") })
+    }
+
     /** A closing iris clips the outgoing slide, so that slide must be on top, however the deck spells it. */
     @Test
     fun `every spelling of a closing iris keeps the outgoing slide on top`() {

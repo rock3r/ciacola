@@ -6,6 +6,7 @@ package dev.sebastiano.ciacola.document
  * - `REPRISE_UNKNOWN` / `REPRISE_CHAIN` / `REPRISE_HAS_NODES` / `REPRISE_OVERRIDE_UNKNOWN`: a reprise
  *   must name an existing slide that is not itself a reprise, declare no nodes of its own, and
  *   override only nodes the hub has.
+ * - `REPRISE_OVERRIDE_INVALID` and value checks of what an override sets: see [RepriseOverrideChecks].
  * - `UNKNOWN_FONT`: an override names a font family that the deck does not declare.
  * - `ZOOM_TARGET_UNKNOWN`: a zoom node's target slide does not exist or is skipped.
  * - `ZOOM_VIA_UNKNOWN`: a `zoom` transition's `via` is not a top-level zoom node with an explicit
@@ -34,6 +35,7 @@ internal object ZoomNavigationValidation {
                             issues += lintWarning("REPRISE_OVERRIDE_UNKNOWN", "${slide.id}/overrides/$key", "'$hubId' has no node '$key' to override.")
                         }
                     }
+                    RepriseOverrideChecks.validate(slide, hub, issues)
                 }
             }
             // As for the fonts of any other slide, a deck without fonts is not checked.
