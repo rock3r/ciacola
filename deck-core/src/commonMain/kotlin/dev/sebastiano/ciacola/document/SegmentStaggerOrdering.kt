@@ -1,11 +1,19 @@
 package dev.sebastiano.ciacola.document
 
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import kotlin.math.roundToInt
+
 /**
  * Pure flow-aware geometric stagger ranking helpers for [SegmentPlanner].
  */
 internal object SegmentStaggerOrdering {
 
     internal const val TIE_GROUP_THRESHOLD_UNITS: Double = 8.0
+
+    // The size of an element whose frame does not give it. Only the renderer can measure it.
+    private const val UNKNOWN_WIDTH = 100.0
+    private const val UNKNOWN_HEIGHT = 60.0
 
     internal data class FlatNodeEntry(
         val node: NodeSpec,
@@ -149,18 +157,22 @@ internal object SegmentStaggerOrdering {
     internal fun computeDocumentSortKey(
         entry: FlatNodeEntry,
         beat: Int,
+        stage: StageSize,
         resolveCache: BeatResolveCache = BeatResolveCache(),
     ): DocumentSortKey {
         // Walk top-down from root through every ancestor to this node, accumulating container
         // positions and preceding present flow-sibling steps at every level.
         val chain = entry.ancestors + entry.node
         val root = resolveCache.resolveAtBeat(chain[0], beat)
-        var curX = root.frame?.x ?: 0.0
-        var curY = root.frame?.y ?: 0.0
+        var room = Vec2(stage.width.toDouble(), stage.height.toDouble())
+        val rootPlace = placeInBox(root, defaultAlign = null, room)
+        var curX = rootPlace.x
+        var curY = rootPlace.y
         for (level in 0 until chain.lastIndex) {
             val parent = resolveCache.resolveAtBeat(chain[level], beat)
             val childIdx = entry.childIndexPath.getOrNull(level + 1) ?: continue
             val child = resolveCache.resolveAtBeat(chain[level + 1], beat)
+            room = sizeInBox(parent, room)
             when (parent.kind) {
                 NodeKind.Row -> {
                     val rowGap = parent.row?.gap ?: 0.0
@@ -168,10 +180,11 @@ internal object SegmentStaggerOrdering {
                         val sibRaw = parent.children.getOrNull(k) ?: continue
                         if (resolveCache.isPresentAtBeat(sibRaw, beat)) {
                             val sib = resolveCache.resolveAtBeat(sibRaw, beat)
-                            val step = ((sib.frame?.w ?: 100.0) + rowGap).coerceAtLeast(TIE_GROUP_THRESHOLD_UNITS + 1.0)
+                            val step = ((sib.frame?.w ?: UNKNOWN_WIDTH) + rowGap).coerceAtLeast(TIE_GROUP_THRESHOLD_UNITS + 1.0)
                             curX += step
                         }
                     }
+                    room = Vec2(child.frame?.w ?: UNKNOWN_WIDTH, room.y)
                     if (child.frame?.x != null) curX += child.frame.x
                     if (child.frame?.y != null) curY += child.frame.y
                 }
@@ -181,20 +194,49 @@ internal object SegmentStaggerOrdering {
                         val sibRaw = parent.children.getOrNull(k) ?: continue
                         if (resolveCache.isPresentAtBeat(sibRaw, beat)) {
                             val sib = resolveCache.resolveAtBeat(sibRaw, beat)
-                            val step = ((sib.frame?.h ?: 60.0) + colGap).coerceAtLeast(TIE_GROUP_THRESHOLD_UNITS + 1.0)
+                            val step = ((sib.frame?.h ?: UNKNOWN_HEIGHT) + colGap).coerceAtLeast(TIE_GROUP_THRESHOLD_UNITS + 1.0)
                             curY += step
                         }
                     }
+                    room = Vec2(room.x, child.frame?.h ?: UNKNOWN_HEIGHT)
                     if (child.frame?.x != null) curX += child.frame.x
                     if (child.frame?.y != null) curY += child.frame.y
                 }
                 else -> {
-                    if (child.frame?.x != null) curX += child.frame.x
-                    if (child.frame?.y != null) curY += child.frame.y
+                    val place = placeInBox(child, parent.stack?.alignItems, room)
+                    curX += place.x
+                    curY += place.y
                 }
             }
         }
         return DocumentSortKey(curX, curY, entry.childIndexPath, entry.documentOrder)
+    }
+
+    /** Where the stage or a stack of size [room] puts [node]: at its frame, or by its `align` when that has no position. */
+    private fun placeInBox(node: NodeSpec, defaultAlign: String?, room: Vec2): Vec2 {
+        node.frame.explicitPosition?.let { return it }
+        val size = sizeInBox(node, room)
+        val place = parseBoxAlignment(node.align ?: defaultAlign).align(
+            size = IntSize(size.x.roundToInt(), size.y.roundToInt()),
+            space = IntSize(room.x.roundToInt(), room.y.roundToInt()),
+            layoutDirection = LayoutDirection.Ltr,
+        )
+        return Vec2(place.x.toDouble(), place.y.toDouble())
+    }
+
+    /**
+     * The size of [node] in [room]. A stack or a loupe without a size fills the room that its position leaves.
+     * For other nodes it is an estimate.
+     */
+    private fun sizeInBox(node: NodeSpec, room: Vec2): Vec2 {
+        val fills = node.stack != null || node.loupe != null
+        val position = node.frame.explicitPosition
+        val roomX = (room.x - (position?.x ?: 0.0)).coerceAtLeast(0.0)
+        val roomY = (room.y - (position?.y ?: 0.0)).coerceAtLeast(0.0)
+        return Vec2(
+            x = node.frame?.w ?: if (fills) roomX else minOf(UNKNOWN_WIDTH, roomX),
+            y = node.layoutFrameHeight ?: if (fills) roomY else minOf(UNKNOWN_HEIGHT, roomY),
+        )
     }
 
     /**
@@ -205,23 +247,27 @@ internal object SegmentStaggerOrdering {
         entry: FlatNodeEntry,
         elements: Map<String, FlatNodeEntry>,
         beat: Int,
+        stage: StageSize,
         resolveCache: BeatResolveCache,
     ): DocumentSortKey {
-        val own = computeDocumentSortKey(entry, beat, resolveCache)
+        val own = computeDocumentSortKey(entry, beat, stage, resolveCache)
         if (entry.node.connector == null && entry.node.mark == null) return own
         val node = resolveCache.resolveAtBeat(entry.node, beat)
         val ends = listOfNotNull(node.connector?.from, node.connector?.to, node.mark?.anchor)
             .mapNotNull { elements[it] }
-            .map { computeDocumentSortKey(it, beat, resolveCache) }
+            .map { computeDocumentSortKey(it, beat, stage, resolveCache) }
         return if (ends.isEmpty()) own else own.copy(x = ends.map { it.x }.average(), y = ends.map { it.y }.average())
     }
 
     /** The [placeKey] of each child of [group]. An element outside [group] does not count. */
-    internal fun childSortKeys(group: NodeSpec, beat: Int): Map<String, DocumentSortKey> {
+    internal fun childSortKeys(group: FlatNodeEntry, beat: Int, stage: StageSize): Map<String, DocumentSortKey> {
         val cache = BeatResolveCache()
-        val inside = flattenSlideNodes(listOf(group)).filter { it.ancestors.isNotEmpty() }
+        // The containers around the group stay in the chain, because they decide how much room it has.
+        val inside = flattenSlideNodes(listOf(group.node)).filter { it.ancestors.isNotEmpty() }.map {
+            it.copy(ancestors = group.ancestors + it.ancestors, childIndexPath = group.childIndexPath + it.childIndexPath.drop(1))
+        }
         val byId = inside.associateBy { it.node.id }
-        return inside.filter { it.ancestors.size == 1 }.associate { it.node.id to placeKey(it, byId, beat, cache) }
+        return inside.filter { it.ancestors.size == group.ancestors.size + 1 }.associate { it.node.id to placeKey(it, byId, beat, stage, cache) }
     }
 
     private fun compareChildPaths(a: List<Int>, b: List<Int>): Int {

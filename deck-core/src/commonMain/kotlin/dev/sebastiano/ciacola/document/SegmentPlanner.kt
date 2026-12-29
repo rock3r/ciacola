@@ -60,6 +60,7 @@ object SegmentPlanner {
                     entry = entry,
                     elements = flatById,
                     beat = if (phase == SlotPhase.Exit && beat > 0) beat - 1 else beat,
+                    stage = document.stage,
                     resolveCache = resolveCache,
                 )
                 tasks += BuildTask(
@@ -152,6 +153,7 @@ object SegmentPlanner {
 
             resolvedTracks[tIdx] = buildTrackPlan(
                 task = task,
+                stage = document.stage,
                 startMs = startMs,
                 beatPhases = beatSpec.phases,
                 themeMotion = themeMotion,
@@ -258,7 +260,7 @@ object SegmentPlanner {
         val resolveCacheB = SegmentStaggerOrdering.BeatResolveCache()
         val fromFlatById = fromFlatNodes.associateBy { it.node.id }
         val exitRanks = SegmentStaggerOrdering.computeGeometryRanks(
-            items = MagicMoveUnmatchedTiming.withOwnStagger(exitNodes).map { it.node.id to SegmentStaggerOrdering.placeKey(it, fromFlatById, fromLastBeat, resolveCacheA) },
+            items = MagicMoveUnmatchedTiming.withOwnStagger(exitNodes).map { it.node.id to SegmentStaggerOrdering.placeKey(it, fromFlatById, fromLastBeat, document.stage, resolveCacheA) },
             stagger = stagger,
         )
         val toFlatNodes = SegmentStaggerOrdering.flattenSlideNodes(toSlide.nodes)
@@ -266,12 +268,12 @@ object SegmentPlanner {
         val moveRanks = SegmentStaggerOrdering.computeGeometryRanks(
             items = matchResult.pairs.map { p ->
                 val toEntry = toFlatById.getValue(p.nodeId)
-                p.nodeId to SegmentStaggerOrdering.placeKey(toEntry, toFlatById, 0, resolveCacheB)
+                p.nodeId to SegmentStaggerOrdering.placeKey(toEntry, toFlatById, 0, document.stage, resolveCacheB)
             },
             stagger = stagger,
         )
         val enterRanks = SegmentStaggerOrdering.computeGeometryRanks(
-            items = MagicMoveUnmatchedTiming.withOwnStagger(enterNodes).map { it.node.id to SegmentStaggerOrdering.placeKey(it, toFlatById, 0, resolveCacheB) },
+            items = MagicMoveUnmatchedTiming.withOwnStagger(enterNodes).map { it.node.id to SegmentStaggerOrdering.placeKey(it, toFlatById, 0, document.stage, resolveCacheB) },
             stagger = stagger,
         )
 
@@ -459,6 +461,7 @@ object SegmentPlanner {
 
     private fun buildTrackPlan(
         task: BuildTask,
+        stage: StageSize,
         startMs: Int,
         beatPhases: Phases?,
         themeMotion: ThemeMotionDefaults?,
@@ -549,8 +552,9 @@ object SegmentPlanner {
                         DataDelivery.schedule(resolvedNode, by, stagger, spanMs, curve, task.phase, build is Build.Exit, task.step)
                     } else buildDeliveryPieceSchedule(
                         node = resolvedNode,
-                        rawNode = node,
+                        entry = task.nodeEntry,
                         beat = build.beat,
+                        stage = stage,
                         by = by,
                         stagger = stagger,
                         durationMs = if (typesWhole) KeyboardTyping.KEYSTROKE_MS else spanMs,
@@ -714,8 +718,9 @@ object SegmentPlanner {
 
     private fun buildDeliveryPieceSchedule(
         node: NodeSpec,
-        rawNode: NodeSpec,
+        entry: SegmentStaggerOrdering.FlatNodeEntry,
         beat: Int,
+        stage: StageSize,
         by: DeliveryBy,
         stagger: Stagger?,
         durationMs: Int,
@@ -765,7 +770,7 @@ object SegmentPlanner {
         // before the stagger distribution applies.
         val rankByOrigIndex = IntArray(count)
         if (by == DeliveryBy.Child && stagger != null && stagger.order != StaggerOrder.Document) {
-            val childKeys = SegmentStaggerOrdering.childSortKeys(rawNode, beat)
+            val childKeys = SegmentStaggerOrdering.childSortKeys(entry, beat, stage)
             val keys = items.mapNotNull { (id, _) -> childKeys[id]?.let { id to it } }
             val ranks = SegmentStaggerOrdering.computeGeometryRanks(keys, stagger.copy(reverse = reverse))
             for (i in items.indices) {

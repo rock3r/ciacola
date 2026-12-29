@@ -188,6 +188,73 @@ class PieceDeliveryTest {
     }
 
     @Test
+    fun `an element that is placed by its align takes its turn where the stage shows it`() {
+        val enter = Build.Enter(beat = 1, effect = "dissolve", durationMs = 300)
+        fun label(id: String, frame: FrameSpec?, align: String? = null) =
+            NodeSpec(id = id, frame = frame, align = align, text = TextPayload(value = RichTextValue.Plain(id)))
+        // The footer is first in the list, at the bottom of the slide, and its frame has no position.
+        val nodes = listOf(
+            label("footer", FrameSpec(w = 600.0, h = 60.0), align = "bottomCenter"),
+            label("title", FrameSpec(120.0, 80.0, 1000.0, 120.0)),
+            label("body", FrameSpec(120.0, 300.0, 1000.0, 400.0)),
+        )
+        val inOrder = mapOf("title" to 0, "body" to 100, "footer" to 200)
+        for (order in listOf(StaggerOrder.TopToBottom, StaggerOrder.ReadingOrder)) {
+            val stagger = Stagger(ms = 100, order = order)
+            val steps = DeckDocument(
+                id = "d",
+                slides = listOf(
+                    SlideSpec(id = "s0", beats = listOf(BeatSpec(), BeatSpec(stagger = stagger)), nodes = nodes.map { it.copy(builds = listOf(enter)) }),
+                ),
+            )
+            assertEquals(inOrder, SegmentPlanner.planSegment(steps, "s0", beat = 1).tracks.associate { it.nodeId to it.startMs }, "$order")
+
+            // The same three in a stack that brings its children in one by one. The stack fills the slide.
+            val group = NodeSpec(
+                id = "box",
+                stack = ContainerPayload(children = nodes),
+                builds = listOf(build("enter", DeliveryBy.Child, stagger)),
+            )
+            assertEquals(inOrder, starts(group), "$order in a stack")
+        }
+    }
+
+    @Test
+    fun `an aligned element takes its turn in the room that its stack has`() {
+        fun label(id: String, frame: FrameSpec, align: String? = null, builds: List<Build> = emptyList()) =
+            NodeSpec(id = id, frame = frame, align = align, text = TextPayload(value = RichTextValue.Plain(id)), builds = builds)
+        // The stack starts at y 800 and has no height, so it ends at the bottom of the slide and its middle is at y 940.
+        val enter = listOf(Build.Enter(beat = 1, effect = "dissolve", durationMs = 300))
+        val low = NodeSpec(
+            id = "low",
+            frame = FrameSpec(x = 0.0, y = 800.0, w = 600.0),
+            stack = ContainerPayload(children = listOf(label("middle", FrameSpec(w = 100.0, h = 60.0), align = "center", builds = enter))),
+        )
+        val deck = DeckDocument(
+            id = "d",
+            slides = listOf(
+                SlideSpec(
+                    id = "s0",
+                    beats = listOf(BeatSpec(), BeatSpec(stagger = Stagger(ms = 100, order = StaggerOrder.TopToBottom))),
+                    nodes = listOf(label("bottom", FrameSpec(700.0, 1000.0, 200.0, 60.0), builds = enter), low),
+                ),
+            ),
+        )
+        assertEquals(mapOf("middle" to 0, "bottom" to 100), SegmentPlanner.planSegment(deck, "s0", beat = 1).tracks.associate { it.nodeId to it.startMs })
+
+        // The inner stack fills the outer one, which is 400 wide. So its middle is left of x 200.
+        val inner = NodeSpec(
+            id = "inner",
+            stack = ContainerPayload(children = listOf(label("right", FrameSpec(200.0, 0.0, 100.0, 60.0)), label("center", FrameSpec(w = 100.0, h = 60.0), align = "center"))),
+            builds = listOf(build("enter", DeliveryBy.Child, Stagger(ms = 100, order = StaggerOrder.LeftToRight))),
+        )
+        val outer = NodeSpec(id = "outer", frame = FrameSpec(0.0, 0.0, 400.0, 400.0), stack = ContainerPayload(children = listOf(inner)))
+        val nested = DeckDocument(id = "d", slides = listOf(SlideSpec(id = "s0", beats = listOf(BeatSpec(), BeatSpec()), nodes = listOf(outer))))
+        val pieces = SegmentPlanner.planSegment(nested, "s0", beat = 1).tracks.single { it.nodeId == "inner" }.pieces!!
+        assertEquals(mapOf("center" to 0, "right" to 100), pieces.slots.associate { it.address to it.startMs })
+    }
+
+    @Test
     fun `reverse flips ranks before the distribution`() {
         val value = "a b c d e"
         fun offsets(distribution: StaggerDistribution, reverse: Boolean, seed: Int = 1) = starts(
