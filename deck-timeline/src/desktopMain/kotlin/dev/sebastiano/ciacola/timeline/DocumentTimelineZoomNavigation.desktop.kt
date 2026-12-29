@@ -227,7 +227,9 @@ internal object ZoomNavigationEdits {
             }
             leadingOutward.firstOrNull()?.let { slides[range.last + 1] = slides[range.last + 1].copy(transition = doc.slides[it].transition) }
             for (i in leadingOutward) slides[i] = slides[i].copy(transition = zoomOut)
-            slides[lastPlaying] = slides[lastPlaying].copy(transition = zoomOut)
+            // A zoom-out that already leads to this return, for example a skipped one, keeps its own timing.
+            val leadsHere = lastPlaying !in leadingOutward && slides[lastPlaying].transition.let { isZoomOut(it) && it?.via == via }
+            if (!leadsHere) slides[lastPlaying] = slides[lastPlaying].copy(transition = zoomOut)
         } else {
             if (!hasReprise) return doc
             slides.removeAt(range.last + 1)
