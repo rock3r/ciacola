@@ -98,6 +98,7 @@ import dev.sebastiano.ciacola.studio.PresentedLocationScope
 import dev.sebastiano.ciacola.studio.provideWindowStateDir
 import dev.sebastiano.ciacola.studio.rememberDeckMenuWindow
 import dev.sebastiano.ciacola.studio.ReviewQueueDeckErrorAgentHandoff
+import dev.sebastiano.ciacola.studio.ReviewsAtLeave
 import dev.sebastiano.ciacola.studio.rememberDocumentSyncController
 import dev.sebastiano.ciacola.studio.RefusedNotesDialogHost
 import dev.sebastiano.ciacola.studio.RefusedNotesGuard
@@ -555,7 +556,6 @@ private fun ApplicationScope.CiacolaStudioApplication(
     }
 
     val latestReviewStore by rememberUpdatedState(reviewStore)
-    val writeReviews: suspend () -> Unit = { latestReviewStore.closeAndAwait(timeoutMs = 1_500L) }
 
     // Saves the deck with [leave], then calls [onLeft]: the app quits, or Close Deck goes back to the welcome window.
     fun requestLeaveDeck(onLeft: () -> Unit, leave: () -> Unit) {
@@ -567,12 +567,12 @@ private fun ApplicationScope.CiacolaStudioApplication(
         leave()
     }
     fun requestExitApplication() = requestLeaveDeck(onExitApplication) {
-        deckSwitch.chooseToLeave { appScope.launch { writeReviews(); onExitApplication() } }
+        deckSwitch.chooseToLeave(ReviewsAtLeave(latestReviewStore), onExitApplication)
     }
 
     val deckFiles = studioDeckFileCommands(
         host, studioWorkspace, appScope, deckSwitch.choices, openFile = { (sessions.active.source as? DeckSource.File)?.place },
-        openDeck = ::openChosenDeck, closeDeck = { requestLeaveDeck(host::closeDeck) { deckSwitch.chooseToClose(writeReviews, host::closeDeck) } },
+        openDeck = ::openChosenDeck, closeDeck = { requestLeaveDeck(host::closeDeck) { deckSwitch.chooseToClose(ReviewsAtLeave(latestReviewStore), host::closeDeck) } },
     )
     fun requestOpenDeckFile() {
         pickDeckJsonFile()?.let(deckFiles.onOpenFile)

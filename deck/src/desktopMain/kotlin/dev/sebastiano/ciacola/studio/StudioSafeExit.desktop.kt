@@ -6,15 +6,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.sebastiano.ciacola.document.CloseFlushResult
 import dev.sebastiano.ciacola.review.ReviewCommentStore
-import dev.sebastiano.ciacola.review.awaitSendsOfClosedStores
-import dev.sebastiano.ciacola.review.markUnfinishedSends
 import dev.sebastiano.ciacola.inspector.sync.COPY_NOTES_FAILED
 import dev.sebastiano.ciacola.inspector.sync.REFUSED_NOTES_REASON
 import dev.sebastiano.ciacola.ui.DesktopClipboard
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import org.slf4j.LoggerFactory
 
 private val log = LoggerFactory.getLogger("dev.sebastiano.ciacola.SafeExit")
@@ -71,30 +68,51 @@ internal class StudioSafeExit(
      * @return `null` when everything is on disk, otherwise the reason why the deck or typed notes were not saved.
      */
     suspend fun saveAll(): String? {
+        saveTypedText()
+        sessionNavigation?.flush()
+        var reason = saveDeck()
+        val reviews = reviewStore?.let { ReviewsAtLeave(it, reviewFlushTimeoutMs) } ?: return reason
+        reviews.write()
+        // The user can edit the deck during each wait. Nothing suspends after the last look for edits.
+        while (reason == null && hasNewEdits()) {
+            reason = saveDeck()
+            reviews.write()
+        }
+        if (reason != null) return reason
+        reviews.giveUp()
+        return if (hasNewEdits()) saveDeck() else null
+    }
+
+    /** The revision of the deck that the last [saveDeck] saved. */
+    private var savedRevision = -1L
+
+    private fun saveTypedText() {
         prepareToLeave?.let { prepare ->
             runCatching(prepare).onFailure { log.warn("Could not prepare to leave the deck: {}", it::class.simpleName) }
         }
-        sessionNavigation?.flush()
-        val deckReason = try {
-            describeHeldClose(sessions.active.saveForClose())
-        } catch (c: CancellationException) {
-            throw c
-        } catch (t: Throwable) {
-            "Saving the deck failed with ${t::class.simpleName}."
-        }
+    }
+
+    private fun hasNewEdits(): Boolean {
+        saveTypedText()
+        return sessions.active.store.revision != savedRevision || refusedNotes?.invoke() != null
+    }
+
+    /** Saves the deck, again when the user edited it during the save. Returns the reason when it is not saved. */
+    private suspend fun saveDeck(): String? {
+        var deckReason: String?
+        do {
+            val store = sessions.active.store
+            savedRevision = store.revision
+            deckReason = try {
+                describeHeldClose(sessions.active.saveForClose())
+            } catch (c: CancellationException) {
+                throw c
+            } catch (t: Throwable) {
+                "Saving the deck failed with ${t::class.simpleName}."
+            }
+        } while (deckReason == null && store.revision != savedRevision)
         isHeldForNotes = deckReason == null && refusedNotes?.invoke() != null
-        val reason = if (isHeldForNotes) REFUSED_NOTES_REASON else deckReason
-        reviewStore?.let { store ->
-            // Wait for queued writes without closing the store: the app may stay open after a failure.
-            val drained = withTimeoutOrNull(reviewFlushTimeoutMs) {
-                store.awaitIdle()
-                awaitSendsOfClosedStores()
-            } != null
-            if (!drained) log.warn("Review comments were still being written after {} ms", reviewFlushTimeoutMs)
-            // Without a reason to stay open, the app exits now and nobody records how a send ends.
-            if (!drained && reason == null) store.markUnfinishedSends()
-        }
-        return reason
+        return if (isHeldForNotes) REFUSED_NOTES_REASON else deckReason
     }
 
     /** `true` when the exit that [saveFailure] holds back is a restart, `false` for a quit. */

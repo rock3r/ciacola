@@ -11,7 +11,9 @@ import androidx.compose.runtime.setValue
 import dev.sebastiano.ciacola.DeckEntry
 import dev.sebastiano.ciacola.decks.DECKS_DIR_SYSTEM_PROPERTY
 import dev.sebastiano.ciacola.document.CloseFlushResult
+import dev.sebastiano.ciacola.document.SyncState
 import dev.sebastiano.ciacola.inspector.sync.CloseGuardState
+import dev.sebastiano.ciacola.inspector.sync.DocumentSyncController
 import dev.sebastiano.ciacola.isSameDeckTarget
 import dev.sebastiano.ciacola.keepOpenDeck
 import kotlinx.coroutines.CancellationException
@@ -28,8 +30,9 @@ internal class DeckChoice
  * calls [start] at the moment of the choice, before it reads any file. That stops the earlier choice at
  * whatever step it is: while it reads its file, saves the open deck, asks a question or loads the new deck.
  *
- * Close Deck cannot be stopped any more once it closes the review comments, because Studio cannot use them after
- * that. A choice from then on waits in [openAfterClose] until the open deck is closed.
+ * Close Deck cannot be stopped any more once the deck is saved and Studio writes the review comments. A choice from
+ * then on waits in [openAfterClose] until the open deck is closed. Only a question about edits that the user made in
+ * that time can still stop it ([holdClosing]).
  *
  * Only the UI thread uses it.
  *
@@ -48,6 +51,7 @@ internal class LatestDeckChoice(private val onStopEarlier: () -> Unit = {}) {
         reading?.cancel()
         // A deck that waits for Close Deck is an earlier choice too, also while this one still reads its file.
         closing?.let { it.end = it.close }
+        heldClosing = null
         onStopEarlier()
         reading = read()
         return choice
@@ -56,17 +60,32 @@ internal class LatestDeckChoice(private val onStopEarlier: () -> Unit = {}) {
     /** Whether the user chose nothing after [choice]. */
     fun isLatest(choice: DeckChoice): Boolean = latest === choice
 
-    /** A Close Deck that cannot be stopped. [end] is what the user wants when the rest of the deck is saved. */
+    /** A Close Deck or a Quit that cannot be stopped. [end] is what the user wants when the rest of the deck is saved. */
     private class Closing(val close: () -> Unit, var end: () -> Unit = close, var isClosed: Boolean = false)
 
     private var closing: Closing? = null
 
-    /** Whether Close Deck cannot be stopped any more. It stays `true` when the deck is closed. */
+    /** The close that waits for the answer of the user. */
+    private var heldClosing: Closing? = null
+
+    /** Whether Close Deck or Quit cannot be stopped any more. It stays `true` when the deck is closed. */
     val isClosing: Boolean get() = closing != null
 
-    /** Close Deck cannot be stopped from now on. [close] closes the deck when [finishClosing] runs. */
+    /** Close Deck or Quit cannot be stopped from now on. [close] closes the deck, or the app, when [finishClosing] runs. */
     fun startClosing(close: () -> Unit) {
         closing = Closing(close)
+    }
+
+    /** Studio asks the user, who can stay. So nothing closes until [resumeClosing], and a new choice works as usual. */
+    fun holdClosing() {
+        heldClosing = closing
+        closing = null
+    }
+
+    /** The user leaves after all: goes on with the close of [holdClosing], and with what the user chose during it. */
+    fun resumeClosing() {
+        closing = heldClosing ?: return
+        heldClosing = null
     }
 
     /**
@@ -162,27 +181,82 @@ internal class StudioDeckSwitch(
         choices.start { refresh { decks -> decks.getOrNull(index)?.let { openDeck(it) } } }
     }
 
-    /** The user chose to leave the open deck. Saves it, then calls [onLeft]. */
-    fun chooseToLeave(onLeft: () -> Unit) {
-        // The deck that closes is saved already.
+    /** The user chose Quit. Saves the open deck, writes [rest], and calls [onLeft]. */
+    fun chooseToLeave(rest: LeaveRest = LeaveRest.None, onLeft: () -> Unit) {
+        // The deck that closes is saved already, and its rest is being written.
         if (choices.leaveInstead { onLeft() }) return
         choices.start()
-        leaveOpenDeck(onLeft)
+        leaveOpenDeck {
+            choices.startClosing(onLeft)
+            finishLeaving(rest)
+        }
     }
 
     /**
-     * The user chose Close Deck. Saves the open deck, writes the rest with [writeRest], and calls [close]. A deck
-     * that the user chooses while [writeRest] runs opens after that.
+     * The user chose Close Deck. Saves the open deck, writes [rest], and calls [close]. A deck that the user
+     * chooses while Studio writes [rest] opens after that.
      */
-    fun chooseToClose(writeRest: suspend () -> Unit, close: () -> Unit) {
+    fun chooseToClose(rest: LeaveRest, close: () -> Unit) {
         if (choices.leaveInstead { closeNow -> closeNow() }) return
-        chooseToLeave {
+        choices.start()
+        leaveOpenDeck {
             choices.startClosing(close)
-            scope.launch {
-                writeRest()
-                choices.finishClosing()
-            }
+            finishLeaving(rest)
         }
+    }
+
+    /**
+     * Writes [rest], and then closes the deck. The user can edit the deck in that time, so this saves it again when it
+     * changed. Nothing suspends between the last look for edits and the close, so no edit can come in between.
+     */
+    private fun finishLeaving(rest: LeaveRest) {
+        val left = LeftDeck()
+        scope.launch {
+            rest.write()
+            if (savesNewEdits(rest, left)) return@launch
+            rest.giveUp()
+            if (!savesNewEdits(rest, left)) choices.finishClosing()
+        }
+    }
+
+    /** The open deck as it was saved, or as the user chose to leave it. */
+    private inner class LeftDeck {
+        private val revision = workspace.syncController?.store?.revision
+        private val wasInDocument = isInDocument()
+
+        // Only what is in memory: the disk may not answer, and the deck is saved already.
+        private fun isInDocument() = workspace.syncController?.documentSync?.let { it.sync == SyncState.Saved } ?: true
+
+        fun hasNewEdits(): Boolean =
+            workspace.syncController?.store?.revision != revision || (wasInDocument && !isInDocument())
+    }
+
+    /**
+     * Saves what the user typed or edited after [left], and then goes on with [finishLeaving]. Returns `false` when
+     * there is nothing. When Studio must ask, the user can stay, so the close is held until the answer.
+     */
+    private fun savesNewEdits(rest: LeaveRest, left: LeftDeck): Boolean {
+        val asks = notesGuard.asksBeforeLeaving {
+            choices.resumeClosing()
+            if (!savesNewEdits(rest, left)) finishLeaving(rest)
+        }
+        if (asks) {
+            choices.holdClosing()
+            return true
+        }
+        if (!left.hasNewEdits()) return false
+        saveOpenDeck(
+            isWanted = { true },
+            onHeld = {
+                choices.holdClosing()
+                heldLeave = {
+                    choices.resumeClosing()
+                    finishLeaving(rest)
+                }
+            },
+            onSaved = { finishLeaving(rest) },
+        )
+        return true
     }
 
     /**
@@ -235,23 +309,43 @@ internal class StudioDeckSwitch(
     private fun leaveOpenDeck(onSaved: () -> Unit) {
         val choice = choices.latest
         notesGuard.leaveDeck {
-            val sync = workspace.syncController ?: return@leaveDeck onSaved()
-            heldLeave = onSaved
-            isSaving = true
-            scope.launch {
-                try {
-                    // A newer choice does not interrupt the save. It only drops what comes after it.
-                    val result = sync.requestClose(onAllowClose = {
-                        if (choices.isLatest(choice)) {
-                            heldLeave = null
-                            onSaved()
-                        }
-                    })
-                    val asksForNobody = !choices.isLatest(choice) && heldLeave == null
-                    if (result !is CloseFlushResult.Clean && asksForNobody) sync.cancelCloseGuard()
-                } finally {
-                    if (choices.isLatest(choice)) isSaving = false
+            saveOpenDeck(isWanted = { choices.isLatest(choice) }, onHeld = { heldLeave = onSaved }, onSaved = onSaved)
+        }
+    }
+
+    /**
+     * Saves the open deck, and then calls [onSaved], or [onHeld] when the close dialog asks. A newer choice does not
+     * interrupt the save. It only drops what comes after it, when [isWanted] returns `false`.
+     */
+    private fun saveOpenDeck(isWanted: () -> Boolean, onHeld: () -> Unit, onSaved: () -> Unit) {
+        val sync = workspace.syncController ?: return onSaved()
+        isSaving = true
+        scope.launch {
+            try {
+                val isSaved = saveWithNewEdits(sync, isWanted) is CloseFlushResult.Clean
+                if (isWanted()) {
+                    if (isSaved) onSaved() else onHeld()
+                } else if (!isSaved && heldLeave == null) {
+                    // The question is about a choice that is gone.
+                    sync.cancelCloseGuard()
                 }
+            } finally {
+                if (isWanted()) isSaving = false
+            }
+        }
+    }
+
+    /** Saves the deck again when the user edited it during the save. Nothing suspends after the last look for edits. */
+    private suspend fun saveWithNewEdits(sync: DocumentSyncController, isWanted: () -> Boolean): CloseFlushResult {
+        while (true) {
+            val revision = sync.store.revision
+            val result = sync.requestClose(onAllowClose = {})
+            if (sync.store.revision == revision || !isWanted()) return result
+            if (result !is CloseFlushResult.Clean) {
+                // Held only because of the new edit: the next save has it, so there is nothing to ask.
+                val isOnlyBehind = sync.syncState == SyncState.Saved || sync.syncState == SyncState.Dirty
+                if (!isOnlyBehind) return result
+                sync.cancelCloseGuard()
             }
         }
     }
@@ -264,6 +358,8 @@ internal class StudioDeckSwitch(
         val sync = workspace.syncController
         val outgoingRevision = outgoing.store.revision
         val outgoingDirty = outgoing.store.isDirty
+        // The deck was saved just before, so a document that is still behind is one that the user chose to leave.
+        val documentLeftBehind = sync?.documentSync?.let { it.sync != SyncState.Saved } == true
         loadingDeck = target
         timer.markRequested(outgoing.entry.id, target.id)
         loading = scope.launch {
@@ -275,7 +371,7 @@ internal class StudioDeckSwitch(
                 timer.markPreOpened()
                 if (!sessions.isLatestSwitchToken(token)) return@launch
                 if (notesGuard.asksBeforeLeaving { load(target, fromFilePicker) }) return@launch
-                if (!flushOutgoingBeforeSwap(sync, outgoingRevision, outgoingDirty)) {
+                if (!flushOutgoingBeforeSwap(sync, outgoingRevision, outgoingDirty, documentLeftBehind)) {
                     heldLeave = { load(target, fromFilePicker) }
                     return@launch
                 }

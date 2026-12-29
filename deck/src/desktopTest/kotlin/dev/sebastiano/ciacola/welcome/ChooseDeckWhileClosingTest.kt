@@ -25,7 +25,9 @@ import dev.sebastiano.ciacola.review.ReviewCommentStore
 import dev.sebastiano.ciacola.review.ReviewTargetHit
 import dev.sebastiano.ciacola.review.SlideReviewComment
 import dev.sebastiano.ciacola.studio.ActiveDeckSession
+import dev.sebastiano.ciacola.studio.LeaveRest
 import dev.sebastiano.ciacola.studio.RefusedNotesGuard
+import dev.sebastiano.ciacola.studio.ReviewsAtLeave
 import dev.sebastiano.ciacola.studio.StudioDeckSwitch
 import dev.sebastiano.ciacola.studio.StudioWorkspaceController
 import dev.sebastiano.ciacola.studio.preOpenDeckSession
@@ -154,14 +156,20 @@ class ChooseDeckWhileClosingTest {
         commands = studioDeckFileCommands(
             host, workspace, scope, deckSwitch.choices, openFile = { open },
             openDeck = { deckSwitch.openDeck(it, fromFilePicker = true) },
-            closeDeck = { deckSwitch.chooseToClose(::writeReviews, ::closeDeck) },
+            closeDeck = { deckSwitch.chooseToClose(SlowReviews(), ::closeDeck) },
         )
     }
 
-    private suspend fun writeReviews() {
-        isWritingReviews = true
-        // The clock of the test runs faster than the disk, so this is longer than in the app.
-        reviews.closeAndAwait(timeoutMs = 600_000L)
+    /** What the app writes, with a longer limit: the clock of the test runs faster than the disk. */
+    private inner class SlowReviews : LeaveRest {
+        private val real = ReviewsAtLeave(reviews, timeoutMs = 600_000L)
+
+        override suspend fun write() {
+            isWritingReviews = true
+            real.write()
+        }
+
+        override suspend fun giveUp() = real.giveUp()
     }
 
     private fun closeDeck() {

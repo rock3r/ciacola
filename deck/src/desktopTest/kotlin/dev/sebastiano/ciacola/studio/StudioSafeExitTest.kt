@@ -22,6 +22,7 @@ import dev.sebastiano.ciacola.review.ReviewCommentStore
 import dev.sebastiano.ciacola.review.ReviewTargetHit
 import dev.sebastiano.ciacola.review.SlideReviewComment
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import dev.sebastiano.ciacola.welcome.StalledDispatcher
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.ExperimentalPathApi
@@ -190,6 +191,40 @@ class StudioSafeExitTest {
         val saved = requireNotNull(onDiskAtExit)
         assertFalse(saved.contains("\"c1\""), "the queued delete is on disk before the exit")
         assertTrue(saved.contains("\"c2\""))
+    }
+
+    @Test
+    fun anEditWhileTheExitWaitsForACommentIsSaved() {
+        val session = openSession()
+        val commentDisk = StalledDispatcher().apply { answers = true }
+        val reviews = ReviewCommentStore(storyboardDir = dir.resolve(".storyboard"), workspaceRoot = dir, ioDispatcher = commentDisk)
+        opened += reviews
+        val safeExit = StudioSafeExit(StudioDeckSessionHolder(session, closeSync = {}), reviewFlushTimeoutMs = 30_000)
+        safeExit.reviewStore = reviews
+        val deckFile = session.fileSync!!.targetFile
+
+        var onDiskAtExit: String? = null
+        runBlocking {
+            reviews.awaitReady()
+            commentDisk.answers = false
+            val send = launch(Dispatchers.Default) {
+                reviews.submitComment(comment("c1"), dispatchImmediate = false, pngBytes = byteArrayOf(1))
+            }
+            withTimeout(10_000) { while (!commentDisk.isWaiting) delay(10) }
+            session.store.edit { it.copy(title = "talk v2") }
+            safeExit.saveThenExit(this, restart = true) { onDiskAtExit = Files.readString(deckFile) }
+            withTimeout(10_000) { while (session.store.isDirty) delay(10) }
+            assertNull(onDiskAtExit, "the exit waits for the comment")
+
+            session.store.edit { it.copy(title = "talk v3") }
+            commentDisk.answers = true
+            commentDisk.runAll()
+            send.join()
+        }
+
+        assertTrue(requireNotNull(onDiskAtExit).contains("talk v3"), "the exit runs only after the late edit is on disk")
+        assertTrue(Files.readString(reviews.commentsFile).contains("\"c1\""))
+        assertNull(safeExit.saveFailure)
     }
 
     @Test

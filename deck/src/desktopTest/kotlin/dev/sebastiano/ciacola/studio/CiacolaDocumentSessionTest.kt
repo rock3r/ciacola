@@ -9,6 +9,7 @@ import dev.sebastiano.ciacola.document.CiacolaDocumentEntry
 import dev.sebastiano.ciacola.document.CiacolaDocumentFormat
 import dev.sebastiano.ciacola.document.CiacolaDocumentManifest
 import dev.sebastiano.ciacola.document.CiacolaDocumentReader
+import dev.sebastiano.ciacola.document.CiacolaDocumentSyncOptions
 import dev.sebastiano.ciacola.document.CiacolaDocumentWriter
 import dev.sebastiano.ciacola.document.CloseFlushResult
 import dev.sebastiano.ciacola.document.DeckDecodeResult
@@ -26,6 +27,7 @@ import dev.sebastiano.ciacola.inspector.lint.DocumentLintSource
 import dev.sebastiano.ciacola.inspector.lint.LintSeverity
 import dev.sebastiano.ciacola.inspector.sync.DocumentSyncController
 import dev.sebastiano.ciacola.opensActiveDeck
+import dev.sebastiano.ciacola.welcome.StalledDispatcher
 import java.awt.image.BufferedImage
 import java.nio.file.Files
 import java.nio.file.Path
@@ -44,7 +46,11 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assume.assumeFalse
 import org.junit.Assume.assumeTrue
 
@@ -174,6 +180,30 @@ class CiacolaDocumentSessionTest {
         val again = open()
         assertFalse(again.store.isReadOnly, "the switch gave the lock back")
         assertEquals("New", again.store.document.title)
+    }
+
+    @Test
+    fun `an edit while a deck switch looks at the document is saved`() {
+        writeDocument("Old")
+        val disk = StalledDispatcher().apply { answers = true }
+        val session = runBlocking {
+            openDocumentSession(
+                assertNotNull(externalDeckEntryFor(document)), document, dataDir, root.resolve("recovery"), loadToken = 0,
+                options = CiacolaDocumentSyncOptions(dispatcher = disk),
+            )
+        }.also { sessions += it }
+        withController(session) { controller ->
+            coroutineScope {
+                disk.answers = false
+                val maySwitch = async { flushOutgoingBeforeSwap(controller, session.store.revision, dirtyAtSwitchStart = false) }
+                withTimeout(30_000) { while (!disk.isWaiting) delay(10) }
+                session.store.edit { it.copy(title = "New") }
+                disk.answers = true
+                disk.runAll()
+                assertTrue(maySwitch.await())
+            }
+        }
+        assertEquals("New", titleIn())
     }
 
     @Test
