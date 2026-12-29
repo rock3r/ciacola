@@ -22,9 +22,11 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
+import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SpecimenPayload
@@ -35,6 +37,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 
 /** The Parameters section with several specimens selected: it compares and edits those of the first one's kind. */
 @OptIn(ExperimentalTestApi::class)
@@ -132,6 +137,20 @@ class SpecimenSelectionTest {
         waitForIdle()
         toggle("ciacola-specimen-param-glow").assert(mixedState)
         assertFalse(store.canUndo, "One undo step")
+    }
+
+    @Test
+    fun aSpecimenThatThisStepSwapsIsEditedWithTheKindItShows() = runComposeUiTest {
+        val swap = Build.Change(beat = 1, set = buildJsonObject { putJsonObject("specimen") { put("ref", "demo.shader") } })
+        val swapped = NodeSpec(id = "a", specimen = SpecimenPayload(ref = "demo.other"), builds = listOf(swap))
+        val store = show(swapped, shader("b"), beat = 1)
+        tagged("ciacola-specimen-first-kind-note").assertDoesNotExist()
+        press(toggle("ciacola-specimen-param-glow"))
+        assertEquals(
+            listOf<JsonElement?>(JsonPrimitive(true), JsonPrimitive(true)),
+            store.nodes().map { JsonMergePatch.resolveNodeAtBeat(it, 1).specimen?.params?.get("glow") },
+            "Both show the shader on this step",
+        )
     }
 
     @Test
