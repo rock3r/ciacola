@@ -579,11 +579,14 @@ class TimelineUiTest {
         assertTrue(handleY() > yBefore, "Up on a curve handle nudges it up (was $yBefore, now ${handleY()})")
     }
 
-    private fun ComposeUiTest.setTimelinePanel(controller: DocumentTimelineController, width: Dp) {
+    private fun ComposeUiTest.setTimelinePanel(controller: DocumentTimelineController, width: Dp) =
+        setResizableTimelinePanel(controller) { width }
+
+    private fun ComposeUiTest.setResizableTimelinePanel(controller: DocumentTimelineController, width: () -> Dp) {
         setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 CompositionLocalProvider(LocalStudioA11yFocusState provides StudioA11yFocusState()) {
-                    Box(Modifier.size(width, 360.dp)) {
+                    Box(Modifier.size(width(), 360.dp)) {
                         DocumentTimelineStudioPanel(controller = controller, showInlineInspector = false)
                     }
                 }
@@ -690,6 +693,59 @@ class TimelineUiTest {
 
     @Test
     fun ctrlFRefocusesTheInlineTrackFilter() = runComposeUiTest { ctrlFRefocusesAnOpenFilterWithAQuery(1_200.dp) }
+
+    @Test
+    fun aNarrowerTimelineLeavesTheFilterClosedAfterItLostTheFocus() = runDesktopComposeUiTest(width = 1_400, height = 400) {
+        val controller = TimelineFixtures.controller()
+        var width by mutableStateOf(1_200.dp)
+        setResizableTimelinePanel(controller) { width }
+        ctrlFFrom("ciacola-timeline-transport-group")
+        onNodeWithTag("ciacola-doc-timeline-search", useUnmergedTree = true).assertIsFocused()
+        val transport = onNodeWithTag("ciacola-timeline-transport-group", useUnmergedTree = true)
+        transport.requestFocus()
+        waitForIdle()
+
+        width = 640.dp
+        waitForIdle()
+        assertTrue(boundsOf("ciacola-doc-timeline-search").isEmpty(), "the empty filter stays closed and takes no focus")
+        onNodeWithTag("ciacola-doc-timeline-search-toggle", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun aNarrowerTimelineKeepsTheFilterThatHasTheFocus() = runDesktopComposeUiTest(width = 1_400, height = 400) {
+        val controller = TimelineFixtures.controller()
+        var width by mutableStateOf(1_200.dp)
+        setResizableTimelinePanel(controller) { width }
+        val search = onNodeWithTag("ciacola-doc-timeline-search", useUnmergedTree = true)
+        search.performClick()
+        waitForIdle()
+        search.performTextInput("amb")
+        waitForIdle()
+
+        width = 640.dp
+        waitForIdle()
+        search.assertIsFocused()
+        search.performTextReplacement("")
+        waitForIdle()
+        search.assertIsFocused()
+        search.performTextInput("wave")
+        waitForIdle()
+        assertEquals("wave", controller.trackSearchQuery)
+    }
+
+    @Test
+    fun theClearButtonLeavesTheNarrowTrackFilterOpen() = runComposeUiTest {
+        val controller = TimelineFixtures.controller()
+        setTimelinePanel(controller, 640.dp)
+        ctrlFFrom("ciacola-timeline-transport-group")
+        val search = onNodeWithTag("ciacola-doc-timeline-search", useUnmergedTree = true)
+        search.performTextInput("amb")
+        waitForIdle()
+        onNodeWithTag("Jewel.Search.Clear", useUnmergedTree = true).performClick()
+        waitForIdle()
+        assertEquals("", controller.trackSearchQuery)
+        search.assertIsFocused()
+    }
 
     private fun ComposeUiTest.focusPanelAndPress(key: Key) {
         val panel = onNodeWithTag("ciacola-doc-timeline-panel", useUnmergedTree = true)

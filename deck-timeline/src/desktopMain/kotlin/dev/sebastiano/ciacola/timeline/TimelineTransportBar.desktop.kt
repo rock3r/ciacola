@@ -280,6 +280,8 @@ internal fun DocumentTimelineTransportBar(
         val currentClass = widthClass ?: TransportBarWidthClass.of(0.dp, 0.dp, hasLeadingToolbar = false)
         val showDeckToolbar = currentClass.showDeckToolbar
         val layout = currentClass.layout
+        // True while the filter is open for typing. It ends when the filter loses the focus, at every width: a
+        // later, narrower bar would otherwise open the filter again and take the keyboard.
         var searchOpen by remember(surface) { mutableStateOf(false) }
         // Ctrl/Cmd+F reveals the filter (opening the collapsed search icon) and focuses it once.
         val focusRequestCount = filterFocusRequest?.count ?: 0
@@ -452,8 +454,11 @@ internal fun DocumentTimelineTransportBar(
                     },
                     autoFocus = (!layout.inlineFilterField && searchOpen) || focusPending,
                     focusRequestKey = focusRequestCount,
-                    onFocused = { handledFocusRequest = focusRequestCount },
-                    onBlurEmpty = { if (!layout.inlineFilterField) searchOpen = false },
+                    onFocused = {
+                        handledFocusRequest = focusRequestCount
+                        searchOpen = true
+                    },
+                    onBlur = { searchOpen = false },
                 )
             } else {
                 DocumentTransportIconButton(
@@ -504,7 +509,7 @@ private fun TransportSearchField(
     autoFocus: Boolean,
     focusRequestKey: Int,
     onFocused: () -> Unit,
-    onBlurEmpty: () -> Unit,
+    onBlur: () -> Unit,
 ) {
     val searchState = rememberSearchTextFieldState(rememberTextFieldState(initialText = controller.trackSearchQuery))
     val focusRequester = remember { FocusRequester() }
@@ -513,7 +518,12 @@ private fun TransportSearchField(
     // One collector for the whole field instead of an effect restarted on every keystroke (#230).
     LaunchedEffect(searchState, controller) {
         snapshotFlow { searchState.textFieldState.text.toString() }.collect { next ->
-            if (controller.trackSearchQuery != next) controller.trackSearchQuery = next
+            if (controller.trackSearchQuery == next) return@collect
+            // The field's clear button takes the focus and then goes away. The field gets it back first: a
+            // narrow bar closes an empty filter without the focus. Esc and a clear from outside set the
+            // query themselves, so they do not come here.
+            if (next.isEmpty()) runCatching { focusRequester.requestFocus() }
+            controller.trackSearchQuery = next
         }
     }
     LaunchedEffect(controller.trackSearchQuery) {
@@ -549,7 +559,7 @@ private fun TransportSearchField(
                     .focusRequester(focusRequester)
                     .onFocusChanged { st ->
                         if (!hadFocus && st.hasFocus) onFocused()
-                        if (hadFocus && !st.hasFocus && searchState.textFieldState.text.isEmpty()) onBlurEmpty()
+                        if (hadFocus && !st.hasFocus) onBlur()
                         hadFocus = st.hasFocus
                     }
                     // Esc clears the query and leaves the field, instead of reaching the timeline's own
