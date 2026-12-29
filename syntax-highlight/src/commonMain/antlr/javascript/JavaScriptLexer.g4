@@ -53,6 +53,9 @@ tokens {
 
     override fun isSemiTokenType(type: Int): Boolean = type == Tokens.SEMI
 
+    override fun isJsxElementEndTokenType(type: Int): Boolean =
+        type == Tokens.JSX_TAG_SELF_CLOSE || type == Tokens.JSX_CLOSING_END || type == Tokens.JSX_FRAG_CLOSE
+
     override fun isConditionKeywordText(text: String?): Boolean =
         text == "if" || text == "while" || text == "for" || text == "with"
 

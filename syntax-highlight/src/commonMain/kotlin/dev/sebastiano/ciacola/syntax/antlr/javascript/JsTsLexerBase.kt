@@ -43,6 +43,7 @@ internal abstract class JsTsLexerBase(input: CharStream) : Lexer(input) {
     protected abstract fun isQuestionTokenType(type: Int): Boolean
     protected abstract fun isColonTokenType(type: Int): Boolean
     protected abstract fun isSemiTokenType(type: Int): Boolean
+    protected abstract fun isJsxElementEndTokenType(type: Int): Boolean
     protected abstract fun isConditionKeywordText(text: String?): Boolean
     protected abstract fun opensBlockBraceAfterToken(
         type: Int,
@@ -206,13 +207,16 @@ internal abstract class JsTsLexerBase(input: CharStream) : Lexer(input) {
         )
     }
 
-    protected fun isJsxFragmentStartAfterAngle(): Boolean = isRegexAllowed()
+    // Slides often show sibling elements with no parent, so a `<` after a finished element opens the next one.
+    private fun isJsxStartAllowed(): Boolean = isJsxElementEndTokenType(lastNonHiddenType) || isRegexAllowed()
+
+    protected fun isJsxFragmentStartAfterAngle(): Boolean = isJsxStartAllowed()
 
     protected fun isChildTagStartAfterAngle(): Boolean =
         isJsIdentStartCodePoint(_input.LA(1))
 
     protected fun isJsxTagStartAfterAngle(): Boolean {
-        if (!isRegexAllowed()) return false
+        if (!isJsxStartAllowed()) return false
         val c1 = _input.LA(1)
         if (!isJsIdentStartCodePoint(c1)) return false
 
