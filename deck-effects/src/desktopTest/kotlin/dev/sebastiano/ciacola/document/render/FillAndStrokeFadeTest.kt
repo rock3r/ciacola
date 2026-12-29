@@ -12,6 +12,7 @@ import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.GradientSpec
 import dev.sebastiano.ciacola.document.GradientStop
+import dev.sebastiano.ciacola.document.GradientType
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.ShapeGeometry
@@ -22,6 +23,7 @@ import dev.sebastiano.ciacola.document.SurfaceSpec
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
+import dev.sebastiano.ciacola.document.Vec2
 import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertTrue
@@ -113,6 +115,22 @@ class FillAndStrokeFadeTest {
         assertMoves("to a gradient", shape(fill = red), shape(fill = gradient("#0000FF"))) { lerp(Color.Red, Color.Blue, it) }
         assertMoves("to a solid", shape(fill = gradient("#FF0000")), shape(fill = Fill.Solid("#0000FF"))) { lerp(Color.Red, Color.Blue, it) }
         assertMoves("two gradients", shape(fill = gradient("#FF0000")), shape(fill = gradient("#0000FF"))) { lerp(Color.Red, Color.Blue, it) }
+    }
+
+    @Test
+    fun `two gradients that draw the same shape blend however their fields are written`() {
+        fun gradient(color: String, type: GradientType, angle: Double? = null, center: Vec2? = null) =
+            shape(Fill.Gradient(GradientSpec(type, angle, center, stops = listOf(GradientStop(0.0, color), GradientStop(1.0, color)))))
+        assertMoves(
+            "linear, with and without the default angle",
+            gradient("#FF0000", GradientType.Linear),
+            gradient("#0000FF", GradientType.Linear, angle = 180.0),
+        ) { lerp(Color.Red, Color.Blue, it) }
+        assertMoves(
+            "radial, with an angle and a centre that change nothing",
+            gradient("#FF0000", GradientType.Radial, angle = 45.0),
+            gradient("#0000FF", GradientType.Radial, center = Vec2(0.5, 0.5)),
+        ) { lerp(Color.Red, Color.Blue, it) }
     }
 
     @Test

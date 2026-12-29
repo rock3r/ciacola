@@ -14,6 +14,7 @@ import dev.sebastiano.ciacola.document.DeckClock
 import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.GradientSpec
+import dev.sebastiano.ciacola.document.GradientType
 import dev.sebastiano.ciacola.document.ImagePayload
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.LineRun
@@ -694,9 +695,19 @@ private fun blendColors(a: String, b: String, t: Float, colorResolver: DocumentC
     return colorToHexArgb(lerpColor(ca, cb, t))
 }
 
-/** Two gradients that differ only in their stop colours, blended. `null` when anything else differs. */
+/**
+ * Whether the two gradients draw the same shape. A field that is left out has its default, and a field
+ * that the type does not use (`angle` on a radial gradient) does not count.
+ */
+private fun GradientSpec.drawsTheShapeOf(other: GradientSpec): Boolean = type == other.type && when (type) {
+    GradientType.Linear -> (angle ?: DEFAULT_GRADIENT_ANGLE) == (other.angle ?: DEFAULT_GRADIENT_ANGLE)
+    GradientType.Radial -> radius == other.radius &&
+        (center?.x ?: 0.5) == (other.center?.x ?: 0.5) && (center?.y ?: 0.5) == (other.center?.y ?: 0.5)
+}
+
+/** Two gradients that differ only in their stop colours, blended. `null` when they differ in shape. */
 private fun blendGradients(a: GradientSpec, b: GradientSpec, t: Float, colorResolver: DocumentColorResolver): GradientSpec? {
-    if (a.stops.size != b.stops.size || a.copy(stops = b.stops) != b) return null
+    if (a.stops.size != b.stops.size || !a.drawsTheShapeOf(b)) return null
     val stops = a.stops.zip(b.stops) { from, to ->
         if (from.at != to.at) return null
         to.copy(color = blendColors(from.color, to.color, t, colorResolver) ?: return null)

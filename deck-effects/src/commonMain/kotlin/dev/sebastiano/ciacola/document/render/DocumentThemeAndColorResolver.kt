@@ -517,6 +517,9 @@ internal fun EffectArgs.withThemeTint(effectId: String, colorResolver: DocumentC
     return EffectArgs(values + (key to accent))
 }
 
+/** The angle of a linear gradient that sets none: from top to bottom. */
+internal const val DEFAULT_GRADIENT_ANGLE: Double = 180.0
+
 /** Converts a [GradientSpec] into a Compose [Brush] sized to [size]. */
 fun GradientSpec.toComposeBrush(
     size: Size,
@@ -535,7 +538,7 @@ fun GradientSpec.toComposeBrush(
     return when (type) {
         GradientType.Linear -> {
             // CSS/Keynote linear gradient angle: 0° = bottom-to-top, 90° = left-to-right, 180° = top-to-bottom.
-            val angleDeg = angle ?: 180.0
+            val angleDeg = angle ?: DEFAULT_GRADIENT_ANGLE
             val rad = angleDeg * PI / 180.0
             val dx = sin(rad).toFloat()
             val dy = -cos(rad).toFloat()
