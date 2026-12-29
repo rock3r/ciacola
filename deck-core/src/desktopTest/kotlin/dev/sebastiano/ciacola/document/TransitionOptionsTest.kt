@@ -68,7 +68,7 @@ class TransitionOptionsTest {
     /** A closing iris clips the outgoing slide, so that slide must be on top, however the deck spells it. */
     @Test
     fun `every spelling of a closing iris keeps the outgoing slide on top`() {
-        for (direction in listOf("out", "close", "shrink", "toCenter")) {
+        for (direction in listOf("out", "close", "shrink", "toCenter", "to-center", "To Center")) {
             val iris = TransitionSpec(type = TransitionType.Iris, direction = direction)
             assertEquals(SlideLayerOrder.AOverB, CrossSlideGeometry.transitionLayerOrder(iris), direction)
         }
