@@ -103,7 +103,7 @@ private fun SyntaxLanguage.label(): String = when (this) {
 private fun CodePayload.shownLanguage(): SyntaxLanguage? =
     if (language.isNullOrBlank()) SyntaxLanguage.Kotlin else SyntaxLanguage.fromNameOrAlias(language.orEmpty())
 
-/** Fit values the renderer knows, with how they read; `default` is the field left out. */
+/** The fit values to pick from, with how they read; `default` is the field left out. */
 private val CodeFits = listOf("default" to "Default", "fillWidth" to "Fill width", "compact" to "Compact")
 
 /**
@@ -170,7 +170,8 @@ internal fun DocumentCodeSection(controller: DocumentElementInspectorController,
             InspectorChoiceControl(
                 options = CodeFits.map { it.first },
                 selected = blocks.map { it.fit ?: "default" }.distinct().singleOrNull(),
-                label = { key -> CodeFits.first { it.first == key }.second },
+                // A deck can hold a fit that is not on the list. It selects no segment, and the menu shows it as it is.
+                label = { key -> CodeFits.firstOrNull { it.first == key }?.second ?: key },
                 onSelect = { key ->
                     controller.setCodeField("fit", if (key == "default") JsonNull else JsonPrimitive(key), "Edit code fit")
                 },
