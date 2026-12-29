@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -62,23 +63,26 @@ internal fun BuildChangePropertiesSection(
             InfoText("This animation does not change anything yet.", modifier = Modifier.testTag("ciacola-change-empty"))
         }
         for (property in editable) {
-            ChangePropertyRow(
-                controller = controller,
-                ref = ref,
-                node = node,
-                property = property,
-                enabled = enabled,
-                onValue = { index, value, inGesture ->
-                    mutate("Change ${property.valueName(index)}", inGesture) { target, at ->
-                        ChangePropertyEdits.withValue(target, at, property, index, value)
-                    }
-                },
-                onRemove = {
-                    mutate("Remove ${property.label} from animation", inGesture = false) { target, at ->
-                        ChangePropertyEdits.withRemoved(target, at, property)
-                    }
-                },
-            )
+            // A reload can add or remove a row before this one: the typed value and the keyboard stay with the property.
+            key(property) {
+                ChangePropertyRow(
+                    controller = controller,
+                    ref = ref,
+                    node = node,
+                    property = property,
+                    enabled = enabled,
+                    onValue = { index, value, inGesture ->
+                        mutate("Change ${property.valueName(index)}", inGesture) { target, at ->
+                            ChangePropertyEdits.withValue(target, at, property, index, value)
+                        }
+                    },
+                    onRemove = {
+                        mutate("Remove ${property.label} from animation", inGesture = false) { target, at ->
+                            ChangePropertyEdits.withRemoved(target, at, property)
+                        }
+                    },
+                )
+            }
         }
         for (name in others) {
             InspectorRow(name, labelStyle = studioLabelStyle(), modifier = Modifier.testTag("ciacola-change-other-${name.lowercase().replace(' ', '-')}")) {

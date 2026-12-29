@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -529,53 +530,56 @@ private fun ParticipatingNodeManualDelaysSection(
             )
         }
         for (nodeId in nodeIds) {
-            val fixed = hasFixedStart(nodeId)
-            val manualMs = manualMap[nodeId].takeUnless { fixed }
-            val plannedMs = plannedDelayForNode(nodeId)
-            val effectiveMs = manualMs ?: plannedMs
-            val mode = if (manualMs != null) ParticipantDelayMode.Manual else ParticipantDelayMode.Auto
-            Row(
-                modifier = Modifier.fillMaxWidth().height(STUDIO_CONTROL_HEIGHT).testTag("ciacola-stagger-node-row-$nodeId"),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Tooltip(tooltip = { Text(displayName(nodeId)) }, modifier = Modifier.weight(1f)) {
-                    Text(displayName(nodeId), style = studioLabelStyle(), color = colors.text.normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                InspectorChoiceControl(
-                    options = ParticipantDelayMode.entries,
-                    selected = mode,
-                    label = { it.label },
-                    description = { "${it.label} start, ${displayName(nodeId)}" },
-                    onSelect = { chosen ->
-                        when (chosen) {
-                            ParticipantDelayMode.Auto -> {
-                                // The click takes no focus. A typed start saved later would make the row manual again.
-                                typing?.flushAll()
-                                onResetManual(nodeId)
+            // A reload can add or remove a row before this one: the typed start and the keyboard stay with the element.
+            key(nodeId) {
+                val fixed = hasFixedStart(nodeId)
+                val manualMs = manualMap[nodeId].takeUnless { fixed }
+                val plannedMs = plannedDelayForNode(nodeId)
+                val effectiveMs = manualMs ?: plannedMs
+                val mode = if (manualMs != null) ParticipantDelayMode.Manual else ParticipantDelayMode.Auto
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(STUDIO_CONTROL_HEIGHT).testTag("ciacola-stagger-node-row-$nodeId"),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Tooltip(tooltip = { Text(displayName(nodeId)) }, modifier = Modifier.weight(1f)) {
+                        Text(displayName(nodeId), style = studioLabelStyle(), color = colors.text.normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    InspectorChoiceControl(
+                        options = ParticipantDelayMode.entries,
+                        selected = mode,
+                        label = { it.label },
+                        description = { "${it.label} start, ${displayName(nodeId)}" },
+                        onSelect = { chosen ->
+                            when (chosen) {
+                                ParticipantDelayMode.Auto -> {
+                                    // The click takes no focus. A typed start saved later would make the row manual again.
+                                    typing?.flushAll()
+                                    onResetManual(nodeId)
+                                }
+                                // Pins the start where the rule puts it now; the field edits it from there.
+                                ParticipantDelayMode.Manual -> onSetManual(nodeId, plannedMs)
                             }
-                            // Pins the start where the rule puts it now; the field edits it from there.
-                            ParticipantDelayMode.Manual -> onSetManual(nodeId, plannedMs)
-                        }
-                    },
-                    enabled = LocalInspectorEnabled.current && !fixed,
-                    controlTag = "ciacola-stagger-delay-mode-$nodeId",
-                    tag = { "ciacola-stagger-delay-mode-$nodeId-${it.name.lowercase()}" },
-                    textStyle = studioLabelStyle(),
-                    segmentedButtonStyle = segmentedStyle,
-                    modifier = Modifier.width(DelayModeColumnWidth),
-                )
-                InspectorNumberField(
-                    label = "",
-                    accessibleName = "Start, ${displayName(nodeId)}",
-                    value = effectiveMs,
-                    tag = "node-$nodeId",
-                    enabled = !fixed,
-                    onValueChange = { v, _ -> onSetManual(nodeId, v) },
-                    suffix = "ms",
-                    modifier = Modifier.width(DelayStartColumnWidth),
-                    textInputModifier = Modifier.studioTextInputFocus(),
-                )
+                        },
+                        enabled = LocalInspectorEnabled.current && !fixed,
+                        controlTag = "ciacola-stagger-delay-mode-$nodeId",
+                        tag = { "ciacola-stagger-delay-mode-$nodeId-${it.name.lowercase()}" },
+                        textStyle = studioLabelStyle(),
+                        segmentedButtonStyle = segmentedStyle,
+                        modifier = Modifier.width(DelayModeColumnWidth),
+                    )
+                    InspectorNumberField(
+                        label = "",
+                        accessibleName = "Start, ${displayName(nodeId)}",
+                        value = effectiveMs,
+                        tag = "node-$nodeId",
+                        enabled = !fixed,
+                        onValueChange = { v, _ -> onSetManual(nodeId, v) },
+                        suffix = "ms",
+                        modifier = Modifier.width(DelayStartColumnWidth),
+                        textInputModifier = Modifier.studioTextInputFocus(),
+                    )
+                }
             }
         }
     }
