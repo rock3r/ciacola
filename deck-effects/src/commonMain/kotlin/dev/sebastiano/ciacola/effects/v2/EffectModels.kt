@@ -125,7 +125,9 @@ enum class IrisDirection {
     ;
 
     companion object {
-        fun parse(raw: String): IrisDirection? = when (raw.trim().lowercase()) {
+        fun parse(raw: String): IrisDirection? = when (
+            raw.trim().lowercase().replace("-", "").replace("_", "").replace(" ", "")
+        ) {
             "in", "open", "expand", "fromcenter" -> In
             "out", "close", "shrink", "tocenter" -> Out
             else -> null

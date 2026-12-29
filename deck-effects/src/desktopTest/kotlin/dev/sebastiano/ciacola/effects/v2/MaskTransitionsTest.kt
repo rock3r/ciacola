@@ -107,6 +107,17 @@ class MaskTransitionsTest {
         }
     }
 
+    /** The inspector shows `Out` for each of these. */
+    @Test
+    fun `every spelling of a closing iris closes`() {
+        val doc = dev.sebastiano.ciacola.document.DeckDocument(id = "masks", slides = emptyList())
+        val resolver = DocumentColorResolver(themeSpec = null, baseTheme = resolveDeckTheme(doc, null))
+        for (direction in listOf("out", "toCenter", "to-center", "to_center", "To Center")) {
+            val spec = TransitionSpec(type = TransitionType.Iris, direction = direction)
+            assertEquals(IrisDirection.Out, assertIs<SlideTransitionV2.Iris>(spec.toSlideTransitionV2(resolver)).direction, direction)
+        }
+    }
+
     @Test
     fun `the deck format maps onto the compositor`() {
         val doc = dev.sebastiano.ciacola.document.DeckDocument(id = "masks", slides = emptyList())
