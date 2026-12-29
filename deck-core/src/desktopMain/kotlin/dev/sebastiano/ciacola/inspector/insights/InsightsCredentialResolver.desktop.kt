@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.inspector.insights
 
+import java.io.File
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
@@ -60,19 +61,35 @@ fun interface InsightsCommandRunner {
 /**
  * Default [InsightsCommandRunner] using [ProcessBuilder] with bounded timeout and deadlock-free
  * stderr capture via a temporary file (no extra unmanaged threads).
+ *
+ * An app opened from Finder does not get the shell's `PATH`, so Homebrew's folders are not on it. The
+ * runner looks for helpers such as `op` there too, after the folders on the `PATH`.
  */
 object DefaultInsightsCommandRunner : InsightsCommandRunner {
     private const val ABORT_POLL_MS: Long = 100L
     private const val TREE_KILL_PASSES: Int = 3
 
+    /** Where Homebrew links its programs: on Apple silicon, then on Intel. */
+    private val HOMEBREW_BIN_DIRS = listOf("/opt/homebrew/bin", "/usr/local/bin")
+
     override fun run(command: List<String>, timeoutMs: Long): InsightsCommandOutput =
         run(command, timeoutMs) { false }
 
-    override fun run(command: List<String>, timeoutMs: Long, shouldAbort: () -> Boolean): InsightsCommandOutput {
+    override fun run(command: List<String>, timeoutMs: Long, shouldAbort: () -> Boolean): InsightsCommandOutput =
+        run(command, timeoutMs, System.getenv("PATH"), HOMEBREW_BIN_DIRS, shouldAbort)
+
+    /** Runs [command] with the folders of [searchPath], then those of [fallbackDirs], as its `PATH`. */
+    internal fun run(
+        command: List<String>,
+        timeoutMs: Long,
+        searchPath: String?,
+        fallbackDirs: List<String>,
+        shouldAbort: () -> Boolean,
+    ): InsightsCommandOutput {
         val stdoutTmp = Files.createTempFile("ciacola-insights-cmd-", ".out")
         val stderrTmp = Files.createTempFile("ciacola-insights-cmd-", ".err")
         return try {
-            val process = ProcessBuilder(command)
+            val process = processBuilder(command, searchPath, fallbackDirs)
                 .redirectOutput(stdoutTmp.toFile())
                 .redirectError(stderrTmp.toFile())
                 .start()
@@ -113,6 +130,20 @@ object DefaultInsightsCommandRunner : InsightsCommandRunner {
             runCatching { Files.deleteIfExists(stdoutTmp) }
             runCatching { Files.deleteIfExists(stderrTmp) }
         }
+    }
+
+    private fun processBuilder(command: List<String>, searchPath: String?, fallbackDirs: List<String>): ProcessBuilder {
+        val onPath = searchPath.orEmpty().split(File.pathSeparatorChar).filter { it.isNotEmpty() }
+        val added = fallbackDirs.filter { it !in onPath && File(it).isDirectory }
+        // Without a PATH, the system uses its own default folders.
+        if (onPath.isEmpty() || added.isEmpty()) return ProcessBuilder(command)
+        // Java looks for the program on its own PATH, not on the one of the new process.
+        val program = command.first()
+        fun programIn(dir: String): File? = File(dir, program).takeIf { it.isFile && it.canExecute() }
+        val found = if (onPath.any { programIn(it) != null }) null else added.firstNotNullOfOrNull(::programIn)
+        val builder = ProcessBuilder(listOf(found?.path ?: program) + command.drop(1))
+        builder.environment()["PATH"] = (listOf(searchPath) + added).joinToString(File.pathSeparator)
+        return builder
     }
 
     /**
