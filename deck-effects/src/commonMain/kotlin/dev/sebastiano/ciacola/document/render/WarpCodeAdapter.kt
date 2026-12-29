@@ -11,6 +11,7 @@ import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.createChildTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -92,6 +93,7 @@ import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeContentExtent
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.PaddingSpec
+import dev.sebastiano.ciacola.document.Part
 import dev.sebastiano.ciacola.document.SegmentPlan
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SurfaceSpec
@@ -306,6 +308,12 @@ fun WarpCodeAdapter(
     fun lineAlphaFor(stateIdx: Int, rowIdx: Int): Float =
         codeLineAlpha(codeTimeline.highlightsByState.getOrNull(stateIdx).orEmpty(), rowIdx)
 
+    // A word that stays can only move from its old place if it was laid out there before the step starts. So code
+    // that changes keeps the words of its current step in the shared layout at rest too. Mounted with the step,
+    // they would stand at their new places at once, and the card, which grows on the `moving` clock, would cut
+    // them off.
+    val keepsWordsMounted = !reducedMotion && codeTimeline.states.size > 1 && (fromIdx == toIdx || ws != null)
+
     // Outer fixed reserved layout box: reports exact `w x h` when declared so Row/Column
     // siblings never shift during code morphs; inner card surface animates at (0, 0) clipped to box.
     val isGhost = LocalIsGhostSubtree.current
@@ -335,14 +343,14 @@ fun WarpCodeAdapter(
             Box(
                 modifier = cardSurfaceMod,
             ) {
-                if (stateTransition == null || fromIdx == toIdx || ws == null) {
+                if (stateTransition == null || (!keepsWordsMounted && (fromIdx == toIdx || ws == null))) {
                     StaticWarpCodeRows(
                         diffContents = diffList[toIdx],
                         style = fittedStyle,
                         palette = codePalette,
                         lineAlpha = { rowIdx -> lineAlphaFor(toIdx, rowIdx) },
                     )
-                } else if (reducedMotion) {
+                } else if (reducedMotion && ws != null) {
                     val fadeSpec = tween<Float>(
                         durationMillis = ws.moving.durationMs,
                         delayMillis = effectiveStartMs + ws.moving.startMs,
@@ -365,28 +373,9 @@ fun WarpCodeAdapter(
                         )
                     }
                 } else {
-                    val leaveSpec = tween<Float>(
-                        durationMillis = ws.leaving.durationMs,
-                        delayMillis = effectiveStartMs + ws.leaving.startMs,
-                        easing = ws.leaving.easing,
-                    )
-                    val moveFloatSpec = tween<Float>(
-                        durationMillis = ws.moving.durationMs,
-                        delayMillis = effectiveStartMs + ws.moving.startMs,
-                        easing = ws.moving.easing,
-                    )
-                    val arriveSpec = tween<Float>(
-                        durationMillis = ws.arriving.durationMs,
-                        delayMillis = effectiveStartMs + ws.arriving.startMs,
-                        easing = ws.arriving.easing,
-                    )
-                    val boundsTransform = BoundsTransform { _, _ ->
-                        tween(
-                            durationMillis = ws.moving.durationMs,
-                            delayMillis = effectiveStartMs + ws.moving.startMs,
-                            easing = ws.moving.easing,
-                        )
-                    }
+                    // At rest there may be no schedule, and nothing moves or fades.
+                    val moveFloatSpec = ws?.moving.animationSpec<Float>(effectiveStartMs)
+                    val boundsTransform = BoundsTransform { _, _ -> ws?.moving.animationSpec(effectiveStartMs) }
 
                     SharedTransitionLayout {
                         stateTransition.DocWarpStateHost(
@@ -395,8 +384,8 @@ fun WarpCodeAdapter(
                             toIdx = toIdx,
                             maxStateIndex = diffList.lastIndex,
                             sizeSpec = moveFloatSpec,
-                            enter = fadeIn(arriveSpec),
-                            exit = fadeOut(leaveSpec),
+                            enter = if (ws == null) EnterTransition.None else fadeIn(ws.arriving.animationSpec(effectiveStartMs)),
+                            exit = if (ws == null) ExitTransition.None else fadeOut(ws.leaving.animationSpec(effectiveStartMs)),
                         ) { clampedIdx, morphProgress ->
                             val diffContents = diffList[clampedIdx]
                             Column {
@@ -423,7 +412,8 @@ fun WarpCodeAdapter(
                                                     )
                                                 } else {
                                                     val stableKey = tokenState.docWarpStableKey()
-                                                    val isRetained = (stableKey != null && stableKey in sharedKeys) ||
+                                                    val isRetained = fromIdx == toIdx ||
+                                                        (stableKey != null && stableKey in sharedKeys) ||
                                                         (tokenState is WarpTokenState.Match && stableKey == null)
                                                     val colorToken = tokenState.docResolveColorToken()
                                                     if (isRetained) {
@@ -511,6 +501,10 @@ fun WarpCodeAdapter(
         }
     }
 }
+
+/** This part of a code change as an animation, in a track that starts at [trackStartMs]. No part: no animation. */
+private fun <T> Part?.animationSpec(trackStartMs: Int): FiniteAnimationSpec<T> =
+    if (this == null) snap() else tween(durationMillis = durationMs, delayMillis = trackStartMs + startMs, easing = easing)
 
 @Composable
 private fun StaticWarpCodeRows(
