@@ -64,6 +64,7 @@ import dev.sebastiano.ciacola.effects.v2.CurveV2
 import dev.sebastiano.ciacola.effects.v2.EffectArgs
 import dev.sebastiano.ciacola.effects.v2.EffectDirection8
 import dev.sebastiano.ciacola.effects.v2.IrisDirection
+import dev.sebastiano.ciacola.effects.v2.KeynoteCurves
 import dev.sebastiano.ciacola.effects.v2.MaskShape
 import dev.sebastiano.ciacola.effects.v2.MotionPresets
 import dev.sebastiano.ciacola.effects.v2.SlideTransitionV2
@@ -334,9 +335,12 @@ fun resolveEffectiveSolidBackground(
 /** Parses `#RGB`, `#ARGB`, `#RRGGBB`, `#AARRGGBB`, `rgb(...)`, or `rgba(...)` color literals. */
 fun parseLiteralColor(raw: String): Color? = ColorLiterals.parse(raw)
 
-/** Converts a document [Curve] into a v2 [CurveV2]. */
+/**
+ * Converts a document [Curve] into a v2 [CurveV2]. A deck with an unknown preset name still loads, with a
+ * lint error, so that name plays as linear here too, as it does in `CurveEvaluator`.
+ */
 fun Curve.toCurveV2(): CurveV2 = when (this) {
-    is Curve.Preset -> CurveV2.Preset(name)
+    is Curve.Preset -> if (KeynoteCurves.byName(name) != null) CurveV2.Preset(name) else CurveV2.Linear
     is Curve.Bezier -> CurveV2.Bezier(x1.toFloat(), y1.toFloat(), x2.toFloat(), y2.toFloat())
     is Curve.Spring -> CurveV2.Spring(damping = damping.toFloat(), stiffness = stiffness.toFloat())
 }
