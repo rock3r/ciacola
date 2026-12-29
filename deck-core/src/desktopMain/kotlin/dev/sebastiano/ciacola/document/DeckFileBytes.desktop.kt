@@ -76,3 +76,28 @@ fun followDeckLink(file: Path): Path = try {
 } catch (_: IOException) {
     file
 }
+
+/** Gives the file [to] the access rights of [from], the file that it replaces. */
+internal fun keepPermissions(from: Path, to: Path) {
+    if (!Files.exists(from)) return
+    try {
+        Files.setPosixFilePermissions(to, Files.getPosixFilePermissions(from))
+    } catch (_: UnsupportedOperationException) {
+        // Windows gives the file the rights of its folder.
+    }
+}
+
+/**
+ * Writes [bytes] to the new file [path], which then takes the place of [replaced].
+ *
+ * A new file has the default access rights. Without the rights of [replaced], a private deck would become
+ * readable for others after a save, and a deck that a group shares would become read-only for the group.
+ */
+internal fun AtomicFileOps.writeReplacementAndFsync(path: Path, bytes: ByteArray, replaced: Path) {
+    writeFileAndFsync(path, bytes)
+    try {
+        keepPermissions(from = replaced, to = path)
+    } catch (_: IOException) {
+        // Some network disks refuse to change the rights. The edits must still reach the file.
+    }
+}
