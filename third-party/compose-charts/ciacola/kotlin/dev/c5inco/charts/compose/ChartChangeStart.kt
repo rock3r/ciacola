@@ -25,11 +25,13 @@ import dev.c5inco.charts.core.TextNode
  *
  * - a bar and its label keep their category when categories are added, removed or sorted: the library
  *   keys them by position;
+ * - a category label that gets another text fades out while the new one fades in, instead of
+ *   showing the new text from the first frame;
  * - a new pie slice starts between the slices around it;
  * - a new part of a stacked bar starts on top of the part below it.
  */
 internal fun changeStart(from: ChartScene, fromSpec: ChartSpec, to: ChartScene, toSpec: ChartSpec): ChartScene {
-    val start = from.followingCategories(fromSpec, toSpec)
+    val start = from.followingCategories(fromSpec, toSpec).partingFromOldNames(to)
     val added = when {
         start.marks.any { it is ArcNode } -> newSlices(start, to)
         toSpec.bars()?.layout == BarLayout.Stacked -> newStackParts(start, to)
@@ -62,6 +64,14 @@ private fun ChartScene.followingCategories(fromSpec: ChartSpec, toSpec: ChartSpe
         marks = marks.map { if (it is RectNode && it.kind is RectKind.Bar) it.copy(key = moved(it.key)) else it },
         labels = labels.map { if (it is TextNode && it.key.startsWith("tick-x:")) it.copy(key = moved(it.key)) else it },
     )
+}
+
+/** Labels that have another text in [to] get a key of their own, so the old text leaves and the new one arrives. */
+private fun ChartScene.partingFromOldNames(to: ChartScene): ChartScene {
+    val texts = to.labels.filterIsInstance<TextNode>().associate { it.key to it.text }
+    fun isRenamed(label: TextNode): Boolean = texts[label.key].let { it != null && it != label.text }
+    if (labels.none { it is TextNode && isRenamed(it) }) return this
+    return copy(labels = labels.map { if (it is TextNode && isRenamed(it)) it.copy(key = "${it.key}:old") else it })
 }
 
 /**
