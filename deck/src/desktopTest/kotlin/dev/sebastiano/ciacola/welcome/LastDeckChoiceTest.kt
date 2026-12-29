@@ -153,7 +153,7 @@ class LastDeckChoiceTest {
         val theme = remember(store) { DocumentThemeInspectorController(store) }
         workspace.swapControllers(store, timeline, element, theme, lint, sync, null)
         uiScope = rememberCoroutineScope()
-        deckSwitch = rememberStudioDeckSwitch(sessions, workspace, guard, uiScope, host.deckLoads, openSession = ::openSession) {}
+        deckSwitch = rememberStudioDeckSwitch(sessions, workspace, guard, uiScope, host.deckLoads, openSession = ::openSession, openWithoutStudio = host::openDeck) {}
         commands = studioDeckFileCommands(
             host, workspace, uiScope, deckSwitch.choices, openFile = { open },
             openDeck = { deckSwitch.openDeck(it, fromFilePicker = true) },
@@ -234,7 +234,7 @@ class LastDeckChoiceTest {
     fun aDeckShortcutDoesNotReplaceTheDeckChosenLater() = runComposeUiTest {
         val catalog = DeckCatalogRefreshCoordinator(discover = { withContext(disk) { listOf(deckEntryToOpen(slow)) } })
         chooseSlowDeck {
-            deckSwitch.chooseDeckAt(0) { onResult ->
+            deckSwitch.chooseDeckAt(0, shown = { emptyList() }) { onResult ->
                 catalog.launchActionRefresh(uiScope, forceRefresh = true, onPublish = {}, onResult = onResult)
             }
         }
