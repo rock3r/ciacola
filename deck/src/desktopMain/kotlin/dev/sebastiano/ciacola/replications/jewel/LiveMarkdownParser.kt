@@ -516,6 +516,7 @@ private fun parseMarkdownBlocks(
             val taskItems = mutableListOf<MarkdownTaskItem>()
 
             while (i < lines.size) {
+                if (isThematicBreak(lines[i])) break // `* * *` is a divider, not an item of a `*` list.
                 val marker = parseListMarker(lines[i]) ?: break
                 if (marker.kind != listKind || marker.baseIndent != baseIndent) break
 
