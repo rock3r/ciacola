@@ -878,4 +878,25 @@ class RubySyntaxLexerTest {
     fun matchesDualOracleFixtures() {
         assertAllOracleFixtures(RubyOracleFixtures.all)
     }
+
+    @Test
+    fun readsArgumentsWithoutParenthesesAfterAMethodCall() {
+        val code = """
+            create_table :users do |t|
+              t.string :name
+            end
+            db.execute <<~SQL
+              SELECT id FROM users
+            SQL
+            words = line.split /,/
+            half = words.size / 2
+        """.trimIndent()
+        val tokens = assertValidSnippetHasNoInvalidTokens(RubySyntaxLexer, code, "ruby-dotted-call-arguments")
+        assertEquals(SyntaxTokenKind.Constant, tokens.first { it.slice(code) == ":name" }.kind)
+        assertTrue(tokens.any { it.slice(code).contains("SELECT") && it.kind == SyntaxTokenKind.String })
+        // The two marks of the regex, and then the division.
+        val slashes = tokens.filter { it.slice(code) == "/" }.map { it.kind }
+        assertEquals(listOf(SyntaxTokenKind.String, SyntaxTokenKind.String, SyntaxTokenKind.Operator), slashes)
+        assertEquals(SyntaxTokenKind.Number, tokens.first { it.slice(code) == "2" }.kind)
+    }
 }

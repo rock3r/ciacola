@@ -810,7 +810,8 @@ internal abstract class RubyLexerBase(input: CharStream) : Lexer(input) {
                     }
                 }
             }
-            exprState = ExprState.END
+            // A call can have arguments without parentheses: `t.string :name`, `db.execute <<~SQL`.
+            exprState = if (wasInDefHeader) ExprState.END else ExprState.CMDARG
             sawSpaceSinceLastToken = false
             return
         }
