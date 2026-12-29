@@ -46,7 +46,7 @@ class SystemOneInsightsEvaluator(
      * Runs the balanced two-sided slide calibration battery against [config] and logs detailed
      * per-check and per-item results to `CiacolaAppPaths.logDir/insights.log`.
      *
-     * Unless [force] is `true`, reuses a matching calibration result already verified in the
+     * Unless [force] is `true`, reuses a matching calibration that already passed in the
      * current session for the same `(provider, endpointUrl, modelKey, calibrationHash, minAccuracyFloor)`.
      */
     suspend fun calibrate(
@@ -72,9 +72,8 @@ class SystemOneInsightsEvaluator(
         )
 
         if (!force) {
-            sessionCalibrationResults[scopeKey]?.let { cached ->
-                return cached
-            }
+            // A failed result is not reused: a busy server can fail it, and the next check may find it well again.
+            sessionCalibrationResults[scopeKey]?.takeIf { it.passed }?.let { return it }
         }
 
         val itemResults = ArrayList<CalibrationItemResult>(battery.items.size)
