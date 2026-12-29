@@ -19,7 +19,8 @@ package dev.sebastiano.ciacola.document
  * - `NODE_MAGIC_MOVE_UNKNOWN_EFFECT` / `NODE_MAGIC_MOVE_EFFECT_UNSUPPORTED` / `NODE_MAGIC_MOVE_IGNORED`:
  *   a node's `magicMove.enter` / `exit` must name a layer enter/exit effect (or none, to keep the
  *   transition's), on a slide that a Magic Move enters (for `enter`) or leaves (for `exit`). Its
- *   `delayMs`, `durationMs` and `curve` share the timing checks of builds and phases.
+ *   `delayMs`, `durationMs` and `curve` share the timing checks of builds and phases, and the
+ *   `direction` and `args` of its own effect those of builds ([EffectSettingChecks]).
  * - `NODE_MAGIC_MOVE_NESTED`: only a slide's top-level objects play their own `magicMove`; a nested
  *   object leaves and arrives with the container that holds it.
  */
@@ -95,6 +96,8 @@ internal object TransitionValidation {
                             "'${node.id}' is inside a container, which carries it in and out of a Magic Move; " +
                                 "only top-level objects play their own '$side' motion.",
                         )
+                        // Without an effect of its own, the object plays the effect of whichever transition runs.
+                        decl != null -> EffectSettingChecks.validate(decl, spec.direction, spec.args, addr, issues)
                     }
                 }
             }

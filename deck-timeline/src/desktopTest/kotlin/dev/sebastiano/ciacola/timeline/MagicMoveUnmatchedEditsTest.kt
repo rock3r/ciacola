@@ -35,6 +35,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.serialization.json.JsonPrimitive
 
 /** Studio edits that give one unmatched Magic Move element its own effect, direction and timing. */
 class MagicMoveUnmatchedEditsTest {
@@ -121,6 +122,24 @@ class MagicMoveUnmatchedEditsTest {
         assertEquals(MagicMoveNodeMotion(exit = UnmatchedMotion(delayMs = 80)), store.motion(0, "old"))
         MagicMoveUnmatchedEdits.setDelay(c, c.bar("old", TrackKind.TransitionExit), null, useActiveGesture = false)
         assertNull(store.motion(0, "old"), "An empty side is never saved")
+    }
+
+    /** Args belong to one effect, and Studio has no control to remove them from this motion. */
+    @Test
+    fun anotherEffectDoesNotKeepTheArgsOfTheOldOne() {
+        val deck = deck()
+        val motion = MagicMoveNodeMotion(enter = UnmatchedMotion(effect = "fadeMove", args = mapOf("distance" to JsonPrimitive(120))))
+        val slides = deck.slides.map { slide ->
+            slide.copy(nodes = slide.nodes.map { if (it.id == "hook") it.copy(magicMove = motion) else it })
+        }
+        val (store, c) = setup(deck.copy(slides = slides))
+        for (effect in listOf("flip", "rise")) {
+            assertTrue(MagicMoveUnmatchedEdits.setEffect(c, c.enter("hook"), effect))
+            assertEquals(MagicMoveNodeMotion(enter = UnmatchedMotion(effect = effect)), store.motion(1, "hook"))
+            store.undo()
+        }
+        assertTrue(MagicMoveUnmatchedEdits.setEffect(c, c.enter("hook"), null), "The transition's own effect is fadeMove too")
+        assertEquals(motion.enter!!.args, store.motion(1, "hook")?.enter?.args)
     }
 
     @Test

@@ -82,10 +82,16 @@ internal object MagicMoveUnmatchedEdits {
 
     /** Sets the element's own effect. Its own direction goes when the effect that then plays has others. */
     fun setEffect(c: DocumentTimelineController, ref: DocumentTimelineTrackRef.TransitionTrackBar, effect: String?): Boolean {
-        val playing = effect ?: transitionEffect(MagicMoveElementEdits.effectiveTransition(c.store.document, c.activeThemeName, ref.fromSlideId), ref)
+        val inherited = transitionEffect(MagicMoveElementEdits.effectiveTransition(c.store.document, c.activeThemeName, ref.fromSlideId), ref)
+        val playing = effect ?: inherited
         val directions = playing?.let(BuildEffectRegistry.Standard::find)?.supportedDirections.orEmpty()
         return update(c, ref, "Change unmatched effect", false) { own ->
-            own.copy(effect = effect, direction = own.direction?.takeIf { directions.isEmpty() || it in directions })
+            own.copy(
+                effect = effect,
+                direction = own.direction?.takeIf { directions.isEmpty() || it in directions },
+                // Args belong to one effect: `distance` is in pixels for `fadeMove` and in ems for `rise`.
+                args = if (playing == (own.effect ?: inherited)) own.args else emptyMap(),
+            )
         }
     }
 

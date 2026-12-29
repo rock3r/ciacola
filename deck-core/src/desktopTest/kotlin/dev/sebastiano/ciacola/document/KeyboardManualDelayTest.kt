@@ -171,4 +171,22 @@ class KeyboardManualDelayTest {
             assertEquals(true, "'z#0'" in dangling.single().message, dangling.single().message)
         }
     }
+
+    @Test
+    fun `a duration next to a spring is a mistake only when the typing does not use it`() {
+        val spring = Curve.Spring(damping = 0.7, stiffness = 300.0)
+        fun reports(build: Build) = DeckDocumentCodec.validate(doc(letters, build)).any { it.code == "DURATION_WITH_SPRING" }
+
+        val typing = listOf(
+            Build.Enter(beat = 1, effect = "keyboard", durationMs = 1500, curve = spring),
+            Build.Exit(beat = 1, effect = "keyboard", durationMs = 1500, curve = spring),
+            Build.Emphasis(beat = 1, effect = "keyboard", durationMs = 1500, curve = spring),
+        )
+        for (build in typing) {
+            assertEquals(1500, doc(letters, build).track().durationMs, "the typing takes the duration: $build")
+            assertEquals(false, reports(build), "$build")
+        }
+        assertEquals(true, reports(Build.Enter(beat = 1, effect = "keyboard", by = DeliveryBy.Word, durationMs = 1500, curve = spring)))
+        assertEquals(true, reports(Build.Enter(beat = 1, effect = "dissolve", durationMs = 1500, curve = spring)))
+    }
 }
