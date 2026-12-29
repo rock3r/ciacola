@@ -86,6 +86,17 @@ class BlendedValuesTest {
         assertSpace(20, spaceBetweenBoxes(400) { column.isWhite(125, it) }, "opening column")
     }
 
+    @Test
+    fun `a gap that a change clears stays closed while the step goes on`() {
+        // The gap closes in 1000 ms, and another element fades for 2000 ms in the same step.
+        val slower = box("slower", FrameSpec(800.0, 300.0, 50.0, 50.0))
+            .copy(builds = listOf(Build.Change(beat = 1, set = Json.parseToJsonElement("""{"opacity":0.5}""").jsonObject, durationMs = 2000, curve = Curve.Linear)))
+        val row = changeAt(0.75f, NodeSpec(id = "r", frame = area, row = boxes(80.0)).changingTo("""{"row":{"gap":null}}"""), slower)
+        assertSpace(0, spaceBetweenBoxes(700) { row.isWhite(it, 75) }, "closed row")
+        val column = changeAt(0.75f, NodeSpec(id = "c", frame = area, column = boxes(80.0)).changingTo("""{"column":{"gap":null}}"""), slower)
+        assertSpace(0, spaceBetweenBoxes(400) { column.isWhite(125, it) }, "closed column")
+    }
+
     /** A bar that turns around its left end, at (500, 200): it points right at 0 degrees and left at 180. */
     private fun bar(rotation: Double) =
         box("bar", FrameSpec(500.0, 190.0, 200.0, 20.0)).copy(rotation = rotation, origin = Vec2(0.0, 0.5))

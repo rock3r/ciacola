@@ -290,7 +290,7 @@ internal fun DocumentFlowContainer(
                     remember(container.justify, container.gap, evalProvider, density) {
                         DeferredHorizontalArrangement(
                             justify = container.justify,
-                            gapProvider = { evalProvider().resolvedNode.row?.gap ?: container.gap ?: 0.0 },
+                            gapProvider = { liveFlowGap(evalProvider().resolvedNode.row, container) },
                             stageDensity = density,
                         )
                     }
@@ -324,7 +324,7 @@ internal fun DocumentFlowContainer(
                     remember(container.justify, container.gap, evalProvider, density) {
                         DeferredVerticalArrangement(
                             justify = container.justify,
-                            gapProvider = { evalProvider().resolvedNode.column?.gap ?: container.gap ?: 0.0 },
+                            gapProvider = { liveFlowGap(evalProvider().resolvedNode.column, container) },
                             stageDensity = density,
                         )
                     }
@@ -357,6 +357,9 @@ internal fun DocumentFlowContainer(
         }
     }
 }
+
+/** The gap of [live], or of [settled] without it. A change that clears the gap leaves none: the one before it does not come back. */
+private fun liveFlowGap(live: ContainerPayload?, settled: ContainerPayload): Double = (live ?: settled).gap ?: 0.0
 
 @Composable
 private fun rememberFlowChildWeight(
