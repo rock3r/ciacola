@@ -77,7 +77,8 @@ internal class MagicMoveUnmatchedEffects(
                     else -> continue
                 }
                 // A node's own `magicMove` motion directs it; the others follow the transition.
-                val own = nodeMotion(nodeOnSide(track.nodeId, kind == EffectBuildKind.Exit), kind == EffectBuildKind.Exit)
+                val node = nodeOnSide(track.nodeId, kind == EffectBuildKind.Exit)
+                val own = nodeMotion(node, kind == EffectBuildKind.Exit)
                 val effectId = own?.effect ?: defaultId ?: continue
                 val args = if (own == null) {
                     defaultArgs
@@ -97,7 +98,13 @@ internal class MagicMoveUnmatchedEffects(
                     effectId = effectId,
                     kind = kind,
                     progress = rawProgress(tMs, track.startMs, track.durationMs),
-                    context = EffectEvalContext(nodeBounds = bounds, stageSize = stageSize, density = density),
+                    context = EffectEvalContext(
+                        nodeBounds = bounds,
+                        stageSize = stageSize,
+                        density = density,
+                        // As for a build: a text with more lines does not move further.
+                        emPx = node?.let { wholeTextEmPx(it, colorResolver, density) } ?: 0f,
+                    ),
                     args = args,
                     curve = track.curve.toCurveV2(),
                 )
