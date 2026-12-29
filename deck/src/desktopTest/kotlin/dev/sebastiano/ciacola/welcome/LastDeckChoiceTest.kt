@@ -1,14 +1,18 @@
 package dev.sebastiano.ciacola.welcome
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.v2.runComposeUiTest
 import dev.sebastiano.ciacola.DeckCatalogRefreshCoordinator
 import dev.sebastiano.ciacola.DeckEntry
+import dev.sebastiano.ciacola.StudioLaunch
 import dev.sebastiano.ciacola.decks.DeckSource
 import dev.sebastiano.ciacola.document.CanonicalJson
 import dev.sebastiano.ciacola.document.DeckDocument
@@ -83,7 +87,10 @@ class LastDeckChoiceTest {
         scope = hostScope,
         io = disk,
         openRequests = requests,
-        openLaunch = { error("The welcome window is not part of this test") },
+        openLaunch = { entry ->
+            val session = openSession(entry, loadToken = 0)
+            StudioLaunch(root, root.resolve(".storyboard"), root.resolve("recovery"), session, mutableListOf())
+        },
     )
     private val workspace = sessions.active.store.let { store ->
         StudioWorkspaceController(
@@ -98,7 +105,7 @@ class LastDeckChoiceTest {
     private lateinit var deckSwitch: StudioDeckSwitch
     private lateinit var commands: DeckFileCommands
     private lateinit var uiScope: CoroutineScope
-    private var closed = 0
+    private var closed by mutableIntStateOf(0)
 
     @AfterTest
     fun cleanUp() {
@@ -146,7 +153,7 @@ class LastDeckChoiceTest {
         val theme = remember(store) { DocumentThemeInspectorController(store) }
         workspace.swapControllers(store, timeline, element, theme, lint, sync, null)
         uiScope = rememberCoroutineScope()
-        deckSwitch = rememberStudioDeckSwitch(sessions, workspace, guard, uiScope, openSession = ::openSession) {}
+        deckSwitch = rememberStudioDeckSwitch(sessions, workspace, guard, uiScope, host.deckLoads, openSession = ::openSession) {}
         commands = studioDeckFileCommands(
             host, workspace, uiScope, deckSwitch.choices, openFile = { open },
             openDeck = { deckSwitch.openDeck(it, fromFilePicker = true) },
@@ -347,6 +354,31 @@ class LastDeckChoiceTest {
         await { sessions.active.entry.id == "slow" }
         assertFalse(sessions.active.store.isReadOnly, "Studio did not lock itself out")
         assertNull(workspace.notice)
+    }
+
+    @Test
+    fun aDeckThatWasLoadingAtCloseDeckDoesNotOpenReadOnlyFromTheWelcomeWindow() = runComposeUiTest {
+        disk.answers = true
+        val loadDisk = StalledDispatcher()
+        // Close Deck removes Studio, and that cancels its scope.
+        setContent { if (closed == 0) Studio() }
+        whileLoading = { withContext(loadDisk) {} }
+        runOnIdle { deckSwitch.chooseDeck(deckEntryToOpen(slow)) }
+        await { loadDisk.isWaiting }
+        runOnIdle { commands.onCloseDeck() }
+        await { closed == 1 }
+        waitForIdle()
+
+        runOnIdle { host.openFile(slow) }
+        staysOn("open")
+        assertNull(host.launch, "the disk did not answer yet")
+        loadDisk.answers = true
+        loadDisk.runAll()
+        await { host.launch != null }
+        val opened = assertNotNull(host.launch).sessions.active
+        assertEquals("slow", opened.entry.id)
+        assertFalse(opened.store.isReadOnly, "the load that Close Deck stopped gave its lock back first")
+        assertNull(host.problem)
     }
 
     @Test

@@ -19,6 +19,7 @@ import dev.sebastiano.ciacola.inspector.lint.closeSharedDeckCheckScenes
 import dev.sebastiano.ciacola.listFirstDeck
 import dev.sebastiano.ciacola.studio.ActiveDeckSession
 import dev.sebastiano.ciacola.studio.DECK_FILE_ENDINGS_TEXT
+import dev.sebastiano.ciacola.studio.DeckLoads
 import dev.sebastiano.ciacola.studio.StudioHotReload
 import dev.sebastiano.ciacola.studio.deckOpenFailedMessage
 import dev.sebastiano.ciacola.studio.externalDeckEntryFor
@@ -61,6 +62,9 @@ internal class StudioAppHost(
     val openRequests: OpenFileRequests = OpenFileRequests(),
     private val openLaunch: suspend (DeckEntry) -> StudioLaunch,
 ) {
+    /** Loads the decks, also the ones that the user chooses in Studio. */
+    val deckLoads = DeckLoads(scope)
+
     var launch: StudioLaunch? by mutableStateOf(initialLaunch)
         private set
 
@@ -142,7 +146,8 @@ internal class StudioAppHost(
         openingDeck = name
         openJob = scope.launch {
             try {
-                val opened = openLaunch(entry())
+                val deck = entry()
+                val opened = deckLoads.load(deck, release = { it.sessions.close() }) { openLaunch(deck) }
                 opened.prewarmFontResolver()
                 this@StudioAppHost.openedNotice = openedNotice
                 Snapshot.withMutableSnapshot {

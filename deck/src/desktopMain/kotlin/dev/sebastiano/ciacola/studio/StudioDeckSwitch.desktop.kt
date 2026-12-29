@@ -18,7 +18,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 
 /** One choice of the user: to open a deck, to open a recovery copy, or to leave the open deck. */
@@ -57,6 +56,7 @@ internal class LatestDeckChoice(private val onStopEarlier: () -> Unit = {}) {
  * Leaves the open deck of Studio, for another deck or for good: it saves the open deck, asks when it
  * cannot, loads the next deck and shows it. [choices] decides which deck that is.
  *
+ * @param loads Runs [openSession]. It knows the loads that were stopped but did not end yet.
  * @param openSession Opens a deck off the UI thread, with the load token that it gets.
  * @param onSwap Runs just before the next deck shows, to end what belongs to the open one.
  */
@@ -66,6 +66,7 @@ internal class StudioDeckSwitch(
     private val workspace: StudioWorkspaceController,
     private val notesGuard: RefusedNotesGuard,
     private val scope: CoroutineScope,
+    private val loads: DeckLoads,
     private val openSession: suspend (DeckEntry, Int) -> ActiveDeckSession,
     private val onSwap: () -> Unit,
 ) {
@@ -75,9 +76,6 @@ internal class StudioDeckSwitch(
     /** The deck that loads now. Studio still shows the open one. */
     private var loadingDeck: DeckEntry? by mutableStateOf(null)
     private var loading: Job? = null
-
-    /** The loads that did not end yet, also stopped ones: a disk that does not answer cannot be interrupted. */
-    private var unfinishedLoads: List<Pair<DeckEntry, Job>> = emptyList()
 
     /** Whether the open deck is being saved to leave it. */
     private var isSaving by mutableStateOf(false)
@@ -193,15 +191,11 @@ internal class StudioDeckSwitch(
         val outgoingDirty = outgoing.store.isDirty
         loadingDeck = target
         timer.markRequested(outgoing.entry.id, target.id)
-        val unfinished = unfinishedLoads.filterNot { (_, job) -> job.isCompleted }
-        val ofSameDeck = unfinished.filter { (deck, _) -> isSameDeckTarget(deck, target) }.map { (_, job) -> job }
-        val job = scope.launch {
+        loading = scope.launch {
             // The opened deck until Studio shows it. Its file lock is released on every other way out.
             var unusedSession: ActiveDeckSession? = null
             try {
-                // A stopped load of this deck can still hold the lock of its file. The deck would open read-only.
-                ofSameDeck.joinAll()
-                val nextSession = openSession(target, token)
+                val nextSession = loads.load(target, release = { it.closeFiles() }) { openSession(target, token) }
                 unusedSession = nextSession
                 timer.markPreOpened()
                 if (!sessions.isLatestSwitchToken(token)) return@launch
@@ -219,7 +213,7 @@ internal class StudioDeckSwitch(
             } catch (c: CancellationException) {
                 throw c
             } catch (t: Throwable) {
-                // A stopped load can still fail when the disk answers. The user does not want that deck any more.
+                // A load can fail just when the user stops it. The user does not want that deck any more.
                 ensureActive()
                 workspace.showDeckOpenFailed(target.title, t)
             } finally {
@@ -227,8 +221,6 @@ internal class StudioDeckSwitch(
                 if (sessions.isLatestSwitchToken(token)) loadingDeck = null
             }
         }
-        loading = job
-        unfinishedLoads = unfinished + (target to job)
     }
 }
 
@@ -239,12 +231,13 @@ internal fun rememberStudioDeckSwitch(
     workspace: StudioWorkspaceController,
     notesGuard: RefusedNotesGuard,
     scope: CoroutineScope,
+    loads: DeckLoads,
     openSession: suspend (DeckEntry, Int) -> ActiveDeckSession,
     onSwap: () -> Unit,
 ): StudioDeckSwitch {
     val latestOnSwap by rememberUpdatedState(onSwap)
-    val deckSwitch = remember(sessions, workspace, notesGuard, scope) {
-        StudioDeckSwitch(sessions, workspace, notesGuard, scope, openSession) { latestOnSwap() }
+    val deckSwitch = remember(sessions, workspace, notesGuard, scope, loads) {
+        StudioDeckSwitch(sessions, workspace, notesGuard, scope, loads, openSession) { latestOnSwap() }
     }
     SideEffect {
         workspace.pendingTextEdits.leavingProvider = deckSwitch.isLeavingDeck

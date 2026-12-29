@@ -19,11 +19,15 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** The way from the welcome window to a deck and back. */
 @OptIn(ExperimentalPathApi::class)
@@ -31,10 +35,13 @@ class StudioAppHostTest {
     private val root: Path = Files.createTempDirectory("ciacola-app-host-").toRealPath()
     private val store = RecentDecksStore(root.resolve("config").resolve(RecentDecksStore.FILE_NAME))
     private val hosts = mutableListOf<StudioAppHost>()
+    private val hostJobs = mutableListOf<Job>()
 
     @AfterTest
     fun cleanUp() {
         hosts.forEach { it.close() }
+        // The recent decks can still be read, and that uses the folder.
+        runBlocking { withTimeoutOrNull(10_000) { hostJobs.joinAll() } }
         root.deleteRecursively()
     }
 
@@ -45,7 +52,8 @@ class StudioAppHostTest {
     }
 
     private fun host(open: suspend (DeckEntry) -> StudioLaunch = ::launchFor): StudioAppHost {
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
+        val job = SupervisorJob().also { hostJobs += it }
+        val scope = CoroutineScope(job + Dispatchers.Default.limitedParallelism(1))
         return StudioAppHost(null, RecentDecks(store, scope), scope, openLaunch = open).also { hosts += it }
     }
 
@@ -125,6 +133,55 @@ class StudioAppHostTest {
         waitUntil { host.launch != null }
         assertEquals("talk", assertNotNull(host.launch).sessions.active.entry.id)
         assertNull(host.problem)
+    }
+
+    /** Opens decks with real files and locks. The disk answers only after a deck has its lock. */
+    private fun slowHost(disk: StalledDispatcher) = host { entry ->
+        val launch = launchFor(entry)
+        try {
+            withContext(disk) {}
+        } catch (t: Throwable) {
+            launch.sessions.close()
+            throw t
+        }
+        launch
+    }
+
+    private fun StudioAppHost.opensWritableOnceItAnswers(disk: StalledDispatcher, id: String) {
+        // Time for the last choice to find a lock that an earlier one still holds.
+        runBlocking { delay(2_000) }
+        assertNull(launch, "the disk did not answer yet")
+        disk.answers = true
+        disk.runAll()
+        waitUntil { launch != null }
+        val session = assertNotNull(launch).sessions.active
+        assertEquals(id, session.entry.id)
+        assertFalse(session.store.isReadOnly, "the app did not lock itself out")
+        assertNull(problem)
+    }
+
+    @Test
+    fun aDeckChosenTwiceOnASlowDiskDoesNotOpenReadOnly() {
+        val file = createNewDeck(NewDeckChoice(root, "Talk"))
+        val disk = StalledDispatcher()
+        val host = slowHost(disk)
+        host.openFile(file)
+        waitUntil { disk.isWaiting }
+        host.openFile(file)
+        host.opensWritableOnceItAnswers(disk, "talk")
+    }
+
+    @Test
+    fun goingBackToTheFirstDeckOnASlowDiskDoesNotOpenItReadOnly() {
+        val first = createNewDeck(NewDeckChoice(root, "Talk"))
+        val other = createNewDeck(NewDeckChoice(root, "Other"))
+        val disk = StalledDispatcher()
+        val host = slowHost(disk)
+        host.openFile(first)
+        waitUntil { disk.isWaiting }
+        host.openFile(other)
+        host.openFile(first)
+        host.opensWritableOnceItAnswers(disk, "talk")
     }
 
     @Test
