@@ -698,9 +698,9 @@ object CrossSlideGeometry {
             for (raw in list) {
                 val present = if (isStartEndpoint) {
                     // During Cross(A, B), nodes on B with a beat-0 enter build are still hidden.
-                    JsonMergePatch.isNodePresentAtStart(raw)
+                    TravellingChildPairing.isThereWhenEntered(raw)
                 } else {
-                    JsonMergePatch.isNodePresentAtBeat(raw, beat)
+                    TravellingChildPairing.isThereWhenLeft(raw, beat)
                 }
                 if (present) {
                     val resolved = JsonMergePatch.resolveNodeAtBeat(raw, beat)
