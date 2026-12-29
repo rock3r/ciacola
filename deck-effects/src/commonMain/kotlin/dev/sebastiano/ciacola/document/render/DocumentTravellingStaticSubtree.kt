@@ -260,6 +260,8 @@ internal fun RenderStaticOverlaySubtree(
             reducedMotion = ctx.reducedMotion,
             modifier = effectiveMod,
             fontResolverHandle = ctx.fontResolverHandle,
+            deckId = ctx.document.id,
+            assetsRootDir = ctx.config.assetsRootDir,
         )
         NodeKind.Specimen -> {
             val payload = node.specimen!!

@@ -93,7 +93,7 @@ internal fun TravellingCode(
     val card = Modifier.testTag("$tagPrefix-surface-${toNode.id}").let {
         val surface = toCode.surface ?: defaultSurface
         if (fromCode.surface == toCode.surface) {
-            it.applyDocumentSurfaceChrome(surface, ctx.colorResolver, density)
+            it.codeCardChrome(surface, ctx.colorResolver, density, ctx.document.id, ctx.config.assetsRootDir)
         } else {
             it.applyDocumentSurfaceChrome(
                 surfaceProvider = {
@@ -114,6 +114,8 @@ internal fun TravellingCode(
                 fallbackSurface = surface,
                 colorResolver = ctx.colorResolver,
                 density = density,
+                deckId = ctx.document.id,
+                assetsRootDir = ctx.config.assetsRootDir,
             )
         }
     }
