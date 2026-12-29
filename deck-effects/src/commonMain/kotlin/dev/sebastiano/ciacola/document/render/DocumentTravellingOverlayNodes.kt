@@ -607,8 +607,10 @@ private fun travelTransform(
     fromGeo: MeasuredEndpointGeometry?,
     toGeo: MeasuredEndpointGeometry?,
 ): DecomposedTransform {
-    val from = fromGeo?.decomposed ?: pair.fromTransform
-    val to = toGeo?.decomposed ?: pair.toTransform
+    val start = fromGeo?.decomposed ?: pair.fromTransform
+    val end = toGeo?.decomposed ?: pair.toTransform
+    val from = start.withLeastTurnTo(end)
+    val to = end.withLeastTurnTo(start)
     val now = DecomposedTransform.lerpAboutPivot(
         from = from,
         to = to,

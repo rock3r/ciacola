@@ -109,6 +109,17 @@ data class DecomposedTransform(
 ) {
     fun toAffine(): Affine2D = Affine2D.fromDecomposed(this)
 
+    /**
+     * The same transform, written so that a move between it and [other] turns the least. A mirror from left to
+     * right is the same as a mirror from top to bottom with a half turn, and [Affine2D.decompose] gives the
+     * second. If only this end is mirrored, the element would make that half turn on its way.
+     */
+    fun withLeastTurnTo(other: DecomposedTransform): DecomposedTransform {
+        val onlyThisIsMirrored = scaleX * scaleY < 0.0 && other.scaleX * other.scaleY > 0.0
+        if (!onlyThisIsMirrored || abs(shortestTurn(rotationDeg, other.rotationDeg)) <= 90.0) return this
+        return copy(rotationDeg = rotationDeg + 180.0, scaleX = -scaleX, scaleY = -scaleY)
+    }
+
     companion object {
         /** The degrees, from -180 to 180, that turn the angle [fromDeg] into the angle [toDeg]. */
         fun shortestTurn(fromDeg: Double, toDeg: Double): Double {
