@@ -102,6 +102,8 @@ import dev.sebastiano.ciacola.studio.ReviewQueueDeckErrorAgentHandoff
 import dev.sebastiano.ciacola.studio.ReviewsAtLeave
 import dev.sebastiano.ciacola.studio.rememberDocumentSyncController
 import dev.sebastiano.ciacola.studio.RefusedNotesDialogHost
+import dev.sebastiano.ciacola.studio.RunningExportDialogHost
+import dev.sebastiano.ciacola.studio.RunningExportGuard
 import dev.sebastiano.ciacola.studio.RefusedNotesGuard
 import dev.sebastiano.ciacola.studio.rememberDocumentSyncGateWindow
 import dev.sebastiano.ciacola.studio.rememberFreeLoopClock
@@ -537,10 +539,12 @@ private fun ApplicationScope.CiacolaStudioApplication(
 
     // Guarded close & deck-switch flow. The choice that the user made last wins, by whatever way (LatestDeckChoice).
     val notesGuard = remember(studioWorkspace) { RefusedNotesGuard(studioWorkspace) { presenterWindowHolder?.controller } }
+    val exportGuard = remember { RunningExportGuard { exportActionsHolder } }
     val deckSwitch = rememberStudioDeckSwitch(
         sessions, studioWorkspace, notesGuard, appScope, host.deckLoads,
         openSession = { entry, loadToken -> preOpenDeckSession(entry, recoveryRootDir, loadToken) },
         openWithoutStudio = host::openDeck,
+        exportGuard = exportGuard,
     ) {
         elementController.selectNode(null)
         timelineController.clearSelection()
@@ -856,7 +860,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         onAllowClose = deckSwitch::finishHeldLeave,
         // Sync notices about the agent's edits hide only while the stage is in front of an audience.
         isAudiencePresentingProvider = studioWorkspace.stageShownToAudienceProvider,
-        dialogs = { RefusedNotesDialogHost(notesGuard) },
+        dialogs = { RefusedNotesDialogHost(notesGuard); RunningExportDialogHost(exportGuard) },
     )
 
     // Hot-reload runs only: a banner above the Studio chrome for reload and specimen failures.
