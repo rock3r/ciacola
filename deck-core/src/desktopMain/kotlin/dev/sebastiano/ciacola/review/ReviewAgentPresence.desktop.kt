@@ -40,10 +40,11 @@ object ReviewAgentHeartbeat {
 
     /**
      * [seenAt] is an ISO-8601 instant. [listening] is true while a `reviewWait` is polling for new
-     * requests, false once it has returned or after another agent command.
+     * requests, false once it has returned or after another agent command. [idle] is true when a wait
+     * returned without a request: the agent was waiting, so requests it took earlier are not its work now.
      */
     @Serializable
-    data class Beat(val seenAt: String, val listening: Boolean = false) {
+    data class Beat(val seenAt: String, val listening: Boolean = false, val idle: Boolean = false) {
         fun seenAtInstant(): Instant? = runCatching { Instant.parse(seenAt) }.getOrNull()
     }
 
@@ -62,8 +63,8 @@ object ReviewAgentHeartbeat {
      * heartbeat only makes the deck say the agent is not connected, and must never fail the
      * command that is actually serving the author.
      */
-    fun write(file: Path, now: Instant, listening: Boolean): Boolean = runCatching {
-        ReviewQueueFile.writeAtomically(file, pretty.encodeToString(Beat(now.toString(), listening)) + "\n")
+    fun write(file: Path, now: Instant, listening: Boolean, idle: Boolean = false): Boolean = runCatching {
+        ReviewQueueFile.writeAtomically(file, pretty.encodeToString(Beat(now.toString(), listening, idle)) + "\n")
     }.isSuccess
 
     /**
@@ -124,13 +125,19 @@ sealed interface ReviewAgentStatus {
  *
  * A pushed request counts as work while the last sign of life is within [workingFor]. A
  * successful push records that sign ([ReviewAgentHeartbeat.touch]), so an agent that got its
- * requests by push reads as working on them, not as gone.
+ * requests by push reads as working on them, not as gone. A waiter that runs keeps writing beats, and
+ * they are no sign that somebody works on an old push. So while one runs, only [recentPushedCount]
+ * counts: the pushed requests that the author made within [workingFor].
+ *
+ * An agent can take several requests at once and need longer than [workingFor] for all of them. Each
+ * one it closes is a sign of life, so it still works on the others. A wait is not such a sign.
  */
 fun reviewAgentStatus(
     heartbeat: ReviewAgentHeartbeat.Beat?,
     activeClaims: List<ReviewClaim>,
     now: Instant,
     pushedCount: Int = 0,
+    recentPushedCount: Int = pushedCount,
     freshFor: Duration = ReviewAgentHeartbeat.FRESH_FOR,
     workingFor: Duration = ReviewAgentStatus.WORKING_FOR,
 ): ReviewAgentStatus {
@@ -140,7 +147,12 @@ fun reviewAgentStatus(
         Duration.between(beatAt, now) <= freshFor
     val latestClaimAt = activeClaims.mapNotNull { it.claimedAtInstant() }.maxOrNull()
     val lastSign = listOfNotNull(beatAt, latestClaimAt).maxOrNull()
-    val pushedRecent = pushedCount > 0 && beatAt != null && Duration.between(beatAt, now) <= workingFor
+    val beatRecent = beatAt != null && Duration.between(beatAt, now) <= workingFor
+    val currentPushes = if (listeningNow) recentPushedCount else pushedCount
+    val pushedRecent = currentPushes > 0 && beatRecent
+    // The agent closed or failed a request, or got a batch. A listening beat that is not fresh is a
+    // waiter that was stopped, and an idle one is a wait in vain: neither is work.
+    val busyRecent = beatRecent && heartbeat?.listening == false && !heartbeat.idle
 
     if (activeClaims.isNotEmpty()) {
         // Claims with no time at all predate timestamps; there is nothing to age them by, so
@@ -148,13 +160,15 @@ fun reviewAgentStatus(
         val claimsRecent = latestClaimAt == null || Duration.between(latestClaimAt, now) <= workingFor
         if (claimsRecent) return ReviewAgentStatus.Working(activeClaims.size + pushedCount, latestClaimAt)
         // Old claims are an earlier session's leftovers; a fresh push is the agent's current work.
-        if (pushedRecent) return ReviewAgentStatus.Working(pushedCount, beatAt)
+        if (pushedRecent) return ReviewAgentStatus.Working(currentPushes, beatAt)
         // Old claims and a waiter running again: the agent is back for more, and the old
         // requests are somebody's leftovers rather than its current work.
         if (listeningNow) return ReviewAgentStatus.Listening(beatAt!!)
+        // It took them long ago, but gave a sign of work since.
+        if (busyRecent) return ReviewAgentStatus.Working(activeClaims.size, latestClaimAt)
         return ReviewAgentStatus.Away(lastSign!!, heldCount = activeClaims.size)
     }
-    if (pushedRecent) return ReviewAgentStatus.Working(pushedCount, beatAt)
+    if (pushedRecent) return ReviewAgentStatus.Working(currentPushes, beatAt)
     if (listeningNow) return ReviewAgentStatus.Listening(beatAt!!)
     if (lastSign != null) return ReviewAgentStatus.Away(lastSign)
     return ReviewAgentStatus.NotSeen

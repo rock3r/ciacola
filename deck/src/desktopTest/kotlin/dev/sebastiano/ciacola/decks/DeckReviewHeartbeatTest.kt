@@ -1,17 +1,22 @@
 package dev.sebastiano.ciacola.decks
 
 import dev.sebastiano.ciacola.review.ReviewAgentHeartbeat
+import dev.sebastiano.ciacola.review.ReviewAgentStatus
 import dev.sebastiano.ciacola.review.ReviewCommentStatus
+import dev.sebastiano.ciacola.review.ReviewCommentStore
 import dev.sebastiano.ciacola.review.ReviewTargetHit
 import dev.sebastiano.ciacola.review.SlideReviewComment
+import dev.sebastiano.ciacola.review.readAgentStatus
 import java.nio.file.Files
 import java.nio.file.Path
+import java.time.Duration
 import java.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 
 /** The agent keeps a heartbeat while it waits, so Studio can say whether anybody is listening. */
@@ -135,6 +140,71 @@ class DeckReviewHeartbeatTest {
 
         assertEquals(DeckReviewCli.EXIT_OK, exit)
         assertEquals(ReviewAgentHeartbeat.Beat(at.toString(), listening = false), ReviewAgentHeartbeat.read(heartbeat))
+    }
+
+    /** `review-wait` at [start], with a clock that only moves while it sleeps. */
+    private fun wait(dir: Path, start: Instant): Int {
+        var now = start.toEpochMilli()
+        return DeckReviewCli.runWait(
+            commentsFile = dir.resolve(DeckReviewCli.COMMENTS_FILE_NAME),
+            takenFile = dir.resolve(DeckReviewCli.TAKEN_FILE_NAME),
+            timeoutMillis = 1_000L,
+            out = {},
+            outputFailed = { false },
+            nowMillis = { now },
+            sleep = { now += it },
+            heartbeatFile = dir.resolve(DeckReviewCli.HEARTBEAT_FILE_NAME),
+        )
+    }
+
+    private fun resolve(dir: Path, id: String, at: Instant): Int = DeckReviewCli.runResolve(
+        commentsFile = dir.resolve(DeckReviewCli.COMMENTS_FILE_NAME),
+        commentId = id,
+        resolution = "done",
+        takenFile = dir.resolve(DeckReviewCli.TAKEN_FILE_NAME),
+        out = {},
+        heartbeatFile = dir.resolve(DeckReviewCli.HEARTBEAT_FILE_NAME),
+        now = { at },
+    )
+
+    /** What Studio says about the agent at [now]. */
+    private fun statusInStudio(dir: Path, now: Instant): ReviewAgentStatus {
+        val store = ReviewCommentStore(storyboardDir = dir, workspaceRoot = dir, useWatchService = false)
+        return try {
+            runBlocking { store.awaitReady() }
+            store.readAgentStatus(now)
+        } finally {
+            store.close()
+        }
+    }
+
+    @Test
+    fun anAgentThatClosesItsRequestsOneByOneStillWorksOnTheRestAfterHalfAnHour() {
+        val dir = dirWith(comment("rc-1"), comment("rc-2"), comment("rc-3"))
+        // The claims carry the real time, so the story starts now.
+        val start = Instant.now()
+        assertEquals(DeckReviewCli.EXIT_OK, wait(dir, start))
+        assertEquals(DeckReviewCli.EXIT_OK, resolve(dir, "rc-1", start.plus(Duration.ofMinutes(20))))
+        assertEquals(DeckReviewCli.EXIT_OK, resolve(dir, "rc-2", start.plus(Duration.ofMinutes(40))))
+
+        val status = statusInStudio(dir, start.plus(Duration.ofMinutes(41)))
+        assertEquals(1, (status as? ReviewAgentStatus.Working)?.requestCount, "status was $status")
+
+        // It never closes the last one: it does not work for ever.
+        val later = statusInStudio(dir, start.plus(Duration.ofMinutes(80)))
+        assertEquals(1, (later as? ReviewAgentStatus.Away)?.heldCount, "status was $later")
+    }
+
+    @Test
+    fun aWaitThatTimesOutIsNoWorkOnAnOldRequest() {
+        val dir = dirWith(comment("rc-1"))
+        val start = Instant.now()
+        assertEquals(DeckReviewCli.EXIT_OK, wait(dir, start))
+        val again = start.plus(Duration.ofHours(2))
+        assertEquals(DeckReviewCli.EXIT_TIMEOUT, wait(dir, again))
+
+        val status = statusInStudio(dir, again.plus(Duration.ofMinutes(1)))
+        assertEquals(1, (status as? ReviewAgentStatus.Away)?.heldCount, "status was $status")
     }
 
     @Test

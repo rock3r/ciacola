@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import java.nio.file.Path
+import java.time.Duration
 import java.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -128,14 +129,23 @@ internal fun pushedToAgentCount(
     it.status == ReviewCommentStatus.Applying && it.id !in claimedIds && it.id !in deliveringIds
 }
 
+/** Whether the author made this comment within the time that an agent counts as working on it. */
+private fun SlideReviewComment.isRecent(now: Instant): Boolean {
+    val madeAt = runCatching { Instant.parse(createdAt) }.getOrNull() ?: return false
+    return Duration.between(madeAt, now) <= ReviewAgentStatus.WORKING_FOR
+}
+
 /** Reads the heartbeat and the claims from disk and works out the agent's status at [now]. */
 fun ReviewCommentStore.readAgentStatus(now: Instant = Instant.now()): ReviewAgentStatus {
     val heartbeat = ReviewAgentHeartbeat.read(agentHeartbeatFile)
     val claims = ReviewClaims.read(claimsFile) {}
     // One immutable copy: this runs off the UI thread while a reload may swap the live list.
     val comments = comments.toList()
-    val pushed = pushedToAgentCount(comments, claims.map { it.id }.toSet(), deliveringIds.toSet())
-    return reviewAgentStatus(heartbeat, activeAgentClaims(claims, comments), now, pushedCount = pushed)
+    val claimed = claims.map { it.id }.toSet()
+    val delivering = deliveringIds.toSet()
+    val pushed = pushedToAgentCount(comments, claimed, delivering)
+    val recentlyPushed = pushedToAgentCount(comments.filter { it.isRecent(now) }, claimed, delivering)
+    return reviewAgentStatus(heartbeat, activeAgentClaims(claims, comments), now, pushedCount = pushed, recentPushedCount = recentlyPushed)
 }
 
 /**
