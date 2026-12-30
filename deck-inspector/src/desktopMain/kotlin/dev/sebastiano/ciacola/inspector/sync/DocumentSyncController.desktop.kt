@@ -99,7 +99,7 @@ sealed interface CloseGuardState {
  * [DeckFileSync] to the sticky status banner, recovery copy picker, and close confirmation dialog.
  *
  * The actions that the sticky banner, the recovery picker, the close guard and the load-state gate
- * start ([startKeepMine], [startTakeTheirs], [startOverwriteExternalInvalid], [startRetryWrite],
+ * start ([startKeepMine], [startTakeTheirs], [startOverwriteExternalInvalid], [startSaveAsNewFile],
  * [startPollNow], [startOpenRecoveryPicker], [startDismissQuarantineEntry],
  * [startSaveRecoveryCopyAndClose]) run in a scope that this controller owns, on [ownerContext].
  * They keep running when the UI that started them leaves composition, and [close] cancels them.
@@ -135,8 +135,8 @@ class DocumentSyncController(
     /** Starts [overwriteExternalInvalid] in this controller's own scope. */
     fun startOverwriteExternalInvalid(): Job = ownScope.launch { overwriteExternalInvalid() }
 
-    /** Starts [retryWrite] in this controller's own scope. */
-    fun startRetryWrite(): Job = ownScope.launch { retryWrite() }
+    /** Starts [saveAsNewFile] in this controller's own scope. */
+    fun startSaveAsNewFile(): Job = ownScope.launch { saveAsNewFile() }
 
     /** Starts [pollNow] in this controller's own scope. */
     fun startPollNow(): Job = ownScope.launch { pollNow() }
@@ -197,7 +197,11 @@ class DocumentSyncController(
 
     /** Whether the missing deck file is the one that Studio unpacked from a document, not a file of the user. */
     internal val areStudioFilesMissing: Boolean
-        get() = documentCopy != null && (store.sync as? SyncState.WriteFailed)?.failure is WriteFailure.FileMissing
+        get() = documentCopy != null && when (val failure = (store.sync as? SyncState.WriteFailed)?.failure) {
+            is WriteFailure.FileMissing -> true
+            is WriteFailure.AfterExchange -> failure.isFileMissing
+            is WriteFailure.BeforeExchange, null -> false
+        }
 
     /** The document to copy when the deck cannot be saved: with images and fonts, and only when no edit is missing in it. */
     private val documentToCopy: CiacolaDocumentSync?
@@ -348,11 +352,13 @@ class DocumentSyncController(
     }
 
     /**
-     * Retries an unresolved write transaction or failed flush. When the deck file was moved or deleted,
-     * saves the deck as a new file in its place. A notice says what happened when the save still fails.
+     * **Save as New File**: the deck file was moved or deleted, so this saves the deck as a new file in its place.
+     * A notice says what happened. It does nothing when the file is not missing any more: then Studio saves by itself.
      */
-    suspend fun retryWrite(): SyncState {
-        documentInTrouble?.let { return retryDocument(it) }
+    suspend fun saveAsNewFile(): SyncState {
+        val isFileMissing = (syncState as? SyncState.WriteFailed)?.failure is WriteFailure.FileMissing
+        if (!isFileMissing || areStudioFilesMissing) return syncState
+        documentInTrouble?.let { return saveDocumentAsNewFile(it) }
         isBusy = true
         statusNotice = null
         return try {
@@ -363,14 +369,7 @@ class DocumentSyncController(
             } else {
                 store.sync
             }
-            if (fileCreated) {
-                setStatusNotice(
-                    "Saved your edits as a new “${fileSync.targetFile.fileName}”. A file that you renamed or moved does not have them.",
-                    SyncStatusSeverity.Success,
-                )
-            } else if (after is SyncState.WriteFailed) {
-                setStatusNotice(retryFailedMessage(after.failure), SyncStatusSeverity.Error)
-            }
+            setNewFileNotice(fileCreated, after)
             refreshRecoveryEntries()
             after
         } catch (t: Throwable) {
@@ -406,25 +405,34 @@ class DocumentSyncController(
         }.onFailure { setFailureNotice("Reload from Disk", it) }
     }
 
-    private suspend fun retryDocument(document: CiacolaDocumentSync): SyncState = onDocument {
+    private suspend fun saveDocumentAsNewFile(document: CiacolaDocumentSync): SyncState = onDocument {
         if (!saveDeckFileFirst()) return@onDocument syncState
         var fileCreated = false
-        val failure = (document.retry(onFileCreated = { fileCreated = true }) as? SyncState.WriteFailed)?.failure
+        val after = document.retry(onFileCreated = { fileCreated = true })
+        setNewFileNotice(fileCreated, after)
+        syncState
+    }
+
+    /** Says what **Save as New File** did. */
+    private fun setNewFileNotice(fileCreated: Boolean, after: SyncState) {
+        val failure = (after as? SyncState.WriteFailed)?.failure
         when {
             fileCreated -> setStatusNotice(
                 "Saved your edits as a new “${deckFile.fileName}”. A file that you renamed or moved does not have them.",
                 SyncStatusSeverity.Success,
             )
+            // The folder can go away just after the banner offered a new file.
             failure is WriteFailure.FileMissing && failure.folderMissing -> setStatusNotice(
                 "Studio cannot save, because this folder is missing: ${deckFile.parent}. Put the folder back first.",
                 SyncStatusSeverity.Error,
             )
+            // The deck file has the save, or the save waits for the old file. The banner says so.
+            failure is WriteFailure.AfterExchange -> Unit
             failure != null -> setStatusNotice(
                 withReason("Studio still cannot save the deck file.", saveFailureReason(failure)),
                 SyncStatusSeverity.Error,
             )
         }
-        syncState
     }
 
     /** The document is made from the deck file, so an edit must be in that file first. */
@@ -443,22 +451,6 @@ class DocumentSyncController(
         } finally {
             isBusy = false
         }
-    }
-
-    private fun retryFailedMessage(failure: WriteFailure): String = when {
-        // The missing file is Studio's own unpacked one, which means nothing to the user.
-        documentCopy != null && failure is WriteFailure.FileMissing ->
-            "Studio still cannot save, because its own files for “${deckFile.fileName}” are missing. Close the deck to keep your edits in a recovery copy."
-
-        failure is WriteFailure.FileMissing && failure.folderMissing ->
-            "Studio cannot save, because this folder is missing: ${fileSync.deckDir}. Put the folder back first."
-
-        // Only the old file can finish that save, so Studio does not write a new one.
-        Files.exists(fileSync.journalFile) && Files.notExists(fileSync.targetFile) ->
-            "The last save did not finish, and the deck file was moved or deleted. Put the file back, so that Studio can finish the save."
-
-        failure is WriteFailure.AfterExchange -> "Studio still cannot clean up the previous copy of the deck file."
-        else -> withReason("Studio still cannot save the deck file.", saveFailureReason(failure))
     }
 
     /**

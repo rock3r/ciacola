@@ -60,14 +60,17 @@ object SyncBannerLabels {
     const val RELOAD_FROM_DISK = "Reload from Disk"
     const val LOAD_EXTERNAL_VERSION = "Load Other Version"
     const val OPEN_RECOVERY = "Open Recovery Copy…"
-    const val WRITE_FAILED_TEXT = "Studio could not save the deck file. Your edits are still in Studio."
+    const val WRITE_FAILED_TEXT = "Studio could not save the deck file."
+    const val EDITS_IN_STUDIO_TEXT = "Your edits are still in Studio."
+    const val KEEPS_TRYING_TEXT = "Studio keeps trying."
     const val FILE_MISSING_TEXT = "The deck file was moved or deleted. Your edits are still in Studio. “Save as New File” puts them in a new file in the same folder."
     const val FOLDER_MISSING_TEXT =
-        "The folder of the deck file was moved or deleted. Your edits are still in Studio. Put the folder back, then choose “Save as New File”."
+        "The folder of the deck file was moved or deleted. Your edits are still in Studio. Put the folder back to save them."
+    const val UNFINISHED_SAVE_TEXT =
+        "The last save did not finish, and the deck file was moved or deleted. Put the file back, so that Studio can finish the save."
     const val CLEANUP_FAILED_TEXT = "Studio saved the deck file, but could not clean up the previous copy."
     const val STUDIO_FILES_MISSING_TEXT =
         "Studio’s own files for this deck are missing, so it cannot save. Close the deck to keep your edits in a recovery copy."
-    const val RETRY = "Retry"
     const val SAVE_AS_NEW_FILE = "Save as New File"
     const val READ_ONLY_TEXT = "The deck is open read-only, so Studio does not save changes."
     const val VIEWED_COPY_TEXT = "You see a recovery copy. The deck is open read-only, so the copy is for viewing only."
@@ -164,39 +167,29 @@ fun DocumentSyncStatusBanner(
 
             is SyncState.WriteFailed -> {
                 val failure = sync.failure
-                // The missing file can be Studio's own unpacked one. A new file does not help then.
-                val canSaveAsNewFile = failure is WriteFailure.FileMissing && !controller.areStudioFilesMissing
-                val missingText = when {
-                    failure !is WriteFailure.FileMissing -> ""
-                    !canSaveAsNewFile -> SyncBannerLabels.STUDIO_FILES_MISSING_TEXT
-                    failure.folderMissing -> SyncBannerLabels.FOLDER_MISSING_TEXT
-                    else -> SyncBannerLabels.FILE_MISSING_TEXT
+                // The missing file can be Studio's own unpacked one. Then a new file does not help, and its path means nothing.
+                val areStudioFilesMissing = controller.areStudioFilesMissing
+                val text = if (areStudioFilesMissing) SyncBannerLabels.STUDIO_FILES_MISSING_TEXT else failedSaveBannerText(failure)
+                val detail = when {
+                    areStudioFilesMissing || failure is WriteFailure.BeforeExchange -> text
+                    failure is WriteFailure.AfterExchange && !failure.isFileMissing -> "$text The previous copy is at ${failure.displacedAt}."
+                    else -> "$text The file was at $targetFilePath."
                 }
-                val detail = when (failure) {
-                    is WriteFailure.BeforeExchange -> withReason(SyncBannerLabels.WRITE_FAILED_TEXT, saveFailureReason(failure))
-                    is WriteFailure.AfterExchange ->
-                        withReason(SyncBannerLabels.CLEANUP_FAILED_TEXT, saveFailureReason(failure)) + " The previous copy is at ${failure.displacedAt}."
-                    is WriteFailure.FileMissing -> if (canSaveAsNewFile) "$missingText The file was at $targetFilePath." else missingText
-                }
+                val canSaveAsNewFile = failure is WriteFailure.FileMissing && !failure.folderMissing && !areStudioFilesMissing
                 val links: BannerLinkActionScope.() -> Unit = {
-                    action(if (canSaveAsNewFile) SyncBannerLabels.SAVE_AS_NEW_FILE else SyncBannerLabels.RETRY) {
-                        if (!latestController.isBusy) latestController.startRetryWrite()
+                    if (canSaveAsNewFile) {
+                        action(SyncBannerLabels.SAVE_AS_NEW_FILE) {
+                            if (!latestController.isBusy) latestController.startSaveAsNewFile()
+                        }
                     }
                     action(SyncBannerLabels.OPEN_RECOVERY) { openRecovery() }
                 }
                 key(canSaveAsNewFile) {
-                    when (failure) {
-                        is WriteFailure.BeforeExchange -> DefaultErrorBanner(modifier = bannerModifier, linkActions = links) {
-                            BannerLine(SyncBannerLabels.WRITE_FAILED_TEXT, detail)
-                        }
-
-                        is WriteFailure.FileMissing -> DefaultErrorBanner(modifier = bannerModifier, linkActions = links) {
-                            BannerLine(missingText, detail)
-                        }
-
-                        is WriteFailure.AfterExchange -> DefaultWarningBanner(modifier = bannerModifier, linkActions = links) {
-                            BannerLine(SyncBannerLabels.CLEANUP_FAILED_TEXT, detail)
-                        }
+                    // The deck file has the save, so this one is only a warning.
+                    if (failure is WriteFailure.AfterExchange && !failure.isFileMissing) {
+                        DefaultWarningBanner(modifier = bannerModifier, linkActions = links) { BannerLine(text, detail) }
+                    } else {
+                        DefaultErrorBanner(modifier = bannerModifier, linkActions = links) { BannerLine(text, detail) }
                     }
                 }
             }

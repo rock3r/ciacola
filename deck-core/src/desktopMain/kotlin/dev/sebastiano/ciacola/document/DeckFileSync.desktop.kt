@@ -28,7 +28,8 @@ import kotlinx.coroutines.withContext
  * All disk I/O runs on [ioDispatcher] (a dedicated single-lane IO dispatcher by default) and is
  * serialized through [ioMutex], never overwrites the target without atomic exchange, preserves
  * displaced files in `.<name>.sync/quarantine/` under conservative dual-clock 10-minute retention,
- * and holds close on unresolved conflict, write failure, or unsaved edits.
+ * and holds close on unresolved conflict, write failure, or unsaved edits. A failed save is tried
+ * again by itself ([FailedSaveRetry]), except when the deck file is missing.
  */
 class DeckFileSync(
     targetFile: Path,
@@ -74,8 +75,8 @@ class DeckFileSync(
 
     private var lastObservedStat: TargetStat? = null
     private val syncLog = DeckSyncLog(this.targetFile, store)
-    private var inFlightTxId: String? = null
-    private var inFlightRevision: Long? = null
+    private val failedSave = FailedSaveRetry(store, clock, debounceMs)
+    private var inFlight: InFlightSave? = null
 
     /** Hash of the disk version the author last chose to replace. While [diskHash] equals it, that save is still to do. */
     private var chosenToReplaceHash: String? = null
@@ -193,7 +194,11 @@ class DeckFileSync(
 
                 val nowMono = clock.monotonicTimeMillis()
                 try {
-                    ioMutex.withLock { pollExternalChangesInternal() }
+                    ioMutex.withLock {
+                        pollExternalChangesInternal()
+                        val isDue = failedSave.isDue(isTargetMissing = Files.notExists(targetFile))
+                        if (isDue && !missingFile.isMissingOnlyForAMoment()) retryFailedSaveLocked()
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Throwable) {
@@ -243,25 +248,28 @@ class DeckFileSync(
         }
     }
 
-    /** Explicitly flushes dirty committed edits now. Never writes when clean, read-only, or blocked. */
+    /**
+     * Explicitly flushes dirty committed edits now, and tries a failed save once more. Never writes when
+     * clean, read-only, or blocked, and never creates a missing file.
+     */
     suspend fun flushNow(): SyncState = withContext(ioDispatcher) {
         ioMutex.withLock {
-            if (store.isReadOnly || store.load != DeckLoadState.Loaded || !store.isDirty || !canStartAutoWrite()) {
-                return@withLock store.sync
-            }
-            writeIfDirtyInternal()
+            saveNowLocked()
             store.sync
         }
     }
 
-    /** Synchronous close flush; holds close if conflict, failure, or unsaved edits remain. */
+    /** Synchronous close flush, as [flushNow]; holds close if conflict, failure, or unsaved edits remain. */
     suspend fun flushOnClose(): CloseFlushResult = withContext(ioDispatcher) {
         ioMutex.withLock {
-            if (!store.isReadOnly && store.load == DeckLoadState.Loaded && store.isDirty && canStartAutoWrite()) {
-                writeIfDirtyInternal()
-            }
+            saveNowLocked()
             closeFlushResultOf(store)
         }
+    }
+
+    private suspend fun saveNowLocked() {
+        if (store.isReadOnly || store.load != DeckLoadState.Loaded) return
+        if (store.hasRetryableFailure()) retryFailedSaveLocked() else if (canStartAutoWrite()) writeIfDirtyInternal()
     }
 
     suspend fun pollExternalChangesNow(): SyncState = withContext(ioDispatcher) {
@@ -278,8 +286,8 @@ class DeckFileSync(
     }
 
     /**
-     * Banner action **Retry**: finishes an interrupted save. When the deck file was moved or deleted and
-     * no save is unfinished, writes the document as a new file in its place and calls [onFileCreated].
+     * Banner action **Save as New File**: when the deck file was moved or deleted and no save is unfinished,
+     * writes the document as a new file in its place and calls [onFileCreated]. Else finishes a failed save.
      */
     suspend fun retryUnresolvedTransaction(onFileCreated: () -> Unit = {}): SyncState = withContext(ioDispatcher) {
         ioMutex.withLock {
@@ -287,9 +295,9 @@ class DeckFileSync(
             val targetHash = SyncFilesHelper.readTargetHashOrNull(targetFile)
             if (targetHash == null) {
                 val missing = missingFile.failureOrNull()
-                if (missing != null && store.sync is SyncState.WriteFailed && !Files.exists(journalFile)) {
-                    store.setSyncState(SyncState.WriteFailed(missing))
-                    syncLog.save { createMissingFileLocked(onFileCreated) }
+                if (missing != null && store.sync is SyncState.WriteFailed) {
+                    store.setWriteFailed(missing)
+                    if (missing is WriteFailure.FileMissing) syncLog.save { createMissingFileLocked(onFileCreated) }
                 }
                 return@withLock store.sync
             }
@@ -307,23 +315,49 @@ class DeckFileSync(
         }
     }
 
-    /** With no unsaved edits, nothing else would write the version the author chose to keep. */
-    private suspend fun finishChosenReplaceLocked() {
-        if (store.sync == SyncState.Saved && chosenToReplaceHash != null && chosenToReplaceHash == diskHash) {
+    /**
+     * Tries a failed save again without the author, so it never creates a missing file. The state stays
+     * [SyncState.WriteFailed] during the write, so the banner does not flicker when it fails again.
+     */
+    private suspend fun retryFailedSaveLocked() {
+        val targetHash = SyncFilesHelper.readTargetHashOrNull(targetFile)
+        if (targetHash == null) {
+            // This is not an attempt, so the next poll looks again. An unfinished save waits for its file.
+            missingFile.failureOrNull()?.let { store.setWriteFailed(it) }
+            return
+        }
+        failedSave.noteAttempt()
+        if (!restoreSyncFolderLocked()) return
+        if (Files.exists(journalFile) || targetHash != diskHash) {
+            val isFinished = syncLog.finishInterrupted {
+                recoverCatchingIo(targetHash, "Failed to finish an interrupted save", isOnOpen = false)
+            }
+            if (!isFinished || !canStartAutoWrite()) return
+        }
+        if (store.isDirty || isChosenReplaceToDo()) {
             writeIfDirtyInternal(forceWrite = true)
+        } else {
+            store.reconcileSyncState(clearWriteFailed = true)
         }
     }
 
+    private fun isChosenReplaceToDo(): Boolean = chosenToReplaceHash != null && chosenToReplaceHash == diskHash
+
+    /** With no unsaved edits, nothing else would write the version the author chose to keep. */
+    private suspend fun finishChosenReplaceLocked() {
+        if (store.sync == SyncState.Saved && isChosenReplaceToDo()) writeIfDirtyInternal(forceWrite = true)
+    }
+
     private fun restoreSyncFolderLocked(): Boolean {
-        val failure = missingFile.restoreSyncFolder() ?: return true
-        store.setSyncState(SyncState.WriteFailed(failure))
+        store.setWriteFailed(missingFile.restoreSyncFolder() ?: return true)
+        syncLog.failedBeforeSave()
         return false
     }
 
     private suspend fun createMissingFileLocked(onFileCreated: () -> Unit) {
         val (document, revision) = store.committedSnapshot()
         refusedSave(store, document)?.let { failure ->
-            store.setSyncState(SyncState.WriteFailed(failure))
+            store.setWriteFailed(failure)
             return
         }
         val bytes = CanonicalJson.print(document).toByteArray(StandardCharsets.UTF_8)
@@ -333,12 +367,12 @@ class DeckFileSync(
                 forgetObservedStat()
                 store.markSaved(revision)
                 onFileCreated()
-                result.syncFailure?.let { store.setSyncState(SyncState.WriteFailed(it)) }
+                result.syncFailure?.let { store.setWriteFailed(it) }
             }
 
             // The poll compares the file that appeared, as for any other outside change.
             MissingDeckFile.CreateResult.FileAppeared -> pollExternalChangesInternal()
-            is MissingDeckFile.CreateResult.Failed -> store.setSyncState(SyncState.WriteFailed(result.failure))
+            is MissingDeckFile.CreateResult.Failed -> store.setWriteFailed(result.failure)
         }
     }
 
@@ -621,9 +655,9 @@ class DeckFileSync(
         recoverLocked(targetHash, isOnOpen = isOnOpen)
         true
     } catch (e: IOException) {
-        val txid = SyncFilesHelper.readJournalOrNull(journalFile)?.txid
-        val displacedAt = txid?.let { syncDir.resolve("$it.tmp").toString() } ?: syncDir.toString()
-        store.setSyncState(SyncState.WriteFailed(WriteFailure.AfterExchange(displacedAt, "$context: ${e.message}")))
+        val txid = SyncFilesHelper.readJournalOrNull(journalFile)?.txid ?: inFlight?.txid
+        val displacedAt = txid?.let { displacedFileOf(it, syncDir, quarantineDir) } ?: syncDir
+        store.setCleanUpFailed(displacedAt, context, e)
         false
     }
 
@@ -637,9 +671,10 @@ class DeckFileSync(
     }
 
     private suspend fun writeIfDirtyInternal(forceWrite: Boolean = false) {
+        if (!forceWrite && !store.isDirty) return
+        failedSave.noteAttempt()
         // Another folder can be at the deck's path now, and another Studio can have the deck open there.
         if (Files.exists(targetFile) && !restoreSyncFolderLocked()) return
-        if (!forceWrite && !store.isDirty) return
         syncLog.save { writeIfDirtyUnlogged() }
     }
 
@@ -654,23 +689,21 @@ class DeckFileSync(
         try {
             sweepLocked()
         } catch (e: IOException) {
-            store.setSyncState(
-                SyncState.WriteFailed(WriteFailure.BeforeExchange("Quarantine sweep failed before write: ${e.message}")),
-            )
+            store.setWriteFailed(failedBeforeExchange("Quarantine sweep failed before write", e))
             return
         }
         if (store.sync is SyncState.Conflict) return
 
         val (capturedDoc, capturedRev) = store.committedSnapshot()
         refusedSave(store, capturedDoc)?.let { failure ->
-            store.setSyncState(SyncState.WriteFailed(failure))
+            store.setWriteFailed(failure)
             return
         }
 
         val serializedBytes = CanonicalJson.print(capturedDoc).toByteArray(StandardCharsets.UTF_8)
         val newHash = SyncFilesHelper.sha256Hex(serializedBytes)
         val baseHash = diskHash ?: run {
-            store.setSyncState(SyncState.WriteFailed(WriteFailure.BeforeExchange("Sync baseline hash is not initialized.")))
+            store.setWriteFailed(WriteFailure.BeforeExchange("Sync baseline hash is not initialized."))
             return
         }
 
@@ -680,8 +713,7 @@ class DeckFileSync(
         val actualTargetHash = try {
             SyncFilesHelper.sha256Hex(Files.readAllBytes(targetFile))
         } catch (e: IOException) {
-            val failure = missingFile.failureOrNull() ?: WriteFailure.BeforeExchange("Failed to read target: ${e.message}")
-            store.setSyncState(SyncState.WriteFailed(failure))
+            store.setWriteFailed(missingFile.failureOrNull() ?: failedBeforeExchange("Failed to read target", e))
             return
         }
         if (actualTargetHash != baseHash) {
@@ -703,8 +735,7 @@ class DeckFileSync(
             SyncJournal(txid = txid),
         ).toByteArray(StandardCharsets.UTF_8)
 
-        inFlightTxId = txid
-        inFlightRevision = capturedRev
+        inFlight = InFlightSave(txid, capturedRev, newHash)
 
         // Step 3: Write & fsync tmp, meta, journal; sync Q then S.
         try {
@@ -719,10 +750,9 @@ class DeckFileSync(
             fileOps.fsyncDirectory(syncDir)
             stepHook(SyncStep.WriteAfterJournal)
         } catch (e: IOException) {
-            inFlightTxId = null
-            inFlightRevision = null
+            inFlight = null
             SyncFilesHelper.cleanupBeforeExchange(journalFile, tmpPath, metaPath, syncDir, quarantineDir, fileOps)
-            store.setSyncState(SyncState.WriteFailed(WriteFailure.BeforeExchange("Failed preparing save files: ${e.message}")))
+            store.setWriteFailed(failedBeforeExchange("Failed preparing save files", e))
             return
         }
 
@@ -730,10 +760,9 @@ class DeckFileSync(
         val exchangeResult = try {
             fileOps.exchange(tmpPath, targetFile)
         } catch (e: IOException) {
-            inFlightTxId = null
-            inFlightRevision = null
+            inFlight = null
             SyncFilesHelper.cleanupBeforeExchange(journalFile, tmpPath, metaPath, syncDir, quarantineDir, fileOps)
-            store.setSyncState(SyncState.WriteFailed(WriteFailure.BeforeExchange("Atomic exchange failed: ${e.message}")))
+            store.setWriteFailed(failedBeforeExchange("Atomic exchange failed", e))
             return
         }
         when (exchangeResult) {
@@ -742,32 +771,23 @@ class DeckFileSync(
                     fileOps.fsyncDirectory(deckDir)
                     fileOps.fsyncDirectory(syncDir)
                 } catch (e: IOException) {
-                    store.setSyncState(
-                        SyncState.WriteFailed(
-                            WriteFailure.AfterExchange(
-                                displacedAt = tmpPath.toString(),
-                                message = "Studio's version is installed on disk, but directory sync failed: ${e.message}",
-                            ),
-                        ),
-                    )
+                    store.setCleanUpFailed(tmpPath, "Studio's version is installed on disk, but directory sync failed", e)
                     return
                 }
             }
 
             is AtomicExchangeResult.Unsupported -> {
-                inFlightTxId = null
-                inFlightRevision = null
+                inFlight = null
                 SyncFilesHelper.cleanupBeforeExchange(journalFile, tmpPath, metaPath, syncDir, quarantineDir, fileOps)
                 store.setSyncState(SyncState.ReadOnly(exchangeResult.reason))
                 return
             }
 
             is AtomicExchangeResult.Failed -> {
-                inFlightTxId = null
-                inFlightRevision = null
+                inFlight = null
                 SyncFilesHelper.cleanupBeforeExchange(journalFile, tmpPath, metaPath, syncDir, quarantineDir, fileOps)
-                val failure = missingFile.failureOrNull() ?: WriteFailure.BeforeExchange(exchangeResult.message)
-                store.setSyncState(SyncState.WriteFailed(failure))
+                val cause = "errno=${exchangeResult.errno}"
+                store.setWriteFailed(missingFile.failureOrNull() ?: WriteFailure.BeforeExchange(exchangeResult.message, technicalCause = cause))
                 return
             }
         }
@@ -778,14 +798,7 @@ class DeckFileSync(
         val displacedHash = try {
             SyncFilesHelper.sha256Hex(Files.readAllBytes(tmpPath))
         } catch (e: IOException) {
-            store.setSyncState(
-                SyncState.WriteFailed(
-                    WriteFailure.AfterExchange(
-                        displacedAt = tmpPath.toString(),
-                        message = "Studio's version is installed, but hashing displaced file failed: ${e.message}",
-                    ),
-                ),
-            )
+            store.setCleanUpFailed(tmpPath, "Studio's version is installed, but hashing displaced file failed", e)
             return
         }
 
@@ -803,14 +816,7 @@ class DeckFileSync(
             fileOps.fsyncDirectory(quarantineDir)
             firstObservedMonoMs[quarantinedName] = clock.monotonicTimeMillis()
         } catch (e: IOException) {
-            store.setSyncState(
-                SyncState.WriteFailed(
-                    WriteFailure.AfterExchange(
-                        displacedAt = tmpPath.toString(),
-                        message = "Studio's version is installed, but quarantining displaced file failed: ${e.message}",
-                    ),
-                ),
-            )
+            store.setCleanUpFailed(tmpPath, "Studio's version is installed, but quarantining displaced file failed", e)
             return
         }
 
@@ -821,19 +827,11 @@ class DeckFileSync(
             fileOps.deleteIfExists(journalFile)
             fileOps.fsyncDirectory(syncDir)
         } catch (e: IOException) {
-            store.setSyncState(
-                SyncState.WriteFailed(
-                    WriteFailure.AfterExchange(
-                        displacedAt = quarantinedPath.toString(),
-                        message = "Studio's version is installed and quarantined, but removing journal failed: ${e.message}",
-                    ),
-                ),
-            )
+            store.setCleanUpFailed(quarantinedPath, "Studio's version is installed and quarantined, but removing journal failed", e)
             return
         }
 
-        inFlightTxId = null
-        inFlightRevision = null
+        inFlight = null
         diskHash = newHash
         store.markSaved(capturedRev)
         forgetObservedStat()
@@ -859,7 +857,11 @@ class DeckFileSync(
 
     private suspend fun recoverLocked(targetHash: String, isOnOpen: Boolean) {
         val journalExists = Files.exists(journalFile)
-        val journalTxid = if (journalExists) SyncFilesHelper.readJournalOrNull(journalFile)?.txid else null
+        val journalTxid = if (journalExists) {
+            SyncFilesHelper.readJournalOrNull(journalFile)?.txid
+        } else {
+            inFlight?.takeIf { !isOnOpen && it.isInstalled(targetHash, syncDir) }?.txid
+        }
         var recoveredMeta: SyncMeta? = null
 
         if (journalTxid != null) {
@@ -889,14 +891,9 @@ class DeckFileSync(
             fileOps.fsyncDirectory(syncDir)
             stepHook(SyncStep.RecoveryAfterDeleteJournal)
 
-            if (!isOnOpen && meta != null && targetHash == meta.newHash &&
-                inFlightTxId == journalTxid && inFlightRevision != null
-            ) {
-                store.markSaved(inFlightRevision!!)
-            }
-            if (inFlightTxId == journalTxid) {
-                inFlightTxId = null
-                inFlightRevision = null
+            inFlight?.takeIf { it.txid == journalTxid }?.let { own ->
+                if (!isOnOpen && meta != null && targetHash == meta.newHash) store.markSaved(own.revision)
+                inFlight = null
             }
 
             rebuildStatusForTxid(journalTxid, meta, targetHash)
@@ -969,23 +966,21 @@ class DeckFileSync(
     private suspend fun pollExternalChangesInternal() {
         if (unfinishedEditConflict.clearAfterCancel()) forgetObservedStat()
         // Never overwrite/clear an active Conflict or WriteFailed banner, or race an active journal.
-        // Only the failure of a missing file ends by itself: when the file is back.
+        // Only the failure of a missing file ends here: when the file is back.
         val failure = (store.sync as? SyncState.WriteFailed)?.failure
         val wasMissing = failure is WriteFailure.FileMissing
-        if (store.sync is SyncState.Conflict || (failure != null && !wasMissing) || Files.exists(journalFile)) {
-            return
-        }
-        if (store.load is DeckLoadState.Loading) {
-            return
-        }
+        if (store.sync is SyncState.Conflict || (!wasMissing && (failure != null || Files.exists(journalFile)))) return
+        if (store.load is DeckLoadState.Loading) return
         if (!Files.exists(targetFile)) {
-            // An invalid file that is gone cannot be overwritten: Retry creates it again.
-            if (store.load == DeckLoadState.Loaded && store.sync is SyncState.ExternalInvalid && !missingFile.isMissingOnlyForAMoment()) {
-                missingFile.failureOrNull()?.let { store.setSyncState(SyncState.WriteFailed(it)) }
+            // An invalid file that is gone cannot be overwritten, only made again. For a missing one, the folder can go or be back.
+            val isInvalidGone = store.sync is SyncState.ExternalInvalid && !missingFile.isMissingOnlyForAMoment()
+            if (store.load == DeckLoadState.Loaded && (wasMissing || isInvalidGone)) {
+                missingFile.failureOrNull()?.let { store.setWriteFailed(it) }
             }
             return
         }
         missingFile.markPresent()
+        if (Files.exists(journalFile)) return retryFailedSaveLocked() // The folder is back with an unfinished save.
         val stat = TargetStat.readOrNull(targetFile) ?: return
 
         val isUnusable = store.sync is SyncState.ExternalInvalid || store.load is DeckLoadState.Invalid

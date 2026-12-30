@@ -52,22 +52,34 @@ data class ConflictInfo(
 
 @Immutable
 sealed interface WriteFailure {
+    /** What failed. It can quote the deck, so it never goes to the log. */
     val message: String
 
+    /** The deck file does not have the edits. */
     @Immutable
     data class BeforeExchange(
         override val message: String,
+        /** The next attempt can only work after a change, such as an edit that repairs the deck. */
+        val waitsForChange: Boolean = false,
+        /** The error and what the operating system said, for the log. It never quotes the deck. */
+        val technicalCause: String? = null,
     ) : WriteFailure
 
+    /** The save is in the deck file, but it is not finished: its previous copy is still at [displacedAt]. */
     @Immutable
     data class AfterExchange(
         val displacedAt: String,
         override val message: String,
+        /** The deck file was moved or deleted since. Studio finishes the save when the file is back. */
+        val isFileMissing: Boolean = false,
+        /** The error and what the operating system said, for the log. It never quotes the deck. */
+        val technicalCause: String? = null,
     ) : WriteFailure
 
     /**
      * The deck file is not at its path any more: it was renamed, moved or deleted, or its folder was
-     * ([folderMissing]). It ends when the file is back, or when the author creates it again with Retry.
+     * ([folderMissing]). It ends when the file is back, or when the author creates it again from the banner.
+     * Studio tries the other failures again by itself, but never this one.
      */
     @Immutable
     data class FileMissing(val folderMissing: Boolean) : WriteFailure {

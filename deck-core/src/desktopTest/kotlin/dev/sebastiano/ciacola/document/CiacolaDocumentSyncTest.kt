@@ -1,10 +1,15 @@
 package dev.sebastiano.ciacola.document
 
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
+import dev.sebastiano.ciacola.core.logging.CiacolaLoggers
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.InvalidPathException
 import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -44,6 +49,7 @@ class CiacolaDocumentSyncTest {
     /** The time that the quiet time is measured with. It only moves when a test moves it. */
     private val now = AtomicLong(1_000_000L)
     private val diskIsFull = AtomicBoolean(false)
+    private val failedExchanges = AtomicInteger()
     private val options = CiacolaDocumentSyncOptions(
         clock = object : SyncClock {
             override fun wallTimeMillis(): Long = System.currentTimeMillis()
@@ -60,6 +66,7 @@ class CiacolaDocumentSyncTest {
 
             override fun exchange(pathA: Path, pathB: Path): AtomicExchangeResult =
                 if (diskIsFull.get() && pathB == document) {
+                    failedExchanges.incrementAndGet()
                     AtomicExchangeResult.Failed(28, "The disk is full")
                 } else {
                     NativeAtomicFileOps.exchange(pathA, pathB)
@@ -544,7 +551,91 @@ class CiacolaDocumentSyncTest {
     }
 
     @Test
-    fun `a deleted document holds the close and Retry writes a new one`() {
+    fun `the same failure of every attempt is one line in the log`() {
+        writeDocument("Old")
+        val deck = openDeck()
+        deck.editAndWait("Mine")
+        diskIsFull.set(true)
+        val log = CiacolaLoggers.Deck as Logger
+        val lines = ListAppender<ILoggingEvent>().apply { start() }
+        log.addAppender(lines)
+        try {
+            waitUntil("Studio tries a few times") {
+                now.addAndGet(QUIET_MS)
+                failedExchanges.get() >= 3
+            }
+        } finally {
+            log.detachAppender(lines)
+        }
+        val failures = lines.list.toList().map { it.formattedMessage }.filter { "Writing $document failed" in it }
+        assertEquals(1, failures.size, failures.toString())
+        assertTrue("IOException" in failures.single() && "Mine" !in failures.single(), failures.single())
+    }
+
+    /** The document is damaged outside, and the write of **Keep Studio Version** fails. The deck has no edits. */
+    private fun failToKeepStudioVersionWithoutEdits(): OpenDeck {
+        writeDocument("Mine")
+        val deck = openDeck()
+        Files.writeString(document, "damaged")
+        waitUntil("the conflict is noticed") { deck.sync.sync is SyncState.Conflict }
+        val folder = document.parent.toFile()
+        try {
+            assumeTrue("this user cannot lock a folder", folder.setWritable(false) && !Files.isWritable(document.parent))
+            assertTrue(runBlocking { deck.sync.keepMine() }.isFailure)
+        } finally {
+            folder.setWritable(true)
+        }
+        val failure = assertIs<WriteFailure.BeforeExchange>(assertIs<SyncState.WriteFailed>(deck.sync.sync).failure)
+        assertFalse(failure.waitsForChange)
+        assertFalse(storedState().notWrittenBack, "no edit makes Studio write")
+        assertEquals("damaged", Files.readString(document))
+        return deck
+    }
+
+    @Test
+    fun `a failed Keep Studio Version without edits is written by itself later`() {
+        val deck = failToKeepStudioVersionWithoutEdits()
+        deck.waitForWriteBack()
+        assertEquals("Mine", titleIn())
+    }
+
+    @Test
+    fun `close writes the version that the user chose to keep`() {
+        val deck = failToKeepStudioVersionWithoutEdits()
+        assertEquals(CloseFlushResult.Clean, runBlocking { deck.sync.writeBackNow() })
+        assertEquals("Mine", titleIn())
+    }
+
+    @Test
+    fun `another change after a failed Keep Studio Version is a new choice`() {
+        val deck = failToKeepStudioVersionWithoutEdits()
+        writeDocument("Newer")
+        waitUntil("the new version is noticed") { deck.sync.sync is SyncState.Conflict }
+        now.addAndGet(2 * QUIET_MS)
+        assertIs<SyncState.Conflict>(runBlocking { deck.sync.checkNow() })
+        assertEquals("Newer", titleIn())
+        assertEquals("Mine", deck.title)
+    }
+
+    @Test
+    fun `a failed Keep Studio Version with edits does not ask again`() {
+        writeDocument("Old")
+        val deck = openDeck()
+        deck.editAndWait("Mine")
+        writeDocument("Theirs")
+        waitUntil("the conflict is noticed") { deck.sync.sync is SyncState.Conflict }
+        diskIsFull.set(true)
+        assertTrue(runBlocking { deck.sync.keepMine() }.isFailure)
+        assertIs<SyncState.WriteFailed>(runBlocking { deck.sync.checkNow() })
+        assertEquals("Theirs", titleIn())
+
+        diskIsFull.set(false)
+        deck.waitForWriteBack()
+        assertEquals("Mine", titleIn())
+    }
+
+    @Test
+    fun `a deleted document holds the close, and Save as New File writes a new one`() {
         writeDocument("Old")
         val deck = openDeck()
         deck.editAndWait("Mine")

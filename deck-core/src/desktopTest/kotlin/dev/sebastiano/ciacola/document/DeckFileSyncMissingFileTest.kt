@@ -162,6 +162,73 @@ class DeckFileSyncMissingFileTest {
         assertEquals(deckText("Later"), Files.readString(target))
     }
 
+    private fun folderIsMissing(): Boolean =
+        assertIs<WriteFailure.FileMissing>(assertIs<SyncState.WriteFailed>(store.sync).failure).folderMissing
+
+    @Test
+    fun theReportSaysWhetherTheFolderIsThereNow() = withOpenDeck { sync ->
+        Files.delete(target)
+        sync.editAndFailToSave()
+        assertFalse(folderIsMissing())
+
+        Files.move(folder, root.resolve("moved"))
+        sync.pollExternalChangesNow()
+        assertTrue(folderIsMissing(), "a new file cannot be made")
+
+        Files.createDirectory(folder)
+        sync.pollExternalChangesNow()
+        assertFalse(folderIsMissing(), "a new file can be made again")
+        assertFalse(Files.exists(target), "but only the author makes it")
+    }
+
+    private class KeepsJournal : AtomicFileOps by NativeAtomicFileOps {
+        var failing = true
+        override fun deleteIfExists(path: Path) {
+            if (failing && path.fileName.toString() == "journal") throw IOException("Input/output error")
+            NativeAtomicFileOps.deleteIfExists(path)
+        }
+    }
+
+    @Test
+    fun aFolderThatComesBackWithAnUnfinishedSaveIsFinished() {
+        val ops = KeepsJournal()
+        withOpenDeck(fileOps = ops) { sync ->
+            sync.editAndFailToSave()
+            val moved = Files.move(folder, root.resolve("moved"))
+            sync.flushNow()
+            assertTrue(folderIsMissing())
+            ops.failing = false
+
+            Files.move(moved, folder)
+            assertEquals(SyncState.Saved, sync.pollExternalChangesNow())
+            assertFalse(Files.exists(sync.journalFile))
+            assertEquals(deckText("Mine"), Files.readString(target))
+        }
+    }
+
+    @Test
+    fun aFolderThatComesBackWithAnUnfinishedSaveButNoDeckFileWaitsForTheFile() {
+        val ops = KeepsJournal()
+        withOpenDeck(fileOps = ops) { sync ->
+            sync.editAndFailToSave()
+            val moved = Files.move(folder, root.resolve("moved"))
+            sync.flushNow()
+            assertTrue(folderIsMissing())
+            ops.failing = false
+            val deckFile = Files.move(moved.resolve(target.fileName), root.resolve("elsewhere.deck.json"))
+
+            Files.move(moved, folder)
+            val waiting = assertIs<SyncState.WriteFailed>(sync.pollExternalChangesNow()).failure
+            assertTrue(assertIs<WriteFailure.AfterExchange>(waiting).isFileMissing)
+            sync.retryUnresolvedTransaction()
+            assertFalse(Files.exists(target), "only the old file can finish that save")
+
+            Files.move(deckFile, target)
+            assertEquals(SyncState.Saved, sync.flushNow())
+            assertEquals(deckText("Mine"), Files.readString(target))
+        }
+    }
+
     @Test
     fun aFileThatComesBackUnchangedIsSavedAgain() = withOpenDeck { sync ->
         val renamed = folder.resolve("renamed.deck.json")

@@ -242,7 +242,8 @@ app to open. A request waits there until the welcome window or Studio takes it.
   `-Dciacola.decks.dir=${project.file("src/desktopMain/resources/decks").absolutePath}` by default),
   `Main.kt` opens the file via `DeckFileSync` (advisory lock, native atomic file exchange
   `renamex_np(RENAME_SWAP)` / `renameat2(RENAME_EXCHANGE)`, write-ahead journal, 10-minute dual-clock
-  quarantine retention, external-edit hot reload, conflict banner, and close-hold guard). Otherwise it
+  quarantine retention, external-edit hot reload, conflict banner, and close-hold guard). It tries a
+  failed save again by itself, but never creates a deck file that was moved or deleted. Otherwise it
   opens `DeckSource.Resource` from the classpath in read-only mode.
 - **Canonical formatting gates:** `:deck:formatDecks` formats tracked `*.deck.json` files through
   `CanonicalJson.print` (80-column inline packing, 2-space indent, trailing LF); `:deck:verifyDecksCanonical`

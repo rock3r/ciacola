@@ -24,11 +24,14 @@ private val TechnicalWords = Regex(
 private fun plainOrNull(message: String?): String? =
     message?.trim()?.takeIf { it.isNotEmpty() && !TechnicalWords.containsMatchIn(it) }?.let { if (it.last() in ".!?") it else "$it." }
 
+private fun isDiskFull(message: String): Boolean =
+    listOf("no space left", "not enough space", "disk full").any { it in message.lowercase() }
+
 /** What the operating system said, for the messages that carry it, or `null` when they do not say. */
 private fun diskCauseOrNull(message: String): String? {
     val text = message.lowercase()
     return when {
-        "no space left" in text || "not enough space" in text || "disk full" in text -> diskErrorReason(IOException(message))
+        isDiskFull(message) -> diskErrorReason(IOException(message))
         "permission denied" in text || "operation not permitted" in text || "read-only file system" in text ||
             "accessdenied" in text -> diskErrorReason(AccessDeniedException(null))
         else -> null
@@ -47,11 +50,13 @@ fun saveFailureReason(failure: WriteFailure): String? {
     val message = failure.message
     return when {
         failure is WriteFailure.FileMissing -> message
+        // Studio saves again by itself, so this does not ask for another try as [diskErrorReason] does.
+        isDiskFull(message) -> "The disk is full. Free some space."
         failure is WriteFailure.AfterExchange -> diskCauseOrNull(message)
         diskCauseOrNull(message) != null -> diskCauseOrNull(message)
         message.startsWith("Another Studio has") -> "Another Studio has this deck open. Close the deck there."
         message.startsWith("Cannot save unsaved edits while read-only") -> "The deck is open read-only."
-        message.startsWith("Refused to persist") -> "The deck has errors, and Studio could not open it again after saving it."
+        message.startsWith("Refused to persist") -> "The deck has errors, and Studio could not open it again after saving it. Fix the errors to save the deck."
         message.startsWith("Could not create the sync folder") -> "Studio could not create a folder next to the deck file."
         message.startsWith("Could not create the deck file") -> "Studio could not create the file."
         message.startsWith("Failed to read target") -> "Studio could not read the deck file."
@@ -62,9 +67,29 @@ fun saveFailureReason(failure: WriteFailure): String? {
 
 /** What happened to a save, in full: for a dialog, where no other text says it. */
 fun saveFailureText(failure: WriteFailure): String = when (failure) {
-    is WriteFailure.AfterExchange -> SyncBannerLabels.CLEANUP_FAILED_TEXT
+    is WriteFailure.AfterExchange ->
+        if (failure.isFileMissing) SyncBannerLabels.UNFINISHED_SAVE_TEXT else SyncBannerLabels.CLEANUP_FAILED_TEXT
     is WriteFailure.FileMissing -> failure.message
-    is WriteFailure.BeforeExchange -> withReason("Studio could not save the deck file.", saveFailureReason(failure))
+    is WriteFailure.BeforeExchange -> withReason(SyncBannerLabels.WRITE_FAILED_TEXT, saveFailureReason(failure))
+}
+
+/**
+ * The line of the banner for a failed save: what failed, why, and whether Studio tries again by itself. The banner
+ * goes away when a save works, so it asks for something only when Studio cannot go on without the author.
+ */
+internal fun failedSaveBannerText(failure: WriteFailure): String = when (failure) {
+    is WriteFailure.BeforeExchange -> {
+        val text = withReason(SyncBannerLabels.WRITE_FAILED_TEXT, saveFailureReason(failure))
+        val attempts = if (failure.waitsForChange) "" else " ${SyncBannerLabels.KEEPS_TRYING_TEXT}"
+        "$text$attempts ${SyncBannerLabels.EDITS_IN_STUDIO_TEXT}"
+    }
+    is WriteFailure.AfterExchange -> if (failure.isFileMissing) {
+        SyncBannerLabels.UNFINISHED_SAVE_TEXT
+    } else {
+        "${withReason(SyncBannerLabels.CLEANUP_FAILED_TEXT, saveFailureReason(failure))} ${SyncBannerLabels.KEEPS_TRYING_TEXT}"
+    }
+    is WriteFailure.FileMissing ->
+        if (failure.folderMissing) SyncBannerLabels.FOLDER_MISSING_TEXT else SyncBannerLabels.FILE_MISSING_TEXT
 }
 
 /** What happened to the deck file in a conflict. */

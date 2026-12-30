@@ -9,8 +9,8 @@ import java.util.UUID
 /**
  * The deck file of an open deck when it is gone: renamed, moved or deleted outside Studio.
  *
- * [DeckFileSync] calls it with its IO lock held. A save never creates the file again: only the
- * author's **Retry** does, with [create].
+ * [DeckFileSync] calls it with its IO lock held. A save never creates the file again, also not one that
+ * Studio tries again by itself: only the author does, from the banner, with [create].
  */
 internal class MissingDeckFile(
     private val targetFile: Path,
@@ -22,9 +22,22 @@ internal class MissingDeckFile(
 ) {
     private var missingSinceMonoMs: Long? = null
 
-    /** The failure to report while the file is gone, or `null` when it is there or cannot be checked. */
-    fun failureOrNull(): WriteFailure.FileMissing? =
-        if (Files.notExists(targetFile)) WriteFailure.FileMissing(folderMissing = !Files.isDirectory(deckDir)) else null
+    /**
+     * The failure to report while the file is gone, or `null` when it is there or cannot be checked. A save that is
+     * not finished needs the old file, so then the author cannot make a new one.
+     */
+    fun failureOrNull(): WriteFailure? {
+        if (!Files.notExists(targetFile)) return null
+        val journalFile = syncDir.resolve("journal")
+        if (!Files.exists(journalFile)) return WriteFailure.FileMissing(folderMissing = !Files.isDirectory(deckDir))
+        val txid = SyncFilesHelper.readJournalOrNull(journalFile)?.txid
+        val displacedAt = txid?.let { displacedFileOf(it, syncDir, syncDir.resolve("quarantine")) } ?: syncDir
+        return WriteFailure.AfterExchange(
+            displacedAt = displacedAt.toString(),
+            message = "The deck file was moved or deleted before its last save was finished.",
+            isFileMissing = true,
+        )
+    }
 
     /**
      * Whether the file is gone, but not for long yet. Some programs replace a file by deleting it and
@@ -55,7 +68,7 @@ internal class MissingDeckFile(
             if (!dirLock.isHeld()) dirLock.release() // The lock is on the file that went away.
             if (dirLock.ensureDirectoriesAndAcquire()) null else WriteFailure.BeforeExchange("Another Studio has this deck open.")
         } catch (e: IOException) {
-            WriteFailure.BeforeExchange("Could not create the sync folder: ${e.message}")
+            failedBeforeExchange("Could not create the sync folder", e)
         }
     }
 
@@ -79,8 +92,8 @@ internal class MissingDeckFile(
         } catch (e: IOException) {
             runCatching { fileOps.deleteIfExists(tmpPath) }
             CreateResult.Failed(
-                failureOrNull()?.takeIf { it.folderMissing }
-                    ?: WriteFailure.BeforeExchange("Could not create the deck file: ${e.message}"),
+                (failureOrNull() as? WriteFailure.FileMissing)?.takeIf { it.folderMissing }
+                    ?: failedBeforeExchange("Could not create the deck file", e),
             )
         }
     }
@@ -90,7 +103,7 @@ internal class MissingDeckFile(
         fileOps.fsyncDirectory(syncDir)
         null
     } catch (e: IOException) {
-        WriteFailure.BeforeExchange("The deck file is on disk, but directory sync failed: ${e.message}")
+        failedBeforeExchange("The deck file is on disk, but directory sync failed", e)
     }
 
     sealed interface CreateResult {

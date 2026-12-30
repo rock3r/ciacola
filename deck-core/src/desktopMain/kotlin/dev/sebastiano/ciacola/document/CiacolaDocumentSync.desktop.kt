@@ -54,7 +54,9 @@ internal fun documentQuietTimeMs(documentBytes: Long): Long = when {
 }
 
 private const val MEGABYTE = 1024L * 1024L
-private const val FAILED_WRITE_RETRY_MS = 30_000L
+
+/** How long a failed save waits, without a new edit, before the next attempt. [FailedSaveRetry] uses it too. */
+internal const val FAILED_WRITE_RETRY_MS = 30_000L
 private const val MISSING_DOCUMENT_GRACE_MS = 3_000L
 
 /**
@@ -90,6 +92,15 @@ class CiacolaDocumentSync internal constructor(
     private var lastChangeMs = clock.monotonicTimeMillis()
     private var lastFailureMs = 0L
     private var missingSinceMs: Long? = null
+
+    /** The changed document that the user chose to replace with [keepMine], while that write is still to do. */
+    private var chosenToReplaceSha256: String? = null
+
+    /** The user chose Studio's version, and it is not in the document yet. So no other version replaces it without a question. */
+    private var isStudioVersionChosen = false
+
+    /** The cause of the last failed write in the log. The same one comes back at every new attempt. */
+    private var lastLoggedCause: String? = null
 
     /** The conflict is only there because of an edit that was not in the unpacked files, such as a drag. */
     private var isHeldForUnsavedEdit = false
@@ -128,7 +139,8 @@ class CiacolaDocumentSync internal constructor(
         val hasEdits = noteLocalEdits()
         checkAgainAfterCancelledEdit()
         checkDocument()
-        if (!hasEdits || hasUnsavedEdits()) return
+        // The version that the user chose to keep can have no new edits.
+        if ((!hasEdits && chosenToReplaceSha256 == null) || hasUnsavedEdits()) return
         val now = clock.monotonicTimeMillis()
         val quietTime = options.quietTimeMs(lastStat?.size ?: 0L)
         val mayWrite = when (val state = sync) {
@@ -138,8 +150,11 @@ class CiacolaDocumentSync internal constructor(
                 (lastChangeMs > lastFailureMs || now - lastFailureMs >= FAILED_WRITE_RETRY_MS)
             else -> false
         }
-        if (mayWrite && now - lastChangeMs >= quietTime) writeBack(copy.state?.sha256)
+        if (mayWrite && now - lastChangeMs >= quietTime) writeBack(replaceableSha256())
     }
+
+    /** The document that a write may replace: the one that Studio knows, or the one that the user chose to replace. */
+    private fun replaceableSha256(): String? = chosenToReplaceSha256 ?: copy.state?.sha256
 
     /** Stores the first change, so that a crash cannot hide it. Returns whether the document lacks a change. */
     private fun noteLocalEdits(): Boolean {
@@ -151,7 +166,7 @@ class CiacolaDocumentSync internal constructor(
         }
         if (!state.notWrittenBack) {
             if (fingerprint == state.fingerprint) {
-                if (sync == SyncState.Dirty && !hasUnsavedEdits()) updateSync(SyncState.Saved)
+                if (sync == SyncState.Dirty && !hasUnsavedEdits() && chosenToReplaceSha256 == null) updateSync(SyncState.Saved)
                 return false
             }
             // Without the state file, the folder was deleted. Writing it again would hide that.
@@ -189,10 +204,20 @@ class CiacolaDocumentSync internal constructor(
         adoptOwnWrite(hash)
         val hasEdits = copy.hasLocalEdits() || hasUnsavedEdits()
         val isMissing = (sync as? SyncState.WriteFailed)?.failure is WriteFailure.FileMissing
+        // The user chose already what happens to this version.
+        if (hash == chosenToReplaceSha256) {
+            if (isMissing) updateSync(SyncState.Dirty)
+            return
+        }
+        // The choice was about another version, so the user must choose again.
+        chosenToReplaceSha256 = null
         when {
             hash == copy.state?.sha256 ->
-                if (isMissing || sync is SyncState.Conflict) updateSync(if (hasEdits) SyncState.Dirty else SyncState.Saved)
-            hasEdits -> setConflict(hash, "${document.fileName} was changed outside Studio.")
+                if (isMissing || isStudioVersionChosen || sync is SyncState.Conflict) {
+                    isStudioVersionChosen = false
+                    updateSync(if (hasEdits) SyncState.Dirty else SyncState.Saved)
+                }
+            hasEdits || isStudioVersionChosen -> setConflict(hash, "${document.fileName} was changed outside Studio.")
             else -> reload(hash)
         }
     }
@@ -213,7 +238,7 @@ class CiacolaDocumentSync internal constructor(
     }
 
     private fun setConflict(hash: String, reason: String) {
-        isHeldForUnsavedEdit = !copy.hasLocalEdits() && hasUnsavedEdits()
+        isHeldForUnsavedEdit = !isStudioVersionChosen && !copy.hasLocalEdits() && hasUnsavedEdits()
         updateSync(
             SyncState.Conflict(
                 ConflictInfo(
@@ -246,6 +271,9 @@ class CiacolaDocumentSync internal constructor(
     }
 
     private fun noteInSync() {
+        chosenToReplaceSha256 = null
+        isStudioVersionChosen = false
+        lastLoggedCause = null
         lastFingerprint = copy.state?.fingerprint
         updateSync(SyncState.Saved)
     }
@@ -278,25 +306,32 @@ class CiacolaDocumentSync internal constructor(
                 "Wrote {} ({} files) in {} ms", document, packed.fileCount, CiacolaLoggers.elapsedMs(startNanos),
             )
         } catch (e: Exception) {
-            CiacolaLoggers.Deck.warn("Writing {} failed: {}", document, e::class.simpleName)
+            val cause = technicalCauseOf(e)
+            if (cause != lastLoggedCause) CiacolaLoggers.Deck.warn("Writing {} failed: {}", document, cause)
+            lastLoggedCause = cause
             if ((e as? CiacolaDocumentException)?.reason == Reason.ChangedOutside) {
                 checkDocument(force = true)
                 // Such as a file that changes back at once. The next check decides.
                 if (sync == SyncState.Saved || sync == SyncState.Dirty) updateSync(SyncState.Dirty)
             } else {
                 lastFailureMs = clock.monotonicTimeMillis()
-                updateSync(SyncState.WriteFailed(WriteFailure.BeforeExchange(documentErrorMessage(document, e))))
+                val failure = WriteFailure.BeforeExchange(
+                    message = documentErrorMessage(document, e),
+                    waitsForChange = e is UnusableDeckException,
+                    technicalCause = cause,
+                )
+                updateSync(SyncState.WriteFailed(failure))
             }
         }
     }
 
     private fun pack(target: Path, expectedSha256: String?, onReady: (String) -> Unit = {}): PackedDeck {
-        if (!copy.isIntact) throw IOException("Studio's own files of this document were deleted. Save a recovery copy.")
+        if (!copy.isIntact) throw UnusableDeckException("Studio's own files of this document were deleted. Close the deck to keep your edits in a recovery copy.")
         val bytes = Files.readAllBytes(copy.deckFile)
         val deck = when (val decoded = decodeDeckBytes(bytes)) {
             is DeckDecodeResult.Success -> decoded.document
-            is DeckDecodeResult.Failure -> throw IOException("the deck in it is not valid.")
-            is DeckDecodeResult.ReadOnlyNewerFormat -> throw IOException(decoded.message)
+            is DeckDecodeResult.Failure -> throw UnusableDeckException("the deck in it is not valid.")
+            is DeckDecodeResult.ReadOnlyNewerFormat -> throw UnusableDeckException(decoded.message)
         }
         return packDeck(
             copy.deckFile, bytes, deck, target,
@@ -321,7 +356,7 @@ class CiacolaDocumentSync internal constructor(
         checkDocument()
         if (TargetStat.readOrNull(document) == null) reportMissing(atOnce = true)
         val isBlocked = sync is SyncState.Conflict || (sync as? SyncState.WriteFailed)?.failure is WriteFailure.FileMissing
-        if (hasEdits && !isBlocked) writeBack(copy.state?.sha256)
+        if ((hasEdits || chosenToReplaceSha256 != null) && !isBlocked) writeBack(replaceableSha256())
         when (val state = sync) {
             is SyncState.Conflict -> CloseFlushResult.HeldConflict(state.info)
             is SyncState.WriteFailed -> CloseFlushResult.HeldWriteFailed(state.failure)
@@ -340,6 +375,7 @@ class CiacolaDocumentSync internal constructor(
     /**
      * Replaces the changed document with Studio's version. First it copies the changed document to [recoveryDir], and
      * returns that copy. It fails, and replaces nothing, when the copy cannot be made or a newer app wrote the document.
+     * When only the write fails, Studio tries it again by itself, as long as the document stays the same.
      */
     suspend fun keepMine(): Result<Path> = resolving {
         try {
@@ -349,7 +385,9 @@ class CiacolaDocumentSync internal constructor(
         }
         val target = newRecoveryFile("theirs")
         Files.copy(document, target)
-        writeBack(sha256OfFile(target))
+        chosenToReplaceSha256 = sha256OfFile(target)
+        isStudioVersionChosen = true
+        writeBack(chosenToReplaceSha256)
         check(sync == SyncState.Saved) { "${document.fileName} could not be written." }
         target
     }
@@ -393,7 +431,7 @@ class CiacolaDocumentSync internal constructor(
                 writeBack(expectedSha256 = null)
                 if (sync == SyncState.Saved) onFileCreated()
             }
-            failure != null || sync == SyncState.Dirty -> writeBack(copy.state?.sha256)
+            failure != null || sync == SyncState.Dirty -> writeBack(replaceableSha256())
         }
         sync
     }
@@ -446,3 +484,6 @@ class CiacolaDocumentSync internal constructor(
         }
     }
 }
+
+/** The unpacked files cannot become a document as they are, so only a change of them helps. */
+private class UnusableDeckException(message: String) : IOException(message)
