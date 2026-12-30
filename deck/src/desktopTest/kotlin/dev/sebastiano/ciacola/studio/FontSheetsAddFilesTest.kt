@@ -3,15 +3,20 @@ package dev.sebastiano.ciacola.studio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
@@ -52,6 +57,7 @@ class FontSheetsAddFilesTest {
     private class FakeGoogleFonts(private val offline: Boolean = false) : GoogleFontsPickerSource {
         val prepared = CopyOnWriteArrayList<String>()
         val discarded = CopyOnWriteArrayList<String>()
+        val previewed = CopyOnWriteArrayList<String>()
 
         override fun search(text: String, declaredFamilies: List<String>, limit: Int): List<GoogleFontFamily> = emptyList()
 
@@ -74,6 +80,12 @@ class FontSheetsAddFilesTest {
                     discarded += family.family
                 }
             }
+        }
+
+        /** Records [family] and has no preview files for it. */
+        override fun previewFaces(family: GoogleFontFamily, onProgress: (GoogleFontsProgress) -> Unit): List<DeckFontDeclaration> {
+            previewed += family.family
+            return emptyList()
         }
 
         override fun prepareFamilies(families: List<GoogleFontFamily>, onProgress: (GoogleFontsProgress) -> Unit): PreparedGoogleFontFamilies {
@@ -213,6 +225,30 @@ class FontSheetsAddFilesTest {
 
         assertEquals(listOf(face("Lobster"), black), previewed.getValue("Lobster"))
         assertEquals(previewed.getValue("Lobster"), sheets.store.document.fonts.filter { it.family == "Lobster" })
+    }
+
+    @Test
+    fun `Pair Fonts fetches preview files for a family that the deck spells another way`() = runComposeUiTest {
+        val source = FakeGoogleFonts()
+        val missing = DeckFontDeclaration(family = "LobsterTwo", src = "fonts/gone/LobsterTwo.ttf", weight = 400)
+        val sheets = workspace(deckWith(missing), source).fontSheets
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(1_000.dp, 700.dp)) { StudioFontSheetHost(sheets) }
+            }
+        }
+        runOnIdle { sheets.pairFonts(FontSheetTarget(pairRole = null)) }
+        waitUntil(timeoutMillis = 10_000) {
+            onAllNodesWithTag(FontSheetTags.PAIR_KIT + 0, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        onNodeWithTag(FontSheetTags.PAIR_FAMILY + "display", useUnmergedTree = true).performMouseInput { click() }
+        waitForIdle()
+        // The menu item merges its label, so the merged node carries the click.
+        onNodeWithText("LobsterTwo").performSemanticsAction(SemanticsActions.OnClick)
+
+        // Use pairing would add the files of this family, so the preview needs them too.
+        waitUntil(timeoutMillis = 10_000) { "Lobster Two" in source.previewed }
     }
 
     private companion object {
