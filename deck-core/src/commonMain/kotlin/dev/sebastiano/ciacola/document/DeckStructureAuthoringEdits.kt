@@ -225,7 +225,7 @@ internal object DeckStructureAuthoringEdits {
                 val out = ArrayList<NodeSpec>(nodes.size)
                 for (n in nodes) {
                     if (n.id in copiedRootIds) {
-                        val sanitized = sanitizeClonedBuilds(n, combinedIdMap, validExternalIds = usedIds, startsAfterOthers = true)
+                        val sanitized = sanitizeClonedBuilds(n, combinedIdMap, validExternalIds = usedIds, startsAfterOther = { true })
                         if (sanitized != null) {
                             if (n.id in markCopyIds) {
                                 out += onCopiedTexts(sanitized, combinedIdMap.values)
@@ -484,6 +484,15 @@ internal object DeckStructureAuthoringEdits {
             val originalIds = combinedIdMap.entries.associate { (original, copy) -> copy to original }
             fun pinned(copy: NodeSpec): NodeSpec =
                 copy.copy(builds = pinning.buildsOf(copy, originalIds[copy.id] ?: copy.id)).withChildren(copy.children.map(::pinned))
+            // The slide can have changed since the copy: the animation that a build waited for can be gone or on another step.
+            val onSlide = SegmentStaggerOrdering.flattenSlideNodes(slide.nodes).associate { it.node.id to it.node }
+            fun waitsOnSlide(build: Build): Boolean {
+                val after = build.after ?: return false
+                val target = onSlide[after.substringBefore('#')] ?: return false
+                return target.builds.withIndex().any { (index, other) ->
+                    ('#' !in after || other.id == after.substringAfter('#')) && SegmentPlanner.isPlannedOn(target, index, build.beat, maxBeat)
+                }
+            }
             val pasted = clonedRaw.mapIndexedNotNull { index, cloned ->
                 if (nodes[index].id in marksStillThere) return@mapIndexedNotNull null
                 val clampedBuilds = clampBuildsToBeatRange(pinned(cloned), maxBeat)
@@ -491,7 +500,7 @@ internal object DeckStructureAuthoringEdits {
                     clampedBuilds,
                     combinedIdMap,
                     validExternalIds = usedIds,
-                    startsAfterOthers = sourceSlideId == slideId,
+                    startsAfterOther = { sourceSlideId == slideId && waitsOnSlide(it) },
                 )
                 if (sanitized != null && nodes[index].id in markIds) {
                     onCopiedTexts(sanitized, combinedIdMap.values)
@@ -885,29 +894,29 @@ internal object DeckStructureAuthoringEdits {
     }
 
     /**
-     * Points the references of a copied [node] at the copies in [idMap]. With [startsAfterOthers] a build
-     * may also start after an element that was not copied. On another slide it may not: an element there
-     * with the same id is a different one.
+     * Points the references of a copied [node] at the copies in [idMap]. A build for which [startsAfterOther]
+     * is true may also start after an element that was not copied. On another slide none may: an element
+     * there with the same id is a different one.
      */
     private fun sanitizeClonedBuilds(
         node: NodeSpec,
         idMap: Map<String, String>,
         validExternalIds: Set<String>,
-        startsAfterOthers: Boolean,
+        startsAfterOther: (Build) -> Boolean,
     ): NodeSpec? {
-        fun remapAfter(after: String?): String? {
-            if (after == null) return null
+        fun remapAfter(build: Build): String? {
+            val after = build.after ?: return null
             val hash = after.indexOf('#')
             val targetNode = if (hash >= 0) after.substring(0, hash) else after
             val buildSuffix = if (hash >= 0) after.substring(hash) else ""
             val mapped = idMap[targetNode]
             if (mapped != null) return "$mapped$buildSuffix"
-            return if (startsAfterOthers && targetNode in validExternalIds) after else null
+            return if (targetNode in validExternalIds && startsAfterOther(build)) after else null
         }
 
-        val cleanedChildren = node.children.mapNotNull { sanitizeClonedBuilds(it, idMap, validExternalIds, startsAfterOthers) }
+        val cleanedChildren = node.children.mapNotNull { sanitizeClonedBuilds(it, idMap, validExternalIds, startsAfterOther) }
         val remappedBuilds = node.builds.map { b ->
-            val linked = b.withAfter(remapAfter(b.after)).remapChildStaggerIds(idMap)
+            val linked = b.withAfter(remapAfter(b)).remapChildStaggerIds(idMap)
             // A change build can set a connector end, a mark's text or a particle target on a later step.
             if (linked is Build.Change) linked.copy(set = DeckSlideEdits.remapIdReferences(linked.set, node = { idMap[it] })) else linked
         }

@@ -3,8 +3,11 @@ package dev.sebastiano.ciacola.inspector.element
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckDocumentCodec
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
+import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
+import dev.sebastiano.ciacola.document.DeckStructureEdits
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.NodeSpec
@@ -73,5 +76,46 @@ class PasteAnimationLinksTest {
         val cut = controller(shape("title"))
         assertTrue(DocumentElementArrangeOps.cutSelectedNodes(cut, setOf("subtitle")))
         assertEquals(mapOf<String, String?>("subtitle" to "title"), cut.pasteOn("a"))
+    }
+
+    /** The issues about what an animation starts after, by code. */
+    private fun DocumentElementInspectorController.linkIssues(): List<String> =
+        DeckDocumentCodec.validate(store.document).map { it.code }.filter { "AFTER" in it }
+
+    @Test
+    fun onItsOwnSlideAPastedElementDoesNotStartAfterAnAnimationThatIsGone() {
+        val c = controller(shape("title"))
+        assertTrue(DocumentElementArrangeOps.copySelectedNodes(c, setOf("subtitle")))
+        assertTrue(c.store.edit("Delete animation") { DeckStructureEdits.deleteBuild(it, "a", "title", 0) })
+        assertEquals(mapOf<String, String?>("subtitle-copy" to null), c.pasteOn("a"))
+        assertEquals(emptyList(), c.linkIssues())
+    }
+
+    @Test
+    fun onItsOwnSlideAPastedElementDoesNotStartAfterAnAnimationThatIsNowOnAnotherStep() {
+        val c = controller(shape("title"))
+        assertTrue(DocumentElementArrangeOps.copySelectedNodes(c, setOf("subtitle")))
+        assertTrue(c.store.edit("Add step") { DeckStructureEdits.insertBeat(it, "a", atBeat = 1, specimens = DeckSpecimenRegistry.Empty) })
+        assertEquals(mapOf<String, String?>("subtitle-copy" to null), c.pasteOn("a"))
+        assertEquals(emptyList(), c.linkIssues())
+    }
+
+    @Test
+    fun aPastedElementStillStartsAfterTheNamedAnimationWhenAnotherOneOfThatElementIsGone() {
+        val c = controller(shape("title"))
+        val pulse = Build.Emphasis(beat = 1, id = "pulse", effect = "pulse")
+        val title = shape("title", Build.Enter(beat = 1, id = "in", effect = "dissolve"), pulse)
+        val nodes = listOf(title, shape("subtitle", enter(after = "title#in")))
+        assertTrue(c.store.edit("Set up") { doc -> doc.copy(slides = doc.slides.map { if (it.id == "a") it.copy(nodes = nodes) else it }) })
+        assertTrue(DocumentElementArrangeOps.copySelectedNodes(c, setOf("subtitle")))
+        assertTrue(c.store.edit("Delete animation") { DeckStructureEdits.deleteBuild(it, "a", "title", 1) })
+        assertEquals(mapOf<String, String?>("subtitle-copy" to "title#in"), c.pasteOn("a"))
+
+        // Once the named one is gone, the other animation of that element does not take its place.
+        c.store.undo()
+        c.store.undo()
+        assertTrue(c.store.edit("Delete animation") { DeckStructureEdits.deleteBuild(it, "a", "title", 0) })
+        assertEquals(null, c.pasteOn("a").values.single())
+        assertEquals(emptyList(), c.linkIssues())
     }
 }
