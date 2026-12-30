@@ -54,6 +54,8 @@ internal fun magicMoveEditRef(
  * [stageSize] gives the measured size of the pair's element that is on stage. It stands in for both
  * ends when neither slide sets that side of the frame, and it moves the drawing only: the chord
  * stays as the frames give it, because edits store it.
+ *
+ * `null` when only layout knows where the element starts or ends ([MatchedPair.hasKnownPlaces]).
  */
 internal fun magicMoveEditTarget(
     doc: DeckDocument,
@@ -62,7 +64,7 @@ internal fun magicMoveEditTarget(
     readOnly: Boolean,
     stageSize: (MatchedPair) -> Size? = { null },
 ): MotionPathEditTarget? {
-    val pair = MagicMovePathPresets.pair(doc, ref.fromSlideId, ref.toSlideId, ref.nodeId) ?: return null
+    val pair = MagicMovePathPresets.pair(doc, ref.fromSlideId, ref.toSlideId, ref.nodeId)?.takeIf { it.hasKnownPlaces } ?: return null
     val fw = pair.fromNode.frame?.w ?: 0.0
     val fh = pair.fromNode.frame?.h ?: 0.0
     val tw = pair.toNode.frame?.w ?: 0.0

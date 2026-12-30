@@ -21,6 +21,7 @@ import dev.sebastiano.ciacola.document.TextLayouts
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
+import dev.sebastiano.ciacola.document.Vec2
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -178,6 +179,34 @@ class MagicMoveElementEditsTest {
         val preview = assertNotNull(magicMoveStagePreview(c.store.document, c.activeThemeName, c.moveRef("one")))
         assertEquals(400f, preview.end.x - preview.start.x, 0.01f)
         assertEquals(200f, preview.end.y - preview.start.y, 0.01f)
+        // The stage editor offers the same move.
+        val end = assertNotNull(magicMoveEditTarget(c.store.document, c.activeThemeName, MagicMovePathRef("a", "b", "one"), readOnly = false)?.straightEnd)
+        assertEquals(400.0, end.x, 1e-6)
+        assertEquals(200.0, end.y, 1e-6)
+    }
+
+    private fun previewOf(from: NodeSpec, to: NodeSpec): MagicMoveStagePreview? {
+        val doc = deck().let { d -> d.copy(slides = listOf(d.slides[0].copy(nodes = listOf(from)), d.slides[1].copy(nodes = listOf(to)))) }
+        val (_, c) = setup(doc)
+        return magicMoveStagePreview(c.store.document, c.activeThemeName, c.moveRef("one"))
+    }
+
+    @Test
+    fun anElementThatOnlyLayoutPlacesHasNoStagePreview() {
+        val placed = box("one", 400.0, 100.0)
+        val centred = placed.copy(frame = FrameSpec(w = 80.0, h = 40.0), align = "center")
+        assertNull(previewOf(placed, centred), "The end is unknown")
+        assertNull(previewOf(centred, placed), "The start is unknown")
+        assertNull(previewOf(placed, centred.copy(align = null, offset = Vec2(60.0, 0.0))), "The offset moves it out of the corner")
+    }
+
+    @Test
+    fun anElementWithoutAPositionInTheCornerOfTheSlideKeepsItsStagePreview() {
+        // A full-slide element often has a size only: the default place is the top left corner.
+        val full = box("one", 0.0, 0.0).copy(frame = FrameSpec(w = 1920.0, h = 1080.0))
+        val preview = assertNotNull(previewOf(full, box("one", 400.0, 100.0)))
+        assertEquals(Offset(960f, 540f), preview.start)
+        assertEquals(Offset(440f, 120f), preview.end)
     }
 
     @Test

@@ -17,6 +17,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.document.CrossSlideGeometry
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.MotionPath
@@ -128,18 +129,20 @@ private fun targetFor(
 ): MotionPathEditTarget? {
     val before = JsonMergePatch.resolveNodeBeforeBuild(node, buildIndex)
     val frame = before.frame ?: return null
-    // The element plays at its frame plus its offset.
-    val x = (frame.x ?: return null) + (before.offset?.x ?: 0.0)
-    val y = (frame.y ?: return null) + (before.offset?.y ?: 0.0)
+    val x = frame.x ?: return null
+    val y = frame.y ?: return null
     val path = DocumentTimelineMotionPathEdits.pathBuild(node, buildIndex)?.second
     val straight = if (path == null) DocumentTimelineMotionPathEdits.straightMoveEnd(node, buildIndex) ?: return null else null
     val measured = if (frame.w == null || before.layoutFrameHeight == null) measuredSize(node.id) else null
     val w = frame.w ?: measured?.width?.toDouble() ?: 0.0
     val h = before.layoutFrameHeight ?: measured?.height?.toDouble() ?: frame.h ?: 0.0
     val zero = MotionPath.Point(0.0, 0.0)
+    // The element plays at its frame plus its offset. A turn or a scale about another point than its
+    // centre moves the centre too.
+    val centre = CrossSlideGeometry.nodeLocalTransform(before, x, y, w, h).mapPoint(w / 2.0, h / 2.0)
     return MotionPathEditTarget(
         ref = MotionPathBuildRef(slideId, node.id, buildIndex),
-        origin = MotionPath.Point(x + w / 2.0, y + h / 2.0),
+        origin = MotionPath.Point(centre.x, centre.y),
         path = path,
         straightEnd = straight,
         stageWidth = doc.stage.width.toFloat().coerceAtLeast(1f),
