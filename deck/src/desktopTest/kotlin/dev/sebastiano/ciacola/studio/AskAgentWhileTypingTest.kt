@@ -35,6 +35,7 @@ import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorControll
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorUi
 import dev.sebastiano.ciacola.inspector.element.MagicMoveSectionTags
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
+import dev.sebastiano.ciacola.review.ReviewAnimationKind
 import dev.sebastiano.ciacola.review.ReviewAnimationRef
 import dev.sebastiano.ciacola.review.ReviewAnimationRequest
 import dev.sebastiano.ciacola.review.ReviewStageCoordinator
@@ -60,8 +61,8 @@ import kotlinx.coroutines.Dispatchers
 @OptIn(ExperimentalTestApi::class)
 class AskAgentWhileTypingTest {
 
-    private class Studio {
-        val store = DeckDocumentStore(document(), initialLoad = DeckLoadState.Loaded)
+    private class Studio(document: DeckDocument = document(), slideId: String = "s1") {
+        val store = DeckDocumentStore(document, initialLoad = DeckLoadState.Loaded)
         val element = DocumentElementInspectorController(store)
         val workspace = StudioWorkspaceController(
             store = store,
@@ -81,8 +82,8 @@ class AskAgentWhileTypingTest {
             workspace.onCaptureReviewTargetNodeId = { review.preferredTargetNodeId = it }
             // Unconfined: the composer opens before the command returns.
             wireAskAgent(workspace, review, CoroutineScope(Dispatchers.Unconfined)) { null }
-            workspace.timelineController.updatePresentedLocation("s1", 0, 0)
-            element.selectLocation("s1", 0)
+            workspace.timelineController.updatePresentedLocation(slideId, document.slides.indexOfFirst { it.id == slideId }, 0)
+            element.selectLocation(slideId, 0)
             element.selectNode("title")
         }
 
@@ -118,7 +119,7 @@ class AskAgentWhileTypingTest {
                 LocalPendingTextEdits provides studio.workspace.pendingTextEdits,
                 LocalAuthoringTextInputTracker provides studio.textInputs,
             ) {
-                StudioWorkspaceSyncEffects(studio.workspace, activeSlideId = "s1", activeBeatIndex = 0)
+                StudioWorkspaceSyncEffects(studio.workspace, activeSlideId = studio.element.activeSlideId, activeBeatIndex = 0)
                 CiacolaJewelTheme(isDark = true) {
                     Column(Modifier.then(rememberStudioShortcutHost().resolverRootModifier).size(480.dp, 1_400.dp)) {
                         StudioModeSegmentedControl(
@@ -203,6 +204,29 @@ class AskAgentWhileTypingTest {
             leave(studio, way) { assertEquals("hero", studio.node.id, "${way.name} keeps the typed id") }
 
             assertEquals("hero", way.target(studio), "${way.name} is about the renamed element")
+        }
+    }
+
+    /** The slides of a Magic Move share their element ids, and a typed id renames only the element of the slide on stage. */
+    @Test
+    fun aMagicMoveIsAskedAboutUnderTheIdJustTypedOnlyWhenItsElementIsOnTheSlideOnStage() {
+        for ((slideId, expected) in listOf("s1" to "title", "s2" to "hero")) runComposeUiTest {
+            val slide = document().slides.single()
+            val studio = Studio(document().copy(slides = listOf(slide, slide.copy(id = "s2"))), slideId)
+            showInspector(studio)
+            onNodeWithTag("${MagicMoveSectionTags.SECTION}-header").performScrollTo().performClick()
+            waitForIdle()
+            val field = onNodeWithTag(MagicMoveSectionTags.ID_FIELD, useUnmergedTree = true)
+            field.performScrollTo().performClick()
+            field.performTextReplacement("hero")
+            waitForIdle()
+
+            val move = ReviewAnimationRef(ReviewAnimationKind.Transition, slideId = "s1", nodeId = "title", toSlideId = "s2", nodeSlideId = "s2")
+            runOnUiThread { assertTrue(studio.workspace.askAgentAboutAnimation(ReviewAnimationRequest(move, sceneIndex = 0, frameIndex = 0))) }
+            waitForIdle()
+
+            assertEquals("hero", studio.store.document.slides.first { it.id == slideId }.nodes.single().id, "the typed id is kept")
+            assertEquals(expected, assertNotNull(studio.review.pendingSelection).animation?.nodeId, "typed on $slideId")
         }
     }
 
