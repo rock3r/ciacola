@@ -133,6 +133,23 @@ class ZoomNavigationTest {
         assertEquals(null, ZoomNavigation.departureLine(byId.getValue("advanced"), null, d.slides))
     }
 
+    @Test
+    fun `the presenter line names the slide that plays next when the zoom target does not`() {
+        val titled = hubDeck(returnToHub = false).let { d -> d.copy(slides = d.slides.map { it.copy(title = it.id) }) }
+        fun hubLine(d: DeckDocument): String? {
+            val playing = d.slides.filterNot { it.skipped }
+            val hub = playing.indexOfFirst { it.id == "hub" }
+            return ZoomNavigation.departureLine(playing[hub], playing.getOrNull(hub + 1), d.slides)
+        }
+        assertEquals("Zooms into basics", hubLine(titled))
+        val skipped = DeckSlideEdits.setSkipped(titled, "basics", skipped = true)
+        assertEquals("Zooms into advanced", hubLine(skipped), "the target is skipped")
+        val moved = titled.copy(slides = listOf("hub", "advanced", "basics").map { id -> titled.slides.single { it.id == id } })
+        assertEquals("Zooms into advanced", hubLine(moved), "the target plays later")
+        val hubLast = titled.copy(slides = titled.slides.filter { it.id != "hub" } + titled.slides.single { it.id == "hub" })
+        assertEquals(null, hubLine(hubLast), "nothing plays after the hub")
+    }
+
     /** The author picks the target on the hub's last build step, so the pick is a change build. */
     @Test
     fun `a target picked on the last build step is the one the zoom goes to`() {
