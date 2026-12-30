@@ -189,6 +189,28 @@ class StyleGuideLibraryTest {
     }
 
     @Test
+    fun `a picked guide that cannot be read falls back to the default until it can`() = withTempDir { root ->
+        val dir = root.resolve("style-guides")
+        val state = StudioStyleGuides(StyleGuideLibrary(dir))
+        state.import(root.resolve("talks.md").also { Files.writeString(it, "# Talks style") })
+        assertEquals("talks", state.selected?.id)
+
+        val guide = dir.resolve("talks.md")
+        val unusable = mapOf("empty" to " \n".toByteArray(), "not UTF-8" to byteArrayOf(0xC3.toByte(), 0x28))
+        for ((problem, bytes) in unusable) {
+            Files.write(guide, bytes)
+            state.refresh()
+            assertEquals("seb", state.selectedId, problem)
+            assertEquals("seb", state.selected?.id, "The visual critique still has a guide when the pick is $problem")
+
+            Files.writeString(guide, "# Talks style, repaired")
+            state.refresh()
+            assertEquals("talks", state.selectedId, "The pick is back after it was $problem")
+            assertEquals("Talks style, repaired", state.selected?.name)
+        }
+    }
+
+    @Test
     fun `the create prompt of a checkout names the skill and the script`() {
         val prompt = StudioStyleGuides.createPrompt(CiacolaCommand.of("/jbr/bin/java", "/", HostOs.Linux))
         assertTrue("ciacola-distill-style" in prompt, prompt)

@@ -104,7 +104,7 @@ class StyleGuideException(message: String) : IllegalArgumentException(message)
 /**
  * Bundled presets plus the speaker's imported guides under
  * `CiacolaAppPaths.configDir/style-guides/<id>.md`, and which one Hector's visual critique uses.
- * With nothing picked (or the picked guide gone), the default is [DEFAULT_PRESET_ID].
+ * With nothing picked (or the picked guide gone or unreadable), the default is [DEFAULT_PRESET_ID].
  */
 class StyleGuideLibrary(
     private val rootDir: Path,
@@ -123,16 +123,14 @@ class StyleGuideLibrary(
 
     fun find(id: String): SpeakerStyleGuide? = list().firstOrNull { it.id == id }
 
-    /** ID of the guide in use: the stored pick when it still exists, else [DEFAULT_PRESET_ID]. */
+    /**
+     * ID of the guide in use: the stored pick when [list] still has it, else [DEFAULT_PRESET_ID]. Another
+     * program can empty the file of the pick or save it as something that is not UTF-8 text. The stored
+     * pick stays, so the guide is in use again when its file is.
+     */
     fun selectedId(): String = synchronized(lock) {
         val stored = runCatching { Files.readString(selectionFile).trim() }.getOrNull().orEmpty()
-        val known = presets.any { it.id == stored } ||
-            (isSafeId(stored) && Files.isRegularFile(importedFile(stored)))
-        if (stored.isNotEmpty() && known) {
-            stored
-        } else {
-            DEFAULT_PRESET_ID
-        }
+        if (find(stored) != null) stored else DEFAULT_PRESET_ID
     }
 
     fun selected(): SpeakerStyleGuide = find(selectedId()) ?: presets.first { it.id == DEFAULT_PRESET_ID }
