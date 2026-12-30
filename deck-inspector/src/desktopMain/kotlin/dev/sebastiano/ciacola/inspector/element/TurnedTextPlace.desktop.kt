@@ -50,7 +50,7 @@ private val NodeSpec.isTurnedOnABuild: Boolean
  * [before] after the change that is at [index] in [after]. The edit can have added or removed a change
  * on that step. Then it is [before] at the end of the step.
  */
-private fun stateOfSameChange(before: NodeSpec, after: NodeSpec, index: Int): NodeSpec {
+internal fun stateOfSameChange(before: NodeSpec, after: NodeSpec, index: Int): NodeSpec {
     val beat = after.builds[index].beat
     fun changesOf(node: NodeSpec) = node.builds.indices.filter { node.builds[it] is Build.Change && node.builds[it].beat == beat }
     val old = changesOf(before)
