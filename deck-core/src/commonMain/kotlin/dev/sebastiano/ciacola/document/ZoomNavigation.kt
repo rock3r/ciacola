@@ -187,9 +187,9 @@ object ZoomNavigation {
     }
 
     /**
-     * Presenter line for a slide that leaves by a zoom transition into [next]: "Zooms into
-     * <target>" through the `via` node, or "Returns to <hub>" for a zoom out. `null` otherwise. [slides]
-     * are all slides of the deck, in order (see [slideLabel]).
+     * Presenter line for a slide that leaves by a zoom transition into [next]: "Zooms into <next>",
+     * or "Returns to <hub>" for a zoom out. `null` otherwise. [next] is the slide that plays next.
+     * [slides] are all slides of the deck, in order (see [slideLabel]).
      */
     fun departureLine(slide: SlideSpec, next: SlideSpec?, slides: List<SlideSpec>): String? {
         val t = slide.transition?.takeIf { it.type == TransitionType.Zoom } ?: return null
@@ -197,9 +197,9 @@ object ZoomNavigation {
             val hubId = next?.let { it.reprise ?: it.id } ?: return null
             "Returns to ${slideLabel(slides, hubId)}"
         } else {
-            val shown = resolveReprise(slide, slides.associateBy { it.id })
-            val targetId = zoomNode(shown, t.via)?.let { whenLeaving(shown, it) }?.zoom?.target ?: next?.id ?: return null
-            "Zooms into ${slideLabel(slides, targetId)}"
+            // The slide that plays next, not the node's target: they differ when the target is skipped or moved.
+            val nextId = next?.id ?: return null
+            "Zooms into ${slideLabel(slides, nextId)}"
         }
     }
 }

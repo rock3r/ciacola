@@ -132,7 +132,8 @@ transitions. It does the reverse when the option is turned off.
 - **Overview** shows every slide in play order, reprises included. A reprise card is badged
   "Return to <hub title>". Jumping to any card works as today.
 - **Presenter** next-slide preview is unchanged. For zoom transitions, the notes header shows
-  "Zooms into <target title>" or "Returns to <hub title>".
+  "Zooms into <next slide title>" or "Returns to <hub title>". It names the slide that plays next, also
+  when the zoom node's target is skipped or plays later.
 - **Stills, PDF and video export** follow the linear order. PDF pages for reprises are rendered
   like any other slide.
 - **Keynote importer:** Keynote has no zoom equivalent (its closest feature is slide links), so
@@ -185,6 +186,6 @@ transitions. It does the reverse when the option is turned off.
   stacks above the hub. Frame-budget benchmark (four thumbnails, Radeon 780M, OpenGL): zoom in p95
   0.83 ms and zoom out p95 0.84 ms, against 0.92 ms for the edge wipe.
 - **Overview and Presenter:** a reprise card is badged "Return to <hub title>" (under the caption
-  in Grid, after the slide number in Strip). The Presenter notes header shows "Zooms into <target
-  title>" or "Returns to <hub title>" on every beat of a slide that leaves by a zoom transition.
+  in Grid, after the slide number in Strip). The Presenter notes header shows "Zooms into <next
+  slide title>" or "Returns to <hub title>" on every beat of a slide that leaves by a zoom transition.
   Titles fall back to slide ids.
