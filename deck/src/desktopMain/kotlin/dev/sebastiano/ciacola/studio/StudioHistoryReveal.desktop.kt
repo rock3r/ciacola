@@ -26,7 +26,9 @@ internal fun StudioWorkspaceController.currentHistoryTarget(): HistoryTarget = H
  *   theme) shows nothing new.
  * - the Build Step: the one the edit was made on, on that slide; else the first.
  * - the elements: those the step added or changed on that slide; when it only removed elements,
- *   those selected when the edit was made. Only elements that exist after the step count.
+ *   those selected when the edit was made. Only elements that exist after the step count. A slide that
+ *   the step added comes with nothing selected: `Delete` or `Copy` right after it would otherwise act on
+ *   everything on the slide.
  */
 internal fun historyReveal(target: HistoryTarget?, before: DeckDocument, after: DeckDocument): HistoryReveal? {
     val beforeSlides = before.slides.associateBy { it.id }
@@ -40,8 +42,9 @@ internal fun historyReveal(target: HistoryTarget?, before: DeckDocument, after: 
         else -> null
     } ?: return null
     val beat = if (slide.id == target?.slideId) target.beat.coerceIn(0, slide.beats.lastIndex.coerceAtLeast(0)) else 0
+    val beforeSlide = beforeSlides[slide.id] ?: return HistoryReveal(slide.id, beat, emptySet())
     val afterNodes = flatten(slide.nodes)
-    val beforeNodes = beforeSlides[slide.id]?.let { flatten(it.nodes) }.orEmpty()
+    val beforeNodes = flatten(beforeSlide.nodes)
     val touched = changedNodeIds(beforeNodes, afterNodes, slide)
     val nodeIds = touched.ifEmpty { target?.nodeIds.orEmpty().filterTo(LinkedHashSet()) { it in afterNodes } }
     return HistoryReveal(slide.id, beat, nodeIds)

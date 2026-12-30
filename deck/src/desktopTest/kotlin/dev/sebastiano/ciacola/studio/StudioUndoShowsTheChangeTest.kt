@@ -19,6 +19,7 @@ import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
@@ -115,6 +116,29 @@ class StudioUndoShowsTheChangeTest {
         assertTrue(ws.undo())
 
         assertEquals("deleted", ws.elementController.activeSlideId)
+    }
+
+    @Test
+    fun `a slide that Undo or Redo brings back has nothing selected`() {
+        val texts = listOf("a", "b").map { NodeSpec(id = it, text = TextPayload(value = RichTextValue.Plain(it))) }
+        val ws = workspace(slides(SlideSpec(id = "stage"), SlideSpec(id = "texts", nodes = texts)))
+        ws.goTo("texts")
+        ws.elementController.selectNode("a")
+        assertTrue(ws.deleteSlide("texts"))
+        ws.goTo("stage")
+
+        assertTrue(ws.undo())
+
+        assertEquals("texts", ws.elementController.activeSlideId)
+        assertEquals(emptySet(), ws.elementController.selectedNodeIds, "Undo of Delete Slide")
+
+        ws.elementController.selectNode("a")
+        val copy = assertNotNull(ws.duplicateSlide("texts"))
+        assertTrue(ws.undo())
+        assertTrue(ws.redo())
+
+        assertEquals(copy, ws.elementController.activeSlideId)
+        assertEquals(emptySet(), ws.elementController.selectedNodeIds, "Redo of Duplicate Slide")
     }
 
     @Test
