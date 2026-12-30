@@ -62,9 +62,25 @@ internal object MagicMovePathPresets {
         return if (sameShape(rebuilt, path)) MagicMovePathShape(preset, abs(height)) else custom
     }
 
+    /** Whether a move of ([dx], [dy]) is long enough to bend. A turn in place leaves only floating-point noise. */
+    fun canBend(dx: Double, dy: Double): Boolean = upNormal(dx, dy) != null
+
     /** The straight move of [nodeId] from [fromSlideId], laid out as the renderer lays it out. */
     fun displacement(doc: DeckDocument, fromSlideId: String, toSlideId: String, nodeId: String): Pair<Double, Double>? =
-        pair(doc, fromSlideId, toSlideId, nodeId)?.let { it.toTransform.tx - it.fromTransform.tx to it.toTransform.ty - it.fromTransform.ty }
+        pair(doc, fromSlideId, toSlideId, nodeId)?.let { displacement(it) }
+
+    /**
+     * The straight move of the centre of [pair]'s element, as the stage draws it. The top-left corner of
+     * an element that turns or changes its size moves another way, so an arc for the corner would bend wrong.
+     */
+    fun displacement(pair: MatchedPair): Pair<Double, Double> {
+        // Only layout knows where a row or a column places its children. Such an end is at 0, and half its size is no move.
+        val unplaced = !pair.isDocumentDetermined && listOf(pair.fromAffine, pair.toAffine).any { it.tx == 0.0 && it.ty == 0.0 }
+        if (unplaced) return pair.toTransform.tx - pair.fromTransform.tx to pair.toTransform.ty - pair.fromTransform.ty
+        val start = pair.fromAffine.mapPoint((pair.fromNode.frame?.w ?: 0.0) / 2, (pair.fromNode.frame?.h ?: 0.0) / 2)
+        val end = pair.toAffine.mapPoint((pair.toNode.frame?.w ?: 0.0) / 2, (pair.toNode.frame?.h ?: 0.0) / 2)
+        return end.x - start.x to end.y - start.y
+    }
 
     fun pair(doc: DeckDocument, fromSlideId: String, toSlideId: String, nodeId: String): MatchedPair? {
         val from = drawnSlide(doc, fromSlideId) ?: return null
