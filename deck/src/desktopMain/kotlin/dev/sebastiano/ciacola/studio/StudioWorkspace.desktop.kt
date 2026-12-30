@@ -209,6 +209,7 @@ class StudioWorkspaceController(
     /**
      * The Studio mode. Every change closes and restores the surfaces of the modes ([modeSurfaces]).
      * Setting Present runs Clean Show Mode each time, even when Studio is already in Present.
+     * Every path into Edit docks a timeline that is in no window ([keepTimelineInEdit]).
      * A key press that starts or stops presenting does nothing more while it is held.
      * The animated images on the slide start again with each show, and once more in Studio after it.
      */
@@ -223,6 +224,7 @@ class StudioWorkspaceController(
             }
             modeSurfaces.onModeChanged(previous, value)
             if (value == StudioMode.Present) modeSurfaces.cleanShow()
+            keepTimelineInEdit()
         }
 
     /**
@@ -721,9 +723,6 @@ class StudioWorkspaceController(
             StudioMode.Edit -> {
                 onCaptureReviewTargetNodeId?.invoke(null)
                 setReviewInspectMode(false)
-                timelineWindow?.let { tw ->
-                    if (!tw.authoringActive) tw.dockedInStoryWindow = true
-                }
             }
 
             StudioMode.Review -> {
@@ -795,6 +794,7 @@ class StudioWorkspaceController(
             mode = StudioMode.Edit
         }
         themeSheetOpen = false
+        setDesignSidecarVisible(false) // Or it would turn into the Deck Theme dialog, over this one.
         insightsSettingsOpen = true
     }
 
