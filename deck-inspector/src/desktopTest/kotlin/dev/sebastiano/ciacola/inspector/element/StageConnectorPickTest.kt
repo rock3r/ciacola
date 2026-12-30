@@ -44,8 +44,8 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalTestApi::class)
 class StageConnectorPickTest {
 
-    private fun box(id: String, x: Double, y: Double) =
-        NodeSpec(id = id, frame = FrameSpec(x = x, y = y, w = 200.0, h = 100.0), shape = ShapePayload(geometry = ShapeGeometry.Rect))
+    private fun box(id: String, x: Double, y: Double, w: Double = 200.0, h: Double = 100.0) =
+        NodeSpec(id = id, frame = FrameSpec(x = x, y = y, w = w, h = h), shape = ShapePayload(geometry = ShapeGeometry.Rect))
 
     /** `left` and `right` with a straight line between them, from (300, 350) to (1000, 350), and `low` below. */
     private val document = DeckDocument(
@@ -64,7 +64,16 @@ class StageConnectorPickTest {
         ),
     )
 
-    private fun ComposeUiTest.launch(): DocumentElementInspectorController {
+    /** A background with room for `left`, `right` and their line, and smaller than the slide. */
+    private val panel = box("panel", 50.0, 250.0, w = 1300.0, h = 250.0)
+
+    /** The slide of [document] with [below] under its nodes and [above] over them. */
+    private fun with(below: List<NodeSpec> = emptyList(), above: List<NodeSpec> = emptyList()): DeckDocument {
+        val slide = document.slides.single()
+        return document.copy(slides = listOf(slide.copy(nodes = below + slide.nodes + above)))
+    }
+
+    private fun ComposeUiTest.launch(document: DeckDocument = this@StageConnectorPickTest.document): DocumentElementInspectorController {
         val controller = DocumentElementInspectorController(DeckDocumentStore(document, initialLoad = DeckLoadState.Loaded))
         controller.selectLocation("s1", 0)
         // The renderer records a connector with the bounds of its container, here the whole stage.
@@ -181,5 +190,51 @@ class StageConnectorPickTest {
         val controller = launch()
         dragStage(Offset(500f, 200f), Offset(800f, 500f))
         assertEquals(setOf("link"), controller.selectedNodeIds)
+    }
+
+    @Test
+    fun `a click on a line that is on a background panel selects the connector`() = runComposeUiTest {
+        val controller = launch(with(below = listOf(panel)))
+        clickStage(650f, 352f)
+        assertEquals(setOf("link"), controller.selectedNodeIds)
+    }
+
+    @Test
+    fun `a drag of a line that is on a background panel leaves the panel in place`() = runComposeUiTest {
+        val controller = launch(with(below = listOf(panel)))
+        val before = controller.store.document
+
+        dragStage(Offset(650f, 352f), Offset(750f, 412f))
+
+        assertEquals(setOf("link"), controller.selectedNodeIds)
+        assertEquals(before, controller.store.document)
+    }
+
+    @Test
+    fun `a click next to the line selects the panel under it`() = runComposeUiTest {
+        val controller = launch(with(below = listOf(panel)))
+        clickStage(650f, 450f)
+        assertEquals(setOf("panel"), controller.selectedNodeIds)
+    }
+
+    @Test
+    fun `a click on an element at the end of the line selects that element`() = runComposeUiTest {
+        val controller = launch(with(below = listOf(panel)))
+        clickStage(295f, 350f)
+        assertEquals(setOf("left"), controller.selectedNodeIds)
+    }
+
+    @Test
+    fun `a click on a small element under the line selects that element`() = runComposeUiTest {
+        val controller = launch(with(below = listOf(panel, box("label", 600.0, 320.0, w = 100.0, h = 60.0))))
+        clickStage(650f, 352f)
+        assertEquals(setOf("label"), controller.selectedNodeIds)
+    }
+
+    @Test
+    fun `a click on a panel that covers the line selects the panel`() = runComposeUiTest {
+        val controller = launch(with(above = listOf(panel)))
+        clickStage(650f, 352f)
+        assertEquals(setOf("panel"), controller.selectedNodeIds)
     }
 }

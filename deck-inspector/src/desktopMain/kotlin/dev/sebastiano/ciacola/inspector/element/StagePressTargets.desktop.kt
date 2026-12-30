@@ -1,6 +1,32 @@
 package dev.sebastiano.ciacola.inspector.element
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.inspector.StageDrawnLine
+
+/** A [node] under the pointer. [bounds] is its box on the stage, [quad] its turned frame, and a higher [order] is drawn later. */
+internal class StagePressHit(val node: NodeSpec, val bounds: Rect, val quad: StageQuad?, val order: Int) {
+    fun contains(point: Offset, slack: Float): Boolean = quad?.contains(point, slack) ?: bounds.inflate(slack).contains(point)
+}
+
+/**
+ * The node of [hits] that a press takes: the smallest one, and of two equal ones the one drawn later.
+ *
+ * The box of a connector is its whole container, so its size says nothing about its line. A line that is
+ * drawn over the smallest node, and lies all inside it, is the smaller thing there: the press takes the
+ * connector. This is a line on a background panel. A line that only ends at a node, or passes under a label,
+ * leaves the press to that node. [lineOf] gives the line of a connector, and [slack] is in stage units.
+ */
+internal fun pressedNode(hits: List<StagePressHit>, slack: Float, lineOf: (String) -> StageDrawnLine?): NodeSpec? {
+    val smallest = hits.minWithOrNull(compareBy<StagePressHit> { it.bounds.width * it.bounds.height }.thenByDescending { it.order }) ?: return null
+    if (smallest.node.connector != null) return smallest.node
+    val lineOnTop = hits.filter { hit ->
+        hit.node.connector != null && hit.order > smallest.order &&
+            lineOf(hit.node.id)?.isAllIn { smallest.contains(it, slack) } == true
+    }.maxByOrNull { it.order }
+    return (lineOnTop ?: smallest).node
+}
 
 /**
  * The text that a double-click on [hit] edits: [hit] itself, or the text that a mark covers on this
