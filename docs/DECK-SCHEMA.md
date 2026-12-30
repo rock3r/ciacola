@@ -23,7 +23,7 @@ This document is the authoritative schema reference for `<deckId>.deck.json` fil
 
 | Field | Type | Default | Notes |
 |---|---|---|---|
-| `format` | `Int` | `1` | Must be `1`. Newer format versions open read-only. |
+| `format` | `Int` | required | Must be `1`. A deck without it does not open. Newer format versions open read-only. |
 | `id` | `String` | required | Deck identifier; matches `<deckId>.deck.json` and `<deckId>.assets/`. A renamed deck file keeps its id. Images and fonts then use `<file name>.assets/` when it exists, and `<deckId>.assets/` when it does not. |
 | `title` | `String` | `""` | Human-readable deck title shown in Studio App Bar & Presenter View. |
 | `stage` | `StageSize` | `{"width":1920,"height":1080}` | Logical stage coordinate space in pixels. |
@@ -32,22 +32,22 @@ This document is the authoritative schema reference for `<deckId>.deck.json` fil
 | `fonts` | `List<DeckFontDeclaration>` | `[]` | Bundled or system font declarations with fallback families. |
 | `palettes` | `Map<String, SlidePaletteSpec>` | `{}` | Optional per-slide palette presets referenced by `slide.palette`. |
 | `loopPeriodsMs` | `Map<String, Long>` | `{}` | Loop clock periods in ms (`"<specimenRef>/time"` or `"<slideId>/<nodeId>/<name>"`). |
-| `loopConfigs` | `Map<String, LoopConfigSpec>` | `{}` | Optional per-loop `{ pauseMs, iterations, start }` overrides (`pauseMs < periodMs`, `iterations >= 1` or omitted for infinite). `start` is `{ after, beat, delayMs }`: the loop starts `delayMs` after its anchor. `delayMs` must be between 0 and 600000 (10 minutes). `after` is `"slide"` (default: when the slide starts to appear, the original timing), `"transition"` (when the incoming transition ends), or `"beat"` (when beat `beat` is reached, at its click; `beat` is 0-based, so Studio shows it as Build Step `beat + 1`). Before its start the loop holds its first frame. Stills (image export, PDF, thumbnails) do too, but they have no clock and ignore `delayMs`: from the anchor on they show the loop a quarter of the way through its period. A shared loop carried over from the previous slide keeps running. |
+| `loopConfigs` | `Map<String, LoopConfigSpec>` | `{}` | Optional per-loop `{ pauseMs, iterations, start }` overrides (`0 <= pauseMs < periodMs`). `iterations` is the number of passes: `1` or more, or `0` to play without end. Without it, the loop plays as often as its specimen says. `start` is `{ after, beat, delayMs }`: the loop starts `delayMs` after its anchor. `delayMs` must be between 0 and 600000 (10 minutes). `after` is `"slide"` (default: when the slide starts to appear, the original timing), `"transition"` (when the incoming transition ends), or `"beat"` (when beat `beat` is reached, at its click; `beat` is 0-based, so Studio shows it as Build Step `beat + 1`). Before its start the loop holds its first frame. Stills (image export, PDF, thumbnails) do too, but they have no clock and ignore `delayMs`: from the anchor on they show the loop a quarter of the way through its period. A shared loop carried over from the previous slide keeps running. |
 | `motionBlur` | `Double?` | `null` | Blurs what moves fast, along its way. The value says how long the shutter is open, as a part of 1/60 second: more than 0 and at most 1. `0.5` is a good start. Without it, everything is sharp. See [Motion blur in the show](USER-GUIDE.md#motion-blur-in-the-show). Lint: `MOTION_BLUR_INVALID` (an error; a value out of range, and the deck has no motion blur). |
 | `slides` | `List<SlideSpec>` | `[]` | Ordered list of slides in the deck. |
 
 ### `DeckThemeSpec` & `SlidePaletteSpec`
 
 - `DeckThemeSpec`:
-  - `preset`: `"stageDark"` (default), `"stageLight"`, or `"keynoteLight"`
+  - `preset`: `"stageDark"` (default), `"stageLight"`, or `"keynoteLight"`. The two light presets are the same.
   - `codeScheme`: optional `String?` bundled syntax color scheme id (e.g. `"intellij-islands-dark"`, `"intellij-light"`, `"github-dark"`, `"github-light"`; `null` = preset default)
   - `customCodeScheme`: optional embedded `CodeSchemeSpec?` representing an object-form syntax scheme (`id`, `name`, `appearance`, `background`, `foreground`, optional `selectionBackground`/`lineHighlightBackground`/`lineNumberForeground`/`diffInserted`/`diffDeleted`/`diffChanged`, `tokens` map of object-form `CodeTokenStyleSpec` entries `{ fg, bg, bold, italic, underline, strikethrough }` including optional `"functionDeclaration"`, and optional `source` metadata — without `format`/`version` wrapper fields or string-shorthand token values). Uses CSS `#RRGGBB` / `#RRGGBBAA` hex channel order (matching `*.scheme.json` v1), whereas `DeckThemeSpec.colors` uses Compose `#RRGGBB` / `#AARRGGBB`.
   - Code scheme resolution precedence: `customCodeScheme` > `codeScheme` > preset default (`"intellij-islands-dark"` for dark presets, `"intellij-light"` for light presets), with explicit `colors` overrides (`codeBackground`/`code.background`, `codeForeground`/`code.foreground`, `code.keyword`, `code.string`, `code.comment`, `code.number`, `code.constant`, `code.type`, `code.functionDeclaration`, `code.functionCall`/`code.function`, `code.property`, `code.annotation`, `code.attribute`, `code.tag`, `code.operator`, `code.preprocessor`, `code.punctuation`, `code.invalid`) layered on top.
   - Validation lint codes on `DeckThemeSpec`: `UNKNOWN_CODE_SCHEME` (unrecognized `codeScheme` when `customCodeScheme` is absent), `INVALID_CUSTOM_CODE_SCHEME` (blank `id`/`name`, unknown `appearance`, or invalid CSS hex color), and `UNKNOWN_CODE_SCHEME_TOKEN` (warning for unrecognized key in `customCodeScheme.tokens`).
   - The deck check (Check deck in Studio, and `lint`) also warns about names that the renderer replaces: `UNKNOWN_THEME_PRESET` (the theme is dark), `UNKNOWN_COLOR` (the element is not drawn, or in a default color), `UNKNOWN_TEXT_STYLE` (the text is drawn as body text) and `UNKNOWN_CODE_LANGUAGE` (the code is highlighted as Kotlin). It does not check the parameters of specimens or the `overrides` of a reprise.
-  - `colors`: `Map<String, String>` (Compose hex `#RRGGBB` or `#AARRGGBB`, e.g. `accent`, `background`, `border`, `cardScrim`, `chipBackground`, `codeBackground`, `codeForeground`, `danger`, `elevatedSurface`, `foreground`, `muted`, `onAccent`, `positive`, `secondary`, `stampFill`, `subtle`, `surface`, `warning`)
+  - `colors`: `Map<String, String>` (Compose hex `#RRGGBB` or `#AARRGGBB`, e.g. `accent`, `background`, `border`, `chipBackground`, `codeBackground`, `codeForeground`, `danger`, `elevatedSurface`, `foreground`, `muted`, `onAccent`, `positive`, `secondary`, `subtle`, `surface`, `warning`). Any other name defines a new token, which the elements of the deck can use, e.g. `"stampFill": "#FF4D2E"`. The names `transparent`, `black` and `white` work without a definition.
   - `typography`: `Map<String, TextStyleOverride>` (`font`, `size`, `weight`, `italic`, `color`, `lineHeight`, `tracking`, `align`, `axes`)
-  - `motion`: `ThemeMotionDefaults?` (`durationMs`, `curve`, `transition`)
+  - `motion`: `ThemeMotionDefaults?` (`durationMs`, `curve`, `transition`). `durationMs` and `curve` are the defaults of `change` builds and of slide transitions. Enter, exit and emphasis builds use the defaults of their effect instead. `transition` is the transition of slides that set none.
 - `SlidePaletteSpec`:
   - `canvas`, `ink`, `mutedInk`, `accent`, `surface`, `border` (all optional `String?` hex or theme token)
 
@@ -83,12 +83,21 @@ talk.assets/fonts/Display-Regular.ttf
 ```
 
 Studio and the CLI (`render-slides`, PDF and video export, and the lint backdrop renderer) look up
-`src` in this order: the app's bundled fonts, `<file name>.assets/`, `<deckId>.assets/`, the deck
-folder, and then the last two places under `-Dciacola.decks.dir`. The file name is the deck file's
+`src` in this order: `<file name>.assets/`, `<deckId>.assets/`, the deck folder, the last two
+places under `-Dciacola.decks.dir`, and then the app's bundled fonts. The file name is the deck file's
 name without `.deck.json`. It differs from the deck `id` only after a rename. A `src` that
 contains `..` is rejected, so a deck cannot read a file outside these folders. If no file is found,
 text falls back to the default family, and lint reports a `FONT_FILE_NOT_FOUND` warning that names
 the `src` and the deck folder.
+
+A declaration has these fields: `family` (required), `src`, `weight` (1..1000), `italic`, `variable`
+and `system` (all three default to `false`), `fallback`, and `role` (only `"emoji"`). Every font
+needs a `src`, except a font of the computer. That one has `system: true`, no `src`, and a `fallback`
+to a declared family with a `src`, for computers that do not have the font:
+
+```json
+{ "family": "Oscine", "system": true, "fallback": "Inter" }
+```
 
 Google Fonts families are embedded the same way, one folder per family. The embedder in deck-core
 (`GoogleFontEmbedder`) copies the unmodified `.ttf` files and the family's license file
@@ -123,7 +132,8 @@ same family with different case or spacing, such as `JetBrainsMono` for `JetBrai
 edit renames every reference to the old spelling, so theme roles, text, fallbacks and Font cycles
 keep working.
 
-Validation reports `UNKNOWN_FONT` for a family the deck does not declare. It checks theme roles,
+Validation reports `UNKNOWN_FONT` for a family the deck does not declare. A deck with an empty
+`fonts` list gets no such error. The check covers theme roles,
 text, inline runs, glyph particles (`particles.look.font`), and those same node fields when a
 `change` build sets them. Studio does not let you remove a font family that one of these still
 uses. The same applies to a `fontCycle` effect's `fonts`, a system font's `fallback`, and a face
@@ -165,7 +175,7 @@ computer.
 | `background` | `Fill?` | `null` | Overrides theme `background` for this slide. |
 | `beats` | `List<BeatSpec>` | `[{}]` | Beat 0 is `"Base"`; beat `1..n` are `"Build 1..n"`. |
 | `nodes` | `List<NodeSpec>` | `[]` | Top-level scene graph nodes (painted in order). |
-| `transition` | `TransitionSpec?` | `null` | Outgoing transition from this slide to the next non-skipped slide. |
+| `transition` | `TransitionSpec?` | `null` | Outgoing transition from this slide to the next non-skipped slide. Without it, the theme's `motion.transition` plays, or else a `dissolve`. Lint warning `TRANSITION_ON_LAST_SLIDE`: the last slide has no next slide. |
 | `reprise` | `String?` | `null` | Id of a hub slide this slide shows again (see [Zoom navigation](#zoom-navigation)). |
 | `overrides` | `Map<String, Object>` | `{}` | Reprise only: JSON merge patches applied to the hub's nodes by id, e.g. `{ "toBasics": { "opacity": 0.4 } }` to dim a visited thumbnail. For a particle system, an override also wins over what the system reads from the hub (see **Across slides** under Particle systems). |
 
@@ -188,40 +198,43 @@ In Studio, the inspector's Zoom section edits a zoom node's Target, Shows (first
 
 ## 3. `NodeSpec` & Payloads
 
-Every `NodeSpec` has `id: String` (unique within the slide or document) and **exactly one** payload object (`text`, `code`, `shape`, `image`, `connector`, `specimen`, `stack`, `row`, `column`, `loupe`, `particles`, `zoom`, `chart`, `mark`, or `table`).
+Every `NodeSpec` has `id: String` (unique within the slide, also among the children of containers) and **exactly one** payload object (`text`, `code`, `shape`, `image`, `connector`, `specimen`, `stack`, `row`, `column`, `loupe`, `particles`, `zoom`, `chart`, `mark`, or `table`).
 
 A node may also carry `name: String?`, the author's name for the element (`"name": "Key line"`). Studio shows it in the Layers tree, and wherever else it names the element, instead of the name it makes from the content. A blank or missing `name` falls back to that content name. Studio writes it with the Layers tree's **Rename** (`Shift+F6`). It is not an id: it need not be unique, and nothing refers to a node by its name.
 
 Common layout/transform properties on `NodeSpec`:
 - `frame`: `{ "x": 128, "y": 240, "w": 1664, "h": 420 }` (any field nullable for flow sizing inside `row`/`column`/`stack`)
-- `align`: alignment inside a parent `stack`/`row`/`column` (`"topStart"`, `"topCenter"`, `"topEnd"`, `"centerStart"`, `"center"`, `"centerEnd"`, `"bottomStart"`, `"bottomCenter"`, `"bottomEnd"`)
+- `align`: the place inside a parent `stack`, or on the slide for a top-level node. The default is `"topStart"`, or the `alignItems` of the `stack`. A `frame.x` or `frame.y` wins over it. It does nothing inside a `row` or `column`: use `alignItems` there. (`"topStart"`, `"topCenter"`, `"topEnd"`, `"centerStart"`, `"center"`, `"centerEnd"`, `"bottomStart"`, `"bottomCenter"`, `"bottomEnd"`)
 - `weight`: `Double?` (flex weight inside `row` or `column`). It sets the child's share of the width in a `row`, or of the height in a `column`. A `frame.w` or `frame.h` on that axis does not change the share: the child draws at its own size, centred in it.
 - `offset`: `{ "x": 0, "y": 0 }`
-- `opacity`: `Double` (default `1.0`)
+- `opacity`: `Double` from 0 to 1 (default `1.0`). Any other value is a load error.
 - `rotation`: `Double` (degrees, default `0.0`)
 - `scale`: `Double` (uniform) or `{ "x": 1.0, "y": 1.0 }`
 - `origin`: `{ "x": 0.5, "y": 0.5 }` (normalized pivot for `scale` and `rotation`, default center; it also holds while a `change` build animates them, so `{ "x": 0, "y": 0.5 }` shrinks left-aligned text towards its left edge, see [Recipes](#recipes-moving-off-stage-and-scaling-from-an-edge))
-- `interactive`: `String?` (e.g. `"keyboard"` for keyboard-captured specimens)
+- `interactive`: `"pointer"` or `"keyboard"` (the specimen captures the keyboard). Only a `specimen` takes it. Anything else is a load error.
 - `repeat`: draws copies of the node behind it, in a line or a grid (see [Repeater copies](#repeater-copies-repeat))
-- `builds`: `List<Build>` (mutations/animations at beats `>= 1`)
+- `builds`: `List<Build>` (mutations/animations at a beat of the slide, from 0). A beat that the slide does not have is a load error. A `change` on beat 0 does not animate (lint warning `BEAT_ZERO_BUILD_SNAPS`). An `enter` on beat 0 of the first slide does not animate either (`FIRST_SLIDE_BEAT0_ENTER`).
 
 ### Shared Styling Types
 
-- **Color strings**: `#RRGGBB`, `#AARRGGBB`, or a theme/palette token name (e.g. `"accent"`, `"foreground"`, `"elevatedSurface"`). `"@ink"`, `"palette.ink"` and `"@palette.ink"` all mean `"ink"`.
+- **Color strings**: `#RRGGBB`, `#AARRGGBB`, or a theme/palette token name (e.g. `"accent"`, `"foreground"`, `"elevatedSurface"`). `"@ink"`, `"palette.ink"` and `"@palette.ink"` all mean `"ink"`. Themes, palettes, fills, strokes and text also read `#RGB`, `#ARGB`, `rgb(...)` and `rgba(...)`. The colour `args` of effects and the `colors` of a `repeat` do not.
 - **`Fill`**:
   - Solid string: `"#171B24"` or `"surface"`
   - Gradient: `{ "gradient": { "type": "linear"|"radial", "angle": 45, "center": {"x":0.5,"y":0.5}, "radius": 0.8, "stops": [{"at":0.0,"color":"#..."},{"at":1.0,"color":"#..."}] } }`
-  - Image: `{ "image": { "src": "backdrop.png", "fit": "cover"|"contain"|"fill", "tint": "#..." } }`
+    - `angle` (`linear` only) is in degrees: `0` goes from bottom to top, `90` from left to right, and `180` (default) from top to bottom.
+    - `center` and `radius` (`radial` only): the default center is the middle. `radius` is a part of the longer side. Without it, the radius is half the diagonal.
+    - An `at` below 0 is drawn at `0`, and one above 1 at `1`. Lint does not report it.
+  - Image: `{ "image": { "src": "backdrop.png", "fit": "cover", "tint": "#..." } }`. `fit` takes the same names as an `image` node. The default is `"cover"`, and `"fill"` for a `shape`.
 - **`PaddingSpec`**: uniform number `24` or `{ "left": 24, "top": 16, "right": 24, "bottom": 16 }` (also accepts `"horizontal"` / `"vertical"` on decode). A negative side is drawn as `0`. Lint error: `NEGATIVE_PADDING`.
-- **`StrokeSpec`**: `{ "color": "border", "width": 2.0, "dash": [8, 6], "cap": "round", "join": "round" }`. `dash` lists dash and gap lengths in turn. A list with an odd number of lengths is used twice, as in SVG.
+- **`StrokeSpec`**: `{ "color": "border", "width": 2.0, "dash": [8, 6], "cap": "round", "join": "round" }`. `width` defaults to `1`. `cap` is `"round"` (default), `"butt"` or `"square"`. `join` is `"round"` (default), `"miter"` or `"bevel"`. `dash` lists dash and gap lengths in turn. A list with an odd number of lengths is used twice, as in SVG.
 - **`SurfaceSpec`**: `{ "fill": ..., "stroke": ..., "cornerRadius": 16, "padding": 24 }`. A `cornerRadius` below 0 is drawn as `0`. Lint error: `NEGATIVE_CORNER_RADIUS`.
-- **Layout names**: `align`, `alignItems`, `justify` and an image `fit` are case-insensitive. Any other name, such as `"space-between"` or `"flex-end"` from CSS, is drawn as the default. Lint warning: `UNKNOWN_LAYOUT_NAME`.
+- **Layout names**: `align` (also of a text), `alignItems`, `justify` and an image `fit` are case-insensitive. Any other name, such as `"space-between"` or `"flex-end"` from CSS, is drawn as the default. Lint warning: `UNKNOWN_LAYOUT_NAME`.
 
 ### Payload Reference
 
 1. **`text` (`TextPayload`)**:
    - `value`: `"Plain text"` or array of `TextRun` objects (`{ "text": "...", "font": ..., "size": ..., "weight": 700, "italic": true, "color": "accent", "tracking": ..., "underline": true, "strike": true, "baselineShift": ..., "background": "#...", "axes": { "wdth": 85 } }`)
-   - `style`: theme typography role (e.g. `"hero"`, `"title"`, `"heading"`, `"subheading"`, `"body"`, `"bodyEmphasis"`, `"callout"`, `"caption"`, `"eyebrow"`, `"cardTitle"`, `"cardBody"`, `"stamp"`). A text without `style` is drawn with the body style of the preset, and the theme's own `body` values do not apply to it.
+   - `style`: theme typography role (e.g. `"hero"`, `"title"`, `"heading"`, `"subheading"`, `"body"`, `"bodyEmphasis"`, `"callout"`, `"caption"`, `"eyebrow"`, `"cardTitle"`, `"cardBody"`, `"stamp"`, `"headline"`, `"code"`, `"codeEmphasis"`, `"codeCompact"`), or any other name that the theme's `typography` defines. `"subtitle"` means `"heading"`, and `"label"` means `"caption"`. A text without `style` is drawn with the body style of the preset, and the theme's own `body` values do not apply to it.
    - `font`, `size`, `weight`, `italic`, `color`, `lineHeight`, `tracking`, `align` (`"start"|"center"|"end"|"justify"`), `surface`, `axes`, `morph` (`{ "by": "word"|"character"|"line"|"paragraph", "pruneStopwords": true, "phases": ..., "stagger": ..., "digits": "odometer" }`)
    - `layout`: how the frame relates to the text, as in Keynote. `"area"` (the default when the key is absent) is a fixed box: the text sits inside `frame.w` × `frame.h`. `"box"` is a text box: its height always follows the text, so `frame.h` is ignored. Its `frame.w` is the wrap width; without `frame.w` the text box is one line as wide as its text. Lint: `INVALID_TEXT_LAYOUT` for other values.
    - `verticalAlign`: where the text sits vertically inside a text area: `"top"` (the default), `"middle"` or `"bottom"`. A text box ignores it, because its height follows the text. A `change` build or a `magicMove` that changes it moves the text evenly to its new place. Lint: `INVALID_TEXT_VERTICAL_ALIGN` for other values.
@@ -233,12 +246,18 @@ Common layout/transform properties on `NodeSpec`:
    - `language`: e.g. `"kotlin"`, `"glsl"`, `"sksl"`, `"json"`. A `change` can set it, with or without a new `value`; each step has the colours of its own language.
    - `highlightLines`: `List<Int>` (0-based line indices). The other lines are dimmed. Numbers with no line in the code do not count (lint `CODE_HIGHLIGHT_LINE_MISSING`).
    - Changes of `value`, `language` and `highlightLines` on one beat play together, with the timing of the first, so put them in one `change`. Lint: `CODE_CHANGES_PLAY_TOGETHER`; two `value` changes on a beat are an error (`CODE_MULTIPLE_VALUE_CHANGES_ON_BEAT`).
-   - `fit`: `"contain"` etc.
+   - `fit`: how the card and the code use `frame.w`. Names are case-sensitive, and lint does not report an unknown one:
+     - no `fit`, or any other name: the card is as wide as the code.
+     - `"fillWidth"`: the card fills the width.
+     - `"compact"`: the card fills the width, and the code uses the `codeCompact` text style.
+     - `"shrinkToWidth"`: the code is drawn smaller until its longest line, on any beat, fits the width. It never goes below 60 % of its size, so a very long line can still be too wide.
+   - A node that changes `value` needs a `frame.w` and a `frame.h` above 0. Without them the deck does not open (`CODE_CHANGING_REQUIRES_EXPLICIT_SIZE`).
    - `surface`: `SurfaceSpec?`
    - The card fills the frame height when `frame.h` is set, with the code top-aligned, so the card matches the frame that Studio outlines. The card width follows `fit`: `"fillWidth"` and `"compact"` fill `frame.w`, or the width a `weight` gives the code in a `row`, and other values keep the card as wide as the code.
 3. **`shape` (`ShapePayload`)**:
    - `geometry`: `"rect"`, `"ellipse"`, `"line"`, or `{ "path": "M 0 0 L 100 0 ..." }` (SVG path data)
    - `fill`, `stroke`, `cornerRadius`, `heads` (`{ "start": "none"|"open"|"filled", "end": "none"|"open"|"filled" }`)
+   - A `"line"` without a `stroke` is drawn in the `accent` colour, 4 px wide, and its `fill` is not drawn. In a flat frame the line is horizontal, and in a narrow frame it is vertical. Flat and narrow mean at most twice the stroke width, or 4 px if that is more. In any other frame the line goes from the top left corner to the bottom right corner.
    - Only a line or a path draws `heads`. An image `fill` without a `fit` stretches to the frame.
 4. **`image` (`ImagePayload`)**:
    - `src`: relative asset path resolved inside `<deckId>.assets/` (supports PNG, JPG, WebP, SVG, and animated WebP/GIF)
@@ -258,21 +277,21 @@ Common layout/transform properties on `NodeSpec`:
    - `style`: optional route, `"arrow"` (default), `"line"`, `"curvedArrow"`, `"orthogonal"` or `"treeEdge"`. Also read: the older `"straight"` (line), `"elbow"` (orthogonal) and `"curved"` (curvedArrow). An orthogonal line between two equal sides, such as `"top"` and `"top"`, bends outside both elements.
    - Names are case-insensitive. Any other side or style is drawn as its default, and the deck lint reports it (`CONNECTOR_UNKNOWN_NAME`).
    - The line stays when an element at one of its ends leaves. Lint warning `CONNECTOR_END_LEFT`, once for each end: on a beat that shows the connector, that element, or a `stack`, `row` or `column` around it, has left the slide. An element that has yet to enter gives no warning, so a line can be drawn before its target.
-   - `stroke` (default: the `accent` colour, 4 px), `heads`, `gap`
+   - `stroke` (default: the `accent` colour, 4 px), `heads`, `gap` (space between each end and its element, default `0`)
 6. **`specimen` (`SpecimenPayload`)**:
    - `ref`: registered specimen ID (see [Specimen Catalog](#6-registered-specimens-alldocumentdecks))
    - `params`: `Map<String, JsonElement>` typed parameters declared by that specimen
    - `tracks`: `Map<String, SpecimenTrackOverride>` (`beat`, `delayMs`, `durationMs`, `curve`)
 7. **Containers — `stack`, `row`, `column` (`ContainerPayload`)**:
    - `children`: `List<NodeSpec>`
-   - `gap`: `Double?` (spacing between children in `row`/`column`, default `0`; a `change` build blends it)
+   - `gap`: `Double?` (spacing between children in `row`/`column`, default `0`; a `change` build blends it). It has no effect when `justify` is `"spaceBetween"`, `"spaceAround"` or `"spaceEvenly"`. A `stack` ignores it.
    - `padding`: `PaddingSpec?`
-   - `alignItems`: cross-axis alignment (`"start"|"center"|"end"|"stretch"`)
-   - `justify`: main-axis distribution (`"start"|"center"|"end"|"spaceBetween"|"spaceAround"|"spaceEvenly"`)
+   - `alignItems`: cross-axis alignment in a `row` or `column` (`"start"|"center"|"end"`, default `"start"`). `"stretch"` is also read, but it is drawn as `"start"`: the children do not grow, so give them a size. In a `stack` it takes the nine places of `align`, for the children that set no `align`.
+   - `justify`: main-axis distribution (`"start"|"center"|"end"|"spaceBetween"|"spaceAround"|"spaceEvenly"`, default `"start"`). A `stack` ignores it.
    - `surface`: `SurfaceSpec?`
    - `clip`: `Boolean` (default `false`)
 8. **`loupe` (`LoupePayload`)**:
-   - `children`: `List<NodeSpec>`, `target`: node ID to magnify, `zoom`: `Double?` (default `2.0`; on a glass loupe with `lift`, the lift decides it), `lensFill`: `Fill?`
+   - `children`: `List<NodeSpec>`, `target`: ID of the node to magnify, which must be inside the loupe (if not, the deck does not open), `zoom`: `Double?` (above 0, default `2.0`; on a glass loupe with `lift`, the lift decides it), `lensFill`: `Fill?`
    - `mode`: `"callout"` (default) or `"glass"`.
      - **`callout`**: a circular lens off to the side (`align`, default `"centerEnd"`; `diameter`, default `520`), joined to a pill around the target by dotted leaders.
      - **`glass`**: an in-place lens centred over `anchor` (slide coordinates; default: the target's centre). The lens re-renders the slide at `zoom` around the anchor instead of upscaling pixels, so text and vectors stay sharp at every zoom and the anchor never moves. Behind the loupe's children the lens shows the slide's own background, also magnified, or `lensFill` when it is set to a solid color. Glass-only fields:
@@ -288,12 +307,12 @@ Common layout/transform properties on `NodeSpec`:
        - `bitmapSampling`: `"smooth"` (default, interpolated) or `"nearest"` (hard pixel blocks), for bitmaps inside the lens only. With `"nearest"` the lens redraws each `image` node over its magnified view, so keep content that must sit on top of a bitmap outside such a lens. A background image of the slide stays smooth. The redraw keeps the clipping and the opacity and build visibility of the bitmap's containers; translucent bitmap pixels composite over their smooth copy, so `"nearest"` suits opaque bitmaps such as screenshots and pixel art.
      - In a magic move, a loupe whose `mode` differs between the two slides cross-fades. The lens of the outgoing slide fades out while the lens of the next slide fades in, and each keeps the settings of its own slide. The slide does not show through where both lenses are solid. A loupe whose `target` differs moves its lens from the old target to the new one, with the settings of both slides interpolated. When the two targets are different kinds of element, for example a `shape` and a `stack`, the lenses cross-fade instead. A glass loupe with an `anchor` on both slides stays on its anchor, whatever its `target` is. Inside one slide, a `change` of `mode` still shows when its beat has ended.
    - Builds: enter, exit and emphasis builds of a loupe, in both modes, move only the lens. The content that the loupe wraps stays on the slide and does not move. The lens uses only the opacity of an effect: an effect that fades keeps its own fade, `appear` shows or hides the lens at once, and every other enter or exit (such as `wipe`, `iris`, `moveIn` or `trace`) dissolves the lens with the curve, the delay and the duration of the build. The emphasis that shows on a loupe is `blurFocus`, which dims the lens without blurring it. `by: "child"` plays as `whole`. Studio offers a loupe `dissolve` and `blurFocus`, and on a glass loupe also `emerge` and `melt`.
-   - Lint: `INVALID_LOUPE_MODE` / `INVALID_LOUPE_SHAPE` / `INVALID_LOUPE_BITMAP_SAMPLING` for unknown values, `INVALID_LOUPE_GEOMETRY` for non-positive `size`, `aspectRatio` or `maxZoom`, `INVALID_LOUPE_OPTICS` for `thickness` outside 0..1, `ior` below 1 or negative `dispersion`, `LOUPE_FIELD_WRONG_MODE` for a field the loupe's mode or shape ignores (for example `align` on a glass loupe or `anchor` on a callout) and that no `change` build puts to use, `LOUPE_ZOOM_ABOVE_MAX` when a glass loupe's `zoom` is above its `maxZoom` (`8` when not set), at first or after a `change` build, `INVALID_LOUPE_LIFT` for `lift` outside 0..1 (every `INVALID_LOUPE_…` check also reads the values that a `change` build sets), `LOUPE_GLASS_ONLY_BUILD`, `LOUPE_LIFT_WITHOUT_MAX_ZOOM` when lift animates with the default ceiling, and `LOUPE_LIFT_NO_EFFECT` when `zoom` and `size` are both pinned for the whole slide. `LOUPE_TARGET_NOT_ON_SLIDE` warns once for each loupe, on the first beat that shows the lens while its `target`, or a `stack`, `row` or `column` around the target, is not on the slide. A glass loupe with an `anchor` does not get it, because the anchor gives the lens its place. `lintDeck` also warns `LOUPE_BITMAP_UPSCALED` when a glass loupe's `maxZoom` (or, without one, the highest `zoom` it reaches directly or through `lift` in `change` builds) would show an `image` beyond its native resolution at the 1920×1080 reference output, naming the zoom at which it starts to soften. A zoom that the lens has while its `bitmapSampling` is `"nearest"` does not count. An image that a `change` build swaps or resizes is checked in each state, against the zooms of the beats that show it. When a `change` build sets `bitmapSampling`, the new value starts at the end of that beat's builds.
+   - Lint: `INVALID_LOUPE_MODE` / `INVALID_LOUPE_SHAPE` / `INVALID_LOUPE_BITMAP_SAMPLING` for unknown values, `INVALID_LOUPE_ZOOM` for a `zoom` of 0 or less, `INVALID_LOUPE_GEOMETRY` for non-positive `size`, `baseSize`, `aspectRatio` or `maxZoom` or a negative `cornerRadius`, `INVALID_LOUPE_OPTICS` for `thickness` outside 0..1, `ior` below 1 or negative `dispersion`, `LOUPE_FIELD_WRONG_MODE` for a field the loupe's mode or shape ignores (for example `align` on a glass loupe or `anchor` on a callout) and that no `change` build puts to use, `LOUPE_ZOOM_ABOVE_MAX` when a glass loupe's `zoom` is above its `maxZoom` (`8` when not set), at first or after a `change` build, `INVALID_LOUPE_LIFT` for `lift` outside 0..1 (every `INVALID_LOUPE_…` check also reads the values that a `change` build sets), `LOUPE_GLASS_ONLY_BUILD`, `LOUPE_LIFT_WITHOUT_MAX_ZOOM` when lift animates with the default ceiling, and `LOUPE_LIFT_NO_EFFECT` when `zoom` and `size` are both pinned for the whole slide. `LOUPE_TARGET_NOT_ON_SLIDE` warns once for each loupe, on the first beat that shows the lens while its `target`, or a `stack`, `row` or `column` around the target, is not on the slide. A glass loupe with an `anchor` does not get it, because the anchor gives the lens its place. `lintDeck` also warns `LOUPE_BITMAP_UPSCALED` when a glass loupe's `maxZoom` (or, without one, the highest `zoom` it reaches directly or through `lift` in `change` builds) would show an `image` beyond its native resolution at the 1920×1080 reference output, naming the zoom at which it starts to soften. A zoom that the lens has while its `bitmapSampling` is `"nearest"` does not count. An image that a `change` build swaps or resizes is checked in each state, against the zooms of the beats that show it. When a `change` build sets `bitmapSampling`, the new value starts at the end of that beat's builds.
 9. **`particles` (`ParticlesPayload`)**: a particle system, drawn in one batch (see [Particle systems](#particle-systems)). Coordinates are node-local slide units (origin at the frame's top left), angles are degrees with `0` pointing right and `90` down, times are milliseconds. Without `frame.w`/`frame.h` the system fills its parent.
    - System: `seed` (default `1`), `maxParticles` (default `2000`; new particles are dropped while the cap is reached), `lifespanMs` (default `2000`) and `lifespanVariance` (0..1, a ± fraction), `gravity` (`{ "strength": 600, "direction": 90 }`, units/s²), `drag` (per-second velocity decay, divided by `mass`), `mass` (default `1`; heavier particles respond more slowly to drag and fields, gravity is unaffected), `preRollMs` (pre-warm: simulation already run when the node appears, so a system appears warm; default `0`, at most `10000`, longer values are clamped), `beatMs` and `stillMs` (canonical beat length and still sample point, defaults `2000` and `1000`), `clip` (clip to the node frame).
    - `emitters`: list of `{ "id": "embers", "shape": ..., ... }` (`id` unique within the node):
      - `shape`: `"point"` (at `at`, default the frame centre), `"line"` (from `at` to `to`), `"rect"` / `"ellipse"` (centred on `at`, `w` × `h`; inside, or on the outline with `"edge": true`), or `"path"` (along SVG `path` data in node units).
-     - `rate` (particles per second), `active` (default `true`; whether it emits when the slide appears), `speed` (default `100`) and `speedVariance`, `direction` (default `-90`, up) and `spread` (full cone width, 0..360), `radial` (emit away from the shape's centre instead), `lifespanMs` (overrides the system's), `size` (default `6`) and `sizeVariance`, `colors` (tokens or hex; each particle picks one; default the accent), `rotation` / `rotationVariance` (degrees), `spin` / `spinVariance` (degrees per second).
+     - `rate` (particles per second, default `0`: only a `burst` makes particles), `active` (default `true`; whether it emits when the slide appears), `speed` (default `100`) and `speedVariance`, `direction` (default `-90`, up) and `spread` (full cone width, 0..360), `radial` (emit away from the shape's centre instead), `lifespanMs` (overrides the system's), `size` (default `6`) and `sizeVariance`, `colors` (tokens or hex; each particle picks one; default the accent), `rotation` / `rotationVariance` (degrees), `spin` / `spinVariance` (degrees per second).
    - `look`: how particles are drawn:
      - `kind`: `"dot"` (default; the dot's diameter is the particle size), `"square"`, `"glyph"` (characters of `glyphs`, one picked per particle, in the deck font `font` when given), or `"shape"` (SVG `path`, scaled to fit the particle size).
      - `blend`: `"normal"` or `"add"` (additive glow); `alignToVelocity` turns each particle to face where it travels.
@@ -370,7 +389,7 @@ Common layout/transform properties on `NodeSpec`:
 
 ### `Build` (`builds` array on `NodeSpec`)
 
-Discriminated by `"kind"`:
+Discriminated by `"kind"`. Every build can have an `id`, unique within its node, which `after` can name:
 - `"enter"`: reveals the node at `beat` using `effect`, optional `direction`, `args`, `channels` (motion presets, see §5.1), `by` (`"whole"|"child"|"paragraph"|"word"|"character"`, for charts `"series"|"set"|"elementInSeries"|"elementInSet"`, or for tables `"row"|"column"|"cell"`, see §5.0), `stagger`, `perBeat` (charts and tables: one piece per beat), `after`, `delayMs`, `durationMs`, `curve`, `fps`.
   - `after` names what a build waits for on its beat: `"node"` (that node's last build on the beat) or `"node#buildId"`. Without `after`, a build starts with its beat, unless an earlier build of its node plays there. Two builds that wait for the same build start together, each after its own `delayMs`. **With previous** in Studio writes this: the build gets the wait of the build before it. **After previous** names the build before it.
   - `fps` (`enter`, `exit`, `emphasis` and `change`) makes the build move in steps, like stop motion. It is a whole number from 1 to 60: `"fps": 12` shows 12 drawings per second and holds each one. Without it, the motion is smooth.
@@ -385,7 +404,8 @@ Discriminated by `"kind"`:
   - `autoReverse` (default `false`): each iteration plays forward, then the same pass mirrored back, so an iteration lasts twice `durationMs` and the build ends where it started.
   - A loop counts as one iteration for the beat's length, navigation, the Timeline and video export length, so it never holds up a step. While the beat is held live (Show mode, and the hold in video export) it keeps playing as a pure function of the time held, the same frames on every export; stills, PDF, Presenter previews, Timeline scrubbing and paused ambient loops show it at rest. A loop on the last beat goes on while the slide leaves, from the time it had when the hold ended. A transition with no hold before it shows the loop at rest, and so does a step back from the next slide. In a `magicMove`, an element that travels to the next slide moves from its resting look, and an element that only leaves keeps its loop. The next beat of the same slide stops the loop. It plays for up to an hour of holding, then rests. Reduced motion plays every repeat and loop as a single pass. A preset's own `cycles` stay inside each iteration. Lint warning `BUILD_LOOP_NOT_LAST`: a later build on the same node and beat (other than `playback` and `sim`, which wait for no build) starts after the loop's first iteration while the loop keeps playing.
   - Enter and exit builds do not take `repeat` or `autoReverse` (they fail to load).
-- `"change"`: RFC 7396 JSON Merge Patch applied at `beat` via `"set": { ... }` (plus optional `path` for motion path, `morph` for `TextMorphSpec`, `after`, `delayMs`, `durationMs`, `curve`, `fps`).
+- `"change"`: RFC 7396 JSON Merge Patch applied at `beat` via `"set": { ... }` (plus optional `path` for motion path, `morph` for `TextMorphSpec`, `after`, `delayMs`, `durationMs`, `curve`, `fps`). Without a `durationMs` or `curve`, here or in the step's `phases`, it takes the theme's `motion` values, or else 500 ms and `easeInOut`.
+  - `set` takes `frame`, `align`, `weight`, `offset`, `opacity`, `rotation`, `scale`, `origin`, `interactive`, `repeat` and the payload that the node already has. Any other key is a load error, such as `id`, `name`, `builds`, a container's `children` or another payload.
   - A text morph plays its phases in sequence, like Keynote's Magic Move by word. Leaving words fade out first. Kept words start to move when the exit is half done. New words start to fade in when the move is two thirds done. An unset phase duration is a share of the build's `durationMs` (exit 40 %, move 60 %, enter 40 % when all three phases have pieces), so the morph still lasts `durationMs`. A phase with no pieces adds no wait, and the other phases take its time. Any `delayMs` or `durationMs` set in `morph.phases`, the step's `phases` or the transition's `phases` replaces the default for that field. A Magic Move text morph uses the same sequence over the transition's move duration. Text inside a container that both slides have uses it too, but its kept words move for the whole move of the container, and its own `phases` and `stagger` do not apply. The morph starts when the step's or transition's `move` phase starts, so that phase's `delayMs` moves the whole text. The `exit` and `enter` delays count from the start of the step or transition, but never start before the move. A morph that waits for another animation starts right after it, and all the delays count from there.
   - `"morph": { "digits": "odometer" }` makes the numbers of a text roll when the text changes. Each digit turns on its own wheel, as in the distance counter of a car. Without `digits`, numbers change like the words around them. A Magic Move can use it too, from the `morph` of the text or from `transition.text`.
     - Example: `{ "kind": "change", "beat": 1, "durationMs": 1200, "set": { "text": { "value": "$1,000" } }, "morph": { "digits": "odometer" } }` on a text with the value `"$99"`.
@@ -650,9 +670,9 @@ the last frame of Build Step 2". An issue in a transition is on the slide that h
 
 ### `Curve`
 
-- Preset string: `"linear"`, `"ease"`, `"easeIn"`, `"easeOut"`, `"easeInOut"`, `"fastOutSlowIn"`, `"easeInCubic"`, `"easeOutCubic"`, `"easeInOutCubic"`, or `"keynote.<name>"` (`"keynote.none"`, `"keynote.easeIn"`, `"keynote.easeOut"`, `"keynote.easeInOut"`, `"keynote.fadeMoveAlpha"`, `"keynote.fadeMovePos"`, `"keynote.fadeMoveExit"`, `"keynote.moveIn"`, `"keynote.moveOut"`, `"keynote.moveOutDecel"`, `"keynote.moveOutAccel"`, `"keynote.push"`, `"keynote.reveal"`, `"keynote.slide"`, `"keynote.zoomBigExit"`, `"keynote.magicMove"`, `"keynote.pop"`, etc.)
-- Cubic bezier object: `{ "bezier": [0.2, 0.0, 0.0, 1.0] }`
-- Analytical spring object: `{ "spring": { "damping": 0.72, "stiffness": 380.0 } }`
+- Preset string: `"linear"`, `"ease"`, `"easeIn"`, `"easeOut"`, `"easeInOut"`, `"fastOutSlowIn"`, `"easeInCubic"`, `"easeOutCubic"`, `"easeInOutCubic"`, or `"keynote.<name>"` (`"keynote.none"`, `"keynote.easeIn"`, `"keynote.easeOut"`, `"keynote.easeInOut"`, `"keynote.fadeMoveAlpha"`, `"keynote.fadeMovePos"`, `"keynote.fadeMoveExit"`, `"keynote.moveIn"`, `"keynote.moveOut"`, `"keynote.moveOutDecel"`, `"keynote.moveOutAccel"`, `"keynote.push"`, `"keynote.reveal"`, `"keynote.slide"`, `"keynote.zoomBigExit"`, `"keynote.magicMove"`, `"keynote.pop"`, `"keynote.fadeMoveInPosition"`, `"keynote.fadeMoveInAlpha"`, `"keynote.fadeMoveOut"`, `"keynote.moveInBounce"`, `"keynote.zoom"`, `"keynote.wipe"`, `"keynote.lineDraw"`, `"keynote.fromDarkness"`). Any other name plays as `linear`. Lint error: `UNKNOWN_CURVE_PRESET`.
+- Cubic bezier object: `{ "bezier": [0.2, 0.0, 0.0, 1.0] }` (`x1`, `y1`, `x2`, `y2`; the two `x` values must be from 0 to 1)
+- Analytical spring object: `{ "spring": { "damping": 0.72, "stiffness": 380.0 } }`. `damping` must be from 0.2 to 1.5, and `stiffness` from 50 to 4000. The spring sets its own length, so do not add a `durationMs` (lint error `DURATION_WITH_SPRING`).
 
 ### `TransitionSpec` (`slide.transition`)
 
@@ -663,13 +683,13 @@ the last frame of Build Step 2". An issue in a transition is on the slide that h
   - `flip`: the outgoing slide turns over like a card until edge-on, then the incoming one turns in from the other side; `direction` `"left"` (default), `"right"`, `"up"` or `"down"` is the way the near edge travels. Neither slide's back is ever drawn.
   - `cube`: the two slides are neighbouring faces of a cube turning in `direction` (`"left"` default, `"right"`, `"up"`, `"down"`): both travel like a `push` while pivoting about their shared edge. Lint `TRANSITION_UNKNOWN_DIRECTION` for other `flip` / `cube` directions.
   - `split`: the incoming slide opens from a centre seam or closes in to it. `direction` `"verticalOut"` (default; a vertical seam opening left and right), `"verticalIn"`, `"horizontalOut"` or `"horizontalIn"`, like PowerPoint's Split options (lint `TRANSITION_UNKNOWN_DIRECTION`).
-- `direction`: `"left"`, `"right"`, `"up"`, `"down"`, etc. (for directional transitions); `"in"` (default) or `"out"` for `iris`. Any other name plays the default. Lint warning: `TRANSITION_UNKNOWN_DIRECTION`.
+- `direction`: `"left"` (default), `"right"` (default of `wipe`), `"up"` or `"down"`; `push`, `slide`, `reveal` and `wipe` also take `"upLeft"`, `"upRight"`, `"downLeft"` and `"downRight"`; `"in"` (default) or `"out"` for `iris`. Any other name plays the default. Lint warning: `TRANSITION_UNKNOWN_DIRECTION`.
 - `shape` (`wipe` only): `"edge"` (default, a straight edge moving in `direction`), `"circle"`, `"diamond"` or `"plus"` (growing from `center`, default the middle), or `"bars"` (blinds: `count` bars, default 8, 2..40, each revealed from its leading edge; `left`/`right` sweep vertical bars, `up`/`down` horizontal ones). Lint `TRANSITION_SHAPE_IGNORED`, `TRANSITION_COUNT_IGNORED`, `TRANSITION_COUNT_RANGE`.
 - `via` (`zoom` only): id of the zoom node to fly through, on this slide for a zoom in and on the next slide for a zoom out.
-- `color`: hex/token (for `"fadeThroughColor"`)
+- `color`: hex/token (for `"fadeThroughColor"`, default black)
 - `center`: `{"x":0.5,"y":0.5}` (for `"iris"`, `"scale"` and the shaped `"wipe"`s)
 - Reduced motion turns every transition except `none` and `fadeThroughColor` into a short dissolve.
-- `delayMs`, `durationMs`, `curve`, `phases` (`exit`, `move`, `enter`), `stagger`, `text` (`Map<String, TextMorphSpec>`), `elements` (`Map<String, MagicMoveElementSpec>`, below)
+- `delayMs`, `durationMs`, `curve`, `phases` (`exit`, `move`, `enter`), `stagger`, `text` (`Map<String, TextMorphSpec>`), `elements` (`Map<String, MagicMoveElementSpec>`, below). Without `durationMs`, the theme's `motion.durationMs` counts, or else 500 ms.
 - `fadeUnmatched` (`magicMove` only, default `true`): `false` cuts objects without a partner instead of fading them, like Keynote's Fade Unmatched Objects turned off. Outgoing ones disappear as the transition starts and incoming ones appear once every matched object has finished moving. Lint `TRANSITION_FADE_UNMATCHED_IGNORED` on other types.
 - `unmatchedExit` / `unmatchedEnter` (`magicMove` only): layer build effect ids (for example `"zoom"`, `"pop"`, `"moveIn"`, `"flip"`, `"drum"`, `"rise"`) that unmatched objects leave and arrive with instead of a fade, like Keynote's object transitions (Object Push ≈ `moveIn`, Object Zoom ≈ `zoom`, Object Pop ≈ `pop`, Object Flip ≈ `flip`, Object Cube ≈ `drum`). Each object plays the effect on its own exit or enter track (the `exit` / `enter` phases, staggered like the fade), steered by the transition's `direction`, as a pure function of the transition's time. They need `fadeUnmatched` (cut wins) and fall back to the fade under reduced motion. Lint: `TRANSITION_UNKNOWN_EFFECT`, `TRANSITION_UNMATCHED_EFFECT_UNSUPPORTED` (content, path and `keyboard` effects), `TRANSITION_UNMATCHED_EFFECT_IGNORED`.
 - `elements` (`magicMove` only): per element move overrides, keyed by the destination node's `id` (for a pair joined by a `match` key, the id on the next slide). Each entry is `{ "durationMs": 900, "curve": "easeOut", "path": "M 0 0 C 0 -120 300 -120 300 0" }`, and every field is optional. `durationMs` and `curve` replace the transition's move phase for that element only; a text element's morph shares its phases over this duration. `path` is SVG path data in stage units, relative to the element's start position (normally starting `M 0 0` and ending at the distance it travels); the element follows it by arc length on its move curve. The element always starts and lands where the two slides place it: if the path's end does not match, the difference spreads over the move instead of jumping at the end. An element without an entry moves exactly as before. The transition lasts until the last element lands, and with `fadeUnmatched: false` unmatched objects cut in at that moment. A per element delay is `stagger.manual[id]` (milliseconds after the transition's `delayMs` plus the move phase delay), which replaces the stagger for that element. Lint: `TRANSITION_ELEMENTS_IGNORED` (not a `magicMove`), `TRANSITION_ELEMENT_UNPAIRED` (no travelling element has that id), `INVALID_MOTION_PATH` (path data that does not parse, or a number too large to be finite). Each entry's `durationMs` and `curve` are validated like the transition's own timing: a negative `durationMs` (`NEGATIVE_DURATION_MS`) or a spring outside its damping or stiffness range (`SPRING_DAMPING_OUT_OF_RANGE`, `SPRING_STIFFNESS_OUT_OF_RANGE`) rejects the deck at load.
@@ -818,7 +838,7 @@ other combination plays on the whole node with the build's own duration, and lin
 
 | Effects | `whole` | `child` (container with children) | `paragraph`, `word`, `character` (`text` nodes) | `code`, `shape`, `image` and other nodes |
 |---|---|---|---|---|
-| Layer effects: `appear`, `dissolve`, `fadeMove`, `moveIn`, `wipe`, `iris`, `zoom`, `pop`, `blur`, `fromDarkness`, `jiggle`, every motion preset | Yes | Yes | Yes | Whole node: only text splits into words, and code moves with its own token warp |
+| Layer effects: `appear`, `dissolve`, `fadeMove`, `moveIn`, `wipe`, `iris`, `zoom`, `pop`, `blur`, `fromDarkness`, `jiggle`, every motion preset | Yes | Yes | Yes, but `depthStack` and `letterField` play on the whole node | Whole node: only text splits into words, and code moves with its own token warp |
 | `keyboard` (`text` only) | Types by character | Whole node: text has no children | Yes | Lint error: `keyboard` is text only |
 | Content effects: `trace`, `sparkle`, `shimmer` (and loupe `emerge`, `melt`) | Yes | Yes | Whole node: a shader effect paints the node, not glyph pieces | Whole node |
 | `lineDraw` (`shape`, `connector`) | Yes | Whole node: traces one path | Whole node | Whole node |
@@ -862,7 +882,9 @@ Silent coarsening at render time (no lint, because it depends on the fonts at ha
 `rise`, `focusPull`, `wave`, `trackingBreathe`, `axisWave`, `axisRise`, `scramble`, `fontCycle`, `drum`, `flip`, `liquid`, `pulse`, `spin`, `shake`, `colorPulse`, `outlineDraw`, `auroraFill`, `hairlineBuild` and the text emphasis presets (`bounce`, `wordPop`, `swing`, `blurFocus`, `weightPulse`, `colorSweep`, `rainbow`) are **motion presets**: typographic effects built
 from per-piece animatable **channels**. Each preset turns its `args` into default channels, and a
 build's `channels` map overrides any of them field by field, so you can change one curve, window or
-amplitude and keep the rest. Presets work on any node, and shine with `by: "character"` or `"word"`.
+amplitude and keep the rest. Most presets work on any node, and shine with `by: "character"` or `"word"`.
+These work only on `text` nodes: `trackingBreathe`, `axisWave`, `axisRise`, `scramble`, `fontCycle`,
+`outlineDraw`, `auroraFill`, `hairlineBuild` and `weightPulse` (lint error `EFFECT_UNSUPPORTED_NODE_KIND`).
 Per-character delivery needs the node's font declared in the deck's `fonts`: without a font
 resolver the text cannot be certified safe to split, so `by: "character"` quietly falls back to
 word pieces. `trackingBreathe` spreads pieces within a line, so a one-word line then does not move.
@@ -981,12 +1003,13 @@ A channel value is `base + wave` over the piece's progress (`0..1`):
 ```
 
 - **Tween**: `from`, `to` (a missing end uses the rest value), `curve`, and `window` (`[start, end]`
-  slice of the progress the tween spans, for example to finish a fade early).
+  slice of the progress the tween spans, for example to finish a fade early). Keyframes use `window` too.
 - **Keyframes**: sorted `{ "at", "value", "curve" }` stops; each `curve` shapes the segment that ends
   at that stop. Keyframes take precedence over `from`/`to`.
 - **Wave**: `amplitude`, `offset`, `shape` (`sine`, `triangle`, `square`, `saw`, `noise` with
-  `seed`), `cycles` over the progress, `phase`, `phasePerPiece` and `phasePerLine` (fractions of a
-  cycle, for travelling waves), and `fade` (share of the progress used to ease the wave in and out).
+  `seed`), `cycles` over the progress (0 or more, default `1`), `phase`, `phasePerPiece` and `phasePerLine` (fractions of a
+  cycle, for travelling waves), and `fade` (share of the progress used to ease the wave in and out,
+  0 to 0.5).
 
 Timing: the build `curve` remaps each piece's progress before the channels apply their own curves
 (presets default to `linear`), and `stagger` (with its `distribution`, `curve` and `totalMs`) sets
@@ -1061,27 +1084,27 @@ A worked example deck lives in [`docs/decks/text-effects.deck.json`](decks/text-
 
 ## 6. Registered Specimens (`AllDocumentDecks`)
 
-Custom and discovered decks have access to `AllDocumentDecks.allSpecimens` (38 registered specimens):
+Custom and discovered decks have access to `AllDocumentDecks.allSpecimens` (39 registered specimens). A parameter is listed with its range and its default:
 
 ### Foundation (`foundation.*`)
-- `foundation.ambientMesh` — Ambient Vertex Mesh (`loop("time", 6000 ms)`)
-- `foundation.dottedLeaderRow` — Dotted Leader Row
+- `foundation.ambientMesh` — Ambient Vertex Mesh (`loop("time", 6000 ms)`), param `driftScale` `0..2` (`1`)
+- `foundation.dottedLeaderRow` — Dotted Leader Row, params `leading`, `trailing`, `highlight` `0..1` (`0`), `trailingSizeSp` `10..40` (`17`), `trailingLineHeightSp` `12..56` (`24`)
 
 ### Shaders Quickie 2025 (`shaders.*`)
-- `shaders.trippyKaleidoscope` (`12000 ms`)
-- `shaders.journeyDunes` (`14000 ms`)
+- `shaders.trippyKaleidoscope` (`12000 ms`, param `folds` `3..12` (`6`))
+- `shaders.journeyDunes` (`14000 ms`, param `shimmer` `0..2` (`1`))
 - `shaders.hazeScrollHeader` (`8000 ms`)
 - `shaders.liquidGlassLens` (`8000 ms`)
-- `shaders.raindropsWindow` (`10000 ms`)
-- `shaders.colorEvolution`
-- `shaders.liveUvStatic`
-- `shaders.liveUvAnimated` (`6283 ms`)
-- `shaders.sdfGoalCircle`
-- `shaders.sdfRawDistance`
-- `shaders.sdfStepCircle`
+- `shaders.raindropsWindow` (`10000 ms`, param `intensity` `0.2..2` (`1`))
+- `shaders.colorEvolution` (params `r`, `g`, `b` `0..1` (`0`) and `a` `0..1` (`1`))
+- `shaders.liveUvStatic` (param `blue` `0..1` (`1`))
+- `shaders.liveUvAnimated` (`6283 ms`, param `speed` `0..4` (`1`))
+- `shaders.sdfGoalCircle` (param `radius` `0.05..0.95` (`0.5`))
+- `shaders.sdfRawDistance` (param `radius` `0.05..0.95` (`0.5`))
+- `shaders.sdfStepCircle` (param `radius` `0.05..0.95` (`0.5`))
 - `shaders.sdfCsgSubtract`
 - `shaders.sdfCsgUnionSubtract`
-- `shaders.plaidHyperspaceStarfield` (`16000 ms`)
+- `shaders.plaidHyperspaceStarfield` (`16000 ms`, param `uPlaidMix` `0..1` (`0.65`))
 
 ### Jewel Talk 2024 (`jewel.*`)
 - `jewel.taskBasedProfilers`
@@ -1092,19 +1115,22 @@ Custom and discovered decks have access to `AllDocumentDecks.allSpecimens` (38 r
 - `jewel.geminiChatComposer` (`8000 ms`)
 - `jewel.referencesBouncyExpand` (`3500 ms`)
 - `jewel.geminiToolWindowFull` (`6000 ms`)
-- `jewel.confettiPartyPopper` (`1400 ms`, param `mirrored: Boolean`)
+- `jewel.confettiPartyPopper` (`1400 ms`, param `mirrored: Boolean` (`false`))
 - `jewel.markdownStandaloneSample` (`14000 ms`)
 - `jewel.swingComposeInterop`
 - `jewel.microinteractionScrollFab` (`8500 ms`)
 - `jewel.microinteractionEnabledButton` (`2400 ms`)
 - `jewel.adaptiveDemoWizard` (`5400 ms`)
-- `jewel.adaptiveWireframePanes` (`6400 ms`, param `widthFraction: Float` `0.35..0.96`)
+- `jewel.adaptiveWireframePanes` (`6400 ms`, param `widthFraction: Float` `0.35..0.96` (`0.72`))
 - `jewel.m3ExpressiveShowcase` (`9400 ms`)
 - `jewel.springTokenTree`
 - `jewel.geminiLoadingChoreography` (`2400 ms`)
 - `jewel.referencesBouncySpringV2` (`2200 ms`)
-- `jewel.cohesionIdeShowcase` (param `panel: Choice`)
+- `jewel.cohesionIdeShowcase` (param `panel`: `"ideFull"` (default), `"idePreview"`, `"emulator"`, `"settings"` or `"comparison"`)
 
 ### Not Just Plain Text 2024 (`njpt.*`)
 - `njpt.jewelMarkdownSplitDemo` (`14000 ms`)
 - `njpt.geminiDarkMarkdownChat` (`12000 ms`)
+
+### Typography (`typography.*`)
+- `typography.axisBreath` (`2400 ms`, params `text` (`"Variable"`), `font` (`"Roboto"`), `size` `48..400` (`220`), `phasePerCharacter` `0..2` (`0.6`))
