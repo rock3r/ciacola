@@ -593,7 +593,7 @@ private fun AddAnimationPopupMenu(
                         build = Build.Change(
                             beat = nonEnterBeat,
                             set = buildJsonObject { put("opacity", opacity) },
-                            durationMs = 500,
+                            durationMs = BuildChangeEdits.NEW_CHANGE_DURATION_MS,
                         ),
                         insertBeatIfNeeded = true,
                     )
