@@ -48,7 +48,10 @@ enum class StudioSurface(
     /** The Review panel window. Review opens it. Edit and Present close it, and Review brings it back. */
     ReviewPanel(setOf(StudioMode.Review), restoresOnReturn = true, command = StudioActions.ReviewPanel),
 
-    /** The detached timeline window. Present closes it. Edit docks the timeline again, so it stays closed. */
+    /**
+     * The detached timeline window. Present closes it. Edit docks the timeline again, so it stays closed.
+     * A deck with nothing to show closes it too, and in Edit the timeline is then docked ([keepTimelineInEdit]).
+     */
     DetachedTimeline(setOf(StudioMode.Edit, StudioMode.Review), restoresOnReturn = false, command = StudioActions.DetachedTimeline),
 
     /**
@@ -209,6 +212,7 @@ internal fun StudioWorkspaceController.bindModeSurfaces() {
     }
     surfaces.bind(StudioSurface.DetachedTimeline, { timelineWindow?.detachedWindowVisible == true }) { open ->
         timelineWindow?.detachedWindowVisible = open
+        keepTimelineInEdit()
     }
     surfaces.bind(StudioSurface.DeckThemeSideWindow, { designSidecarVisibleProvider() }) { setDesignSidecarVisible(it) }
     surfaces.bind(StudioSurface.IssuesSideWindow, { lintSidecarVisibleProvider() }) { setLintSidecarVisible(it) }
@@ -222,6 +226,15 @@ internal fun StudioWorkspaceController.bindModeSurfaces() {
     surfaces.bind(StudioSurface.PresenterWindow, { isPresenterOpenProvider() }) { open ->
         if (open != isPresenterOpenProvider()) onTogglePresenter?.invoke()
     }
+}
+
+/**
+ * Docks the timeline when Studio is in Edit and the timeline is in no window. The inspector and element
+ * picking are there only with the timeline, so without it nothing on the stage could be edited.
+ */
+internal fun StudioWorkspaceController.keepTimelineInEdit() {
+    val window = timelineWindow ?: return
+    if (mode == StudioMode.Edit && !window.authoringActive) window.dockedInStoryWindow = true
 }
 
 /**
