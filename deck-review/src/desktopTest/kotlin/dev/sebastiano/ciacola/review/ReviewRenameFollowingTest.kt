@@ -5,12 +5,17 @@ import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
+import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
+import dev.sebastiano.ciacola.document.DeckStructureEdits
 import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.MagicMoveElementSpec
 import dev.sebastiano.ciacola.document.NodeKeyEdits
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.TransitionSpec
+import dev.sebastiano.ciacola.document.TransitionType
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.AfterTest
@@ -30,7 +35,7 @@ class ReviewRenameFollowingTest {
     private val root: Path = Files.createTempDirectory("ciacola-review-rename-")
     private val review = openStore()
 
-    /** Slides `s` and `other` both have an element `a`; `again` is a reprise of `s`. */
+    /** Slides `s` and `other` both have an element `a`, with a Magic Move between them; `again` is a reprise of `s`. */
     private val written = DeckDocument(
         id = "talk",
         slides = listOf(
@@ -38,6 +43,7 @@ class ReviewRenameFollowingTest {
                 id = "s",
                 beats = List(2) { BeatSpec() },
                 nodes = listOf(box("a", Build.Enter(beat = 1, effect = "dissolve"), Build.Emphasis(beat = 1, effect = "pulse")), box("b")),
+                transition = TransitionSpec(type = TransitionType.MagicMove, elements = mapOf("a" to MagicMoveElementSpec(durationMs = 900))),
             ),
             SlideSpec(id = "other", nodes = listOf(box("a"))),
             SlideSpec(id = "again", reprise = "s"),
@@ -100,8 +106,8 @@ class ReviewRenameFollowingTest {
         review.awaitIdle()
     }
 
-    private fun rename(from: String, to: String) {
-        assertTrue(deck.edit("Rename element id") { NodeKeyEdits.renameNode(it, "s", from, to) })
+    private fun rename(from: String, to: String, slideId: String = "s") {
+        assertTrue(deck.edit("Rename element id") { NodeKeyEdits.renameNode(it, slideId, from, to) })
         settle()
     }
 
@@ -143,6 +149,68 @@ class ReviewRenameFollowingTest {
         assertEquals(animation.copy(nodeId = "hero"), moved.animation)
         assertEquals("hero · animation 2", moved.target.label)
         assertContains(review.formatAgentMessage(listOf(moved)), """nodes[id="hero"].builds[1]""")
+    }
+
+    /** As "Ask Agent…" on a bar of the Magic Move from `s` to `other`. [nodeSlideId] is null for an element that leaves. */
+    private fun magicMove(nodeSlideId: String?) = ReviewAnimationRef(
+        kind = ReviewAnimationKind.Transition,
+        slideId = "s",
+        nodeId = "a",
+        beat = 1,
+        elementLabel = "Box",
+        toSlideId = "other",
+        nodeSlideId = nodeSlideId,
+    )
+
+    @Test
+    fun aCommentOnAMagicMoveFollowsTheRenameOfTheElementOnTheNextSlide() {
+        write(comment("rc-move", "a", animation = magicMove(nodeSlideId = "other")))
+        val before = review.comments.toList()
+        rename("a", "hero", slideId = "other")
+
+        assertEquals(mapOf("rc-move" to listOf("hero")), ids())
+        val moved = review.comments.single()
+        assertEquals(magicMove(nodeSlideId = "other").copy(nodeId = "hero"), moved.animation)
+        assertEquals("s" to 1, moved.slideId to moved.frameIndex, "the comment stays on the slide that the transition leaves")
+        assertContains(review.formatAgentMessage(listOf(moved)), "slideId=s, nodeId=hero, toSlideId=other, nodeSlideId=other")
+
+        undo()
+        assertEquals(before, review.comments.toList())
+        redo()
+        assertEquals(listOf(moved), review.comments.toList())
+    }
+
+    @Test
+    fun aRenameOnTheSlideThatAMagicMoveLeavesChangesOnlyTheCommentOnTheElementThatLeaves() {
+        write(
+            comment("rc-arrives", "a", animation = magicMove(nodeSlideId = "other")),
+            comment("rc-leaves", "a", animation = magicMove(nodeSlideId = null)),
+        )
+        rename("a", "hero")
+        assertEquals(mapOf("rc-arrives" to listOf("a"), "rc-leaves" to listOf("hero")), ids())
+        assertEquals(listOf<String?>("a", "hero"), review.comments.map { it.animation?.nodeId })
+        undo()
+        assertEquals(mapOf("rc-arrives" to listOf("a"), "rc-leaves" to listOf("a")), ids())
+
+        rename("a", "hero", slideId = "other")
+        assertEquals(mapOf("rc-arrives" to listOf("hero"), "rc-leaves" to listOf("a")), ids())
+    }
+
+    @Test
+    fun aCommentOnAMagicMoveFollowsStepsOfOneSlideAndIdsOfTheOther() {
+        write(comment("rc-move", "a", animation = magicMove(nodeSlideId = "other")))
+        val before = review.comments.toList()
+        rename("a", "hero", slideId = "other")
+        assertTrue(deck.edit("Edit") { DeckStructureEdits.insertBeat(it, "s", 1, DeckSpecimenRegistry.Empty) })
+        settle()
+        assertEquals(mapOf("rc-move" to listOf("hero")), ids())
+        assertEquals(2 to 3, review.comments.single().let { it.frameIndex to it.frameCount })
+
+        undo()
+        assertEquals(mapOf("rc-move" to listOf("hero")), ids())
+        assertEquals(1 to 2, review.comments.single().let { it.frameIndex to it.frameCount })
+        undo()
+        assertEquals(before, review.comments.toList())
     }
 
     @Test

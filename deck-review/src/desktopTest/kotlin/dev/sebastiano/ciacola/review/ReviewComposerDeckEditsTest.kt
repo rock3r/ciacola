@@ -24,6 +24,7 @@ import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.DeckStructureEdits
 import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.NodeKeyEdits
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.document.ShapePayload
@@ -73,6 +74,13 @@ class ReviewComposerDeckEditsTest {
                             shape = ShapePayload(geometry = ShapeGeometry.Rect),
                             builds = listOf(Build.Enter(beat = 1, effect = "dissolve"), Build.Emphasis(beat = 2, effect = "pulse")),
                         ),
+                    ),
+                ),
+                SlideSpec(
+                    id = "next",
+                    beats = listOf(BeatSpec()),
+                    nodes = listOf(
+                        NodeSpec(id = "a", frame = FrameSpec(200.0, 0.0, 80.0, 40.0), shape = ShapePayload(geometry = ShapeGeometry.Rect)),
                     ),
                 ),
             ),
@@ -159,6 +167,26 @@ class ReviewComposerDeckEditsTest {
         val saved = queue()
         assertEquals("slides[id=\"s\"].nodes[id=\"a\"].builds[0]", saved.animation?.deckPath)
         assertEquals("Box · animation 1", saved.target.label)
+    }
+
+    @Test
+    fun anElementRenamedOnTheNextSlideWhileTheAuthorTypesKeepsTheCommentOnItsMagicMove() = runComposeUiTest {
+        startComment(
+            ReviewAnimationRef(
+                kind = ReviewAnimationKind.Transition,
+                slideId = "s",
+                nodeId = "a",
+                beat = 2,
+                elementLabel = "Box",
+                toSlideId = "next",
+                nodeSlideId = "next",
+            ),
+        )
+        edit { NodeKeyEdits.renameNode(it, "next", "a", "hero") }
+
+        val saved = queue()
+        assertEquals("s" to listOf("hero"), saved.slideId to saved.allNodeIds)
+        assertEquals("hero", saved.animation?.nodeId)
     }
 
     @Test

@@ -141,6 +141,7 @@ internal fun animationPromptLines(animation: ReviewAnimationRef): List<String> =
             animation.buildIndex?.let { append(", buildIndex=$it (0-based)") }
             animation.buildId?.let { append(", buildId=$it") }
             animation.toSlideId?.let { append(", toSlideId=$it") }
+            animation.nodeSlideId?.let { append(", nodeSlideId=$it (the slide that has the node)") }
             append(", starts on beatIndex=${animation.beat} (0-based)")
         },
     )

@@ -160,6 +160,12 @@ data class ReviewAnimationRef(
     val summary: String = "",
     /** For a transition: the slide it leads to. */
     val toSlideId: String? = null,
+    /**
+     * For a transition: the slide that has [nodeId]. An element that moves or arrives is named by its id
+     * on the slide that the transition leads to, and that slide can use other ids. Null when [slideId] has
+     * it, and in comments saved before this was kept.
+     */
+    val nodeSlideId: String? = null,
 ) {
     /**
      * A short label for the feed and the composer, such as "Title · animation 2" (the element's
