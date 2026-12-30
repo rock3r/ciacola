@@ -29,7 +29,7 @@ class ReviewActivityNoticeTest {
     fun queueingOffersThePushShortcutOnlyWhenAnAgentIsConfigured() {
         val (_, detail) = queuedNotice(listOf(9), agentConfigured = true)
         // The same words as the button it points at.
-        assertTrue(detail.contains("Send now"), detail)
+        assertTrue(detail.contains("click Send to send"), detail)
     }
 
     @Test
@@ -150,5 +150,13 @@ class RelativePushCommandTest {
         val present = setOf("/usr/local/bin/agentapi")
         val isExecutable: (java.nio.file.Path) -> Boolean = { it.toString() in present }
         assertTrue(isExecutableAvailable("/usr/local/bin/agentapi", null, java.nio.file.Path.of("/repo"), isExecutable = isExecutable))
+    }
+
+    @Test
+    fun commentCountsReadAsSingularAndPlural() {
+        assertEquals("1 comment", commentCount(1))
+        assertEquals("2 comments", commentCount(2))
+        assertEquals("1 comment needs attention", commentsNeedAttention(1))
+        assertEquals("3 comments need attention", commentsNeedAttention(3))
     }
 }

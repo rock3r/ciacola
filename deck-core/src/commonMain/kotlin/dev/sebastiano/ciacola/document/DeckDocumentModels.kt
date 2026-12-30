@@ -979,7 +979,7 @@ enum class TransitionType {
     @SerialName("iris") Iris,
     @SerialName("fadeThroughColor") FadeThroughColor,
 
-    /** The incoming slide opens from (`*Out`) or closes in to (`*In`) a centre seam. */
+    /** The incoming slide opens from (`*Out`) or closes in to (`*In`) a center line. */
     @SerialName("split") Split,
 
     /** Zoom: the incoming slide grows from (`in`) or the outgoing one shrinks into (`out`) `center`. */

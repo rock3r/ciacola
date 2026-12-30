@@ -67,7 +67,7 @@ object TextGlyphPresetDeclarations {
             args = listOf(
                 // Edited with the colour list editor in Studio; the string stays the file format.
                 ParamSpec.StringParam(AURORA_COLORS, label = "Colors (2 or 3, comma-separated)", defaultValue = AURORA_DEFAULT_COLORS),
-                ParamSpec.FloatParam("speed", label = "Drift (cycles per build)", defaultValue = 1f, range = 0f..20f, step = 0.25f),
+                ParamSpec.FloatParam("speed", label = "Drift (cycles per animation)", defaultValue = 1f, range = 0f..20f, step = 0.25f),
                 ParamSpec.FloatParam("scale", label = "Light size (share of the text)", defaultValue = 0.45f, range = 0.05f..3f, step = 0.05f),
                 ParamSpec.FloatParam(AURORA_FADE_IN, label = "Fade in (share of a pass)", defaultValue = AURORA_DEFAULT_FADE, range = 0f..0.5f, step = 0.01f),
                 ParamSpec.FloatParam(AURORA_FADE_OUT, label = "Fade out (share of a pass)", defaultValue = AURORA_DEFAULT_FADE, range = 0f..0.5f, step = 0.01f),

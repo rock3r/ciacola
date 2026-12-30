@@ -81,11 +81,11 @@ class StudioAppBarAndShellTest {
     @Test
     fun breadcrumbReadsInPlainLanguageWithFallbacks() {
         assertEquals(
-            "Slide 3 of 136 · \u201CI want to display rich text\u201D · Build 1 of 2",
+            "Slide 3 of 136 · \u201CI want to display rich text\u201D · Build Step 1 of 2",
             formatStudioBreadcrumb(2, 136, "I want to display rich text", 0, 2),
         )
         assertEquals("Slide 4 of 9", formatStudioBreadcrumb(3, 9, "  ", 0, 1))
-        assertEquals("Slide 1 of 1 · Build 2 of 3", formatStudioBreadcrumb(0, 1, null, 1, 3))
+        assertEquals("Slide 1 of 1 · Build Step 2 of 3", formatStudioBreadcrumb(0, 1, null, 1, 3))
         assertEquals("52 · 270", formatIssuesBadge(52, 270))
     }
 
@@ -144,7 +144,7 @@ class StudioAppBarAndShellTest {
         onNodeWithTag("ciacola-app-bar-issues-errors", useUnmergedTree = true).assertTextEquals("52")
         onNodeWithTag("ciacola-app-bar-issues-warnings", useUnmergedTree = true).assertTextEquals("270")
         onNodeWithTag("ciacola-app-bar-breadcrumb", useUnmergedTree = true)
-            .assertTextEquals("Slide 3 of 136 · \u201CI want to display rich text\u201D · Build 1 of 2")
+            .assertTextEquals("Slide 3 of 136 · \u201CI want to display rich text\u201D · Build Step 1 of 2")
 
         onNodeWithTag("ciacola-app-bar-mode-review").performClick()
         assertEquals(StudioMode.Review, selected)

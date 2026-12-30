@@ -70,7 +70,7 @@ internal suspend fun ReviewCommentStore.dispatchItemsToAgent(
             fallbackStatus = ReviewCommentStatus.Queued,
             reason = "No agent connection. " +
                 StudioKeymap.Default.labelWithShortcut("Open the Review panel", StudioActions.ReviewPanel) +
-                ", paste the agent's conversation ID under Agent connection, then click Send now.",
+                ", paste the agent's conversation ID under Agent connection, then click Send.",
         )
     }
 

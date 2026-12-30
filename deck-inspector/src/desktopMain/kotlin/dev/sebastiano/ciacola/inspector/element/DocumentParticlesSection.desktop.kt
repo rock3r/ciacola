@@ -130,7 +130,7 @@ internal fun DocumentParticlesSection(controller: DocumentElementInspectorContro
 
     InspectorSection(title = "Particles", testTag = "ciacola-doc-particles-section") {
         Text(
-            "Simulation settings apply to the whole slide; use sim animations to change them on a build step.",
+            "Simulation settings apply to the whole slide; use sim animations to change them on a Build Step.",
             style = inspectorBodyStyle(),
             color = inspectorSecondaryTextColor(),
             modifier = Modifier.padding(start = InspectorRowDefaults.LabelInset, bottom = 4.dp).testTag("ciacola-particles-slide-note"),
@@ -165,7 +165,7 @@ internal fun DocumentParticlesSection(controller: DocumentElementInspectorContro
         number("gravity", "Gravity", gravity.strength, 0f..3000f, 10f, 0.0) { v, p ->
             p.copy(gravity = (p.gravity ?: ParticleGravity()).copy(strength = v))
         }
-        number("gravityDirection", "Gravity dir", gravity.direction, -180f..180f, 1f, 90.0, InspectorNumberFormat.Angle) { v, p ->
+        number("gravityDirection", "Gravity angle", gravity.direction, -180f..180f, 1f, 90.0, InspectorNumberFormat.Angle) { v, p ->
             p.copy(gravity = (p.gravity ?: ParticleGravity()).copy(direction = v))
         }
         number("drag", "Drag", particles.drag, 0f..5f, 0.05f, 0.0) { v, p -> p.copy(drag = v) }

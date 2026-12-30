@@ -27,7 +27,7 @@ import org.jetbrains.jewel.ui.component.styling.TooltipMetrics
 import org.junit.Rule
 
 /**
- * Real-window checks of the note on Present now in the warm-up notice. The pointer rests on the
+ * Real-window checks of the note on Present Now in the warm-up notice. The pointer rests on the
  * button, and the note opens in its own native popup window, as in the app
  * (`JewelFlags.useCustomPopupRenderer`). It must open sooner than Jewel's default tooltip delay, and
  * hovering must not pause, resume or present anything.
@@ -104,7 +104,7 @@ class PresentNowTooltipSpectreTest {
         input.mouseMove(button.x + button.width / 2, button.y + button.height / 2)
         fun tooltipWindow(): Window? = Window.getWindows()
             .firstOrNull { it.isShowing && it !in before && it !is ComposeWindow && it.width > 20 && it.height > 10 }
-        automator.waitUntil(description = "the note on Present now opens", timeout = 5.seconds) { tooltipWindow() != null }
+        automator.waitUntil(description = "the note on Present Now opens", timeout = 5.seconds) { tooltipWindow() != null }
         val openedAfterMs = (System.nanoTime() - startedAt) / 1_000_000L
         val defaultDelayMs = TooltipMetrics.defaults().showDelay.inWholeMilliseconds
         println("PRESENT_NOW_TOOLTIP $name opened after $openedAfterMs ms (Jewel default show delay: $defaultDelayMs ms)")
@@ -124,9 +124,9 @@ class PresentNowTooltipSpectreTest {
         val cursor = java.awt.Point(button.x + button.width / 2, button.y + button.height / 2)
         assertTrue(
             Rectangle(popup).apply { grow(40, 40) }.contains(cursor),
-            "the note opens next to the pointer on Present now (note $popup, pointer $cursor)",
+            "the note opens next to the pointer on Present Now (note $popup, pointer $cursor)",
         )
-        assertTrue(popup.maxY <= button.y, "the note ends above Present now, so it never covers it (note $popup, button $button)")
+        assertTrue(popup.maxY <= button.y, "the note ends above Present Now, so it never covers it (note $popup, button $button)")
         val screen = onUi { window.graphicsConfiguration.bounds }
         assertTrue(screen.contains(popup), "the note stays on the screen (note $popup, screen $screen)")
         saveComposite(popup, area = if (minimumWindow) null else notice, fileName = "present-now-tooltip-$name.png")

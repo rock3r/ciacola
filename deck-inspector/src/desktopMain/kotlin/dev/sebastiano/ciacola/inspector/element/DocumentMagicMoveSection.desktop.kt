@@ -217,7 +217,7 @@ private fun PairPicker(controller: DocumentElementInspectorController, slideId: 
         InspectorMenuComboBox(
             labelContent = {
                 Text(
-                    if (suggestions.isEmpty()) "Nothing on the neighbouring slides" else "Choose an element…",
+                    if (suggestions.isEmpty()) "Nothing on the next or previous slide" else "Choose an element…",
                     style = inspectorBodyStyle(),
                     color = JewelTheme.globalColors.text.info,
                     maxLines = 1,

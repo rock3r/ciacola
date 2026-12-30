@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.review
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.IntSize
+import dev.sebastiano.ciacola.document.beatDisplayName
 import kotlin.math.max
 import kotlin.math.min
 import kotlinx.serialization.SerialName
@@ -181,7 +182,7 @@ data class ReviewAnimationRef(
                 append("Transition")
                 if (elementLabel.isNotBlank()) append(" · ").append(elementLabel)
             }
-            ReviewAnimationKind.BuildStep -> "Build Step ${beat + 1}"
+            ReviewAnimationKind.BuildStep -> beatDisplayName(beat)
         }
 
     /**

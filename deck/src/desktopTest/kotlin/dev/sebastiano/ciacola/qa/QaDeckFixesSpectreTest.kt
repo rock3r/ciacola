@@ -171,7 +171,7 @@ class QaDeckFixesSpectreTest {
             settle()
 
             automator.waitUntil(description = "formatted overview badge", timeout = 5.seconds) {
-                automator.findByText("Slide 1 of 5 · Build 1 of 3", exact = true).isNotEmpty()
+                automator.findByText("Slide 1 of 5 · Build Step 1 of 3", exact = true).isNotEmpty()
             }
             assertEquals(
                 0,

@@ -94,7 +94,7 @@ fun DocumentElementInspectorController.setSpecimenParamRaw(
     val name = specimenParamWords(paramName)
     if (!allBeats) return applyPatchesToNodes("Edit $name", ids.associateWith { patch }, useActiveGesture, at)
     val slideId = at?.slideId ?: activeSlide()?.id ?: return false
-    return applyMutation("Apply $name to all beats", useActiveGesture = false) { doc ->
+    return applyMutation("Edit $name on all Build Steps", useActiveGesture = false) { doc ->
         val slide = doc.slides.firstOrNull { it.id == slideId }
         ids.fold(doc) { acc, id ->
             val anchorBeats = slide?.let { JsonMergePatch.referencedNodeAnchorBeats(it, id) }.orEmpty()

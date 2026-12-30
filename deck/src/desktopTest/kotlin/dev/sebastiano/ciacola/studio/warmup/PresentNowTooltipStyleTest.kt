@@ -11,7 +11,7 @@ import org.jetbrains.jewel.intui.standalone.styling.dark
 import org.jetbrains.jewel.intui.standalone.styling.light
 import org.jetbrains.jewel.ui.component.styling.TooltipStyle
 
-/** The note on Present now uses the theme's tooltip style, with no show delay. */
+/** The note on Present Now uses the theme's tooltip style, with no show delay. */
 class PresentNowTooltipStyleTest {
 
     @Test

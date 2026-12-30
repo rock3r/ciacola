@@ -84,9 +84,9 @@ fun DataEditorHost(controller: DocumentElementInspectorController) {
         title = if (table != null) "Table Data" else "Chart Data",
         subtitle = when {
             controller.activeBeat == 0 -> null
-            !at.allBuilds -> "Changes this build"
-            table != null -> "Changes all builds that show these cells"
-            else -> "Changes all builds that show this data"
+            !at.allBuilds -> "Changes this Build Step"
+            table != null -> "Changes all Build Steps that show these cells"
+            else -> "Changes all Build Steps that show this data"
         },
         size = DataEditorSize,
         testTag = if (table != null) TableDataEditorTags.DIALOG else ChartDataEditorTags.DIALOG,

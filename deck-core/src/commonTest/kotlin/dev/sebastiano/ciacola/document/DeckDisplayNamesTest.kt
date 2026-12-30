@@ -105,17 +105,19 @@ class DeckDisplayNamesTest {
 
     @Test
     fun beatAndTrackDisplayNamesFormatBaseAndBuilds() {
-        assertEquals("Base", beatDisplayName(0))
-        assertEquals("Build 1", beatDisplayName(1))
-        assertEquals("Build 4", beatDisplayName(4))
+        assertEquals("Build Step 1", beatDisplayName(0))
+        assertEquals("Build Step 2", beatDisplayName(1))
+        assertEquals("Build Step 5", beatDisplayName(4))
+        assertEquals("Build Step 2 of 3", beatDisplayName(1, 3))
+        assertEquals("Build Step 3 of 3", beatDisplayName(9, 3), "a step past the end shows as the last one")
 
         val textNode = NodeSpec(
             id = "s1:prose",
             text = TextPayload(value = RichTextValue.Plain("A scene begins")),
         )
-        assertEquals("Base · A scene begins", trackDisplayName(0, textNode))
-        assertEquals("Build 2 · A scene begins", trackDisplayName(2, textNode))
-        assertEquals("Build 1", trackDisplayName(1, null))
+        assertEquals("Build Step 1 · A scene begins", trackDisplayName(0, textNode))
+        assertEquals("Build Step 3 · A scene begins", trackDisplayName(2, textNode))
+        assertEquals("Build Step 2", trackDisplayName(1, null))
     }
 
     @Test

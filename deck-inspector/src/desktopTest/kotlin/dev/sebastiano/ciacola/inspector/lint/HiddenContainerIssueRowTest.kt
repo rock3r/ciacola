@@ -95,7 +95,7 @@ class HiddenContainerIssueRowTest {
             }
             assertEquals(
                 listOf(
-                    "The Emphasis animation of \u201CHalf price\u201D on Build 2 doesn\u2019t show: " +
+                    "The Emphasis animation of \u201CHalf price\u201D on Build Step 3 doesn\u2019t show: " +
                         "\u201CPrice card\u201D, which contains it, isn\u2019t on the slide then.",
                 ),
                 sentence(shakesTooEarly),
@@ -106,7 +106,7 @@ class HiddenContainerIssueRowTest {
             )
             assertEquals(
                 listOf(
-                    "The Exit animation of \u201CHalf price\u201D on Base doesn\u2019t show: " +
+                    "The Exit animation of \u201CHalf price\u201D on Build Step 1 doesn\u2019t show: " +
                         "\u201CPrice card\u201D, which contains it, isn\u2019t on the slide then.",
                 ),
                 sentence(onFirstStep),

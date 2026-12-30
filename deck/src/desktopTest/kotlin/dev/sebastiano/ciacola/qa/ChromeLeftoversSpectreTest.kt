@@ -154,18 +154,18 @@ class ChromeLeftoversSpectreTest {
 
         // The arrows move the highlight, and never step the slide behind the HUD.
         press(KeyEvent.VK_RIGHT)
-        assertEquals("Open panel, 2 of 2", highlighted(), "Right highlights Open panel")
+        assertEquals("Open Panel, 2 of 2", highlighted(), "Right highlights Open Panel")
         saveCrop("$theme-review-hud-open-panel-focused.png", checkNotNull(tagBounds(hud)))
         press(KeyEvent.VK_HOME)
         assertEquals("Inspect, 1 of 2", highlighted(), "Home highlights Inspect")
         press(KeyEvent.VK_END)
-        assertEquals("Open panel, 2 of 2", highlighted(), "End highlights Open panel")
+        assertEquals("Open Panel, 2 of 2", highlighted(), "End highlights Open Panel")
         assertEquals(slideBefore, onUi { controller.currentPresentedSceneIndex to controller.currentPresentedBeatIndex }, "the arrows on the HUD do not step the slide")
 
         onUi { reviewWindow.visible = false }
         settle()
         press(KeyEvent.VK_ENTER)
-        automator.waitUntil(description = "Enter on Open panel shows the Review panel", timeout = 5.seconds) { reviewWindow.visible }
+        automator.waitUntil(description = "Enter on Open Panel shows the Review panel", timeout = 5.seconds) { reviewWindow.visible }
         onUi { reviewWindow.visible = false }
         settle()
 

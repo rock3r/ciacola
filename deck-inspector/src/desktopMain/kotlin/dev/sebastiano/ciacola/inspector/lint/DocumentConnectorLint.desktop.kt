@@ -4,9 +4,11 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.effects.connectorAnchorOf
 import dev.sebastiano.ciacola.effects.connectorStyleOf
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
+import dev.sebastiano.ciacola.inspector.element.connectorSideNames
+import dev.sebastiano.ciacola.inspector.element.connectorStyleNames
 
 /**
- * Connector names the renderer does not know (#321). An unknown `fromAnchor` / `toAnchor` draws as
+ * Connector names Studio does not know (#321). An unknown `fromAnchor` / `toAnchor` draws as
  * Auto and an unknown `style` as Arrow without a word, so `CONNECTOR_UNKNOWN_NAME` says which value
  * it is and what it is drawn as. DECK-SCHEMA's older names (`topCenter`, `elbow`, ...) are known.
  */
@@ -32,15 +34,22 @@ internal object DocumentConnectorLint {
                     slideId = slide.id,
                     nodeId = node.id,
                     title = "Unknown connector ${if (field == "style") "style" else "side"}",
-                    detail = "Connector '${node.id}' has $field \"$value\", which the renderer does not know, so it is " +
-                        "drawn as $drawnAs. " + if (field == "style") {
-                            "Styles: arrow, line, curvedArrow, orthogonal, treeEdge."
-                        } else {
-                            "Sides: auto, top, bottom, left, right, center."
-                        },
+                    detail = unknownNameDetail(node.id, field, value, drawnAs),
                 )
                 out.putIfAbsent(issue.id, issue)
             }
         }
+    }
+
+    /** What is wrong, what Studio draws instead, and the choices under the names that the inspector shows. */
+    private fun unknownNameDetail(nodeId: String, field: String, value: String, drawnAs: String): String {
+        val what = when (field) {
+            "style" -> "the style"
+            "fromAnchor" -> "the From side"
+            else -> "the To side"
+        }
+        val choices = if (field == "style") connectorStyleNames else connectorSideNames
+        return "Connector '$nodeId' has $what \"$value\", which Studio does not know, so Studio draws it as $drawnAs. " +
+            "Choose ${choices.dropLast(1).joinToString(", ")} or ${choices.last()}."
     }
 }

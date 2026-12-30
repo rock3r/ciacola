@@ -25,7 +25,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 
-/** What the author reads when the open deck's file was moved or deleted, and what Retry answers. */
+/** What the author reads when the open deck's file was moved or deleted, and what Save as New File answers. */
 @OptIn(ExperimentalTestApi::class)
 class RetryOfMissingDeckFileTest {
     @get:Rule
@@ -84,13 +84,14 @@ class RetryOfMissingDeckFileTest {
         }
 
     @Test
-    fun theBannerSaysWhatHappenedAndWhatRetryDoes() = withMissingFile({ Files.delete(deckFile) }) { controller ->
+    fun theBannerSaysWhatHappenedAndOffersANewFile() = withMissingFile({ Files.delete(deckFile) }) { controller ->
         runComposeUiTest {
             setKeymapContent { CiacolaJewelTheme(isDark = true) { DocumentSyncStatusBanner(controller) } }
             waitForIdle()
             onNodeWithTag(SyncUiTestTags.STICKY_BANNER).assertExists()
             onNodeWithText("The deck file was moved or deleted.", substring = true, useUnmergedTree = true).assertExists()
-            onNodeWithText("Retry saves them as a new file.", substring = true, useUnmergedTree = true).assertExists()
+            onNodeWithText(SyncBannerLabels.SAVE_AS_NEW_FILE, useUnmergedTree = true).assertExists()
+            onNodeWithText(SyncBannerLabels.RETRY, useUnmergedTree = true).assertDoesNotExist()
         }
     }
 

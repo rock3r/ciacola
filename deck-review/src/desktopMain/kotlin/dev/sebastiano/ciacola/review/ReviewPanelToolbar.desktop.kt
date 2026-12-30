@@ -37,14 +37,14 @@ import org.jetbrains.jewel.ui.icons.AllIconsKeys
 
 /** The controls of the Review panel's toolbar, in the order they appear. */
 internal enum class ReviewToolbarItem(val label: String) {
-    SendNow("Send now"),
+    SendNow("Send"),
     CopyPrompt("Copy prompt"),
     ClearApplied("Clear applied comments"),
     AgentSettings("Agent connection"),
 }
 
 /**
- * The Review panel's toolbar: Send now as the single primary button (only while something is
+ * The Review panel's toolbar: Send as the single primary button (only while something is
  * waiting to send), then icon actions for the rarer bulk commands and the agent settings toggle.
  *
  * The toolbar is one Tab stop. The arrow keys, `Home` and `End` move the highlight between its
@@ -65,7 +65,7 @@ internal fun ReviewToolbar(
     onClearApplied: () -> Unit,
     onToggleAgentSettings: () -> Unit,
 ) {
-    // A disabled Send now only competes with the comments, so it shows only when it can
+    // A disabled Send only competes with the comments, so it shows only when it can
     // send. Without a push command an agent collects from the queue instead, and without a
     // Conversation ID the error banner below says what to do.
     val items = buildList {
@@ -108,7 +108,7 @@ internal fun ReviewToolbar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (canSend) {
-            Tooltip(tooltip = { Text("Send the $queuedCount waiting comment(s) to the agent now") }) {
+            Tooltip(tooltip = { Text("Send ${commentCount(queuedCount)} to the agent now") }) {
                 // The ring goes around the filled button, with a gap: drawn on the button, it would vanish into the fill.
                 Box(Modifier.rovingFocusItem(roving, items.indexOf(ReviewToolbarItem.SendNow), ring, cornerRadius = 7.dp).padding(3.dp)) {
                     DefaultButton(
@@ -118,7 +118,7 @@ internal fun ReviewToolbar(
                         },
                         modifier = Modifier.testTag("ciacola-review-send-queued"),
                     ) {
-                        Text("Send now ($queuedCount)", style = inspectorBodyStyle())
+                        Text("Send ($queuedCount)", style = inspectorBodyStyle())
                     }
                 }
             }

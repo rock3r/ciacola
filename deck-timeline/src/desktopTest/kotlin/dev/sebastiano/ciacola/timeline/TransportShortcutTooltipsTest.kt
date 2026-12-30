@@ -93,7 +93,7 @@ class TransportShortcutTooltipsTest {
         controller.seekToMs(rests.last())
         waitForIdle()
         onNodeWithTag("ciacola-timeline-next-beat").assertIsNotEnabled()
-        assertEquals("Already at this slide's last build step", tooltipText("ciacola-timeline-next-beat")["detail"])
+        assertEquals("Already at this slide's last Build Step", tooltipText("ciacola-timeline-next-beat")["detail"])
 
         controller.playCurrentSlideOnly = false
         waitForIdle()

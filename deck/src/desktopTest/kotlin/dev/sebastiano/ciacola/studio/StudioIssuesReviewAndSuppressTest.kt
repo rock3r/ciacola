@@ -290,7 +290,7 @@ class StudioIssuesReviewAndSuppressTest {
             waitForIdle()
             onNodeWithTag("ciacola-doc-lint-action-review-${slide2Insight.id}", useUnmergedTree = true).performClick()
             waitUntil(timeoutMillis = 8_000) { reviewStore.comments.size == 1 }
-            waitUntilShown(hasText("#1 · Build 1 · Text", substring = true))
+            waitUntilShown(hasText("#1 · Build Step 1 · Text", substring = true))
 
             val immediateComment = reviewStore.comments.toList().single()
             assertEquals(1, immediateComment.sceneIndex)
@@ -307,8 +307,8 @@ class StudioIssuesReviewAndSuppressTest {
             assertTrue(Files.isRegularFile(Path.of(screenshotPath)), "Expected PNG capture at $screenshotPath")
             assertTrue(Files.size(Path.of(screenshotPath)) > 500L, "Expected non-empty annotated PNG")
             // Renders cleanly inside the standard Review feed card format (Slide 2, its title, then
-            // #1 · Build 1 · Text) with zero Insight branding.
-            onNodeWithText("#1 · Build 1 · Text", substring = true, useUnmergedTree = true)
+            // #1 · Build Step 1 · Text) with zero Insight branding.
+            onNodeWithText("#1 · Build Step 1 · Text", substring = true, useUnmergedTree = true)
                 .assertIsDisplayed()
 
             // 2. Alt/Option-click `Send to Review` opens AnchoredCommentComposerPopup pre-filled cleanly on Slide 1's element.

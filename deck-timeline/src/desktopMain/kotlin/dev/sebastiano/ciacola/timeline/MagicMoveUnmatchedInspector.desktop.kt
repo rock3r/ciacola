@@ -184,7 +184,7 @@ internal fun MagicMoveUnmatchedSection(controller: DocumentTimelineController, r
                 editsDeck = false,
             )
             if (editable && facts.hasOwnMotion) {
-                CompactTextButton("Reset to transition", { MagicMoveUnmatchedEdits.resetToTransition(controller, ref) }, "ciacola-mm-unmatched-reset")
+                CompactTextButton("Reset to Transition", { MagicMoveUnmatchedEdits.resetToTransition(controller, ref) }, "ciacola-mm-unmatched-reset")
             }
         }
     }

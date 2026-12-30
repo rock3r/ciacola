@@ -108,7 +108,7 @@ class SlideReviewWindow(
         }
     var highlightAgentConfigBanner: Boolean by mutableStateOf(false)
         internal set
-    /** Goes up with every "Set agent…": each press asks for the keyboard, also while the settings are open. */
+    /** Goes up with every "Set Agent…": each press asks for the keyboard, also while the settings are open. */
     internal var agentConfigRequests: Int by mutableIntStateOf(0)
         private set
     /** The native window of the panel while it is open. */

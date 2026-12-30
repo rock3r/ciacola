@@ -2,7 +2,7 @@ package dev.sebastiano.ciacola.review
 
 /**
  * Something the author can do with one review comment, from its pin popup or its Review panel card.
- * Labels use sentence case, the same on both surfaces.
+ * Labels use Title Case, the same on both surfaces.
  */
 internal enum class PinAction(val label: String) {
     /** Dismiss a comment the agent has applied. */
@@ -12,19 +12,19 @@ internal enum class PinAction(val label: String) {
     Retry("Retry"),
 
     /** Push a comment that is still waiting, instead of letting an agent pick it up. */
-    SendNow("Send now"),
+    SendNow("Send"),
 
     /** Push a comment again while the agent conversation still has it. */
-    SendAgain("Send again"),
+    SendAgain("Send Again"),
 
     /** Configure the agent conversation that Send pushes to. */
-    SetAgent("Set agent…"),
+    SetAgent("Set Agent…"),
 
     /** Hand a comment an agent took back, for when that agent has stopped. */
-    TakeBack("Take back from agent"),
+    TakeBack("Take Back from Agent"),
 
     /** Record a comment as applied by hand. */
-    MarkApplied("Mark as applied"),
+    MarkApplied("Mark as Applied"),
 
     /** Delete a comment that has not been applied, after a confirmation. */
     Discard("Discard…"),

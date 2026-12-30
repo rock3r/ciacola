@@ -846,12 +846,12 @@ private fun TimelineEmptyState(
             Text(text = emptyMessage, style = studioLabelStyle(), color = JewelTheme.globalColors.text.normal)
             if (isStaticSlideInScope) {
                 CompactTextButton(
-                    label = "Show all $trackCount tracks",
+                    label = "Show All $trackCount Tracks",
                     onClick = { controller.setTrackFilter(TimelineTrackFilterMode.AllSlides) },
                     tag = "ciacola-timeline-empty-show-all",
                 )
             } else if (controller.trackSearchQuery.isNotBlank()) {
-                CompactTextButton("Clear search", { controller.trackSearchQuery = "" }, "ciacola-timeline-empty-clear-search")
+                CompactTextButton("Clear Search", { controller.trackSearchQuery = "" }, "ciacola-timeline-empty-clear-search")
             }
         }
     }
@@ -901,7 +901,7 @@ private fun TimelineNoTracksGroup(note: TimelineNoTracksNote, controller: Docume
     )
     if (note.offersClearSearch) {
         Box(Modifier.padding(start = 8.dp, bottom = 6.dp)) {
-            CompactTextButton("Clear search", { controller.trackSearchQuery = "" }, "ciacola-doc-timeline-no-tracks-clear-search")
+            CompactTextButton("Clear Search", { controller.trackSearchQuery = "" }, "ciacola-doc-timeline-no-tracks-clear-search")
         }
     }
 }

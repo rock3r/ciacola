@@ -137,7 +137,7 @@ internal fun PreShowReadinessBanner(
 }
 
 internal const val CLOSE_TOOLS_LABEL = "Close Tools"
-private const val CLOSE_TOOLS_DETAIL = "Close Tools closes all open Studio, Design System, Linter, and Inspect panels."
+private const val CLOSE_TOOLS_DETAIL = "Closes all panels."
 
 @Composable
 internal fun PresenterStageDecorator(

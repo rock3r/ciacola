@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.inspector.lint
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Rect
+import dev.sebastiano.ciacola.core.logging.CiacolaLoggers
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.DocumentIssue
@@ -12,6 +13,7 @@ import dev.sebastiano.ciacola.document.SlidePaletteSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.StageSize
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
+import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreScope
 import java.net.URL
 import java.nio.file.Files
 import java.nio.file.Path
@@ -422,5 +424,25 @@ internal fun staticIssuesOnSlides(issues: List<DocumentIssue>, document: DeckDoc
 internal fun DocumentLintIssue.isStaticOnAnySlide(): Boolean =
     source == DocumentLintSource.StaticValidation && id.startsWith(DOCUMENT_ISSUE_ID_PREFIX) && code != SKSL_GPU_DRAW_FAILED
 
+/** Why an insight cannot be hidden when Studio has no file to save hidden insights in. */
+internal const val HIDING_UNAVAILABLE: String =
+    "Studio can\u2019t hide insights for this deck, because it can\u2019t save the list of hidden insights next to the deck file."
+
+/** Why an insight cannot be hidden for [scope]: it does not belong to one element or one slide. */
+internal fun cannotHideReason(scope: InsightsIgnoreScope): String = when (scope) {
+    InsightsIgnoreScope.Element -> "This insight is not about one element. Hide it for the slide or the whole deck instead."
+    InsightsIgnoreScope.Slide -> "This insight is not about one slide. Hide it for the whole deck instead."
+    InsightsIgnoreScope.Deck -> "Studio can\u2019t hide this insight."
+}
+
+/**
+ * What the Issues panel shows when a deck check stops on [error]. The log gets only the kind of the
+ * error, because its message can quote the deck.
+ */
+internal fun checkFailureText(error: Throwable): String {
+    CiacolaLoggers.Insights.warn("The deck check stopped: {}", error::class.qualifiedName)
+    return "Studio could not finish the check. Try again."
+}
+
 /** The start of the id of each finding made from a [DocumentIssue]. */
-private const val DOCUMENT_ISSUE_ID_PREFIX = "doc:"
+internal const val DOCUMENT_ISSUE_ID_PREFIX = "doc:"

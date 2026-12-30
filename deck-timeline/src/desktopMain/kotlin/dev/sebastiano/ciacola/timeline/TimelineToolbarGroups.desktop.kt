@@ -56,7 +56,7 @@ import org.jetbrains.jewel.ui.icons.AllIconsKeys
 /** The names the toolbar uses for its two playback toggles, as tooltips, menu items and accessible names. */
 internal object TimelineToolbarLabels {
     const val KeepOnSlide = "Keep playback on this slide"
-    const val KeepOnSlideDetail = "Play, scrub and step stop at this slide's first and last build steps"
+    const val KeepOnSlideDetail = "Play, scrub and step stop at this slide's first and last Build Steps"
     const val PreviewLoops = "Preview ambient loops on stage"
     const val PreviewLoopsDetail = "Ambient loops play live on the stage while you edit"
     const val ThisSlide = "This Slide"

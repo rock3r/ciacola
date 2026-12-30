@@ -291,7 +291,7 @@ internal object DeckAgentCliLint {
             LintFailThreshold.Warning -> errors > 0 || warnings > 0
             LintFailThreshold.Insight -> errors > 0 || warnings > 0 || insights > 0
         }
-        // Full-deck checks with Insights on feed the deck's trend history, like Studio's Check deck.
+        // Full-deck checks with Insights on feed the deck's trend history, like Studio's Check Deck.
         val trend = if (request.insightsLevel != InsightsLevel.Off && selectedIndices == null) {
             runCatching {
                 InsightsTrendStore(CiacolaAppPaths.current()).record(

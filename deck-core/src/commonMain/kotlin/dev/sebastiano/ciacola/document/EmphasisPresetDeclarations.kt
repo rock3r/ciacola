@@ -38,7 +38,7 @@ object EmphasisPresetDeclarations {
     )
 
     private fun stagger(defaultValue: Float) =
-        ParamSpec.FloatParam("stagger", label = "Stagger (share of the build)", defaultValue = defaultValue, range = 0f..MAX_STAGGER, step = 0.05f)
+        ParamSpec.FloatParam("stagger", label = "Stagger (share of the animation)", defaultValue = defaultValue, range = 0f..MAX_STAGGER, step = 0.05f)
 
     val presets: List<BuildEffectDeclaration> = listOf(
         BuildEffectDeclaration(
@@ -129,7 +129,7 @@ object EmphasisPresetDeclarations {
             args = listOf(
                 ParamSpec.FloatParam("strength", label = "Strength", defaultValue = 0.85f, range = 0f..1f, step = 0.05f),
                 ParamSpec.FloatParam("spread", label = "Hues across the text", defaultValue = 1f, range = 0f..4f, step = 0.05f),
-                ParamSpec.FloatParam("speed", label = "Hue turns per build", defaultValue = 1f, range = 0f..10f, step = 0.25f),
+                ParamSpec.FloatParam("speed", label = "Hue turns per animation", defaultValue = 1f, range = 0f..10f, step = 0.25f),
             ),
             defaultDurationMs = 1600,
             defaultCurve = Curve.Linear,

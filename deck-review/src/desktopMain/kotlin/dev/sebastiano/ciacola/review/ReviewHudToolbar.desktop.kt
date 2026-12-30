@@ -220,12 +220,12 @@ internal fun BoxScope.ReviewHudToolbar(
                 onClick = { run(ReviewHudItem.NeedsAttention) },
                 testTag = "ciacola-hud-attention-badge",
                 modifier = Modifier.item(ReviewHudItem.NeedsAttention),
-                accessibleName = "$needsAttentionCount comment(s) need attention",
+                accessibleName = commentsNeedAttention(needsAttentionCount),
                 tooltip = {
                     ShortcutTooltipContent(
                         "Open Review panel",
                         reviewPanelShortcut,
-                        detail = "$needsAttentionCount comment(s) need attention",
+                        detail = commentsNeedAttention(needsAttentionCount),
                     )
                 },
             )
@@ -253,20 +253,20 @@ internal fun BoxScope.ReviewHudToolbar(
                 onClick = { run(ReviewHudItem.Waiting) },
                 testTag = "ciacola-hud-queued-badge",
                 modifier = Modifier.item(ReviewHudItem.Waiting),
-                tooltip = { Text("$queuedCount comment(s) waiting. A listening agent picks them up.") },
+                tooltip = { Text("${commentCount(queuedCount)} waiting for an agent to pick up.") },
             )
             // No push command on this machine means Send can only land the comment back where
             // Queue already put it. Offering the button anyway is the dead end that made Send and
             // Queue feel like the same click with different wording.
             if (pushAvailable) {
                 if (agentConfigured) {
-                    Tooltip(tooltip = { Text("Push $queuedCount waiting comment(s) to the agent now") }) {
+                    Tooltip(tooltip = { Text("Send ${commentCount(queuedCount)} to the agent now") }) {
                         HudButtonRing(roving, items.indexOf(ReviewHudItem.SendNow)) {
                             DefaultButton(
                                 onClick = { run(ReviewHudItem.SendNow) },
                                 modifier = Modifier.testTag("ciacola-hud-send-queued"),
                             ) {
-                                Text("Send now", style = JewelTheme.typography.small)
+                                Text("Send", style = JewelTheme.typography.small)
                             }
                         }
                     }
@@ -285,7 +285,7 @@ internal fun BoxScope.ReviewHudToolbar(
                                 onClick = { run(ReviewHudItem.SetAgent) },
                                 modifier = Modifier.testTag("ciacola-hud-send-queued"),
                             ) {
-                                Text("Set agent…", style = JewelTheme.typography.small)
+                                Text("Set Agent…", style = JewelTheme.typography.small)
                             }
                         }
                     }

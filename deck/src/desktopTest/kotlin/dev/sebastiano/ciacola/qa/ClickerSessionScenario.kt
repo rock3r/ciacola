@@ -389,7 +389,7 @@ private class ClickerSessionRun(evidence: File) {
         /** Longer than the macOS full screen animation. */
         const val FULL_SCREEN_MS = 3_000L
         val SLIDE = Regex("""Slide (\d+) of \d+""")
-        val BUILD = Regex("""Build (\d+) of \d+""")
+        val BUILD = Regex("""Build Step (\d+) of \d+""")
         val LOGGED = Regex("""Present at slide \S+ \((\d+) of \d+\), beat (\d+)""")
     }
 }

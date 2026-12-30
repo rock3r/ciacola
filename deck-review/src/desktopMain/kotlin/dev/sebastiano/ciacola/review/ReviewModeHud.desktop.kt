@@ -50,10 +50,10 @@ internal fun reviewModeHudHint(inspectOn: Boolean, slideHasComments: Boolean): S
 
 /**
  * Studio's Review mode HUD, at the top right of the stage: a hint while the slide has no comments,
- * the Inspect toggle (click to comment) and Open panel. Stock Jewel controls only.
+ * the Inspect toggle (click to comment) and Open Panel. Stock Jewel controls only.
  *
  * The HUD is one Tab stop (#240). The arrow keys, `Home` and `End` move the highlight between
- * Inspect and Open panel, and `Enter` or `Space` runs the highlighted control.
+ * Inspect and Open Panel, and `Enter` or `Space` runs the highlighted control.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -84,7 +84,7 @@ internal fun BoxScope.StudioReviewModeHud(
             .onGloballyPositioned { coords -> if (coords.isAttached) onHudBoundsChanged(coords.boundsInRoot()) }
             .background(globalColors.panelBackground.copy(alpha = 0.92f), shape)
             .border(1.dp, globalColors.borders.normal, shape)
-            // Open panel keeps a 3 dp gap for its focus ring, so the edges next to it are 3 dp thinner
+            // Open Panel keeps a 3 dp gap for its focus ring, so the edges next to it are 3 dp thinner
             // and the HUD keeps its size.
             .padding(start = 10.dp, end = 1.dp, top = 1.dp, bottom = 1.dp)
             // Only buttons and toggles: Space and Enter activate the focused one. In Review mode
@@ -127,7 +127,7 @@ internal fun BoxScope.StudioReviewModeHud(
                     onClick = { run(ReviewHudItem.OpenPanel) },
                     modifier = Modifier.testTag("ciacola-review-mode-open-panel"),
                 ) {
-                    Text("Open panel")
+                    Text("Open Panel")
                 }
             }
         }

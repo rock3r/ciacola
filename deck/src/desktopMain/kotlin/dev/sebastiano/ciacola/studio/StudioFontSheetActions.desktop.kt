@@ -23,7 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 
-/** What a font sheet's footer or status strip shows about Add or Use pairing. */
+/** What a font sheet's footer or status strip shows about Add or Use Pairing. */
 internal sealed interface FontSheetWork {
     data object Idle : FontSheetWork
 
@@ -117,7 +117,7 @@ private fun keepLoadingFaces(document: DeckDocument, family: GoogleFontFamily, f
 
 /**
  * The new faces of each family in [added], with those of [files] that still load and have weights that the
- * new ones lack. Use pairing declares these, and the previews of Pair Fonts draw with them.
+ * new ones lack. Use Pairing declares these, and the previews of Pair Fonts draw with them.
  */
 internal fun StudioFontSheets.facesWithLoadingOnes(
     added: Map<String, List<DeckFontDeclaration>>,
@@ -161,7 +161,7 @@ internal suspend fun StudioFontSheets.usePairing(
 }
 
 /**
- * The edit that Use pairing makes: [declarations] added and [roles] set in the theme [themeName].
+ * The edit that Use Pairing makes: [declarations] added and [roles] set in the theme [themeName].
  * A deck with no `themes` entry draws with an implicit theme; this writes that theme out first, in
  * the same edit, so one undo takes both back. [catalog] knows the axes of the deck's fonts.
  */
@@ -173,7 +173,7 @@ internal fun usePairingEdit(
     catalog: FontAxisCatalog = FontAxisCatalog.Empty,
 ): DeckDocument = GoogleFontDeckEdit.apply(DocumentThemeResolver.withConcreteTheme(document, themeName), declarations, roles, themeName, catalog)
 
-/** The undo label of Use pairing. */
+/** The undo label of Use Pairing. */
 internal const val USE_PAIRING_LABEL: String = "Use font pairing"
 
 private fun StudioFontSheets.editOrThrow(label: String, edit: (DeckDocument) -> DeckDocument): Boolean {

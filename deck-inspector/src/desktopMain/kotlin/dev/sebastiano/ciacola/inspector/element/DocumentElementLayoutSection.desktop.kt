@@ -532,17 +532,17 @@ internal fun GridPropertyField(
     )
 }
 
-/** `This build | All builds` toggle shown in the Layout section header on beats > 0. */
+/** `This step | All steps` toggle shown in the Layout section header on beats > 0. */
 @Composable
 internal fun ApplyScopeToggle(controller: DocumentElementInspectorController, modifier: Modifier = Modifier) {
     if (controller.activeBeat <= 0) return
     val scopeTooltip: (Boolean) -> String = {
-        if (it) "Edits change the value on every build of this slide" else "Edits only change Build ${controller.activeBeat}"
+        if (it) "Edits change the value on every Build Step of this slide" else "Edits only change ${buildLabel(controller.activeBeat)}"
     }
     InspectorChoiceControl(
         options = listOf(false, true),
         selected = controller.editAllBuilds,
-        label = { if (it) "All builds" else "This build" },
+        label = { if (it) "All steps" else "This step" },
         onSelect = { controller.editAllBuilds = it },
         modifier = modifier,
         // Natural width in the section header, so the two labels never fall back to a dropdown.

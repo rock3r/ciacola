@@ -279,6 +279,6 @@ private class RealStudioRootRun(private val decks: File, private val shots: File
 
     private companion object {
         val BREADCRUMB = Regex("Slide (\\d+) of (\\d+)")
-        val BUILD = Regex("Build (\\d+) of \\d+")
+        val BUILD = Regex("Build Step (\\d+) of \\d+")
     }
 }

@@ -339,7 +339,7 @@ class DocumentDeckLintController(
     ): InsightsIgnoreUpdateResult {
         saveFollowedHideRules()
         val storeTarget = effectiveIgnoreStore()
-            ?: return InsightsIgnoreUpdateResult.ReadOnly("Hiding is unavailable because this deck is read-only or has no sidecar path.")
+            ?: return InsightsIgnoreUpdateResult.ReadOnly(HIDING_UNAVAILABLE)
         val entry = InsightsIgnoreEntry(
             rule = issue.code,
             scope = scope,
@@ -348,7 +348,7 @@ class DocumentDeckLintController(
             note = note,
         ).normalized()
         if (!entry.isApplicable()) {
-            return InsightsIgnoreUpdateResult.Rejected("Cannot hide at ${scope.name.lowercase()} scope without a matching target ID.")
+            return InsightsIgnoreUpdateResult.Rejected(cannotHideReason(scope))
         }
         val result = storeTarget.update { current ->
             current.copy(ignores = current.ignores + entry)
@@ -762,7 +762,7 @@ class DocumentDeckLintController(
                 throw c
             } catch (t: Throwable) {
                 if (activeRunId == runId && !isPaused && !closed) {
-                    lastError = t.message ?: t::class.simpleName
+                    lastError = checkFailureText(t)
                 }
             } finally {
                 if (activeRunId == runId) {

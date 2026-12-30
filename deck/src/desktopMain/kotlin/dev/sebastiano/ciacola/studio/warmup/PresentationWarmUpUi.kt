@@ -398,7 +398,7 @@ private fun WarmUpRunner(
 
 /**
  * The small Studio notice: what the warm-up is doing, a live preview of the slide it draws, how far
- * it got, Pause/Resume and Present now. When the whole deck is drawn it says "Presentation ready"
+ * it got, Pause/Resume and Present Now. When the whole deck is drawn it says "Presentation ready"
  * for [PresentationWarmUpController.readyNoticeMillis], or until its close button is clicked, then goes away. It is never shown
  * while presenting. The close button of the working panel ([onClose]) closes the notice and stops the
  * warm-up ([PresentationWarmUpController.dismiss]). On a small stage ([compact]) the notice is narrower,
@@ -517,7 +517,7 @@ private val COMPACT_PREVIEW_WIDTH = 64.dp
 
 /**
  * The full panel: title with its close button, live preview, progress, status, Pause/Resume and
- * Present now. While the user pauses, the warm-up draws nothing, so the panel leaves out the preview
+ * Present Now. While the user pauses, the warm-up draws nothing, so the panel leaves out the preview
  * instead of showing an empty box.
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -538,7 +538,7 @@ private fun WarmUpWorkingContent(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Optimising presentation", modifier = Modifier.weight(1f).then(dragHandle))
+            Text("Optimizing presentation", modifier = Modifier.weight(1f).then(dragHandle))
             WarmUpCloseButton(onClose)
         }
         if (!controller.userPaused) PresentationWarmUpPreview(warmUp)
@@ -557,7 +557,7 @@ private fun WarmUpWorkingContent(
 
 /**
  * The small notice for a small stage: a small live preview beside the title, progress and status,
- * with the close button, and Pause or Resume and Present now under them. It covers only a corner of
+ * with the close button, and Pause or Resume and Present Now under them. It covers only a corner of
  * the stage, never the timeline under it. While the user pauses, it leaves out the preview too.
  */
 @Composable
@@ -578,7 +578,7 @@ private fun WarmUpCompactContent(
             if (!controller.userPaused) PresentationWarmUpPreview(warmUp, Modifier.width(COMPACT_PREVIEW_WIDTH))
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    "Optimising presentation",
+                    "Optimizing presentation",
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth().then(dragHandle),
@@ -601,7 +601,7 @@ private fun WarmUpCompactContent(
     }
 }
 
-/** Pause or Resume, and Present now with its note. */
+/** Pause or Resume, and Present Now with its note. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun WarmUpActionButtons(controller: PresentationWarmUpController, onPresentNow: () -> Unit) {
@@ -625,13 +625,13 @@ private fun WarmUpActionButtons(controller: PresentationWarmUpController, onPres
             DefaultButton(
                 onClick = onPresentNow,
                 modifier = Modifier.testTag("ciacola-warmup-present-now"),
-            ) { Text("Present now") }
+            ) { Text("Present Now") }
         }
     }
 }
 
 /** What the close button of the working notice says: closing it also stops the warm-up. */
-internal const val WARM_UP_CLOSE_TOOLTIP = "Close and stop optimising"
+internal const val WARM_UP_CLOSE_TOOLTIP = "Close and stop optimizing"
 
 /** The close button of the working notice. Esc does the same while the notice has focus. */
 @Composable
@@ -664,17 +664,17 @@ private fun WarmUpReadyContent(dragHandle: Modifier, onDismiss: () -> Unit) {
     }
 }
 
-/** Wraps the note on Present now to a few short lines instead of one long one. */
+/** Wraps the note on Present Now to a few short lines instead of one long one. */
 private val PRESENT_NOW_TOOLTIP_MAX_WIDTH = 260.dp
 
 /**
- * The hover note on Present now. Presenting before the warm-up ends is fine: the slides it has not
+ * The hover note on Present Now. Presenting before the warm-up ends is fine: the slides it has not
  * drawn yet may only be a little less smooth the first time they play.
  */
-internal const val PRESENT_NOW_TOOLTIP = "Slides that are not optimised yet may be a little less smooth the first time they play."
+internal const val PRESENT_NOW_TOOLTIP = "Slides that are not optimized yet may be a little less smooth the first time they play."
 
 /**
- * [base] with no show delay, so the note on Present now appears as soon as the pointer is on the
+ * [base] with no show delay, so the note on Present Now appears as soon as the pointer is on the
  * button, before the user clicks it. Everything else stays as the theme sets it.
  */
 @OptIn(ExperimentalFoundationApi::class)

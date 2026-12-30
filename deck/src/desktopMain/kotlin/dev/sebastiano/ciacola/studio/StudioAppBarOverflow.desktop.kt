@@ -311,9 +311,9 @@ private fun chooseForms(
     }
 }
 
-/** [breadcrumb] without its trailing ` · Build N of M` segment, the first part to go when space runs out. */
+/** [breadcrumb] without its trailing ` · Build Step N of M` segment, the first part to go when space runs out. */
 internal fun breadcrumbWithoutBuild(breadcrumb: String): String =
-    breadcrumb.replace(Regex(""" · Build \d+ of \d+$"""), "")
+    breadcrumb.replace(Regex(""" · Build Step \d+ of \d+$"""), "")
 
 /**
  * The App Bar breadcrumb: a Jewel [ActionButton] that opens Quick Jump when [onOpenQuickJump] is set.

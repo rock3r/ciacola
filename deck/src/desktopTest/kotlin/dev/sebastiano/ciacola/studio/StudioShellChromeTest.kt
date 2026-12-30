@@ -246,7 +246,7 @@ class StudioShellChromeTest {
         assertEquals("Issues", ISSUES_BADGE_LABEL)
         val unchecked = issuesBadgeCopy(0, 0, null, audited = false, copyInsightsError = null, open = false)
         assertEquals("Check Deck", unchecked.tooltipTitle)
-        assertFalse("click Check deck" in unchecked.tooltipDetail, unchecked.tooltipDetail)
+        assertFalse("click Check Deck" in unchecked.tooltipDetail, unchecked.tooltipDetail)
         assertTrue(unchecked.accessibleName.startsWith("Issues"))
 
         val checked = issuesBadgeCopy(1, 2, 3, audited = true, copyInsightsError = null, open = false)

@@ -314,7 +314,7 @@ internal object DocumentDeckLintLayout {
         }
         if (entry.hasActiveEffectAtBeat) {
             return StaticContrastDecision.RequiresPixelRender(
-                reason = "Active visual effect on node or ancestor at this build step",
+                reason = "Active visual effect on node or ancestor at this Build Step",
                 foreground = foreground,
                 fontSizeUnits = fontSizeUnits,
             )

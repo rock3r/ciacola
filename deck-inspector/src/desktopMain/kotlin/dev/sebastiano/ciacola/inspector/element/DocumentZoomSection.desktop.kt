@@ -55,7 +55,7 @@ internal fun DocumentZoomSection(controller: DocumentElementInspectorController,
         ZoomChoiceRow(
             label = "Shows",
             tag = "beat",
-            choices = listOf("first" to "First build step", "last" to "Last build step"),
+            choices = listOf("first" to "First Build Step", "last" to "Last Build Step"),
             current = zooms.map { it.beat.name.lowercase() }.distinct().singleOrNull(),
         ) { controller.setZoomField("beat", JsonPrimitive(it)) }
         ZoomChoiceRow(

@@ -520,7 +520,7 @@ class PresenterStageReadyTest {
             sceneIndex = 0, sceneTitle = "", beatIndex = beat, baseBeatIndex = beat,
             slideNotes = slideNotes, beatNote = beatNote,
         )
-        assertEquals("Add build 2 notes", presenterNotesEditLabel(notes(1, null, "Context for the slide")))
+        assertEquals("Add Build Step 2 Notes", presenterNotesEditLabel(notes(1, null, "Context for the slide")))
         assertEquals("Edit", presenterNotesEditLabel(notes(1, "Build two", "Context for the slide")))
         assertEquals("Edit", presenterNotesEditLabel(notes(0, "Opening", "Opening")))
     }

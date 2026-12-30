@@ -77,11 +77,11 @@ internal object DocumentLoupeLint {
                     slideIndex = slideIndex,
                     slideId = slide.id,
                     nodeId = node.id,
-                    title = "Bitmap upscaled under a glass loupe",
+                    title = "Image looks soft under a glass loupe",
                     detail = "Glass loupe '${loupeNode.id}' zooms up to ${fmt(zoom)}×, but image '${node.id}' " +
-                        "('${image.src}', ${srcW}x$srcH) runs out of source pixels above ${fmt(softensAt)}×. " +
-                        "Use a higher-resolution source, lower maxZoom, or set bitmapSampling to \"nearest\" " +
-                        "to show the pixels deliberately.",
+                        "('${image.src}', ${srcW}x$srcH) looks soft above ${fmt(softensAt)}×. " +
+                        "Use an image with more pixels, or lower Max zoom of the loupe. " +
+                        "To show the pixels on purpose, set Bitmaps of the loupe to Nearest.",
                 )
                 out.putIfAbsent(issue.id, issue)
             }

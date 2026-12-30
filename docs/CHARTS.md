@@ -80,15 +80,15 @@ theme colours by position, so the colours of the series after the new or deleted
 A pie draws only its first series. You can edit all the series, and the window says that only the first
 one is drawn.
 
-### Later builds
+### Later Build Steps
 
-On a later build, the **All builds** and **This build** choice of the inspector also works here:
+On a later Build Step, the **All steps** and **This step** choice of the inspector also works here:
 
-- **This build** writes the new data to the `change` of that build.
-- **All builds** changes the data where it comes from: the chart itself, or the last `change` that has it.
+- **This step** writes the new data to the `change` of that Build Step.
+- **All steps** changes the data where it comes from: the chart itself, or the last `change` that has it.
 
-A `change` can replace `series` and `categories` separately, each as a complete list. So a build can share
-both lists, one or none of them with the build that you edit:
+A `change` can replace `series` and `categories` separately, each as a complete list. So a Build Step can share
+both lists, one or none of them with the Build Step that you edit:
 
 - **None.** The build keeps its data and its colours. If the list `colors` came from the edited build,
   Studio writes the old colours to this `change`.

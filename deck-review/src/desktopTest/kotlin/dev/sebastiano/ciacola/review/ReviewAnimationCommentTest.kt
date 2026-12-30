@@ -119,7 +119,7 @@ class ReviewAnimationCommentTest {
 
     @Test
     fun theFeedSaysWhichAnimation() {
-        assertEquals("#3 · Build 3 · Animation: Heading · animation 2", reviewFeedTargetCaption(comment(buildRef), 3))
+        assertEquals("#3 · Build Step 3 · Animation: Heading · animation 2", reviewFeedTargetCaption(comment(buildRef), 3))
         val step = ReviewAnimationRef(kind = ReviewAnimationKind.BuildStep, slideId = "s03", beat = 2)
         assertEquals("#1 · Build Step 3", reviewFeedTargetCaption(comment(step), 1))
     }

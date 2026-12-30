@@ -335,11 +335,11 @@ class StudioHotReloadTest {
         onNodeWithText("Source: specimen demo.card (DemoSpecimens.kt:42)").assertIsDisplayed()
         assertEquals(0, onAllNodesWithTag(HotReloadUiTestTags.STACK_TRACE).fetchSemanticsNodes().size)
 
-        onNodeWithText("Show stack trace").performClick()
+        onNodeWithText("Show Stack Trace").performClick()
         waitForIdle()
         onNodeWithTag(HotReloadUiTestTags.STACK_TRACE).assertIsDisplayed()
-        onNodeWithText("Copy stack trace").assertIsDisplayed()
-        onNodeWithText("Hide stack trace").performClick()
+        onNodeWithText("Copy Stack Trace").assertIsDisplayed()
+        onNodeWithText("Hide Stack Trace").performClick()
         waitForIdle()
         assertEquals(0, onAllNodesWithTag(HotReloadUiTestTags.STACK_TRACE).fetchSemanticsNodes().size)
 

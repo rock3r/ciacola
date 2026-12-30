@@ -135,7 +135,7 @@ class StudioSafeExitTest {
 
         assertEquals(0, exits, "a deck that was not saved must not exit")
         val reason = assertNotNull(safeExit.saveFailure)
-        assertTrue(reason.startsWith("Writing the deck file failed"), reason)
+        assertTrue(reason.startsWith("Studio could not save the deck file."), reason)
         assertTrue(safeExit.heldExitIsRestart)
         assertTrue(session.store.isDirty, "the unsaved edits stay in memory")
 
@@ -147,7 +147,7 @@ class StudioSafeExitTest {
         waitForIdle()
         onNodeWithText("The deck could not be saved, so Studio did not restart.").assertIsDisplayed()
         onNodeWithText(reason).assertIsDisplayed()
-        onNodeWithText("Restart without saving").performClick()
+        onNodeWithText("Restart Without Saving").performClick()
         waitForIdle()
         assertEquals(1, exits, "only the explicit action exits without saving")
         assertNull(safeExit.saveFailure)

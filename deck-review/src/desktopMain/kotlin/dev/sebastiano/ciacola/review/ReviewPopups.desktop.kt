@@ -2,6 +2,7 @@
 
 package dev.sebastiano.ciacola.review
 
+import dev.sebastiano.ciacola.document.beatDisplayName
 import dev.sebastiano.ciacola.ui.shortcut.EscapeHoldLatch
 import dev.sebastiano.ciacola.ui.clipDisabledFilter
 import dev.sebastiano.ciacola.ui.fallbackFocusTarget
@@ -511,7 +512,7 @@ internal fun AnchoredCommentComposerPopup(
                                         modifier = Modifier.testTag("ciacola-review-queue-button"),
                                         enabled = hasNote && !submitting,
                                     ) {
-                                        Text("Queue for agent", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text("Queue for Agent", maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
                             }
@@ -545,11 +546,8 @@ private fun ComposerPopupHeader(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val slideLabel = if (sceneTitle.isNotBlank()) {
-                "Slide $sceneNumber ($sceneTitle) · Build $frameNumber"
-            } else {
-                "Slide $sceneNumber · Build $frameNumber"
-            }
+            val title = if (sceneTitle.isNotBlank()) " ($sceneTitle)" else ""
+            val slideLabel = "Slide $sceneNumber$title · ${beatDisplayName(frameNumber - 1)}"
             Text(
                 text = slideLabel,
                 style = JewelTheme.typography.medium.copy(fontWeight = FontWeight.SemiBold),

@@ -52,7 +52,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.bnorm.storyboard.easel.LocalPresentingFullscreen
 import dev.sebastiano.ciacola.document.CloseFlushResult
-import dev.sebastiano.ciacola.document.ConflictKind
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.DocumentIssue
@@ -72,6 +71,9 @@ import org.jetbrains.jewel.ui.icons.AllIconsKeys
 
 /** Why Dismiss is off for a copy that the banner above the stage still needs. */
 internal const val NEEDED_BY_BANNER_REASON = "The banner above the stage offers this version. Choose a version there first."
+
+/** Says that the copy does not come back: its file goes away, and Undo does not cover it. */
+internal const val DELETE_COPY_DETAIL = "Deletes this copy for good. You cannot undo this."
 
 private val RecoveryTimeFormatter: DateTimeFormatter =
     DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(ZoneId.systemDefault())
@@ -159,7 +161,7 @@ fun DocumentRecoveryPickerPanel(
                     ),
                 )
                 Text(
-                    text = "Includes external copies in quarantine/ and Studio app-data recovery copies.",
+                    text = "Studio kept these copies of the deck. Some are versions that another app saved.",
                     style = baseTextStyle.copy(
                         fontSize = 11.sp,
                         color = palette.textSecondary,
@@ -178,7 +180,7 @@ fun DocumentRecoveryPickerPanel(
 
         if (entries.isEmpty()) {
             Text(
-                text = "No recovery or quarantine copies found for this deck.",
+                text = "This deck has no recovery copies.",
                 style = baseTextStyle.copy(
                     fontSize = 12.sp,
                     color = palette.textSecondary,
@@ -311,9 +313,9 @@ private fun RecoveryEntryRow(
             )
         }
         if (entry.canDismiss) {
-            Tooltip(tooltip = { Text(NEEDED_BY_BANNER_REASON) }, enabled = neededByBanner) {
+            Tooltip(tooltip = { Text(if (neededByBanner) NEEDED_BY_BANNER_REASON else DELETE_COPY_DETAIL) }) {
                 OutlinedButton(onClick = onDismiss, enabled = !neededByBanner) {
-                    Text("Dismiss", style = buttonTextStyle)
+                    Text("Delete", style = buttonTextStyle)
                 }
             }
         }
@@ -345,26 +347,13 @@ fun DocumentCloseGuardDialog(
     val cancelFocusRequester = remember { FocusRequester() }
     val saveAndCloseFocusRequester = remember { FocusRequester() }
 
-    val reasonText = when (val r = guard.flushResult) {
-        is CloseFlushResult.HeldConflict -> {
-            val kindLabel = when (r.conflict.kind) {
-                ConflictKind.Unwritten -> "unsaved edit"
-                ConflictKind.Overwrote -> "external change"
-            }
-            val cleanReason = r.conflict.reason.trim().trimEnd('.')
-            "An unresolved $kindLabel conflict remains ($cleanReason)."
-        }
-
-        is CloseFlushResult.HeldWriteFailed -> if (r.failure is WriteFailure.FileMissing) {
-            "${r.failure.message} Your latest edits are only in Studio."
-        } else {
-            "Saving to disk failed: ${r.failure.message}"
-        }
-
-        is CloseFlushResult.HeldExternalInvalid ->
-            "The file on disk is currently invalid (${r.errors.size} error(s)), so your latest edits were not saved to it."
-
-        CloseFlushResult.Clean -> return
+    val held = guard.flushResult
+    val heldText = heldCloseText(held) ?: return
+    val reasonText = when {
+        held is CloseFlushResult.HeldWriteFailed && held.failure is WriteFailure.FileMissing ->
+            "$heldText Your latest edits are only in Studio."
+        held is CloseFlushResult.HeldConflict -> "$heldText To choose a version first, choose Cancel."
+        else -> heldText
     }
 
     SyncDialog(
@@ -425,7 +414,7 @@ fun DocumentCloseGuardDialog(
                 modifier = Modifier.size(16.dp),
             )
             Text(
-                text = "Unsaved changes couldn\u2019t be saved",
+                text = heldCloseTitle(held),
                 style = baseTextStyle.copy(
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -593,7 +582,7 @@ fun DocumentLoadStateGate(
                                 modifier = Modifier.size(18.dp),
                             )
                             Text(
-                                text = "Newer deck format (v${load.foundVersion} > supported v${load.supportedVersion})",
+                                text = NEWER_FORMAT_TITLE,
                                 style = baseTextStyle.copy(
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -602,7 +591,7 @@ fun DocumentLoadStateGate(
                             )
                         }
                         Text(
-                            text = load.message,
+                            text = newerFormatDetail(load.message),
                             style = baseTextStyle.copy(
                                 fontSize = 12.sp,
                                 color = palette.textNormal,
@@ -712,7 +701,7 @@ private fun DocumentInvalidLoadScreen(
             ),
         )
         Text(
-            text = "Fix the errors below and save the file — Studio watches the file and reloads automatically.",
+            text = "Fix these errors and save the file. Studio then opens it by itself.",
             style = baseTextStyle.copy(
                 fontSize = 12.sp,
                 color = palette.textNormal,
@@ -739,10 +728,9 @@ private fun DocumentInvalidLoadScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(items = errors) { err ->
-                    val loc = if (err.line != null) "Line ${err.line}, Col ${err.column ?: 1}" else err.address
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "[$loc] ${err.code}",
+                            text = unopenedDeckErrorLocation(err),
                             style = baseTextStyle.copy(
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -751,7 +739,7 @@ private fun DocumentInvalidLoadScreen(
                             ),
                         )
                         Text(
-                            text = err.message,
+                            text = plainDeckErrorMessage(err),
                             style = baseTextStyle.copy(
                                 fontSize = 11.sp,
                                 color = palette.textNormal,

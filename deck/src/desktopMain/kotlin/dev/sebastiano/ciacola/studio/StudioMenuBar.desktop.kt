@@ -148,7 +148,7 @@ private fun MenuBarScope.StudioMenusContent(
         Separator()
         sections.insightsSettingsItem(this)
         Menu("Theme") { sections.themeItems(this) }
-        Menu("Linter") { sections.linterItems(this) }
+        Menu("Check for Issues") { sections.linterItems(this) }
         Menu("Review Comments") { sections.reviewItems(this) }
     }
     Menu("Show") { sections.showItems(this) }

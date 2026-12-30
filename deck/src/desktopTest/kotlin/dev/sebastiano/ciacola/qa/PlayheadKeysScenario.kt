@@ -349,7 +349,7 @@ private class PlayheadKeysRun(private val theme: String) {
 
     private companion object {
         val BREADCRUMB = Regex("Slide (\\d+) of (\\d+)")
-        val BUILD = Regex("Build (\\d+) of \\d+")
+        val BUILD = Regex("Build Step (\\d+) of \\d+")
 
         /** How far outside and inside the bounds to look for the focus hairline, in points. */
         const val EDGE = 3

@@ -158,7 +158,7 @@ class ReadOnlyAnimateInspectorTest {
 
     @Test
     fun `the loop of an emphasis is disabled only when read-only`() =
-        assertBuildControlDisabledOnlyWhenReadOnly("ciacola-track-repeat-loop", "Loop while the build step is held", pulse)
+        assertBuildControlDisabledOnlyWhenReadOnly("ciacola-track-repeat-loop", "Loop while the Build Step is held", pulse)
 
     @Test
     fun `the auto-reverse of an emphasis is disabled only when read-only`() =

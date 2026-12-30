@@ -17,7 +17,7 @@ data class DeckFontReference(val family: String, val address: String, val kind: 
             Kind.Text -> "Text node references undeclared font '$family'."
             Kind.TextRun -> "Text run references undeclared font '$family'."
             Kind.ParticleGlyph -> "Particle glyphs reference undeclared font '$family'."
-            Kind.BuildPatch -> "Build step sets undeclared font '$family'."
+            Kind.BuildPatch -> "Build Step sets undeclared font '$family'."
             Kind.FontCycle -> "Font cycle references undeclared font '$family'."
             Kind.SystemFallback -> "System font falls back to undeclared font '$family'."
             Kind.EmojiFallback -> "Emoji fallback font '$family' is not declared."

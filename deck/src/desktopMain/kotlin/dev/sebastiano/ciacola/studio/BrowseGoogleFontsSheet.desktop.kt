@@ -139,7 +139,7 @@ internal fun BrowseGoogleFontsSheet(sheets: StudioFontSheets, request: FontSheet
     fun needsFiles(row: BrowseFontsRow) = row.inDeck && files.needsFiles(row.family.family)
     fun addLabel(row: BrowseFontsRow): String? = when {
         !row.inDeck -> "Add"
-        needsFiles(row) -> "Add files"
+        needsFiles(row) -> "Add Files"
         target.apply != null -> "Use"
         else -> null
     }

@@ -37,7 +37,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Inline outcome shown below `Test connection` in the Insights Settings panel. */
+/** Inline outcome shown below `Test Connection` in the Insights Settings panel. */
 @Immutable
 sealed interface InsightsTestConnectionState {
     data object Idle : InsightsTestConnectionState
@@ -576,7 +576,7 @@ class StudioInsightsController(
                     if (!calibration.passed) {
                         throw SystemOneCalibrationException(
                             calibration,
-                            formatCalibrationFailureMessage(calibration, activeConfig, evaluator.logger.logFile),
+                            formatCalibrationFailureMessage(calibration, activeConfig, evaluator.logger.logFile, checkStopped = true),
                         )
                     }
                     val issues = evaluateDocumentCopyInsights(
@@ -713,7 +713,7 @@ class StudioInsightsController(
         val key = credentialCacheKeyFor(config)
         val keyFailed = level == InsightsLevel.All && key != null &&
             resolvedCredentialConfigKey == key && !resolvedCredentialValid
-        copyInsightsError = if (keyFailed) "Copy checks skipped: the API key could not be read. Use Test connection to retry." else null
+        copyInsightsError = if (keyFailed) "Copy checks skipped: the API key could not be read. Use Test Connection to retry." else null
         lintController.replaceCopyInsights(keep)
     }
 
@@ -1019,7 +1019,7 @@ internal fun isExternalCredentialSpec(spec: String): Boolean =
 private val WINDOWS_DRIVE_PREFIX_REGEX = Regex("^[A-Za-z]:[/\\\\]")
 
 internal fun formatConnectionErrorMessage(error: Throwable, config: InsightsConfig): String = when (error) {
-    is SystemOneCalibrationException -> formatCalibrationFailureMessage(error.calibrationResult, config)
+    is SystemOneCalibrationException -> formatCalibrationFailureMessage(error.calibrationResult, config, checkStopped = true)
     is SystemOneCredentialException ->
         error.message?.takeIf { it.isNotBlank() }
             ?: "Missing or invalid API key for ${config.provider.displayName}. Check API key and insights.log."
@@ -1034,16 +1034,16 @@ internal fun formatConnectionErrorMessage(error: Throwable, config: InsightsConf
         else -> "Server returned HTTP ${error.statusCode}. Check Endpoint and insights.log."
     }
     is SystemOneProtocolException ->
-        "Server response was not valid SystemOne JSON. Check Endpoint, Model, and insights.log."
+        "Studio could not read the answer of the server. Check Endpoint, Model, and insights.log."
     else -> {
         val root = generateSequence(error) { it.cause }.last()
         when (root) {
             is ConnectException ->
                 "Could not connect to ${config.provider.displayName}. Make sure the server is running and check insights.log."
             is UnknownHostException ->
-                "Host could not be resolved. Check the Endpoint URL and network connection."
+                "Studio could not find the server. Check the Endpoint URL and your network connection."
             is SSLException ->
-                "TLS handshake failed. Check the Endpoint URL and certificates in insights.log."
+                "Studio could not make a secure connection. Check the Endpoint URL and the certificate of the server. Details are in insights.log."
             else ->
                 error.message?.takeIf { it.isNotBlank() }
                     ?: "Connection test failed. See insights.log for details."
@@ -1052,18 +1052,36 @@ internal fun formatConnectionErrorMessage(error: Throwable, config: InsightsConf
 }
 
 /**
- * Says which calibration cases failed and why (wrong verdict, unsure, or request error), and
- * where [logFile] keeps the full per-case trace.
+ * Says that the model is connected but did not do well in Ciacola's own tests, or that some test requests
+ * failed. Each case is in [logFile]. A check does not run with such a model, so [checkStopped] says that.
  */
 internal fun formatCalibrationFailureMessage(
     result: CalibrationResult,
     config: InsightsConfig,
     logFile: Path? = null,
+    checkStopped: Boolean = false,
 ): String {
     val modelName = config.model.trim().ifEmpty { result.resolvedModel ?: "selected model" }
     val where = logFile?.toString() ?: INSIGHTS_LOG_FILE_NAME
-    return "Connected, but \"$modelName\" did not pass the calibration battery. " +
-        "${result.describeMissedItems()} Full results are in $where."
+    val failed = result.erroredCount
+    val answered = result.totalCount - failed
+    val allowedMisses = result.totalCount - result.requiredCorrectCount
+    val stopped = if (checkStopped) " Studio did not run this check." else ""
+    val more = "The full results are in $where."
+    if (failed > 0 && answered - result.correctCount <= allowedMisses) {
+        // The answers that arrived are good enough: the requests are the problem, not the model.
+        return "Connected, but $failed of ${result.totalCount} test requests to \"$modelName\" failed.$stopped " +
+            "Check the server and try again. $more"
+    }
+    val requests = when (failed) {
+        0 -> ""
+        1 -> " 1 test request failed."
+        else -> " $failed test requests failed."
+    }
+    val vary = if (checkStopped) ".$stopped" else ", so its results may vary."
+    return "Connected. \"$modelName\" did not do very well in our own tests$vary " +
+        "It got ${result.correctCount} of ${result.totalCount} right, and Studio looks for at least " +
+        "${result.requiredCorrectCount}.$requests $more"
 }
 
 private fun InsightsConfig.resolvedEndpointSafely(): String? =

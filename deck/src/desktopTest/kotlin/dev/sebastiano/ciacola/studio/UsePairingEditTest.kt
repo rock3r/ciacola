@@ -17,7 +17,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** The edit that Use pairing makes, through the real store and the deck's own validation. */
+/** The edit that Use Pairing makes, through the real store and the deck's own validation. */
 class UsePairingEditTest {
 
     private fun use(document: DeckDocument, roles: Map<FontRole, String>, themeName: String): DeckDocumentStore {

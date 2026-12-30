@@ -10,7 +10,7 @@ import kotlin.test.assertTrue
 class ReviewCommentActionsTest {
 
     @Test
-    fun everyCommentOffersAtMostOneButtonAndSentenceCaseLabels() {
+    fun everyCommentOffersAtMostOneButtonAndTitleCaseLabels() {
         for (status in ReviewCommentStatus.entries) {
             for (claimed in listOf(false, true)) {
                 for (push in listOf(false, true)) {
@@ -18,8 +18,8 @@ class ReviewCommentActionsTest {
                         val actions = pinActionsFor(status, claimed, push, configured)
                         for (action in listOfNotNull(actions.primary) + actions.overflow) {
                             assertTrue(
-                                action.label.split(' ').drop(1).none { it.first().isUpperCase() },
-                                "'${action.label}' is not sentence case",
+                                action.label.split(' ').all { it.first().isUpperCase() || it in listOf("as", "from") },
+                                "'${action.label}' is not title case",
                             )
                         }
                         assertFalse(actions.primary in actions.overflow)
@@ -32,9 +32,9 @@ class ReviewCommentActionsTest {
     @Test
     fun aWaitingCommentKeepsSendNowInMore() {
         val waiting = pinActionsFor(ReviewCommentStatus.Queued, claimed = false, pushAvailable = true, agentConfigured = true)
-        assertNull(waiting.primary, "The panel toolbar holds Send now for every waiting comment")
+        assertNull(waiting.primary, "The panel toolbar holds Send for every waiting comment")
         assertEquals(PinAction.SendNow, waiting.overflow.first())
-        assertEquals("Send now", PinAction.SendNow.label)
+        assertEquals("Send", PinAction.SendNow.label)
     }
 
     @Test

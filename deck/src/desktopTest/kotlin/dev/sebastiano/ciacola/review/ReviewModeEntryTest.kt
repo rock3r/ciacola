@@ -138,7 +138,7 @@ class ReviewModeEntryTest {
         assertFalse(window.visible)
         onNodeWithTag("ciacola-review-mode-open-panel").performClick()
         waitForIdle()
-        assertTrue(window.visible, "Open panel shows the Review panel")
+        assertTrue(window.visible, "Open Panel shows the Review panel")
     }
 
     /**
@@ -187,7 +187,7 @@ class ReviewModeEntryTest {
         assertEquals("Inspect, 1 of 2", highlighted())
         onNodeWithTag(hud).performKeyInput { pressKey(Key.DirectionRight) }
         waitForIdle()
-        assertEquals("Open panel, 2 of 2", highlighted())
+        assertEquals("Open Panel, 2 of 2", highlighted())
 
         // Leave Review and come back: the HUD is new, and the first Tab lands on Inspect again.
         runOnIdle { reviewMode = false }

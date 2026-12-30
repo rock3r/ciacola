@@ -53,7 +53,7 @@ import org.junit.Rule
  *
  * Pair Fonts opens from Deck Theme → Type → Font. The open roles' dropdowns show the selected pairing.
  * Locking Body makes every suggestion keep it,
- * Shuffle shows new companions, and Use pairing sets the theme's Display, Body and Code fonts in
+ * Shuffle shows new companions, and Use Pairing sets the theme's Display, Body and Code fonts in
  * one undo step. Browse Google Fonts opens from Design → Text → Font: the search and the category
  * strip narrow the list, a failed download shows an inline message, Add embeds the family and sets
  * the text's font in one undo step, and `Esc` clears the search, then closes the sheet and gives the
@@ -197,7 +197,7 @@ class FontSheetsSpectreTest {
                 onUi { review.stageFocusRequester.requestFocus() }
                 automator.waitUntil(description = "the stage holds the keyboard", timeout = 5.seconds) { review.stageHasFocus }
 
-                // Deck Theme → Type → Font → Pair fonts…, with the Title role selected.
+                // Deck Theme → Type → Font → Pair Fonts…, with the Title role selected.
                 inputFor(window).tap(KeyEvent.VK_F7)
                 val themeDialog = awaitDialog(DECK_THEME_DIALOG_TITLE)
                 clickNode(themeDialog, "ciacola-doc-theme-tab-typography")
@@ -205,7 +205,7 @@ class FontSheetsSpectreTest {
                 automator.waitUntil(description = "Title is the selected role", timeout = 5.seconds) {
                     themeController.selectedTypographyRole == "title"
                 }
-                clickNode(themeDialog, openAndFind(themeDialog, "ciacola-doc-theme-typo-family", "Pair fonts…"))
+                clickNode(themeDialog, openAndFind(themeDialog, "ciacola-doc-theme-typo-family", "Pair Fonts…"))
                 val sheet = awaitDialog(FontSheetTags.PAIR_TITLE)
                 val deckFamilies = onUi { studioWorkspace.fontSheets.currentRoleFamilies() }
                 val fontsBefore = onUi { store.document.fonts }
@@ -388,7 +388,7 @@ class FontSheetsSpectreTest {
                 automator.waitUntil(description = "the stage holds the keyboard", timeout = 5.seconds) { review.stageHasFocus }
                 assertFalse(onUi { studioWorkspace.fontSheets.isOpen })
 
-                // Pairing from the keyboard only: Tab reaches the active row's Pair…, a kit and Use pairing.
+                // Pairing from the keyboard only: Tab reaches the active row's Pair…, a kit and Use Pairing.
                 val fontsBefore = onUi { store.document.fonts }
                 onUi { studioWorkspace.fontSheets.browseGoogleFonts(elementController.textFontSheetTarget("body")) }
                 val keyboard = awaitDialog(FontSheetTags.BROWSE_TITLE)

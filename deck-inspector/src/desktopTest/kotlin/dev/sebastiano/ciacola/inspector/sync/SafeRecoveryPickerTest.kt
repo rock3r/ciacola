@@ -74,11 +74,11 @@ class SafeRecoveryPickerTest {
                     DocumentRecoveryPickerPanel(controller = controller, entries = listOf(offered))
                 }
             }
-            onNodeWithText("Dismiss").assertIsNotEnabled()
+            onNodeWithText("Delete").assertIsNotEnabled()
 
             runBlocking { controller.keepMine() }
             waitForIdle()
-            onNodeWithText("Dismiss").assertIsEnabled()
+            onNodeWithText("Delete").assertIsEnabled()
         } finally {
             controller.close()
             sync.close()

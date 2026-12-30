@@ -58,7 +58,7 @@ class SyncDialogOverflowTest {
                 controller.showCloseGuardForTest(
                     CloseGuardState.Confirming(
                         flushResult = CloseFlushResult.HeldWriteFailed(WriteFailure.BeforeExchange(longText)),
-                        errorMessage = "Could not save recovery copy: $longText",
+                        errorMessage = "Studio could not save the recovery copy. $longText",
                     ),
                 )
             }

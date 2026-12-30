@@ -149,9 +149,9 @@ class ReviewHudToolbarControlsTest {
             assertTrue(onAllNodesWithText("●", substring = true, useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
 
             press(hud, Key.DirectionRight)
-            assertEquals("Open panel, 2 of 2", state(hud))
+            assertEquals("Open Panel, 2 of 2", state(hud))
             press(hud, Key.Enter)
-            assertEquals(1, panelOpened, "Enter on Open panel opens the Review panel, dark=$dark")
+            assertEquals(1, panelOpened, "Enter on Open Panel opens the Review panel, dark=$dark")
         }
     }
 }

@@ -172,7 +172,7 @@ class PresenterWindowAndStageAidsTest {
         }
 
         waitForIdle()
-        onNodeWithTag("ciacola-presenter-slide-beat").assertTextContains("Slide 1 of 5 · Build 1 of 3")
+        onNodeWithTag("ciacola-presenter-slide-beat").assertTextContains("Slide 1 of 5 · Build Step 1 of 3")
         onNodeWithTag("ciacola-presenter-scene-title").assertTextContains("Beats", substring = true)
         onNodeWithTag("ciacola-presenter-stage-status").assertTextContains("Ready")
         // The visible label is the only name a screen reader gets; a description too would read "Ready" twice.
@@ -285,7 +285,7 @@ class PresenterWindowAndStageAidsTest {
         mainClock.advanceTimeBy(1_000)
         waitForIdle()
         assertEquals(Storyboard.Index(0, 1), animatic.currentIndex)
-        onNodeWithTag("ciacola-presenter-slide-beat").assertTextContains("Slide 1 of 5 · Build 2 of 3")
+        onNodeWithTag("ciacola-presenter-slide-beat").assertTextContains("Slide 1 of 5 · Build Step 2 of 3")
     }
 
     @Test

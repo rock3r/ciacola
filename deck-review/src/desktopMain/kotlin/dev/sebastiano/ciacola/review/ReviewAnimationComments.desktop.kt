@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.review
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import dev.sebastiano.ciacola.document.DeckDisplayNames
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -168,12 +169,12 @@ internal fun reviewFeedTargetCaption(
         if (animation.kind == ReviewAnimationKind.BuildStep) {
             append(animation.displayLabel)
         } else {
-            append("Build $stepNumber · Animation: ${animation.displayLabel}")
+            append("${DeckDisplayNames.beatDisplayName(stepNumber - 1)} · Animation: ${animation.displayLabel}")
         }
     } else if (comment.isMultiElement) {
-        append("#$indexNumber · Build $stepNumber · ${multiTargetCaption(comment.allTargets)}")
+        append("#$indexNumber · ${DeckDisplayNames.beatDisplayName(stepNumber - 1)} · ${multiTargetCaption(comment.allTargets)}")
     } else {
-        append("#$indexNumber · Build $stepNumber · ${comment.target.kind}")
+        append("#$indexNumber · ${DeckDisplayNames.beatDisplayName(stepNumber - 1)} · ${comment.target.kind}")
         if (comment.target.textSnippet.isNotBlank()) append(" · “${comment.target.textSnippet}”")
     }
 }

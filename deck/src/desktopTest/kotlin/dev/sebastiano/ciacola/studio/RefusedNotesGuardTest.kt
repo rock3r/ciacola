@@ -473,7 +473,7 @@ class RefusedNotesGuardTest {
         assertEquals(REFUSED_NOTES_REASON, safeExit.saveFailure)
         onNodeWithText("Your speaker notes could not be saved, so Studio did not quit.").assertExists()
 
-        onNodeWithText("Copy notes and quit").performClick()
+        onNodeWithText("Copy Notes and Quit").performClick()
         frames()
         assertEquals(listOf(TYPED), copied)
         assertEquals(1, leaves)

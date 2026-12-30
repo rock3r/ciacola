@@ -304,7 +304,7 @@ fun DocumentThemeInspectorUi(
                     },
                     enabled = writable,
                     modifier = Modifier.testTag("ciacola-doc-theme-copy-from-deck"),
-                ) { Text("Copy themes from another deck…", style = inspectorBodyStyle()) }
+                ) { Text("Copy Themes from Another Deck…", style = inspectorBodyStyle()) }
             }
             controller.lastCopyStatus?.let { status ->
                 Text(status, style = inspectorCaptionStyle(), color = colors.text.info, modifier = Modifier.testTag("ciacola-doc-theme-copy-status"))
@@ -615,7 +615,7 @@ private fun CodeSchemeEditorSection(
                     .fillMaxWidth()
                     .testTag("ciacola-doc-theme-code-scheme-import"),
             ) {
-                Text("Import IJ / VS Code\u2026", style = inspectorBodyStyle())
+                Text("Import IntelliJ or VS Code Scheme\u2026", style = inspectorBodyStyle())
             }
         }
 

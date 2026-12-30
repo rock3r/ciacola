@@ -72,7 +72,7 @@ class KeepStudioVersionCopyTest {
 
         assertEquals(SyncStatusSeverity.Success, controller.statusNotice?.severity)
         assertEquals(
-            "Kept the Studio version. External version saved to ${entry.path.fileName}. " +
+            "Kept the Studio version. Saved the other version to ${entry.path.fileName}. " +
                 "To open it, choose File ▸ Open Recovery Copy…",
             controller.statusMessage,
         )

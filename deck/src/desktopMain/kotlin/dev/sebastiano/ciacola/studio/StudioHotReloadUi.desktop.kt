@@ -164,11 +164,11 @@ fun HotReloadProblemBanner(
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Source: ${problem.source}", color = JewelTheme.globalColors.text.info, maxLines = 1)
                     Link(
-                        text = if (expanded) "Hide stack trace" else "Show stack trace",
+                        text = if (expanded) "Hide Stack Trace" else "Show Stack Trace",
                         onClick = { expanded = !expanded },
                     )
                     if (expanded) {
-                        Link(text = "Copy stack trace", onClick = { DesktopClipboard.copyText(problem.stackTrace) })
+                        Link(text = "Copy Stack Trace", onClick = { DesktopClipboard.copyText(problem.stackTrace) })
                     }
                 }
                 if (expanded) {
@@ -361,9 +361,9 @@ internal fun UnsavedDeckNotice(safeExit: StudioSafeExit, reason: String, onSaveC
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             // The copy keeps the edits, so it is the default choice.
-            val copy = if (safeExit.isHeldForNotes) "Copy notes" else "Save a recovery copy"
-            DefaultButton(onClick = onSaveCopy, enabled = !safeExit.isSaving) { Text("$copy and ${verb.lowercase()}") }
-            OutlinedButton(onClick = safeExit::exitWithoutSaving, enabled = !safeExit.isSaving) { Text("$verb without saving") }
+            val copy = if (safeExit.isHeldForNotes) "Copy Notes" else "Save a Recovery Copy"
+            DefaultButton(onClick = onSaveCopy, enabled = !safeExit.isSaving) { Text("$copy and $verb") }
+            OutlinedButton(onClick = safeExit::exitWithoutSaving, enabled = !safeExit.isSaving) { Text("$verb Without Saving") }
         }
     }
 }

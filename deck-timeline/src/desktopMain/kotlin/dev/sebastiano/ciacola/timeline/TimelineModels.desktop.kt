@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.timeline
 import androidx.compose.runtime.Immutable
 import dev.bnorm.storyboard.Storyboard
 import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.DeckDisplayNames
 
 /** Visual rest between beats: the deck waits for a click here (not part of real playback time). */
 internal const val CLICK_HOLD_MS = 1_500
@@ -274,8 +275,8 @@ fun TimelinePlayheadLocation.readoutLabel(): String = when (this) {
 
 /** The location in words, for the readout's tooltip and accessibility: `Slide 3, Build Step 2 of 4`. */
 fun TimelinePlayheadLocation.description(): String = when (this) {
-    is TimelinePlayheadLocation.Hold -> "Slide ${scene + 1}, Build Step ${beat + 1} of $beatCount"
-    is TimelinePlayheadLocation.StepChange -> "Slide ${scene + 1}, from Build Step ${beat + 1} to ${beat + 2}"
+    is TimelinePlayheadLocation.Hold -> "Slide ${scene + 1}, ${DeckDisplayNames.beatDisplayName(beat, beatCount)}"
+    is TimelinePlayheadLocation.StepChange -> "Slide ${scene + 1}, from ${DeckDisplayNames.beatDisplayName(beat)} to ${beat + 2}"
     is TimelinePlayheadLocation.SlideChange -> "From slide ${fromScene + 1} to slide ${toScene + 1}"
     is TimelinePlayheadLocation.Entrance -> "Slide ${scene + 1}, entrance"
     TimelinePlayheadLocation.Loop -> "Inside the loop's timeline"

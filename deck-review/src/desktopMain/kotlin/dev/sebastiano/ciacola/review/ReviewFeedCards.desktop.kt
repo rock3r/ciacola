@@ -5,6 +5,7 @@ package dev.sebastiano.ciacola.review
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.awt.LocalAwtWindow
 import androidx.compose.ui.ExperimentalComposeUiApi
+import dev.sebastiano.ciacola.document.DeckDisplayNames
 import dev.sebastiano.ciacola.ui.StudioVerticalScrollbar
 import dev.sebastiano.ciacola.ui.NoTouchSelectionHandles
 import dev.sebastiano.ciacola.ui.clipDisabledFilter
@@ -120,7 +121,7 @@ internal fun reviewCommentHint(reviewModeActive: Boolean): String {
 }
 
 /**
- * The Review window: a toolbar with the one primary action (Send now) and icon actions, the
+ * The Review window: a toolbar with the one primary action (Send) and icon actions, the
  * agent connection behind a toolbar toggle, the comment list, and a hint footer. Laid out like the
  * Linter's Issues list so both windows read as the same app.
  */
@@ -154,7 +155,7 @@ internal fun ReviewSidecarPanel(windowController: SlideReviewWindow) {
     }
 
     // Claimed comments are with an agent, not waiting for one: counting them here would keep
-    // Send now live, and the missing-connection banner up, for work already under way.
+    // Send live, and the missing-connection banner up, for work already under way.
     val queuedCount = store.comments.count {
         (it.status == ReviewCommentStatus.Queued || it.status == ReviewCommentStatus.Failed) &&
             it.id !in store.claimedIds
@@ -354,7 +355,7 @@ internal fun ReviewSidecarPanel(windowController: SlideReviewWindow) {
                     .padding(horizontal = InspectorTokens.SectionHorizontalPadding, vertical = 6.dp)
                     .testTag("ciacola-review-missing-conv-banner"),
                 linkActions = if (!showAgentSettings) {
-                    { action("Show agent connection") { agentConfigExpanded = true } }
+                    { action("Show Agent Connection") { agentConfigExpanded = true } }
                 } else {
                     null
                 },
@@ -605,7 +606,7 @@ private fun ReviewCommentRowCard(
     var confirmDiscard by remember(item.id) { mutableStateOf(false) }
     val statusLabel = item.status.labelText(delivering, claimed)
     // The same model as the pin popup: at most one button, for the obvious next step, and the rest
-    // in More. The panel's toolbar already holds Send now for every waiting comment, so a waiting
+    // in More. The panel's toolbar already holds Send for every waiting comment, so a waiting
     // card needs no button of its own.
     val actions = pinActionsFor(
         status = item.status,
@@ -832,7 +833,7 @@ private fun ReviewCommentRowCard(
                             tooltip = {
                                 Text(
                                     if (canGoToSlide) {
-                                        "Go to slide $slideNumber, build $stepNumber"
+                                        "Go to slide $slideNumber, ${DeckDisplayNames.beatDisplayName(stepNumber - 1)}"
                                     } else {
                                         "The deck does not show this comment's slide now"
                                     },

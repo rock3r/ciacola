@@ -127,7 +127,7 @@ sealed interface SlideTransitionV2 {
     }
 
     /**
-     * `B` opens from a centre seam ([outward]) or closes in from both edges to it; [vertical] seams
+     * `B` opens from a center line ([outward]) or closes in from both edges to it; [vertical] seams
      * open left and right, horizontal ones up and down.
      */
     @Immutable

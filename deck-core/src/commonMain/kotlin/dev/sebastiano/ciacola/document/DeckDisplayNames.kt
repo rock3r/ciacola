@@ -35,6 +35,9 @@ object DeckDisplayNames {
     fun beatDisplayName(beatIndex: Int): String =
         dev.sebastiano.ciacola.document.beatDisplayName(beatIndex)
 
+    fun beatDisplayName(beatIndex: Int, beatCount: Int): String =
+        dev.sebastiano.ciacola.document.beatDisplayName(beatIndex, beatCount)
+
     fun transitionDisplayName(transition: TransitionSpec?, toSlideTitle: String? = null): String =
         dev.sebastiano.ciacola.document.transitionDisplayName(transition, toSlideTitle)
 
@@ -206,10 +209,16 @@ fun contentDisplayName(node: NodeSpec, specimenLabel: String? = null): String {
 }
 
 /**
- * Formats beat 0 as `"Base"` and beat `k` (`k > 0`) as `"Build k"`.
+ * The one name of a click step, everywhere a person reads it: `"Build Step 1"` for beat 0. The number
+ * starts at 1, so it is one more than the 0-based beat index of the deck file and the command line.
  */
-fun beatDisplayName(beatIndex: Int): String =
-    if (beatIndex <= 0) "Base" else "Build $beatIndex"
+fun beatDisplayName(beatIndex: Int): String = "Build Step ${beatIndex.coerceAtLeast(0) + 1}"
+
+/** [beatDisplayName] with the number of steps of the slide: `"Build Step 2 of 3"`. */
+fun beatDisplayName(beatIndex: Int, beatCount: Int): String {
+    val count = beatCount.coerceAtLeast(1)
+    return "${beatDisplayName(beatIndex.coerceAtMost(count - 1))} of $count"
+}
 
 /**
  * Formats a slide transition's readable label, optionally appending `" → <toSlideTitle>"`.
@@ -238,7 +247,7 @@ fun transitionDisplayName(transition: TransitionSpec?, toSlideTitle: String? = n
 
 /**
  * Formats a timeline track label combining the beat label and the target node's display name
- * (e.g. `"Build 1 · A scene begins…"`).
+ * (e.g. `"Build Step 2 · A scene begins…"`).
  */
 fun trackDisplayName(beatIndex: Int, node: NodeSpec?, specimenLabel: String? = null): String {
     val beatLabel = beatDisplayName(beatIndex)

@@ -129,7 +129,7 @@ internal object TransitionCatalog {
         TransitionType.Wipe -> "An edge wipes across"
         TransitionType.Iris -> "A circle opens or closes"
         TransitionType.FadeThroughColor -> "Fades out to a color, then in"
-        TransitionType.Split -> "Opens from a centre seam"
+        TransitionType.Split -> "Opens from a center line"
         TransitionType.Scale -> "The next slide grows in"
         TransitionType.Flip -> "Turns over like a card"
         TransitionType.Cube -> "Turns like a cube"

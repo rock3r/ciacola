@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.studio
 
+import dev.sebastiano.ciacola.document.DeckDisplayNames
 import dev.sebastiano.ciacola.ui.automationHandle
 import dev.bnorm.storyboard.easel.isEnterKey
 import dev.sebastiano.ciacola.ui.clipDisabledFilter
@@ -188,10 +189,10 @@ class StudioAppBarActions(
 )
 
 /**
- * Plain-language location breadcrumb: `Slide 3 of 136 · "Title" · Build 1 of 2`.
+ * Plain-language location breadcrumb: `Slide 3 of 136 · "Title" · Build Step 1 of 2`.
  *
  * Blank titles fall back to omitting the title segment (the slide number already reads
- * `Slide N`), and single-build slides omit the build segment. A deck with no slides reads `No slides`.
+ * `Slide N`), and slides with one step omit the Build Step segment. A deck with no slides reads `No slides`.
  */
 fun formatStudioBreadcrumb(
     sceneIndex: Int,
@@ -208,7 +209,7 @@ fun formatStudioBreadcrumb(
     return buildString {
         append(slide)
         if (cleanTitle != null) append(" · \u201C").append(cleanTitle).append('\u201D')
-        if (builds > 1) append(" · Build ${(beatIndex + 1).coerceIn(1, builds)} of $builds")
+        if (builds > 1) append(" · ${DeckDisplayNames.beatDisplayName(beatIndex, builds)}")
     }
 }
 

@@ -132,7 +132,7 @@ class ReviewFeedCardsLayoutTest {
             waitForIdle()
 
             // One button at most per card, as on the pin (#198): Retry after a failed send, none
-            // for a waiting comment, whose Send now lives in More and in the panel's toolbar.
+            // for a waiting comment, whose Send lives in More and in the panel's toolbar.
             for ((item, expectedPrimary) in listOf(queued to null, failed to "Retry")) {
                 val actionsRowBounds = onNodeWithTag("ciacola-review-card-actions-${item.id}", useUnmergedTree = true)
                     .getBoundsInRoot()
@@ -176,9 +176,9 @@ class ReviewFeedCardsLayoutTest {
             onNodeWithTag("ciacola-review-pin-more-${queued.id}", useUnmergedTree = true).performClick()
             waitForIdle()
             onNodeWithTag("ciacola-review-pin-action-SendNow-${queued.id}", useUnmergedTree = true)
-                .assertTextContains("Send now")
+                .assertTextContains("Send")
             onNodeWithTag("ciacola-review-pin-action-MarkApplied-${queued.id}", useUnmergedTree = true)
-                .assertTextContains("Mark as applied")
+                .assertTextContains("Mark as Applied")
             onNodeWithTag("ciacola-review-pin-action-Discard-${queued.id}", useUnmergedTree = true).performClick()
             waitForIdle()
             onNodeWithTag("ciacola-review-card-discard-confirm-${queued.id}", useUnmergedTree = true).assertIsDisplayed()
@@ -313,7 +313,7 @@ class ReviewFeedCardsLayoutTest {
             }
             waitForIdle()
 
-            // No agent connection: Set agent… is in More, and the card shows no button.
+            // No agent connection: Set Agent… is in More, and the card shows no button.
             onNodeWithTag("ciacola-review-card-actions-${queued.id}", useUnmergedTree = true).assertExists()
             onNodeWithTag("ciacola-review-copy-prompt-${queued.id}", useUnmergedTree = true).assertIsDisplayed()
             assertEquals(
@@ -323,7 +323,7 @@ class ReviewFeedCardsLayoutTest {
             onNodeWithTag("ciacola-review-pin-more-${queued.id}", useUnmergedTree = true).performClick()
             waitForIdle()
             onNodeWithTag("ciacola-review-pin-action-SetAgent-${queued.id}", useUnmergedTree = true)
-                .assertTextContains("Set agent…")
+                .assertTextContains("Set Agent…")
         } finally {
             reviewStores.closeAll()
             tempDir.toFile().deleteRecursively()

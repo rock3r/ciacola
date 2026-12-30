@@ -57,12 +57,16 @@ private val ConnectorStyles = listOf(
     "treeEdge" to "Tree edge",
 )
 
-/** A stored value as the picker shows it, and a note when the renderer does not recognise it. */
+/** The names of the sides and styles in the pickers, for a message that lists the choices. */
+internal val connectorSideNames: List<String> get() = ConnectorAnchors.map { it.second }
+internal val connectorStyleNames: List<String> get() = ConnectorStyles.map { it.second }
+
+/** A stored value as the picker shows it, and a note when Studio does not recognise it. */
 private class PickerValue(val label: String, val note: String? = null)
 
 /** How a stored anchor reads: its side (DECK-SCHEMA's older names included), or the raw value and Auto. */
 private fun anchorValue(raw: String?): PickerValue = when (connectorAnchorOf(raw)) {
-    null -> PickerValue("$raw · Auto", "\u201C$raw\u201D isn\u2019t a side the renderer knows, so it reads as Auto.")
+    null -> PickerValue("$raw · Auto", "\u201C$raw\u201D isn\u2019t a side Studio knows, so Studio draws it as Auto.")
     ConnectorAnchor.Auto -> PickerValue("Auto")
     ConnectorAnchor.Top -> PickerValue("Top")
     ConnectorAnchor.Bottom -> PickerValue("Bottom")
@@ -73,7 +77,7 @@ private fun anchorValue(raw: String?): PickerValue = when (connectorAnchorOf(raw
 
 /** How a stored style reads: its style (DECK-SCHEMA's older names included), or the raw value and Arrow. */
 private fun styleValue(raw: String?): PickerValue = when (connectorStyleOf(raw)) {
-    null -> PickerValue("$raw · Arrow", "\u201C$raw\u201D isn\u2019t a style the renderer knows, so it reads as Arrow.")
+    null -> PickerValue("$raw · Arrow", "\u201C$raw\u201D isn\u2019t a style Studio knows, so Studio draws it as Arrow.")
     ConnectorStyle.Arrow -> PickerValue("Arrow")
     ConnectorStyle.Line -> PickerValue("Line")
     ConnectorStyle.CurvedArrow -> PickerValue("Curved arrow")

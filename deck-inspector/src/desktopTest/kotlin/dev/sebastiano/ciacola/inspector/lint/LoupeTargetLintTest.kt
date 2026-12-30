@@ -30,7 +30,7 @@ class LoupeTargetLintTest {
         val issue = DocumentDeckLintEngine().use { it.lintSingleSlide(deck, 0, includeStructuralInsights = false) }.issues
             .single { it.code == "LOUPE_TARGET_NOT_ON_SLIDE" }
         assertEquals(
-            "\u201CMagnifier\u201D magnifies \u201CPrice card\u201D, which isn\u2019t on the slide on Build 2.",
+            "\u201CMagnifier\u201D magnifies \u201CPrice card\u201D, which isn\u2019t on the slide on Build Step 3.",
             plainLintSentence(issue, deck),
         )
         assertEquals(2, issue.beatIndex)

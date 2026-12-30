@@ -93,12 +93,12 @@ internal fun reviewCardMenuEntries(
                     CiacolaContextMenuEntry.Action(action.label, testTag = "$tag-${action.name}-${item.id}") { perform(action) }
                 },
                 CiacolaContextMenuEntry.Action(
-                    "Go to slide $slideNumber",
+                    "Go to Slide $slideNumber",
                     enabled = canGoToSlide,
                     testTag = "$tag-jump-${item.id}",
                     onClick = onJumpToSlide,
                 ),
-                CiacolaContextMenuEntry.Action("Copy prompt for agent", testTag = "$tag-copy-${item.id}", onClick = onCopyPrompt),
+                CiacolaContextMenuEntry.Action("Copy Prompt for Agent", testTag = "$tag-copy-${item.id}", onClick = onCopyPrompt),
             ),
             actions.overflow.map { action ->
                 CiacolaContextMenuEntry.Action(action.label, testTag = "$tag-${action.name}-${item.id}") { perform(action) }

@@ -63,7 +63,7 @@ import org.jetbrains.jewel.ui.component.Text
 class StudioInspectorToggleTest {
 
     private fun model(inspectorVisible: Boolean, saveState: StudioSaveState = StudioSaveState.Saved) = StudioAppBarModel(
-        breadcrumb = "Slide 3 of 45 · “Live SkSL Shaders” · Build 1 of 2",
+        breadcrumb = "Slide 3 of 45 · “Live SkSL Shaders” · Build Step 1 of 2",
         mode = StudioMode.Edit,
         canUndo = true,
         canRedo = true,

@@ -44,7 +44,7 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 
 /**
- * The side windows put their own items into Studio's menu bar (Show, Window, and Deck ▸ Theme, Linter
+ * The side windows put their own items into Studio's menu bar (Show, Window, and Deck ▸ Theme, Check for Issues
  * and Review Comments). While the deck has nothing to show, those items follow the same rule as
  * Studio's own items ([StudioNoUsableDeck.allows]), read from a real [JMenuBar].
  */
@@ -127,8 +127,8 @@ class StudioSideWindowMenusTest {
                 "Show ▸ Jump to Slide…",
                 "Show ▸ Present on Display ▸ Display 1",
                 "Window ▸ Zoom Timeline to Fit",
-                "Deck ▸ Linter ▸ Lint Current Slide",
-                "Deck ▸ Linter ▸ Audit Full Deck",
+                "Deck ▸ Check for Issues ▸ Check Slide",
+                "Deck ▸ Check for Issues ▸ Check Deck",
                 "Deck ▸ Review Comments ▸ Show Stage Pins & Toolbar",
             )
             val usable = enabled(bar)
@@ -139,7 +139,7 @@ class StudioSideWindowMenusTest {
             ws.store = brokenStore()
             waitForIdle()
             val off = enabled(bar)
-            val sideWindowMenus = listOf("Show ▸ ", "Window ▸ Zoom", "Deck ▸ Linter ▸ ", "Deck ▸ Review Comments ▸ ", "Deck ▸ Theme ▸ ")
+            val sideWindowMenus = listOf("Show ▸ ", "Window ▸ Zoom", "Deck ▸ Check for Issues ▸ ", "Deck ▸ Review Comments ▸ ", "Deck ▸ Theme ▸ ")
             val stillOn = off.filter { (path, on) ->
                 on && sideWindowMenus.any { path.startsWith(it) } && !path.startsWith("Deck ▸ Theme ▸ Motion ▸ ")
             }
@@ -152,7 +152,7 @@ class StudioSideWindowMenusTest {
             val empty = enabled(bar)
             val themes = empty.filterKeys { it.startsWith("Deck ▸ Theme ▸ ") && "Motion" !in it }
             assertTrue(themes.isNotEmpty() && themes.values.all { it }, "an empty deck can change its theme: $themes")
-            assertEquals(false, empty["Deck ▸ Linter ▸ Lint Current Slide"], "there is no slide to lint")
+            assertEquals(false, empty["Deck ▸ Check for Issues ▸ Check Slide"], "there is no slide to lint")
             assertEquals(false, empty["Window ▸ Zoom Timeline to Fit"])
 
             ws.store = good

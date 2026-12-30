@@ -319,7 +319,7 @@ internal fun DocumentLoupeSection(controller: DocumentElementInspectorController
                     enabled = LocalInspectorEnabled.current,
                     onClick = { controller.setLoupeField("anchor", null, target = controller.nodeEditTarget(anchored)) },
                     modifier = Modifier.testTag("ciacola-loupe-anchor-target"),
-                ) { Text("Centre on target", style = inspectorBodyStyle()) }
+                ) { Text("Center on Target", style = inspectorBodyStyle()) }
             }
         }
         choice("Bitmaps", "bitmapSampling", LoupeBitmapSampling.ALL.toList(), glass) { it.bitmapSampling ?: LoupeBitmapSampling.SMOOTH }
@@ -406,7 +406,7 @@ private fun FollowLiftRow(loupes: List<SelectedLoupe>, field: String, label: Str
             enabled = LocalInspectorEnabled.current,
             onClick = { controller.setLoupeField(field, null, target = controller.nodeEditTarget(pinned)) },
             modifier = Modifier.testTag("ciacola-loupe-$field-follow-lift"),
-        ) { Text("Follow lift", style = inspectorBodyStyle()) }
+        ) { Text("Follow Lift", style = inspectorBodyStyle()) }
     }
 }
 

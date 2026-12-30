@@ -15,7 +15,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 
-/** A connector side or style the renderer does not know is reported, not drawn silently as its default (#321). */
+/** A connector side or style that Studio does not know is reported, not drawn silently as its default (#321). */
 class ConnectorLintTest {
 
     private fun lint(vararg connectors: ConnectorPayload): List<DocumentLintIssue> {
@@ -53,6 +53,27 @@ class ConnectorLintTest {
     }
 
     @Test
+    fun anUnknownNameReadsAsAFullSentenceWithTheChoicesOfTheInspector() {
+        val link = NodeSpec(
+            id = "link",
+            name = "Arrow to total",
+            connector = ConnectorPayload(from = "a", to = "b", fromAnchor = "diagonal", style = "zigzag"),
+        )
+        val deck = DeckDocument(id = "d", slides = listOf(SlideSpec(id = "s", nodes = listOf(link))))
+        val out = linkedMapOf<String, DocumentLintIssue>()
+        DocumentConnectorLint.collect(deck.slides.single(), 0, out)
+        assertEquals(
+            listOf(
+                "Connector \u201CArrow to total\u201D has the From side \"diagonal\", which Studio does not know, so Studio draws it " +
+                    "as Auto. Choose Auto, Top, Bottom, Left, Right or Center.",
+                "Connector \u201CArrow to total\u201D has the style \"zigzag\", which Studio does not know, so Studio draws it " +
+                    "as Arrow. Choose Arrow, Line, Curved arrow, Orthogonal or Tree edge.",
+            ),
+            out.values.map { plainLintSentence(it, deck) },
+        )
+    }
+
+    @Test
     fun anEndWhoseElementLeftIsNamedAsStudioNamesItWithItsBuildStep() = runBlocking {
         fun box(id: String, name: String, exitOn: Int) = NodeSpec(
             id = id,
@@ -79,8 +100,8 @@ class ConnectorLintTest {
             .filter { it.code == "CONNECTOR_END_LEFT" }
         assertEquals(
             listOf(
-                "\u201CArrow\u201D ends at \u201CTotal\u201D, which is no longer on the slide on Base.",
-                "\u201CArrow\u201D starts at \u201CPrice card\u201D, which is no longer on the slide on Build 2.",
+                "\u201CArrow\u201D ends at \u201CTotal\u201D, which is no longer on the slide on Build Step 1.",
+                "\u201CArrow\u201D starts at \u201CPrice card\u201D, which is no longer on the slide on Build Step 3.",
             ),
             issues.map { plainLintSentence(it, deck) },
         )

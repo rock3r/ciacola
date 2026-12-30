@@ -153,8 +153,8 @@ class StageAndInspectorInteractionTest {
         assertEquals(null, inspectorSelectionSubtitle("Group · 17 items", "Group", 1))
         assertEquals("Text", inspectorSelectionSubtitle("Hello stage world", "Text", 1))
         assertEquals("Group · 2 selected", inspectorSelectionSubtitle("Group · 3 items", "Group", 2))
-        assertEquals("This group isn\u2019t on Base.", absentNodeNotice("Group · 17 items", "Group", "Base"))
-        assertEquals("\u201CLate card\u201D isn\u2019t on Build 1.", absentNodeNotice("Late card", "Rectangle", "Build 1"))
+        assertEquals("This group isn\u2019t on Build Step 1.", absentNodeNotice("Group · 17 items", "Group", "Build Step 1"))
+        assertEquals("\u201CLate card\u201D isn\u2019t on Build Step 2.", absentNodeNotice("Late card", "Rectangle", "Build Step 2"))
     }
 
     @Test

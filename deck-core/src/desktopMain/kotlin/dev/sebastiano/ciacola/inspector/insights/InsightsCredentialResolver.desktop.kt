@@ -238,7 +238,7 @@ class InsightsCredentialResolver(
 
     /**
      * Forgets a remembered helper failure for [config]'s API key reference, so an explicit action
-     * (for example **Test connection**) runs the helper again. A remembered success is kept, so the
+     * (for example **Test Connection**) runs the helper again. A remembered success is kept, so the
      * user is not prompted again this launch.
      */
     fun forgetRememberedFailure(config: InsightsConfig) {

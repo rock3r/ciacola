@@ -291,7 +291,7 @@ internal fun <T> PreviewBrowserPopup(
                     ) {
                         Text(emptyText(query), style = studioLabelStyle(), color = JewelTheme.globalColors.text.info)
                         if (query.isNotBlank()) {
-                            Link("Clear search", onClick = { searchState.textFieldState.clearText() })
+                            Link("Clear Search", onClick = { searchState.textFieldState.clearText() })
                         }
                     }
                 } else {

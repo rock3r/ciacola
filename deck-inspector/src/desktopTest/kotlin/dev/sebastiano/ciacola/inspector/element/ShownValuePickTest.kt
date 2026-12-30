@@ -109,7 +109,7 @@ class ShownValuePickTest {
     fun `zoom menus`() = assertPicksChangeNothing(
         node("a") { copy(zoom = ZoomPayload(target = "s2")) },
         "ciacola-zoom-target" to "Second",
-        "ciacola-zoom-beat" to "First build step",
+        "ciacola-zoom-beat" to "First Build Step",
         "ciacola-zoom-background" to "Target slide's",
     )
 

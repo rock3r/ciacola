@@ -34,8 +34,9 @@ import dev.sebastiano.ciacola.decks.DeckSource
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.DocumentIssue
-import dev.sebastiano.ciacola.inspector.sync.plainDeckErrorLocation
+import dev.sebastiano.ciacola.inspector.sync.newerFormatDetail
 import dev.sebastiano.ciacola.inspector.sync.plainDeckErrorMessage
+import dev.sebastiano.ciacola.inspector.sync.unopenedDeckErrorLocation
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import java.nio.file.Path
 import org.jetbrains.jewel.foundation.shortcut.JewelAction
@@ -310,7 +311,7 @@ private fun UnusableFileContent(
                         )
                     }
                 }
-                is StudioNoUsableDeck.NewerFormat -> Text(state.message)
+                is StudioNoUsableDeck.NewerFormat -> Text(newerFormatDetail(state.message))
                 StudioNoUsableDeck.NoSlides -> Unit
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -346,16 +347,9 @@ private fun UnusableFileContent(
  * so it never shows here.
  */
 fun noUsableDeckErrorLines(errors: List<DocumentIssue>, max: Int = MAX_ERROR_LINES): List<String> {
-    val lines = errors.take(max).map { "${noUsableDeckErrorLocation(it)}: ${plainDeckErrorMessage(it)}" }
+    val lines = errors.take(max).map { "${unopenedDeckErrorLocation(it)}: ${plainDeckErrorMessage(it)}" }
     val more = errors.size - lines.size
     return if (more > 0) lines + "…and $more more." else lines
-}
-
-/** A line and column when the parser gave one; "Deck file" for file-level errors, whose address is a path. */
-private fun noUsableDeckErrorLocation(issue: DocumentIssue): String = when {
-    issue.line != null -> "Line ${issue.line}, column ${issue.column ?: 1}"
-    issue.address.isBlank() || issue.address == "<root>" || issue.address.startsWith("/") || ":\\" in issue.address -> "Deck file"
-    else -> plainDeckErrorLocation(issue, null)
 }
 
 private const val MAX_ERROR_LINES = 5

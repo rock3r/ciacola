@@ -32,7 +32,7 @@ data class PairFontsOptions(
  * them again. Every change to the locks or to the style range starts a new history. [picked] holds
  * the fonts the author chose for open roles that could not be locked; they replace the selected
  * pairing's fonts until the author selects a pairing, shuffles or changes the style range. [kept] holds
- * the roles whose font is still the one that the sheet opened with. `Use pairing` leaves such a role
+ * the roles whose font is still the one that the sheet opened with. `Use Pairing` leaves such a role
  * alone while it is locked ([appliedRoles]).
  */
 data class PairFontsState(
@@ -112,7 +112,7 @@ data class PairFontsState(
     /**
      * Shows the selected pairing in the role dropdowns: every open role takes its font from
      * [kitFamilies], or from [picked]; the locked roles keep theirs. It keeps the suggestions, the history and the
-     * selection, so the bar always names what `Use pairing` will apply.
+     * selection, so the bar always names what `Use Pairing` will apply.
      */
     fun showingKit(kitFamilies: Map<FontRole, String>): PairFontsState {
         val next = families + rolesFor(kitFamilies).filterKeys { it !in locked }
@@ -130,7 +130,7 @@ data class PairFontsState(
         get() = PairFontsSuggestionsKey(locks, options.register, options.preferVariable, history)
 
     /**
-     * The fonts that `Use pairing` sets for a selected pairing with [kitFamilies]: those of [rolesFor],
+     * The fonts that `Use Pairing` sets for a selected pairing with [kitFamilies]: those of [rolesFor],
      * without the locked roles that nobody changed. A pairing sets every style of a role to one font, so
      * writing such a role would also replace the font of a style that has its own.
      */
@@ -167,7 +167,7 @@ data class PairFontsState(
         fun forPicker(families: Map<FontRole, String>, role: FontRole?, family: String?): PairFontsState =
             initial(if (role != null && family != null) families + (role to family) else families, role ?: FontRole.Display)
 
-        /** The first state for a [family] that the author chose for [role]: it is locked, and `Use pairing` sets it. */
+        /** The first state for a [family] that the author chose for [role]: it is locked, and `Use Pairing` sets it. */
         fun forChoice(families: Map<FontRole, String>, role: FontRole, family: String): PairFontsState =
             PairFontsState(families + (role to family), setOf(role), kept = families.keys - role)
     }
@@ -182,7 +182,7 @@ data class PairFontsSuggestionsKey(
 )
 
 /**
- * What Use pairing changes: the theme roles in [roles], the Google Fonts families in [download]
+ * What Use Pairing changes: the theme roles in [roles], the Google Fonts families in [download]
  * that the deck needs to embed first, and the bundled families in [builtIn] that it declares.
  */
 data class PairFontsApplyPlan(

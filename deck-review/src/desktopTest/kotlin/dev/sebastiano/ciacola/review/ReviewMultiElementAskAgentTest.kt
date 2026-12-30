@@ -118,9 +118,9 @@ class ReviewMultiElementAskAgentTest {
     @Test
     fun theFeedCaptionNamesTheElements() {
         val comment = multiComment()
-        assertEquals("#4 · Build 2 · 3 elements: Title, Subtitle, +1", reviewFeedTargetCaption(comment, 4))
+        assertEquals("#4 · Build Step 2 · 3 elements: Title, Subtitle, +1", reviewFeedTargetCaption(comment, 4))
         assertEquals(
-            "#4 · Build 2 · Text · “Hello”",
+            "#4 · Build Step 2 · Text · “Hello”",
             reviewFeedTargetCaption(comment.copy(additionalTargets = emptyList()), 4),
         )
     }

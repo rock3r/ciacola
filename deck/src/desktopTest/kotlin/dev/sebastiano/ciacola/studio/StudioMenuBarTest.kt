@@ -95,7 +95,7 @@ class StudioMenuBarTest {
         assertEquals(1, slideImageExports, "The menu item runs the slide image export")
         assertTrue("stage" in labels("View"))
         assertEquals(
-            listOf("deck", "insights", "Theme", "theme", "Linter", "linter", "Review Comments", "review"),
+            listOf("deck", "insights", "Theme", "theme", "Check for Issues", "linter", "Review Comments", "review"),
             labels("Deck"),
         )
         assertEquals(listOf("show"), labels("Show"))

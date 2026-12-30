@@ -654,7 +654,7 @@ class StudioDogfoodCaptureSpectreTest {
                     delay(450L)
 
                     // Open Linter via F8 and run full-deck 136-slide audit
-                    cueLog.cue("Press F8 to open Deck Linter & run full 136-slide Audit All")
+                    cueLog.cue("Press F8 to open Issues & run full 136-slide Audit All")
                     storyDriver.pressShortcut("F8 Deck Linter", KeyEvent.VK_F8, postDelayMs = 340L)
                     storyDriver.waitForNode("ciacola-doc-lint-panel", timeout = 6.seconds)
                     settle()

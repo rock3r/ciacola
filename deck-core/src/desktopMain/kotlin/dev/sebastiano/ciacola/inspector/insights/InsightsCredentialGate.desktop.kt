@@ -17,7 +17,7 @@ import java.util.concurrent.ConcurrentHashMap
  *   every Insights caller (checks, visual critique, model listing) shares it. It is never written
  *   to disk and never logged. A failure is kept too: by default it is never retried automatically,
  *   only after [failureBackoffMs] when a finite backoff is set. [forget] drops one entry, for
- *   explicit user actions such as **Test connection** or editing the reference in Settings.
+ *   explicit user actions such as **Test Connection** or editing the reference in Settings.
  *
  * The keys are the references themselves (for example an `op://` path), never the secrets.
  */
