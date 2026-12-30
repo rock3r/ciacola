@@ -89,7 +89,7 @@ internal fun MagicMoveElementSection(controller: DocumentTimelineController, ref
             }
         }
         val shape = magicMovePathShape(facts.path, dx, dy)
-        val canBend = dx != 0.0 || dy != 0.0
+        val canBend = MagicMovePathPresets.canBend(dx, dy)
         InspectorRow("Path", labelStyle = studioLabelStyle()) {
             InspectorMenuComboBox(
                 labelContent = { Text(shape.preset.label, style = studioLabelStyle(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -189,7 +189,7 @@ private data class MagicMoveElementFacts(
     val elementName: String,
     /** The element it travels from, or `null` when the two slides no longer match one. */
     val partnerName: String?,
-    /** The straight move from start to end, in stage units; zero without a partner. */
+    /** The straight move of the centre from start to end, in stage units; zero without a partner. */
     val dx: Double,
     val dy: Double,
     val curve: Curve?,
@@ -205,11 +205,12 @@ private fun magicMoveElementFacts(
     val transition = MagicMoveElementEdits.effectiveTransition(doc, controller.activeThemeName, ref.fromSlideId)
     val element = transition?.elements?.get(ref.nodeId)
     val pair = MagicMovePathPresets.pair(doc, ref.fromSlideId, ref.toSlideId, ref.nodeId)
+    val (dx, dy) = pair?.let { MagicMovePathPresets.displacement(it) } ?: (0.0 to 0.0)
     return MagicMoveElementFacts(
         elementName = stageNodeName(controller, ref.toSlideId, ref.nodeId),
         partnerName = pair?.let { stageNodeName(controller, ref.fromSlideId, it.fromNodeId) },
-        dx = pair?.let { it.toTransform.tx - it.fromTransform.tx } ?: 0.0,
-        dy = pair?.let { it.toTransform.ty - it.fromTransform.ty } ?: 0.0,
+        dx = dx,
+        dy = dy,
         curve = element?.curve,
         path = element?.path,
         hasOwnTiming = hasOwnMoveTiming(transition, ref.nodeId) || hasOwnMovePhases(doc, transition, ref),
