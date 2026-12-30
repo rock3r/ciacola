@@ -140,7 +140,7 @@ class PreviewBrowserActiveRowTest {
     fun `clearing the search with a click gives the keyboard back to the field`() = runComposeUiTest {
         openOn(TransitionType.Cube)
         type("zzzz")
-        onNodeWithText("Clear search", useUnmergedTree = true).performClick()
+        onNodeWithText("Clear Search", useUnmergedTree = true).performClick()
         waitForIdle()
         search().assertIsFocused()
 

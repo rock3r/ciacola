@@ -34,7 +34,7 @@ class ReviewModeHudSpectreTest {
             // The HUD sits over the stage, but a click on it is a click on the HUD.
             onUi { reviewWindow.visible = false }
             automator.click(automator.waitForNode(tag = "ciacola-review-mode-open-panel", timeout = 5.seconds))
-            automator.waitUntil(description = "Open panel shows the Review panel", timeout = 5.seconds) {
+            automator.waitUntil(description = "Open Panel shows the Review panel", timeout = 5.seconds) {
                 reviewWindow.visible
             }
             assertNull(review.pendingSelection, "A click on the HUD must not start a comment")

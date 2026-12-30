@@ -110,7 +110,7 @@ class DesignInspectorUiTest {
         }
         waitForIdle()
         onNodeWithTag("ciacola-doc-node-not-present", useUnmergedTree = true).assertExists()
-        assertEquals(2, onAllNodesWithText("Go to Build 1", useUnmergedTree = true).fetchSemanticsNodes().size)
+        assertEquals(2, onAllNodesWithText("Go to Build Step 2", useUnmergedTree = true).fetchSemanticsNodes().size)
         onNodeWithTag("ciacola-doc-go-to-build", useUnmergedTree = true).performClick()
         onNodeWithTag("ciacola-doc-node-go-to-build-late", useUnmergedTree = true).performClick()
         waitForIdle()

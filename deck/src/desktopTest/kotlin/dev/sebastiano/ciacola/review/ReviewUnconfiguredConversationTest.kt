@@ -141,9 +141,9 @@ class ReviewUnconfiguredConversationTest {
         // instead of silently looping Queued -> Applying -> Queued.
         // The button needs the push command, which the store finds on its IO dispatcher.
         waitUntil(conditionDescription = "HUD push button shown", timeoutMillis = 5_000) {
-            onAllNodes(hasText("Set agent…") or hasText("Send now")).fetchSemanticsNodes().isNotEmpty()
+            onAllNodes(hasText("Set Agent…") or hasText("Send")).fetchSemanticsNodes().isNotEmpty()
         }
-        onNode(hasText("Set agent…") or hasText("Send now")).performClick()
+        onNode(hasText("Set Agent…") or hasText("Send")).performClick()
         waitForIdle()
 
         assertTrue(reviewWindow.visible, "HUD queued button must open the F4 Review configuration panel when unconfigured")
@@ -154,7 +154,7 @@ class ReviewUnconfiguredConversationTest {
         // The settings stay open: a second press brings the keyboard back to the field.
         onNodeWithTag("ciacola-review-panel-save-conv-button").requestFocus()
         onNodeWithTag("ciacola-review-panel-conv-id-input").assertIsNotFocused()
-        onAllNodes(hasText("Set agent…")).onFirst().performClick()
+        onAllNodes(hasText("Set Agent…")).onFirst().performClick()
         waitForIdle()
         onNodeWithTag("ciacola-review-panel-conv-id-input").assertIsFocused()
     }

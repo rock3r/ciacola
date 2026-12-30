@@ -4,7 +4,7 @@ import dev.sebastiano.ciacola.core.fonts.pairing.FontRole
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/** Pair Fonts opens on the font of its picker, and Use pairing leaves a locked role alone until the author changes it. */
+/** Pair Fonts opens on the font of its picker, and Use Pairing leaves a locked role alone until the author changes it. */
 class PairFontsKeptLockTest {
     private val deck = mapOf(FontRole.Display to "Inter", FontRole.Body to "Inter", FontRole.Code to "JetBrains Mono")
 

@@ -5,6 +5,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.sebastiano.ciacola.document.CloseFlushResult
+import dev.sebastiano.ciacola.inspector.sync.fileActionFailureReason
+import dev.sebastiano.ciacola.inspector.sync.heldCloseText
 import dev.sebastiano.ciacola.review.ReviewCommentStore
 import dev.sebastiano.ciacola.inspector.sync.COPY_NOTES_FAILED
 import dev.sebastiano.ciacola.inspector.sync.REFUSED_NOTES_REASON
@@ -175,7 +177,7 @@ internal class StudioSafeExit(
                 exit()
             }.onFailure {
                 log.warn("Could not save a recovery copy: {}", it::class.simpleName)
-                saveFailure = "Saving a recovery copy also failed with ${it::class.simpleName}."
+                saveFailure = "Studio could not save a recovery copy either. ${fileActionFailureReason(it)}"
             }
         }
     }
@@ -202,11 +204,4 @@ internal class StudioSafeExit(
 }
 
 /** Plain reason for a held close, or `null` when the deck is saved. It names no slide content. */
-internal fun describeHeldClose(result: CloseFlushResult): String? = when (result) {
-    CloseFlushResult.Clean -> null
-    is CloseFlushResult.HeldConflict ->
-        "The deck file changed on disk while Studio had unsaved edits, so Studio did not overwrite it."
-    is CloseFlushResult.HeldWriteFailed -> "Writing the deck file failed: ${result.failure.message}"
-    is CloseFlushResult.HeldExternalInvalid ->
-        "The deck file on disk is not valid (${result.errors.size} problems), so Studio did not overwrite it."
-}
+internal fun describeHeldClose(result: CloseFlushResult): String? = heldCloseText(result)

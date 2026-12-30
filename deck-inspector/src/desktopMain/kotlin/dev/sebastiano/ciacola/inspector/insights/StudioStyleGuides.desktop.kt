@@ -14,7 +14,7 @@ data class StyleGuideNotice(val message: String, val isError: Boolean = false)
 
 /**
  * Studio state for Hector's style guide picker: every preset and imported guide, which one the
- * visual critique uses, and the result of the last import or **Create style guide…** handoff.
+ * visual critique uses, and the result of the last import or **Create Style Guide…** handoff.
  */
 @Stable
 class StudioStyleGuides(private val library: StyleGuideLibrary) {
@@ -61,7 +61,7 @@ class StudioStyleGuides(private val library: StyleGuideLibrary) {
         refresh()
     }
 
-    /** Called after **Create style guide…** tried to put [createPrompt] on the clipboard. */
+    /** Called after **Create Style Guide…** tried to put [createPrompt] on the clipboard. */
     fun noteCreateHandoff(copied: Boolean = true) {
         notice = if (copied) {
             StyleGuideNotice(CREATE_HANDOFF_NOTICE)

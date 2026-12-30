@@ -165,7 +165,7 @@ class StudioInsightsControllerTest {
             assertTrue(Files.isRegularFile(controller.configStore.configFile))
             assertEquals(InsightsLevel.Structure, controller.configStore.load().level)
 
-            // Check deck populates structural insights and enables App Bar count visibility.
+            // Check Deck populates structural insights and enables App Bar count visibility.
             lint.startFullDeckAudit(this).join()
             assertEquals(LintAuditScope.Deck, lint.auditScope)
 
@@ -1219,7 +1219,7 @@ class StudioInsightsControllerTest {
             assertTrue(restartedClient.calls.get() > 0, "Restarted deck check must invoke copy checks")
             assertTrue(
                 lint2.issues.any { it.code == SlideInsightCheckIds.CHATBOT_CORPORATE_FILLER },
-                "Restarted copy check must publish CopyInsight findings without re-running Test connection",
+                "Restarted copy check must publish CopyInsight findings without re-running Test Connection",
             )
 
             restartedController.close()

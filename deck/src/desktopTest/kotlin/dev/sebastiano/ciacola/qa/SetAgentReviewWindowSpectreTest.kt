@@ -11,7 +11,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
 import org.junit.Rule
 
-/** "Set agent…" and the HUD's "Open panel" in the Story window, with the Review window already open behind it. */
+/** "Set Agent…" and the HUD's "Open Panel" in the Story window, with the Review window already open behind it. */
 class SetAgentReviewWindowSpectreTest {
 
     @get:Rule

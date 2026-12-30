@@ -124,7 +124,7 @@ fun DocumentMotionStaggerInspector(
             ) {
                 AnimateInspectorHeader(
                     title = "${TimelineDisplayNames.beatLabel(selection.beatIndex)} · ${TimelineDisplayNames.slideTitle(slide, sceneIdx, controller.specimens)}",
-                    caption = "Slide ${sceneIdx + 1} · ${slide.beats.size} ${if (slide.beats.size == 1) "build" else "builds"}",
+                    caption = "Slide ${sceneIdx + 1} · ${slide.beats.size} ${if (slide.beats.size == 1) "Build Step" else "Build Steps"}",
                     tag = "ciacola-animate-beat-header",
                 )
                 val participating = headerInfo?.participatingNodeIds.orEmpty()
@@ -132,7 +132,7 @@ fun DocumentMotionStaggerInspector(
                 if (participating.isEmpty() && stagger.manual.isEmpty()) {
                     InspectorInset {
                         InspectorEmptyState(
-                            message = "This build step has no animations yet. Pick an element to animate on it.",
+                            message = "This Build Step has no animations yet. Pick an element to animate on it.",
                             testTag = "ciacola-animate-beat-empty",
                             action = { AnimateElementOnStepPicker(controller, slide) },
                         )
@@ -144,7 +144,7 @@ fun DocumentMotionStaggerInspector(
                         stagger = stagger,
                         focusRingColor = focusRingColor,
                         tagPrefix = "beat",
-                        onBeginGesture = { controller.beginGesture("Adjust build step stagger") },
+                        onBeginGesture = { controller.beginGesture("Adjust Build Step stagger") },
                         onCommitGesture = { controller.commitActiveGesture() },
                         onStaggerMsChanged = { ms, inGesture ->
                             controller.editTiming(edited) { controller.updateBeatStagger(it.slideId, it.beatIndex, ms = ms, useActiveGesture = inGesture) }
@@ -158,7 +158,7 @@ fun DocumentMotionStaggerInspector(
                     InteractivePhaseBarsEditor(
                         resolvedPhases = resolvedPhases,
                         tagPrefix = "beat",
-                        onBeginGesture = { phase -> controller.beginGesture("Adjust build step ${phase.name.lowercase()} phase") },
+                        onBeginGesture = { phase -> controller.beginGesture("Adjust Build Step ${phase.name.lowercase()} phase") },
                         onCommitGesture = { controller.commitActiveGesture() },
                         onCancelGesture = { controller.cancelActiveGesture() },
                         onPhaseUpdated = { phase, delayMs, durationMs, curve, inGesture ->
@@ -675,7 +675,7 @@ fun IntraTextFragmentStaggerEditor(
                 if (hasBars) {
                     val expanded = controller.expandedTextTrackId == trackRef.trackId
                     CompactTextButton(
-                        label = if (expanded) "Hide fragment bars" else "Show fragment bars",
+                        label = if (expanded) "Hide Fragment Bars" else "Show Fragment Bars",
                         onClick = { controller.toggleExpandTextTrack(trackRef.trackId) },
                         editsDeck = false,
                         tag = "ciacola-fragment-toggle-subrows",
@@ -683,7 +683,7 @@ fun IntraTextFragmentStaggerEditor(
                 }
                 if (manualMap.isNotEmpty()) {
                     CompactTextButton(
-                        label = "Reset ${manualMap.size} manual",
+                        label = "Reset ${manualMap.size} Manual",
                         onClick = { controller.resetAllFragmentManualDelays(trackRef) },
                         tag = "ciacola-fragment-reset-all",
                     )

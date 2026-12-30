@@ -5,6 +5,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import dev.sebastiano.ciacola.core.logging.CiacolaLoggers
 import dev.sebastiano.ciacola.document.CLOSE_RECOVERY_LABEL
 import dev.sebastiano.ciacola.document.CiacolaDocumentCopy
 import dev.sebastiano.ciacola.document.CiacolaDocumentSync
@@ -26,6 +27,7 @@ import dev.sebastiano.ciacola.document.recoveryCopiesWithUnsavedEdits
 import dev.sebastiano.ciacola.document.rememberSeenCopies
 import dev.sebastiano.ciacola.document.stillNeeds
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import java.nio.file.FileSystemException
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.coroutines.CoroutineContext
@@ -38,14 +40,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 enum class RecoverySource(val label: String) {
-    Quarantine("Quarantine"),
-    AppDataRecovery("App-Data Recovery"),
+    Quarantine("Copy next to the deck"),
+    AppDataRecovery("Recovery copy"),
 
     /** From the folder that older versions used for every deck with this file name. */
-    SharedAppDataRecovery("App-Data Recovery, maybe from another deck with this file name"),
+    SharedAppDataRecovery("Recovery copy, maybe from another deck with this file name"),
 
     /** Of a deck file with the same deck id and another path: the deck before it was renamed or moved, or a duplicate. */
-    OtherPathAppDataRecovery("App-Data Recovery, from another file name or folder"),
+    OtherPathAppDataRecovery("Recovery copy, from another file name or folder"),
 }
 
 @Immutable
@@ -193,6 +195,10 @@ class DocumentSyncController(
     private val documentInTrouble: CiacolaDocumentSync?
         get() = documentSync?.takeIf { (it.sync is SyncState.Conflict || it.sync is SyncState.WriteFailed) && it.sync == syncState }
 
+    /** Whether the missing deck file is the one that Studio unpacked from a document, not a file of the user. */
+    internal val areStudioFilesMissing: Boolean
+        get() = documentCopy != null && (store.sync as? SyncState.WriteFailed)?.failure is WriteFailure.FileMissing
+
     /** The document to copy when the deck cannot be saved: with images and fonts, and only when no edit is missing in it. */
     private val documentToCopy: CiacolaDocumentSync?
         get() = documentSync?.takeIf { store.sync == SyncState.Saved && !store.isDirty }
@@ -234,6 +240,17 @@ class DocumentSyncController(
         statusNotice = SyncStatusNotice(message, severity, savedCopy)
     }
 
+    private fun setFailureNotice(action: String, error: Throwable) {
+        logFailure(action, error)
+        setStatusNotice("$action failed: ${fileActionFailureReason(error)}", SyncStatusSeverity.Error)
+    }
+
+    /** The cause for the log. The message of a file error is a path and a reason; another one could quote the deck. */
+    private fun logFailure(action: String, error: Throwable) {
+        val cause = if (error is FileSystemException) error.toString() else error::class.qualifiedName
+        CiacolaLoggers.Deck.warn("{} failed: {}", action, cause)
+    }
+
     internal fun setBusyForTest(busy: Boolean) {
         isBusy = busy
     }
@@ -257,7 +274,7 @@ class DocumentSyncController(
             val result = fileSync.keepMine(onRecoveryCopy = { recoveryPath = it })
             recoveryPath?.takeIf { result == SyncState.Saved }?.let { path ->
                 setStatusNotice(
-                    "Kept the Studio version. External version saved to ${path.fileName}. " +
+                    "Kept the Studio version. Saved the other version to ${path.fileName}. " +
                         "To open it, choose File ▸ ${StudioActions.OpenRecoveryCopy.title}",
                     SyncStatusSeverity.Success,
                 )
@@ -265,10 +282,7 @@ class DocumentSyncController(
             refreshRecoveryEntries()
             result
         } catch (t: Throwable) {
-            setStatusNotice(
-                "Keep Studio Version failed: ${t.message ?: t::class.simpleName}",
-                SyncStatusSeverity.Error,
-            )
+            setFailureNotice("Keep Studio Version", t)
             store.sync
         } finally {
             isBusy = false
@@ -276,7 +290,7 @@ class DocumentSyncController(
     }
 
     /**
-     * Resolves an active conflict with **Reload from Disk** (`Unwritten`) or **Load External Version**
+     * Resolves an active conflict with **Reload from Disk** (`Unwritten`) or **Load Other Version**
      * (`Overwrote`).
      *
      * [DeckFileSync.takeTheirs] writes a recovery copy of Studio's current document first and
@@ -287,7 +301,7 @@ class DocumentSyncController(
         isBusy = true
         statusNotice = null
         val actionLabel = when ((store.sync as? SyncState.Conflict)?.info?.kind) {
-            ConflictKind.Overwrote -> "Load External Version"
+            ConflictKind.Overwrote -> "Load Other Version"
             ConflictKind.Unwritten, null -> "Reload from Disk"
         }
         return try {
@@ -298,10 +312,7 @@ class DocumentSyncController(
                     SyncStatusSeverity.Success,
                 )
             }.onFailure { err ->
-                setStatusNotice(
-                    "$actionLabel failed: ${err.message ?: err::class.simpleName}",
-                    SyncStatusSeverity.Error,
-                )
+                setFailureNotice(actionLabel, err)
             }
             refreshRecoveryEntries()
             result
@@ -323,14 +334,11 @@ class DocumentSyncController(
                 // The write itself can still fail, or meet a newer version from another app: then the banner says so.
                 if (store.sync is SyncState.WriteFailed || store.sync is SyncState.Conflict) return@onSuccess
                 setStatusNotice(
-                    "Overwrote invalid disk file. Invalid bytes saved to ${recoveryPath.fileName}.",
+                    "Studio replaced the deck file with its own version. The file with errors is now the recovery copy ${recoveryPath.fileName}.",
                     SyncStatusSeverity.Success,
                 )
             }.onFailure { err ->
-                setStatusNotice(
-                    "Overwrite with Studio\u2019s Version failed: ${err.message ?: err::class.simpleName}",
-                    SyncStatusSeverity.Error,
-                )
+                setFailureNotice("Overwrite with Studio\u2019s Version", err)
             }
             refreshRecoveryEntries()
             result
@@ -366,10 +374,8 @@ class DocumentSyncController(
             refreshRecoveryEntries()
             after
         } catch (t: Throwable) {
-            setStatusNotice(
-                "Retry failed: ${t.message ?: t::class.simpleName}",
-                SyncStatusSeverity.Error,
-            )
+            logFailure("Save", t)
+            setStatusNotice("Studio still cannot save the deck file. ${fileActionFailureReason(t)}", SyncStatusSeverity.Error)
             store.sync
         } finally {
             isBusy = false
@@ -380,11 +386,11 @@ class DocumentSyncController(
         val copy = if (saveDeckFileFirst()) document.keepMine() else return@onDocument syncState
         copy.onSuccess { path ->
             setStatusNotice(
-                "Kept the Studio version. External version saved to the recovery folder.",
+                "Kept the Studio version. Saved the other version to the recovery folder.",
                 SyncStatusSeverity.Success,
                 savedCopy = path,
             )
-        }.onFailure { setStatusNotice("Keep Studio Version failed: ${it.message}", SyncStatusSeverity.Error) }
+        }.onFailure { setFailureNotice("Keep Studio Version", it) }
         syncState
     }
 
@@ -397,7 +403,7 @@ class DocumentSyncController(
                 SyncStatusSeverity.Success,
                 savedCopy = path,
             )
-        }.onFailure { setStatusNotice("Reload from Disk failed: ${it.message}", SyncStatusSeverity.Error) }
+        }.onFailure { setFailureNotice("Reload from Disk", it) }
     }
 
     private suspend fun retryDocument(document: CiacolaDocumentSync): SyncState = onDocument {
@@ -410,10 +416,13 @@ class DocumentSyncController(
                 SyncStatusSeverity.Success,
             )
             failure is WriteFailure.FileMissing && failure.folderMissing -> setStatusNotice(
-                "Studio cannot save, because this folder is missing: ${deckFile.parent}. Put it back, then choose Retry.",
+                "Studio cannot save, because this folder is missing: ${deckFile.parent}. Put the folder back first.",
                 SyncStatusSeverity.Error,
             )
-            failure != null -> setStatusNotice("Studio still cannot save the deck file. ${failure.message}", SyncStatusSeverity.Error)
+            failure != null -> setStatusNotice(
+                withReason("Studio still cannot save the deck file.", saveFailureReason(failure)),
+                SyncStatusSeverity.Error,
+            )
         }
         syncState
     }
@@ -442,14 +451,14 @@ class DocumentSyncController(
             "Studio still cannot save, because its own files for “${deckFile.fileName}” are missing. Close the deck to keep your edits in a recovery copy."
 
         failure is WriteFailure.FileMissing && failure.folderMissing ->
-            "Studio cannot save, because this folder is missing: ${fileSync.deckDir}. Put it back, then choose Retry."
+            "Studio cannot save, because this folder is missing: ${fileSync.deckDir}. Put the folder back first."
 
         // Only the old file can finish that save, so Studio does not write a new one.
         Files.exists(fileSync.journalFile) && Files.notExists(fileSync.targetFile) ->
-            "The last save did not finish, and the deck file was moved or deleted. Put the file back, then choose Retry."
+            "The last save did not finish, and the deck file was moved or deleted. Put the file back, so that Studio can finish the save."
 
         failure is WriteFailure.AfterExchange -> "Studio still cannot clean up the previous copy of the deck file."
-        else -> "Studio still cannot save the deck file."
+        else -> withReason("Studio still cannot save the deck file.", saveFailureReason(failure))
     }
 
     /**
@@ -486,7 +495,7 @@ class DocumentSyncController(
 
     private fun quarantineEntryOf(entry: QuarantineEntry) = RecoveryCopyEntry(
         id = "quarantine:${entry.fileName}",
-        label = "${entry.kind.name} (${entry.fileName})",
+        label = "${keptVersionName(entry.kind)} (${entry.fileName})",
         path = entry.path,
         source = RecoverySource.Quarantine,
         modifiedMillis = modifiedMillis(entry.path, orElse = entry.quarantinedAtMillis),
@@ -647,8 +656,9 @@ class DocumentSyncController(
                 closeGuard = CloseGuardState.Idle
                 onAllowClose()
             }.onFailure { err ->
+                logFailure("Save Recovery Copy and Close", err)
                 closeGuard = current.copy(
-                    errorMessage = "Could not save recovery copy: ${err.message ?: err::class.simpleName}",
+                    errorMessage = "Studio could not save the recovery copy. ${fileActionFailureReason(err)}",
                 )
             }
             saved

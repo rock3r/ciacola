@@ -19,7 +19,7 @@ import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
 import kotlin.test.assertTrue
 
-/** The note on Present now opens above the button, so it never covers the button. */
+/** The note on Present Now opens above the button, so it never covers the button. */
 @OptIn(ExperimentalTestApi::class)
 class PresentNowTooltipPlacementTest {
 
@@ -59,6 +59,6 @@ class PresentNowTooltipPlacementTest {
 
         val button = onNodeWithTag("ciacola-warmup-present-now").getBoundsInRoot()
         val note = onNodeWithTag("ciacola-warmup-present-now-tooltip", useUnmergedTree = true).getBoundsInRoot()
-        assertTrue(note.bottom <= button.top, "the note $note must end above Present now $button")
+        assertTrue(note.bottom <= button.top, "the note $note must end above Present Now $button")
     }
 }

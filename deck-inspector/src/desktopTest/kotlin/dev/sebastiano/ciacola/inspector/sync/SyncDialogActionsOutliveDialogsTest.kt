@@ -189,13 +189,13 @@ class SyncDialogActionsOutliveDialogsTest {
             }
         }
         try {
-            // Only quarantine copies have a Dismiss button, so the first one belongs to this entry.
+            // Only quarantine copies have a Delete button, so the first one belongs to this entry.
             val dismissed = controller.recoveryEntries.first { it.canDismiss }
 
             clickThenLeaveComposition(
                 gated,
                 fixture.io,
-                click = { onAllNodesWithText("Dismiss")[0].performClick() },
+                click = { onAllNodesWithText("Delete")[0].performClick() },
             ) {
                 DocumentRecoveryPickerPanel(controller = controller)
             }

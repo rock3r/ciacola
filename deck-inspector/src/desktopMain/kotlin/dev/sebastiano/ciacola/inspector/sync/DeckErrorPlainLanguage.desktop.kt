@@ -143,6 +143,16 @@ fun plainDeckErrorLocation(issue: DocumentIssue?, document: DeckDocument?): Stri
 }
 
 /**
+ * Where [issue] is in a deck file that could not be opened: a line and column when the parser gave one,
+ * and "Deck file" for a problem with the whole file, whose address is a path.
+ */
+fun unopenedDeckErrorLocation(issue: DocumentIssue): String = when {
+    issue.line != null -> "Line ${issue.line}, column ${issue.column ?: 1}"
+    issue.address.isBlank() || issue.address == "<root>" || issue.address.startsWith("/") || ":\\" in issue.address -> "Deck file"
+    else -> plainDeckErrorLocation(issue, null)
+}
+
+/**
  * The id of the slide that [issue] is on, so an agent request can point at that slide. Uses the
  * last valid [document] to resolve a `slide[N]` address. Returns null for deck-level errors and
  * for slides that the last valid version does not have.

@@ -140,7 +140,7 @@ class FontSheetsAddFilesTest {
     fun `Browse adds the files of a system font in one undo step`() = runComposeUiTest {
         val source = FakeGoogleFonts()
         val before = deckWith(DeckFontDeclaration(family = "Lobster", system = true, fallback = "Inter"))
-        val sheets = browseLobster(before, source, "Add files")
+        val sheets = browseLobster(before, source, "Add Files")
 
         onNodeWithTag(LOBSTER_ADD, useUnmergedTree = true).performClick()
         waitUntil(timeoutMillis = 5_000) { !sheets.isOpen }
@@ -160,7 +160,7 @@ class FontSheetsAddFilesTest {
             applyLabel = { "Add font “$it” to the title" },
             apply = { document, family -> document.copy(title = "Uses $family") },
         )
-        val sheets = browseLobster(before, source, "Add files", target)
+        val sheets = browseLobster(before, source, "Add Files", target)
 
         onNodeWithTag(LOBSTER_ADD, useUnmergedTree = true).performClick()
         waitUntil(timeoutMillis = 5_000) { !sheets.isOpen }
@@ -174,7 +174,7 @@ class FontSheetsAddFilesTest {
     @Test
     fun `files that come back under the same name stay in the deck folder`() = runComposeUiTest {
         val source = FakeGoogleFonts()
-        val sheets = browseLobster(deckWith(face("Lobster")), source, "Add files")
+        val sheets = browseLobster(deckWith(face("Lobster")), source, "Add Files")
 
         onNodeWithTag(LOBSTER_ADD, useUnmergedTree = true).performClick()
         waitUntil(timeoutMillis = 5_000) { !sheets.isOpen }
@@ -186,7 +186,7 @@ class FontSheetsAddFilesTest {
     @Test
     fun `offline, Add files waits for the network as Add does`() = runComposeUiTest {
         val source = FakeGoogleFonts(offline = true)
-        browseLobster(deckWith(DeckFontDeclaration(family = "Lobster", system = true, fallback = "Inter")), source, "Add files")
+        browseLobster(deckWith(DeckFontDeclaration(family = "Lobster", system = true, fallback = "Inter")), source, "Add Files")
         waitUntil(timeoutMillis = 5_000) {
             onAllNodesWithTag("${FontSheetTags.BROWSE_STATUS}-offline", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
         }
@@ -247,7 +247,7 @@ class FontSheetsAddFilesTest {
         // The menu item merges its label, so the merged node carries the click.
         onNodeWithText("LobsterTwo").performSemanticsAction(SemanticsActions.OnClick)
 
-        // Use pairing would add the files of this family, so the preview needs them too.
+        // Use Pairing would add the files of this family, so the preview needs them too.
         waitUntil(timeoutMillis = 10_000) { "Lobster Two" in source.previewed }
     }
 

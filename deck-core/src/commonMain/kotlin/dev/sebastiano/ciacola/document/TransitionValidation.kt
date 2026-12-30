@@ -138,7 +138,7 @@ internal object TransitionValidation {
                     if (neighbours.isEmpty()) {
                         "Match key '$key' pairs nothing: no Magic Move transition enters or leaves '${slide.id}'."
                     } else {
-                        "No node on the neighbouring Magic Move slide uses match key '$key', so '${node.id}' fades instead of travelling."
+                        "No node on the other Magic Move slide uses match key '$key', so '${node.id}' fades instead of traveling."
                     },
                 )
             }

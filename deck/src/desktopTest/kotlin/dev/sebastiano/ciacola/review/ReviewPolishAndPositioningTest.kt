@@ -116,7 +116,7 @@ class ReviewPolishAndPositioningTest {
         waitForIdle()
 
         // 0 comments: the agent connection is collapsed behind the toolbar's "Agent connection"
-        // toggle, disabled "Send now (0)" / "Clear applied" are not shown, and the empty
+        // toggle, disabled "Send (0)" / "Clear applied" are not shown, and the empty
         // state says how to leave a comment.
         onNodeWithTag("ciacola-review-agent-config-toggle").assertIsDisplayed()
         onNodeWithContentDescription("Agent connection").assertIsDisplayed()
@@ -125,7 +125,7 @@ class ReviewPolishAndPositioningTest {
         assertEquals(0, onAllNodesWithTag("ciacola-review-clear-applied").fetchSemanticsNodes().size)
         assertEquals(0, onAllNodesWithTag("ciacola-review-header-bar").fetchSemanticsNodes().size)
         assertEquals(0, onAllNodesWithTag("ciacola-review-panel-conv-id-input").fetchSemanticsNodes().size)
-        assertTrue(onAllNodes(hasText("Send now (0)")).fetchSemanticsNodes().isEmpty())
+        assertTrue(onAllNodes(hasText("Send (0)")).fetchSemanticsNodes().isEmpty())
 
         // Clicking "Agent connection" expands the conversation ID form.
         onNodeWithTag("ciacola-review-agent-config-toggle").performClick()

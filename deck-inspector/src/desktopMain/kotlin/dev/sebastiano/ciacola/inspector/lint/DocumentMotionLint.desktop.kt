@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.inspector.lint
 
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.platform.registerSkikoComposeImplementation
+import dev.sebastiano.ciacola.document.DeckDisplayNames
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.SlideSpec
@@ -80,7 +81,7 @@ internal class DocumentMotionLint(
     private fun stepIssue(finding: MotionFinding, slideIndex: Int): DocumentLintIssue {
         val step = finding.step ?: 0
         // The same name as in the timeline and the inspector, which count from 1.
-        val name = "Build Step ${step + 1}"
+        val name = DeckDisplayNames.beatDisplayName(step)
         val time = when (finding.place) {
             MotionFaultPlace.FirstFrame -> "on the first frame of $name"
             MotionFaultPlace.During -> "${seconds(finding.timeMs)} into $name"

@@ -382,7 +382,7 @@ class ReviewLifecycleAndClampingTest {
         waitUntilShown("ciacola-review-pin-more-rc-life-1")
         assertEquals("Never silently drop me", store.comments.toList().single().note)
 
-        // 2. Stuck in Applying -> manual "Mark as applied" (More menu) resolves status cleanly!
+        // 2. Stuck in Applying -> manual "Mark as Applied" (More menu) resolves status cleanly!
         onNodeWithTag("ciacola-review-pin-more-rc-life-1", useUnmergedTree = true).performClick()
         waitForIdle()
         onNodeWithTag("ciacola-review-pin-action-MarkApplied-rc-life-1", useUnmergedTree = true).performClick()

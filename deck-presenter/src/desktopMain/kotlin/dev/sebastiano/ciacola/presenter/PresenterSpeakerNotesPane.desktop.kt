@@ -2,6 +2,7 @@
 
 package dev.sebastiano.ciacola.presenter
 
+import dev.sebastiano.ciacola.document.DeckDisplayNames
 import dev.sebastiano.ciacola.ui.LineFeedsOnly
 import dev.sebastiano.ciacola.ui.NoTouchSelectionHandles
 import dev.sebastiano.ciacola.ui.StudioScrollGutter
@@ -153,7 +154,7 @@ internal fun PresenterSpeakerNotesPane(
             if (resolved.hasNotes && !controller.isEditingNotes && controller.canEditNotes) {
                 PresenterNotesButton(
                     label = presenterNotesEditLabel(resolved),
-                    tooltip = "Edit the notes for build ${resolved.beatIndex + 1}",
+                    tooltip = "Edit the notes for ${DeckDisplayNames.beatDisplayName(resolved.beatIndex)}",
                     testTag = "ciacola-presenter-notes-edit",
                     onClick = { controller.beginEditingNotes() },
                 )
@@ -211,12 +212,12 @@ internal fun PresenterSpeakerNotesPane(
 }
 
 /**
- * `Edit` when the build has its own notes; `Add build N notes` when only the slide context (build 1
- * notes) is showing, so the button never suggests it edits the text the speaker is reading.
+ * `Edit` when the step has its own notes; `Add Build Step N Notes` when only the slide context (the
+ * notes of the first step) is showing, so the button never suggests it edits the text the speaker is reading.
  */
 fun presenterNotesEditLabel(resolved: ResolvedSpeakerNotes): String =
     if (resolved.beatIndex > 0 && resolved.beatNote.isNullOrBlank() && resolved.slideNotes.isNotBlank()) {
-        "Add build ${resolved.beatIndex + 1} notes"
+        "Add ${DeckDisplayNames.beatDisplayName(resolved.beatIndex)} Notes"
     } else {
         "Edit"
     }
@@ -282,7 +283,7 @@ private fun NotesContent(
                 if (!beatNote.isNullOrBlank()) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = "Build ${resolved.beatIndex + 1}",
+                            text = DeckDisplayNames.beatDisplayName(resolved.beatIndex),
                             style = JewelTheme.typography.small.copy(fontWeight = FontWeight.SemiBold),
                             color = globalColors.text.info,
                         )
@@ -393,7 +394,7 @@ private fun SpeakerNotesEditor(
                 state = state,
                 inputTransformation = LineFeedsOnly,
                 lineLimits = TextFieldLineLimits.MultiLine(),
-                placeholder = { Text("What do you want to say on build ${(target?.beatIndex ?: 0) + 1}?") },
+                placeholder = { Text("What do you want to say on ${DeckDisplayNames.beatDisplayName(target?.beatIndex ?: 0)}?") },
                 textStyle = JewelTheme.typography.regular.copy(
                     fontSize = controller.notesFontSizeSp.sp,
                     lineHeight = (controller.notesFontSizeSp * 1.45f).sp,

@@ -31,7 +31,7 @@ import org.jetbrains.jewel.ui.component.Text
 internal fun SlideAnimateOverview(controller: DocumentTimelineController) {
     val slideId = controller.currentPresentedSlideId
     val slide = ZoomNavigation.playedSlides(controller.store.document).firstOrNull { it.id == slideId }
-    val hint = "Select an element on stage, or a build, transition or track in the timeline, to edit its motion."
+    val hint = "Select an element on stage, or a Build Step, transition or track in the timeline, to edit its motion."
     if (slide == null) {
         InspectorInset { InspectorEmptyState(message = hint, testTag = "ciacola-animate-empty") }
         return
@@ -46,10 +46,10 @@ internal fun SlideAnimateOverview(controller: DocumentTimelineController) {
         )
         InspectorInset { InspectorEmptyState(message = hint, testTag = "ciacola-animate-empty") }
 
-        InspectorSection(title = "Build steps", testTag = "ciacola-animate-section-slide-build-steps") {
+        InspectorSection(title = "Build Steps", testTag = "ciacola-animate-section-slide-build-steps") {
             if (slide.beats.size <= 1) {
                 InspectorEmptyState(
-                    message = "This slide has no build steps yet",
+                    message = "This slide has no Build Steps yet",
                     testTag = "ciacola-animate-slide-no-steps",
                     action = if (editable) {
                         {

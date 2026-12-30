@@ -135,7 +135,7 @@ class InsightsCredentialGateTest {
         resolver.resolve(remoteConfig)
         assertEquals(2, runner.calls.get())
 
-        // An explicit action such as Test connection does not wait for the backoff.
+        // An explicit action such as Test Connection does not wait for the backoff.
         resolver.forgetRememberedFailure(remoteConfig)
         resolver.resolve(remoteConfig)
         assertEquals(3, runner.calls.get())

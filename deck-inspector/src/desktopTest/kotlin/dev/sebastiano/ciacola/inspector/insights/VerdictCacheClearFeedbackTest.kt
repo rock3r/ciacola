@@ -12,7 +12,7 @@ import org.junit.Assume.assumeFalse
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 
-/** After **Clear verdict cache**, Studio says what really happened to the files. */
+/** After **Clear Saved Results**, Studio says what really happened to the files. */
 class VerdictCacheClearFeedbackTest {
     @get:Rule
     val folders = TestFoldersRule()
@@ -61,16 +61,16 @@ class VerdictCacheClearFeedbackTest {
     fun entriesThatCannotBeDeletedAreReported() {
         addEntries(2)
         withCachePermissions("r-xr-xr-x") {
-            assertEquals("Could not clear the verdict cache. 2 cached verdicts are still there." to 2, clear())
+            assertEquals("Could not clear the saved results. 2 saved results are still there." to 2, clear())
         }
-        assertEquals("Cleared 2 cached verdicts." to 0, clear())
+        assertEquals("Cleared 2 saved results." to 0, clear())
     }
 
     @Test
     fun aFolderThatCannotBeReadIsNotCalledEmpty() {
         addEntries(1)
         withCachePermissions("---------") {
-            assertEquals("Could not read the verdict cache, so some cached verdicts may still be there.", clear().first)
+            assertEquals("Could not read the saved results, so some saved results may still be there.", clear().first)
         }
     }
 
@@ -78,22 +78,22 @@ class VerdictCacheClearFeedbackTest {
     fun aFolderThatOnlyListsItsNamesIsNotCalledEmpty() {
         addEntries(1)
         withCachePermissions("r--r--r--") {
-            assertEquals("Could not clear the verdict cache. 1 cached verdict is still there." to 1, clear())
+            assertEquals("Could not clear the saved results. 1 saved result is still there." to 1, clear())
         }
     }
 
     @Test
     fun anEmptyCacheIsStillCalledEmpty() {
-        assertEquals("Verdict cache is already empty." to 0, clear(), "no cache folder yet")
+        assertEquals("There are no saved results to clear." to 0, clear(), "no cache folder yet")
         addEntries(0)
-        assertEquals("Verdict cache is already empty." to 0, clear(), "an empty folder")
+        assertEquals("There are no saved results to clear." to 0, clear(), "an empty folder")
     }
 
     @Test
     fun aFullClearSaysHowManyVerdictsItRemoved() {
         addEntries(1)
-        assertEquals("Cleared 1 cached verdict." to 0, clear())
+        assertEquals("Cleared 1 saved result." to 0, clear())
         addEntries(3)
-        assertEquals("Cleared 3 cached verdicts." to 0, clear())
+        assertEquals("Cleared 3 saved results." to 0, clear())
     }
 }

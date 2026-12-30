@@ -192,7 +192,7 @@ internal fun StudioWorkspaceController.deleteSlide(
                     ?: "slide ${after.filter { !it.skipped }.indexOfFirst { it.id == id } + 1}"
             },
         )
-        if (newIssues > 0) add("$newIssues new issue(s), see Issues")
+        if (newIssues > 0) add("$newIssues new ${if (newIssues == 1) "issue" else "issues"}, see Issues")
     }
     if (parts.isNotEmpty()) showNotice("$verb $name. ${parts.joinToString(". ")}.", StudioNotice.Kind.Information)
     return true

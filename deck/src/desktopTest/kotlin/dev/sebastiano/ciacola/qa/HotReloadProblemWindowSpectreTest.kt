@@ -141,21 +141,21 @@ class HotReloadProblemWindowSpectreTest {
         // The 720 x 360 window holds the expanded stack trace too: every action must still show whole,
         // and each one only once.
         val window = checkNotNull(host.problemWindow()).bounds
-        for (label in listOf("Save a recovery copy and restart", "Restart without saving", "Retry", "Restart App")) {
+        for (label in listOf("Save a Recovery Copy and Restart", "Restart Without Saving", "Retry", "Restart App")) {
             val control = checkNotNull(onlyWithText(automator, label).boundsOnScreen)
             assertTrue(!control.isEmpty && window.contains(control), "\"$label\" shows whole in the window: $control in $window")
         }
         // The two recovery choices share one row.
-        val choices = listOf("Save a recovery copy and restart", "Restart without saving").map { onlyWithText(automator, it).boundsOnScreen!! }
+        val choices = listOf("Save a Recovery Copy and Restart", "Restart Without Saving").map { onlyWithText(automator, it).boundsOnScreen!! }
         assertTrue(abs(choices[0].centerY - choices[1].centerY) <= 2, "the recovery choices are in one row: $choices")
 
         if (saveCopy) {
-            automator.click(onlyWithText(automator, "Save a recovery copy and restart"))
+            automator.click(onlyWithText(automator, "Save a Recovery Copy and Restart"))
             automator.waitUntil(description = "the restart runs", timeout = 10.seconds) { host.restarts.get() == 1 }
             val copies = Files.walk(host.recoveryDir).use { paths -> paths.filter { Files.isRegularFile(it) }.toList() }
             assertTrue(copies.any { Files.readString(it).contains("talk v2") }, "the recovery copy holds the unsaved edit")
         } else {
-            automator.click(onlyWithText(automator, "Restart without saving"))
+            automator.click(onlyWithText(automator, "Restart Without Saving"))
             automator.waitUntil(description = "the restart runs", timeout = 10.seconds) { host.restarts.get() == 1 }
             assertTrue(host.session.store.isDirty, "nothing was written")
         }

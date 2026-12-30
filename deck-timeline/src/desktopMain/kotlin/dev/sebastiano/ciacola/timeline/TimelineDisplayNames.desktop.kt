@@ -37,7 +37,7 @@ internal object TimelineDisplayNames {
     private val MarkdownPunctuationRegex = Regex("\\*+|`+|~~|__")
     private val MarkdownHeadingPrefixRegex = Regex("(?m)^\\s*#+\\s*")
 
-    /** `Base` for beat 0, `Build N` afterwards. */
+    /** `Build Step N`, counted from 1. */
     fun beatLabel(beatIndex: Int): String = DeckDisplayNames.beatDisplayName(beatIndex)
 
     /** The slide's name ([DeckDisplayNames.slideName]), falling back to `Slide N` (1-based). */

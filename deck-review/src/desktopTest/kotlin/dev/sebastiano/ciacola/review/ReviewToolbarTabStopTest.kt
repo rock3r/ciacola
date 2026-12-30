@@ -113,7 +113,7 @@ class ReviewToolbarTabStopTest {
         val calls = showToolbar()
         onNodeWithTag(toolbar, useUnmergedTree = true).requestFocus()
         waitForIdle()
-        assertEquals("Send now, 1 of 4", state())
+        assertEquals("Send, 1 of 4", state())
         press(toolbar, Key.DirectionRight)
         assertEquals("Copy prompt, 2 of 4", state())
         press(toolbar, Key.MoveEnd)
@@ -121,7 +121,7 @@ class ReviewToolbarTabStopTest {
         press(toolbar, Key.DirectionLeft)
         assertEquals("Clear applied comments, 3 of 4", state())
         press(toolbar, Key.MoveHome)
-        assertEquals("Send now, 1 of 4", state())
+        assertEquals("Send, 1 of 4", state())
         assertEquals(listOf(0, 0, 0, 0), listOf(calls.send, calls.copy, calls.clear, calls.settings), "moving runs nothing")
 
         press(toolbar, Key.Enter)

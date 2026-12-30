@@ -42,7 +42,7 @@ import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
  * (`main`) with the menu bar drawn in the Story window, so the test reads and opens the real menus.
  * It drives the app with Spectre's synthetic input only, so it never takes the screen or the keyboard.
  *
- * It checks that each command has one menu item in the whole menu bar (the Theme and Linter menus
+ * It checks that each command has one menu item in the whole menu bar (the Theme and Check for Issues menus
  * included), that View ▸ Issues shows the key from the keymap registry, and that each key of Issues
  * and the menu item each open and close the Issues panel once, also when the click comes straight
  * after the key. It checks the name of the `F3` command and saves the open menus as images in both
@@ -93,7 +93,7 @@ private class MenuBarKeymapRun(private val shots: File) {
             delay(1_500)
             log("theme $theme, story bounds ${onEdt { storyWindow().bounds }}")
             menuShot(bar, "view-$theme", "View")
-            menuShot(bar, "deck-linter-$theme", "Deck", "Linter")
+            menuShot(bar, "deck-linter-$theme", "Deck", "Check for Issues")
             menuShot(bar, "deck-theme-motion-$theme", "Deck", "Theme", "Motion")
         }
 
@@ -104,8 +104,8 @@ private class MenuBarKeymapRun(private val shots: File) {
         assertTrue(repeated.isEmpty(), "Each command has one menu item: $repeated")
         val keyInTitle = Regex("""\((F\d+|[⌘⇧⌥⌃].*|Ctrl.*)\)$""")
         assertTrue(all.none { keyInTitle.containsMatchIn(it.second.text) }, "No title writes its key")
-        val linter = all.filter { it.first.startsWith("Deck ▸ Linter ▸ ") }.map { it.second.text }
-        assertTrue(linter.isNotEmpty() && linter.none { "Linter" in it || "Issues" in it }, "Linter lists only its checks: $linter")
+        val linter = all.filter { it.first.startsWith("Deck ▸ Check for Issues ▸ ") }.map { it.second.text }
+        assertTrue(linter.isNotEmpty() && linter.none { "Linter" in it || "Issues" in it }, "Check for Issues lists only its checks: $linter")
         assertEquals(
             listOf("View ▸ ${StudioActions.PauseAmbientLoops.title}"),
             all.filter { it.second.text == StudioActions.PauseAmbientLoops.title }.map { it.first },

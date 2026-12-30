@@ -91,7 +91,12 @@ private class UnknownNameLint(private val document: DeckDocument, private val ef
                 place,
                 "preset",
                 theme.preset,
-                "'${theme.preset}' is not a theme preset, so the theme is dark. Use stageDark or keynoteLight.",
+                "'${theme.preset}' is not a theme preset, so Studio draws the theme dark. " + if (document.themes.size == 1) {
+                    "Choose Dark or Light next to Base in Deck Theme."
+                } else {
+                    // Deck Theme shows Base only for some decks with several themes.
+                    "In the deck file, set preset to \"stageDark\" or \"keynoteLight\"."
+                },
             )
         }
         val own = mapOf(name to colorsOf.getValue(name))

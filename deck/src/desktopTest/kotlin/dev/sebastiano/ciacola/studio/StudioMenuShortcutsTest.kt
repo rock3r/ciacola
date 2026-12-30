@@ -413,11 +413,11 @@ class StudioMenuShortcutsTest {
         val all = (0 until bar.menuCount).flatMap { items(bar.getMenu(it)) }
         val titles = all.map { it.second.text }
         val repeated = titles.groupBy { it }.filterValues { it.size > 1 }.keys
-        assertTrue(repeated.isEmpty(), "Each command has one menu item, with the Theme and Linter menus in: $repeated in $titles")
+        assertTrue(repeated.isEmpty(), "Each command has one menu item, with the Theme and Check for Issues menus in: $repeated in $titles")
 
-        // The Linter menu keeps its checks; showing the panel is View ▸ Issues.
-        val linter = all.filter { it.first.startsWith("Deck ▸ Linter ▸ ") }.map { it.second.text }
-        assertTrue(linter.isNotEmpty() && linter.none { "Linter" in it || "Issues" in it }, "Linter lists only its checks: $linter")
+        // The Check for Issues menu keeps its checks; showing the panel is View ▸ Issues.
+        val linter = all.filter { it.first.startsWith("Deck ▸ Check for Issues ▸ ") }.map { it.second.text }
+        assertTrue(linter.isNotEmpty() && linter.none { "Linter" in it || "Issues" in it }, "Check for Issues lists only its checks: $linter")
         val issues = bar.item("View", StudioActions.Issues.title)
         val issuesKey = assertNotNull(ws.keymap.strokeFor(StudioActions.Issues), "Issues has a registry key")
         var modifiers = 0

@@ -434,12 +434,12 @@ class FontCycleGoogleFontsTest {
         source.gate?.countDown()
         waitForTag("ciacola-track-font-cycle-add-google-failed")
         waitForIdle()
-        assertTrue(onAllNodes(hasText("Try again")).fetchSemanticsNodes().isEmpty(), "offline, there is nothing to try yet")
+        assertTrue(onAllNodes(hasText("Try Again")).fetchSemanticsNodes().isEmpty(), "offline, there is nothing to try yet")
 
         source.offline = false
         source.failure = null
-        waitUntil(timeoutMillis = 10_000) { onAllNodes(hasText("Try again")).fetchSemanticsNodes().isNotEmpty() }
-        onNodeWithText("Try again").performClick()
+        waitUntil(timeoutMillis = 10_000) { onAllNodes(hasText("Try Again")).fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithText("Try Again").performClick()
         waitUntil(timeoutMillis = 5_000) { controller.fonts() == "Inter, Bitter" }
     }
 

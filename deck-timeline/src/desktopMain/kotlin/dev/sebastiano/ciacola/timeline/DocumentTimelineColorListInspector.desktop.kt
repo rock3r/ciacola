@@ -160,7 +160,7 @@ private fun ColorListSection(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             CompactTextButton(
-                label = "Add color",
+                label = "Add Color",
                 onClick = { commit("Add color", ColorListArg.add(entries, spec.max, ThemeColorTokens.PICKABLE)) },
                 tag = "ciacola-track-colors-add",
                 enabled = enabled && entries.size < spec.max,

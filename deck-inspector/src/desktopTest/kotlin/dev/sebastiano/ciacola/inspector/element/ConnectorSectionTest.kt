@@ -167,7 +167,7 @@ class ConnectorSectionTest {
         onNodeWithTag("ciacola-doc-connector-from-anchor-note", useUnmergedTree = true).assertDoesNotExist()
         // `diagonal` is not a side at all, so it reads as Auto and the picker says so.
         onNodeWithTag("ciacola-doc-connector-to-anchor").assertTextContains("diagonal · Auto")
-        onNodeWithTag("ciacola-doc-connector-to-anchor-note", useUnmergedTree = true).assertTextContains("reads as Auto", substring = true)
+        onNodeWithTag("ciacola-doc-connector-to-anchor-note", useUnmergedTree = true).assertTextContains("Studio draws it as Auto", substring = true)
         pick("ciacola-doc-connector-from-anchor", "Top")
         assertEquals("top", store.connector("link").fromAnchor)
         pick("ciacola-doc-connector-style", "Orthogonal")

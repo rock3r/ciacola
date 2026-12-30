@@ -58,14 +58,17 @@ object SyncBannerLabels {
     const val CONFLICT_OVERWROTE_TEXT = "Studio saved over a change made on disk. The other version is in a recovery copy."
     const val KEEP_STUDIO_VERSION = "Keep Studio Version"
     const val RELOAD_FROM_DISK = "Reload from Disk"
-    const val LOAD_EXTERNAL_VERSION = "Load External Version"
+    const val LOAD_EXTERNAL_VERSION = "Load Other Version"
     const val OPEN_RECOVERY = "Open Recovery Copy…"
     const val WRITE_FAILED_TEXT = "Studio could not save the deck file. Your edits are still in Studio."
-    const val FILE_MISSING_TEXT = "The deck file was moved or deleted. Your edits are still in Studio. Retry saves them as a new file."
+    const val FILE_MISSING_TEXT = "The deck file was moved or deleted. Your edits are still in Studio. “Save as New File” puts them in a new file in the same folder."
     const val FOLDER_MISSING_TEXT =
-        "The folder of the deck file was moved or deleted. Your edits are still in Studio. Put the folder back, then choose Retry."
+        "The folder of the deck file was moved or deleted. Your edits are still in Studio. Put the folder back, then choose “Save as New File”."
     const val CLEANUP_FAILED_TEXT = "Studio saved the deck file, but could not clean up the previous copy."
+    const val STUDIO_FILES_MISSING_TEXT =
+        "Studio’s own files for this deck are missing, so it cannot save. Close the deck to keep your edits in a recovery copy."
     const val RETRY = "Retry"
+    const val SAVE_AS_NEW_FILE = "Save as New File"
     const val READ_ONLY_TEXT = "The deck is open read-only, so Studio does not save changes."
     const val VIEWED_COPY_TEXT = "You see a recovery copy. The deck is open read-only, so the copy is for viewing only."
     const val SHOW_DECK_FILE = "Back to Deck File"
@@ -128,9 +131,9 @@ fun DocumentSyncStatusBanner(
             is SyncState.Conflict -> {
                 val isUnwritten = sync.info.kind == ConflictKind.Unwritten
                 val detail = if (isUnwritten) {
-                    "${sync.info.reason} The file on disk currently holds the external version."
+                    "${conflictText(sync.info)} The file on disk has the other version."
                 } else {
-                    "${sync.info.reason} External version saved to recovery at ${sync.info.theirsPath}."
+                    "${conflictText(sync.info)} It is at ${sync.info.theirsPath}."
                 }
                 key(sync.info.kind) {
                     DefaultWarningBanner(
@@ -161,34 +164,46 @@ fun DocumentSyncStatusBanner(
 
             is SyncState.WriteFailed -> {
                 val failure = sync.failure
+                // The missing file can be Studio's own unpacked one. A new file does not help then.
+                val canSaveAsNewFile = failure is WriteFailure.FileMissing && !controller.areStudioFilesMissing
+                val missingText = when {
+                    failure !is WriteFailure.FileMissing -> ""
+                    !canSaveAsNewFile -> SyncBannerLabels.STUDIO_FILES_MISSING_TEXT
+                    failure.folderMissing -> SyncBannerLabels.FOLDER_MISSING_TEXT
+                    else -> SyncBannerLabels.FILE_MISSING_TEXT
+                }
                 val detail = when (failure) {
-                    is WriteFailure.BeforeExchange -> failure.message
-                    is WriteFailure.AfterExchange -> "${failure.message} Previous copy saved at ${failure.displacedAt}."
-                    is WriteFailure.FileMissing -> "${missingFileText(failure)} The file was at $targetFilePath."
+                    is WriteFailure.BeforeExchange -> withReason(SyncBannerLabels.WRITE_FAILED_TEXT, saveFailureReason(failure))
+                    is WriteFailure.AfterExchange ->
+                        withReason(SyncBannerLabels.CLEANUP_FAILED_TEXT, saveFailureReason(failure)) + " The previous copy is at ${failure.displacedAt}."
+                    is WriteFailure.FileMissing -> if (canSaveAsNewFile) "$missingText The file was at $targetFilePath." else missingText
                 }
                 val links: BannerLinkActionScope.() -> Unit = {
-                    action(SyncBannerLabels.RETRY) {
+                    action(if (canSaveAsNewFile) SyncBannerLabels.SAVE_AS_NEW_FILE else SyncBannerLabels.RETRY) {
                         if (!latestController.isBusy) latestController.startRetryWrite()
                     }
                     action(SyncBannerLabels.OPEN_RECOVERY) { openRecovery() }
                 }
-                when (failure) {
-                    is WriteFailure.BeforeExchange -> DefaultErrorBanner(modifier = bannerModifier, linkActions = links) {
-                        BannerLine(SyncBannerLabels.WRITE_FAILED_TEXT, detail)
-                    }
+                key(canSaveAsNewFile) {
+                    when (failure) {
+                        is WriteFailure.BeforeExchange -> DefaultErrorBanner(modifier = bannerModifier, linkActions = links) {
+                            BannerLine(SyncBannerLabels.WRITE_FAILED_TEXT, detail)
+                        }
 
-                    is WriteFailure.FileMissing -> DefaultErrorBanner(modifier = bannerModifier, linkActions = links) {
-                        BannerLine(missingFileText(failure), detail)
-                    }
+                        is WriteFailure.FileMissing -> DefaultErrorBanner(modifier = bannerModifier, linkActions = links) {
+                            BannerLine(missingText, detail)
+                        }
 
-                    is WriteFailure.AfterExchange -> DefaultWarningBanner(modifier = bannerModifier, linkActions = links) {
-                        BannerLine(SyncBannerLabels.CLEANUP_FAILED_TEXT, detail)
+                        is WriteFailure.AfterExchange -> DefaultWarningBanner(modifier = bannerModifier, linkActions = links) {
+                            BannerLine(SyncBannerLabels.CLEANUP_FAILED_TEXT, detail)
+                        }
                     }
                 }
             }
 
             is SyncState.ReadOnly -> {
                 val copy = controller.store.viewedCopy
+                val reason = readOnlyReasonText(sync.reason)
                 key(copy != null) {
                     DefaultInformationBanner(
                         modifier = bannerModifier,
@@ -201,10 +216,10 @@ fun DocumentSyncStatusBanner(
                             text = when {
                                 copy != null -> SyncBannerLabels.VIEWED_COPY_TEXT
                                 // The reason names the document and is written for this line.
-                                controller.documentCopy != null -> sync.reason
+                                controller.documentCopy != null -> reason
                                 else -> SyncBannerLabels.READ_ONLY_TEXT
                             },
-                            detail = if (copy != null) "The copy is ${copy.fileName}. ${sync.reason}" else sync.reason,
+                            detail = if (copy != null) "The copy is ${copy.fileName}. $reason" else reason,
                         )
                     }
                 }
@@ -269,9 +284,6 @@ internal fun SyncStatusNoticeBanner(
         }
     }
 }
-
-private fun missingFileText(failure: WriteFailure.FileMissing): String =
-    if (failure.folderMissing) SyncBannerLabels.FOLDER_MISSING_TEXT else SyncBannerLabels.FILE_MISSING_TEXT
 
 /** One line of banner text, ellipsized; the full [detail] is in a tooltip. */
 @Composable

@@ -82,8 +82,8 @@ import org.jetbrains.jewel.ui.component.DefaultButton
 
 /**
  * Single-column JetBrains Jewel Settings page for configuring Insights backend settings
- * (`Provider`, `Endpoint`, `Model`, `API key`), running `Test connection`, and inspecting the
- * collapsed `Advanced` section (`Samples`, `Clear verdict cache`, log reveal).
+ * (`Provider`, `Endpoint`, `Model`, `API key`), running `Test Connection`, and inspecting the
+ * collapsed `Advanced` section (`Samples`, `Clear Saved Results`, log reveal).
  */
 @Composable
 fun InsightsSettingsPage(
@@ -313,14 +313,14 @@ fun InsightsSettingsPage(
                         modifier = Modifier.testTag("ciacola-insights-test-connection"),
                         enabled = !testing,
                     ) {
-                        Text(if (testing) "Testing…" else "Test connection", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(if (testing) "Testing…" else "Test Connection", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 when (val testState = controller.testConnectionState) {
                     InsightsTestConnectionState.Idle -> Unit
                     InsightsTestConnectionState.Testing -> {
                         Text(
-                            text = "Checking connectivity and calibration…",
+                            text = "Checking the connection and the model…",
                             style = JewelTheme.typography.small,
                             color = insightsSecondaryTextColor(isDark),
                             modifier = Modifier.testTag("ciacola-insights-test-status"),
@@ -405,7 +405,7 @@ fun InsightsSettingsPage(
                                 onClick = { controller.clearVerdictCache() },
                                 modifier = Modifier.testTag("ciacola-insights-clear-cache"),
                             ) {
-                                Text("Clear verdict cache", style = JewelTheme.typography.regular)
+                                Text("Clear Saved Results", style = JewelTheme.typography.regular)
                             }
                             OutlinedButton(
                                 onClick = { controller.showLogsInFileManager() },
@@ -517,7 +517,7 @@ private fun apiKeyHelperText(provider: InsightsProviderKind): String = when (pro
 /**
  * Inline error for the Endpoint field's current text, or `null` when the Insights client would accept
  * it. A blank field uses the provider's default endpoint. Shown while typing, so a malformed URL no
- * longer surfaces only after Test connection (#221).
+ * longer surfaces only after Test Connection (#221).
  */
 internal fun insightsEndpointDraftError(provider: InsightsProviderKind, draft: String): String? {
     if (draft.isBlank()) return null

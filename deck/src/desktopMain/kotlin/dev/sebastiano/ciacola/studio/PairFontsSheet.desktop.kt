@@ -73,13 +73,13 @@ internal val PairFontsSheetSize = DpSize(900.dp, 640.dp)
  * dropdown and a lock; one or two roles can be locked. The left column shows four suggested pairings
  * as small sample slides, with only the family names under them, and `Shuffle`, which shows four new
  * ones without the companions of earlier rounds. The right column shows the current slide in the
- * selected pairing. `Use pairing` downloads and embeds what the deck needs and sets the theme's
+ * selected pairing. `Use Pairing` downloads and embeds what the deck needs and sets the theme's
  * Display, Body and Code roles in one undo step. It leaves out a locked role that nobody changed.
  * After a change to a lock, the style range or Shuffle, the pairings on screen are old until the engine
- * answers. They stay visible, but nothing uses them: not `Use pairing`, a click on a card, or `Shuffle`.
+ * answers. They stay visible, but nothing uses them: not `Use Pairing`, a click on a card, or `Shuffle`.
  *
  * Every preview is drawn by the deck renderer. A candidate family comes from the app's font cache,
- * so nothing is written to the deck until `Use pairing`. Until a family is ready, its preview shows
+ * so nothing is written to the deck until `Use Pairing`. Until a family is ready, its preview shows
  * the muted placeholder.
  */
 @Composable
@@ -125,7 +125,7 @@ internal fun PairFontsSheet(sheets: StudioFontSheets, request: FontSheetRequest.
         val declared = DeckFontFamilyChoices.declaredFamilies(document.fonts)
         val permits = Semaphore(PREVIEW_DOWNLOADS)
         for (family in wanted) {
-            // A declared family that needs files gets them with Use pairing, so its preview shows them too.
+            // A declared family that needs files gets them with Use Pairing, so its preview shows them too.
             val loads = DeckFontFamilyChoices.isDeclared(family, declared) && !files.needsFiles(family)
             if (loads || faces.keys.any { DeckFontFamilyChoices.sameFamily(it, family) }) continue
             val bundled = bundledFaces(family)
@@ -133,7 +133,7 @@ internal fun PairFontsSheet(sheets: StudioFontSheets, request: FontSheetRequest.
                 faces = faces + (family to bundled)
                 continue
             }
-            // The deck can spell a family another way (`LobsterTwo` for `Lobster Two`), as Use pairing knows too.
+            // The deck can spell a family another way (`LobsterTwo` for `Lobster Two`), as Use Pairing knows too.
             val catalog = sheets.pairing.catalog
             val entry = catalog.family(family)
                 ?: catalog.families.firstOrNull { DeckFontFamilyChoices.sameFamily(it.family, family) }
@@ -159,14 +159,14 @@ internal fun PairFontsSheet(sheets: StudioFontSheets, request: FontSheetRequest.
     }
     val shownKit = kits.getOrNull(state.selected)
     val selectedKit = shownKit.takeIf { isCurrent }
-    // The open roles' dropdowns show the selected pairing, so the bar names what Use pairing applies.
+    // The open roles' dropdowns show the selected pairing, so the bar names what Use Pairing applies.
     LaunchedEffect(selectedKit, state.picked) {
         if (selectedKit != null) state = state.showingKit(suggester.familiesOf(selectedKit))
     }
     // Without a pairing for this state, the audition shows the fonts that the bar shows.
     val kitFamilies = selectedKit?.let(suggester::familiesOf) ?: state.families
     val roles = state.rolesFor(kitFamilies)
-    // What Use pairing sets, and so what the audition shows: a locked role that nobody changed stays as the deck has it.
+    // What Use Pairing sets, and so what the audition shows: a locked role that nobody changed stays as the deck has it.
     val applied = state.appliedRoles(kitFamilies)
     val config = remember(sheets.deckDir, sheets.themeName, source) { sheets.renderConfig() }
     val busy = work is FontSheetWork.Working
@@ -197,7 +197,7 @@ internal fun PairFontsSheet(sheets: StudioFontSheets, request: FontSheetRequest.
                 onClick = ::usePairing,
                 enabled = shownKit != null && !isWaiting && !busy,
                 modifier = Modifier.testTag(FontSheetTags.PAIR_USE),
-            ) { Text("Use pairing") }
+            ) { Text("Use Pairing") }
         },
     ) {
         Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

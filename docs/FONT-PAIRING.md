@@ -164,18 +164,18 @@ picker in Deck Theme → Type and in Design → Text.
   shows. The author can lock one or two roles. The sheet shows four kits as sample slides with a title,
   body text and code. The live audition shows the current slide when it has text in all three roles.
   Otherwise it shows the sample slide. A locked font keeps the name that the deck declares. Shuffle adds the shown companions to the history, so the next four are new. A change to a
-  lock or to the style range starts a new history. `Use pairing` sets the theme's Display, Body and
+  lock or to the style range starts a new history. `Use Pairing` sets the theme's Display, Body and
   Code roles (see `GoogleFontDeckEdit.ROLE_STYLES`) in one undo step. It does not set a locked role
   whose font nobody changed in the sheet, so a style of that role with its own font keeps it. A font
   that the author picks for a role goes to every style of the role. `codeCompact` gets no font of its
   own and uses the font of `code`, unless a text in the deck has the `codeCompact` style.
-  After a change to a lock, the style range or Shuffle, `Use pairing` waits for the new suggestions.
+  After a change to a lock, the style range or Shuffle, `Use Pairing` waits for the new suggestions.
 - **Browse Google Fonts** searches the offline catalog by text, category, variable fonts and
   multi-axis fonts. `Add` embeds a family and, from a picker, sets the picker to it in one undo
   step. `Pair…` opens Pair Fonts with that family locked. Tab reaches both actions of the active row.
 
 The deck can declare a family without files that load. It can be a system font, or a font file can be
-missing or broken. For such a family, Browse Google Fonts shows `Add files`, and `Use pairing` adds the
+missing or broken. For such a family, Browse Google Fonts shows `Add Files`, and `Use Pairing` adds the
 files of the families that it sets. The new files replace the old declaration in the same undo step. A
 face that still loads stays when the new files have no face for its weight and slant.
 

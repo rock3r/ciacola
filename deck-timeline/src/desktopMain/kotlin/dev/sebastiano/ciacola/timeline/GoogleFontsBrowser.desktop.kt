@@ -333,7 +333,7 @@ private fun GoogleFontsStatus(
             title = "Could not add ${status.family.family}",
             textStyle = studioLabelStyle(),
             modifier = Modifier.fillMaxWidth().testTag("$tagPrefix-failed"),
-            linkActions = if (offline) null else ({ action("Try again", onClick = { onRetry(status.family) }) }),
+            linkActions = if (offline) null else ({ action("Try Again", onClick = { onRetry(status.family) }) }),
         )
         GoogleFontsBrowserStatus.Idle -> if (offline) {
             InlineWarningBanner(

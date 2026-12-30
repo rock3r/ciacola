@@ -145,7 +145,7 @@ class TimelineGroupTabStopsTest {
         waitForIdle()
         press(band, Key.MoveEnd)
         // 20 slides of two steps, 19 transitions and the active slide's `+`.
-        assertEquals("Build 1 of Slide 19, 60 of 60", state(band))
+        assertEquals("Build Step 2 of Slide 19, 60 of 60", state(band))
         press(band, Key.Enter)
         val selection = controller.selection as DocumentTimelineSelection.BeatHeader
         assertEquals("big-19", selection.slideId)
@@ -272,7 +272,7 @@ class TimelineGroupTabStopsTest {
         onNodeWithTag(band, useUnmergedTree = true).requestFocus()
         waitForIdle()
         repeat(5) { press(band, Key.DirectionRight) }
-        assertEquals("Build 1 of Middle, 6 of 9", state(band))
+        assertEquals("Build Step 2 of Middle, 6 of 9", state(band))
 
         // A step is added to the first slide while the band is focused: the highlight keeps its item.
         runOnIdle {
@@ -281,7 +281,7 @@ class TimelineGroupTabStopsTest {
             }
         }
         waitForIdle()
-        assertEquals("Build 1 of Middle, 7 of 10", state(band))
+        assertEquals("Build Step 2 of Middle, 7 of 10", state(band))
 
         // The highlighted slide is deleted: the highlight is clamped, and Enter acts on a real item.
         runOnIdle { controller.store.edit("Delete slide") { doc -> doc.copy(slides = doc.slides.filterNot { it.id == "s002" }) } }
@@ -364,7 +364,7 @@ class TimelineGroupTabStopsTest {
         waitForIdle()
         onNodeWithTag(band, useUnmergedTree = true).requestFocus()
         waitForIdle()
-        assertTrue(state(band)!!.startsWith("Base of Slide 0, "), state(band))
+        assertTrue(state(band)!!.startsWith("Build Step 1 of Slide 0, "), state(band))
         val tick = "ciacola-header-beat-big-0-0"
         assertTrue(isInside(tick, band), "the first slide's step starts in view")
 
@@ -378,7 +378,7 @@ class TimelineGroupTabStopsTest {
         waitForIdle()
 
         assertEquals(band, focusedTag())
-        assertTrue(state(band)!!.startsWith("Base of Slide 0, "), state(band))
+        assertTrue(state(band)!!.startsWith("Build Step 1 of Slide 0, "), state(band))
         assertTrue(isInside(tick, band), "Tab in scrolls the highlighted step into view")
     }
 

@@ -370,10 +370,10 @@ private fun SlideAutoAdvanceRows(controller: DocumentElementInspectorController,
             enabled = LocalInspectorEnabled.current,
             onCheckedChange = { on -> set(if (on) DEFAULT_AUTO_ADVANCE_MS else null) },
             modifier = Modifier
-                .semantics { contentDescription = "Auto-advance build step ${beat + 1}" }
+                .semantics { contentDescription = "Auto-advance ${buildLabel(beat)}" }
                 .testTag("ciacola-doc-slide-auto-advance"),
         )
-        Text("Automatically on Build Step ${beat + 1}", style = inspectorBodyStyle())
+        Text("Automatically on ${buildLabel(beat)}", style = inspectorBodyStyle())
     }
     if (autoAdvance != null) {
         InspectorNumberField(

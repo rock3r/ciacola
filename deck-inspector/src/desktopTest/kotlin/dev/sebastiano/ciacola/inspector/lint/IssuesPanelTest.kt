@@ -75,7 +75,7 @@ class IssuesPanelTest {
             issue("i1", "LOW_CONTRAST", 1, "s2", "dim", "Low text contrast (1.00:1)", "[dark] 'dim' contrast 1.00:1 < WCAG 4.5:1 (static).", LintSeverity.Error),
             issue("i2", "STAGE_OUT_OF_BOUNDS", 1, "s2", "edge", "Node extends outside stage", "'edge' rect [..] exceeds 1920×1080."),
             issue("i3", "TEXT_OVERLAP", 1, "s2", "dim", "Overlapping text nodes", "'dim' and 'edge' overlap by 42%."),
-            issue("i0", "SCHEMA_X", 0, "intro", null, "SCHEMA_X", "slides[0].nodes: something is wrong"),
+            issue("doc:SCHEMA_X:slides[0].nodes:1", "SCHEMA_X", 0, "intro", null, "SCHEMA_X", "slides[0].nodes: something is wrong"),
         )
         val groups = groupLintIssuesBySlide(issues, d)
         assertEquals(listOf("intro", "s2"), groups.map { it.slideId })
@@ -146,7 +146,7 @@ class IssuesPanelTest {
         onNodeWithTag("ciacola-doc-lint-summary", useUnmergedTree = true).assertDoesNotExist()
         val deckBefore = onNodeWithTag("ciacola-doc-lint-audit-all", useUnmergedTree = true).getBoundsInRoot()
         val slideBefore = onNodeWithTag("ciacola-doc-lint-audit-slide", useUnmergedTree = true).getBoundsInRoot()
-        assertTrue(deckBefore.left < slideBefore.left, "Check deck comes before Check slide")
+        assertTrue(deckBefore.left < slideBefore.left, "Check Deck comes before Check Slide")
 
         runBlocking { controller.lintSlideNow(slideIndex = 1, themeNames = listOf("dark")) }
         waitForIdle()

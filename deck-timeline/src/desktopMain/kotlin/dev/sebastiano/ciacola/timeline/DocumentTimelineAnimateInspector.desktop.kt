@@ -581,7 +581,7 @@ private fun AddAnimationPopupMenu(
         footer = {
             // A property change is not an effect, so it is offered beside the list rather than in it.
             Link(
-                text = "Add a Change animation instead",
+                text = "Add a Change Animation Instead",
                 onClick = {
                     onDismiss()
                     // It starts with the opacity the element has on that build step, so it changes nothing yet.
@@ -769,13 +769,13 @@ private fun LoopPeriodInspectorSection(
         LoopStartRows(controller, ref)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (controller.activeSubCompLoopId != ref.loopId) {
-                CompactTextButton("Open loop timeline", { controller.enterLoopSubComp(ref.loopId) }, "ciacola-loop-open-subcomp-${ref.loopId}", editsDeck = false)
+                CompactTextButton("Open Loop Timeline", { controller.enterLoopSubComp(ref.loopId) }, "ciacola-loop-open-subcomp-${ref.loopId}", editsDeck = false)
             } else {
-                CompactTextButton("Back to deck", { controller.exitLoopSubComp() }, "ciacola-loop-exit-subcomp-${ref.loopId}", editsDeck = false)
+                CompactTextButton("Back to Deck", { controller.exitLoopSubComp() }, "ciacola-loop-exit-subcomp-${ref.loopId}", editsDeck = false)
             }
             if (overridden) {
                 CompactTextButton(
-                    "Reset defaults",
+                    "Reset Defaults",
                     { controller.resetLoopConfig(ref.loopId) },
                     "ciacola-loop-period-reset-${ref.loopId}",
                 )

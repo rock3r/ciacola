@@ -547,7 +547,7 @@ class DocumentElementInspectorController(
         }
         if (framePatch.isEmpty()) return false
         val patch = buildJsonObject { put("frame", framePatch) }
-        return applyScoped("Edit frame", "Apply frame to all beats", patch, allBeats, useActiveGesture, nodeId)
+        return applyScoped("Edit frame", "Edit frame on all Build Steps", patch, allBeats, useActiveGesture, nodeId)
     }
 
     fun setOpacity(
@@ -557,7 +557,7 @@ class DocumentElementInspectorController(
     ): Boolean {
         val clamped = opacity.coerceIn(0.0, 1.0)
         val patch = buildJsonObject { put("opacity", clamped) }
-        return applyScoped("Edit opacity", "Apply opacity to all beats", patch, allBeats, useActiveGesture)
+        return applyScoped("Edit opacity", "Edit opacity on all Build Steps", patch, allBeats, useActiveGesture)
     }
 
     fun setScale(
@@ -573,7 +573,7 @@ class DocumentElementInspectorController(
             }
         }
         val patch = buildJsonObject { put("scale", el) }
-        return applyScoped("Edit scale", "Apply scale to all beats", patch, allBeats, useActiveGesture)
+        return applyScoped("Edit scale", "Edit scale on all Build Steps", patch, allBeats, useActiveGesture)
     }
 
     // ── Fill, Stroke, Surface ────────────────────────────────────────────────────────────────────
@@ -602,10 +602,14 @@ class DocumentElementInspectorController(
             }
         }
         val patch = JsonMergePatch.nestedPatch(listOf(nodeKind.payloadKey, "surface", "padding"), el)
-        return applyScoped("Edit padding", "Apply padding to all beats", patch, allBeats, useActiveGesture)
+        return applyScoped("Edit padding", "Edit padding on all Build Steps", patch, allBeats, useActiveGesture)
     }
 
     // ── Text Properties & Provenance-Safe Text Edits ─────────────────────────────────────────────
+
+    /** `letterSpacing` as `letter spacing`: without the "text", the undo name of any field fits the menu. */
+    private fun textFieldWords(field: String): String =
+        field.replace(Regex("(?<=[a-z0-9])(?=[A-Z])"), " ").lowercase()
 
     fun setTextProperty(
         field: String,
@@ -614,7 +618,7 @@ class DocumentElementInspectorController(
         allBeats: Boolean = false,
     ): Boolean {
         val patch = JsonMergePatch.nestedPatch(listOf("text", field), value)
-        return applyScoped("Edit text.$field", "Apply text.$field to all beats", patch, allBeats, useActiveGesture)
+        return applyScoped("Edit text.$field", "Edit ${textFieldWords(field)} on all Build Steps", patch, allBeats, useActiveGesture)
     }
 
     fun setTextMorphGranularity(granularity: TextMorphGranularity): Boolean {

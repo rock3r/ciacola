@@ -102,7 +102,7 @@ internal fun BuildRepeatInspectorSection(
             textInputModifier = Modifier.studioTextInputFocus(),
         )
         CheckboxRow(
-            text = "Loop while the build step is held",
+            text = "Loop while the Build Step is held",
             checked = loops,
             onCheckedChange = { on -> controller.setBuildRepeat(ref, if (on) BuildRepeat.Loop else BuildRepeat.Count(lastCount)) },
             enabled = !readOnly,
@@ -119,7 +119,7 @@ internal fun BuildRepeatInspectorSection(
         )
         Text(
             text = if (loops) {
-                "Counts as one iteration for timing and export; keeps playing while the build step is held live."
+                "Counts as one iteration for timing and export; keeps playing while the Build Step is held live."
             } else {
                 "Auto-reverse plays each iteration forward, then mirrored back."
             },

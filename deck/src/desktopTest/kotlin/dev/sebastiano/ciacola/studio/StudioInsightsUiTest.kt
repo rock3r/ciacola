@@ -314,7 +314,7 @@ class StudioInsightsUiTest {
                 Box(Modifier.size(widthDp.dp, 60.dp)) {
                     StudioAppBar(
                         model = StudioAppBarModel(
-                            breadcrumb = "Slide 3 of 45 · \u201CLive SkSL Shaders\u201D · Build 1 of 2",
+                            breadcrumb = "Slide 3 of 45 · \u201CLive SkSL Shaders\u201D · Build Step 1 of 2",
                             mode = StudioMode.Edit,
                             canUndo = true,
                             canRedo = false,
@@ -574,7 +574,7 @@ class StudioInsightsUiTest {
             }
             waitForIdle()
 
-            // The error shows as the author types, before Test connection is ever pressed (#221).
+            // The error shows as the author types, before Test Connection is ever pressed (#221).
             onNodeWithTag("ciacola-insights-endpoint-field").performClick()
             onNodeWithTag("ciacola-insights-endpoint-field").performTextReplacement("127.0.0.1:8080")
             waitForIdle()
@@ -640,7 +640,7 @@ class StudioInsightsUiTest {
             onNodeWithTag("ciacola-insights-apikey-field").performClick()
             onNodeWithTag("ciacola-insights-apikey-field").performTextReplacement("op://Dev/SystemOne/token")
 
-            // Test connection commits fields, writes insights.json, and renders inline success.
+            // Test Connection commits fields, writes insights.json, and renders inline success.
             onNodeWithTag("ciacola-insights-test-connection").performClick()
             waitUntil(timeoutMillis = 5_000) { controller.testConnectionState !is InsightsTestConnectionState.Testing }
             waitForIdle()
@@ -652,7 +652,7 @@ class StudioInsightsUiTest {
             assertEquals("clef-test", reloaded.model)
             assertEquals("op://Dev/SystemOne/token", reloaded.apiKey)
 
-            // Expand Advanced -> reveals Samples, Clear verdict cache, and Show logs button.
+            // Expand Advanced -> reveals Samples, Clear Saved Results, and Show logs button.
             onNodeWithTag("ciacola-insights-advanced-body").assertDoesNotExist()
             onNodeWithTag("ciacola-insights-advanced-toggle").performClick()
             waitForIdle()
@@ -661,7 +661,7 @@ class StudioInsightsUiTest {
             onNodeWithTag("ciacola-insights-clear-cache").performClick()
             waitForIdle()
             onNodeWithTag("ciacola-insights-cache-feedback")
-                .assertTextEquals("Verdict cache is already empty.")
+                .assertTextEquals("There are no saved results to clear.")
             onNodeWithTag("ciacola-insights-show-logs").assertIsDisplayed()
 
             controller.close()
@@ -771,7 +771,7 @@ class StudioInsightsUiTest {
             }
             waitForIdle()
 
-            // Start Check deck from Hector popup -> copy check waits on gate.
+            // Start Check Deck from Hector popup -> copy check waits on gate.
             onNodeWithTag("ciacola-app-bar-insights-menu").performClick()
             waitForIdle()
             onNodeWithTag("ciacola-hector-check-deck").performClick()
@@ -929,7 +929,7 @@ class StudioInsightsUiTest {
             waitForIdle()
             waitForTheDockSlideCheck(lint)
 
-            // Trigger Check deck from Hector popup -> copy check fails with HTTP 401.
+            // Trigger Check Deck from Hector popup -> copy check fails with HTTP 401.
             onNodeWithTag("ciacola-app-bar-insights-menu").performClick()
             waitForIdle()
             onNodeWithTag("ciacola-hector-check-deck").performClick()

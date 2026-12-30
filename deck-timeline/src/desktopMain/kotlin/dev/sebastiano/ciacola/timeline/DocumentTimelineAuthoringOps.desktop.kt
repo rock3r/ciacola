@@ -16,7 +16,7 @@ internal fun DocumentTimelineController.updateBeatStaggerImpl(
     order: StaggerOrder?,
     reverse: Boolean?,
     useActiveGesture: Boolean,
-): Boolean = applyDocumentMutation("Update build step stagger", useActiveGesture) { doc ->
+): Boolean = applyDocumentMutation("Update Build Step stagger", useActiveGesture) { doc ->
     DocumentTimelineMutationSupport.updateBeatSpec(doc, slideId, beatIndex) { beat ->
         val prev = beat.stagger ?: Stagger()
         beat.copy(
@@ -42,7 +42,7 @@ internal fun DocumentTimelineController.updateBeatPhaseTimingImpl(
     keepExistingDuration: Boolean,
     keepExistingCurve: Boolean,
     useActiveGesture: Boolean,
-): Boolean = applyDocumentMutation("Update build step ${phase.name.lowercase()} phase", useActiveGesture) { doc ->
+): Boolean = applyDocumentMutation("Update Build Step ${phase.name.lowercase()} phase", useActiveGesture) { doc ->
     val clearsDuration = curve is Curve.Spring && !SpringDurations.stepPhaseIsRead(doc, snapshot, slideId, beatIndex, phase)
     val timed = DocumentTimelineMutationSupport.updateOwnTimingOfPhase(doc, snapshot, slideId, beatIndex, phase, durationMs, curve)
     DocumentTimelineMutationSupport.updateBeatSpec(timed, slideId, beatIndex) { beat ->
@@ -303,7 +303,7 @@ fun DocumentTimelineController.canAddBuildStep(slideId: String): Boolean =
 internal fun DocumentTimelineController.insertBeatImpl(slideId: String, atBeat: Int): Boolean {
     if (!canAddBuildStep(slideId)) return false
     onBeforeBuildStepEdit?.invoke()
-    val ok = applyDocumentMutation("Add build step", useActiveGesture = false) { doc ->
+    val ok = applyDocumentMutation("Add Build Step", useActiveGesture = false) { doc ->
         DeckStructureEdits.insertBeat(doc, slideId, atBeat, specimens)
     }
     if (ok) {
@@ -319,7 +319,7 @@ internal fun DocumentTimelineController.deleteBeatImpl(slideId: String, beatInde
     if (beatIndex !in 1..slide.beats.lastIndex) return false
     onBeforeBuildStepEdit?.invoke()
     val selected = (selection as? DocumentTimelineSelection.BeatHeader)?.takeIf { it.slideId == slideId }?.beatIndex
-    val ok = applyDocumentMutation("Delete build step", useActiveGesture = false) { doc ->
+    val ok = applyDocumentMutation("Delete Build Step", useActiveGesture = false) { doc ->
         DeckStructureEdits.deleteBeat(doc, slideId, beatIndex, specimens)
     }
     if (ok && selected != null) {

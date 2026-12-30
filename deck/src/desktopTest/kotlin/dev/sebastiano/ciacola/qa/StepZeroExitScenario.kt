@@ -189,7 +189,7 @@ private class StepZeroExitRun(private val decks: File) {
         automator.refreshWindows()
         val text = texts(node("ciacola-app-bar-breadcrumb")).joinToString(" ")
         val slide = Regex("Slide (\\d+) of (\\d+)").find(text) ?: return null
-        val build = Regex("Build (\\d+) of \\d+").find(text)?.groupValues?.get(1)?.toInt() ?: 1
+        val build = Regex("Build Step (\\d+) of \\d+").find(text)?.groupValues?.get(1)?.toInt() ?: 1
         return Location(slide.groupValues[1].toInt(), build)
     }
 

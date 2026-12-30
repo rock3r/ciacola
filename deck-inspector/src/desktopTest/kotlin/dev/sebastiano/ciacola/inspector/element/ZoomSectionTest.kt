@@ -110,7 +110,7 @@ class ZoomSectionTest {
 
     @Test
     fun differentBuildStepsShowMixedAndAPickReachesBoth() =
-        assertMixedThenPick("ciacola-zoom-beat", "Last build step") { copy(beat = ZoomBeat.Last) }
+        assertMixedThenPick("ciacola-zoom-beat", "Last Build Step") { copy(beat = ZoomBeat.Last) }
 
     @Test
     fun differentBackgroundsShowMixedAndAPickReachesBoth() =

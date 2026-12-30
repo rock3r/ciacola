@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.presenter
 
+import dev.sebastiano.ciacola.document.DeckDisplayNames
 import dev.sebastiano.ciacola.ui.clipDisabledFilter
 import dev.sebastiano.ciacola.ui.studioSecondaryTextColor
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -96,7 +97,7 @@ internal fun PresenterTopControlBar(
     val isTransitioning by remember(controller) { derivedStateOf { controller.isTransitioning } }
 
     val slideLabel = "Slide ${controller.currentSceneIndex + 1} of ${controller.slideCount.coerceAtLeast(1)}" +
-        " · Build ${controller.currentBeatIndex + 1} of ${controller.currentBeatCount}"
+        " · ${DeckDisplayNames.beatDisplayName(controller.currentBeatIndex, controller.currentBeatCount)}"
     val timerRunning = controller.timer.runState == TimerRunState.Running
 
     // One width for both rows: the toolbar labels and the timer controls compact together. The

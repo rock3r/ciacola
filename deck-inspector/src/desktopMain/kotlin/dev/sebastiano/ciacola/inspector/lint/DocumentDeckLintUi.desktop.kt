@@ -120,7 +120,7 @@ fun compactLintFilterLabel(
  * `Show`, `Fix` and `⋯` / right-click actions (`Send to Review`, `Hide`). `Hide` moves an Insight out of the list;
  * the toolbar's `Show Hidden` toggle brings hidden Insights back as dimmed rows with an `Unhide` action.
  *
- * `Check deck` and `Check slide` run in the [controller]'s own scope, so a check keeps running when this
+ * `Check Deck` and `Check Slide` run in the [controller]'s own scope, so a check keeps running when this
  * panel leaves composition.
  */
 @OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
@@ -226,9 +226,10 @@ private fun IssuesPanelRoot(
         hideError = when (val res = controller.hideInsight(issue)) {
             is InsightsIgnoreUpdateResult.Updated -> null
             is InsightsIgnoreUpdateResult.ReadOnly -> "This deck is read-only, so this insight cannot be hidden."
-            is InsightsIgnoreUpdateResult.LoadFailed -> res.reason
+            is InsightsIgnoreUpdateResult.LoadFailed ->
+                "Studio could not read its list of hidden insights, so it did not hide this one. Check the insights-ignores file next to the deck file."
             is InsightsIgnoreUpdateResult.Rejected -> res.reason
-            is InsightsIgnoreUpdateResult.SaveFailed -> res.message
+            is InsightsIgnoreUpdateResult.SaveFailed -> "Studio could not save its list of hidden insights. Check that it may write to the folder of the deck."
         }
         if (hideError == null && !showHidden) {
             // The row leaves the list, so focus returns to the stage instead of vanishing with it.
@@ -386,7 +387,7 @@ private fun LintStatusRows(
     }
     if (controller.isPaused) {
         val pausedMessage = if (controller.hasPausedAudit) {
-            "Deck check paused while presenting — resumes automatically on exit."
+            "Deck check paused while presenting. It continues when you leave Present mode."
         } else {
             "Deck checks paused while presenting."
         }
@@ -411,7 +412,7 @@ private fun LintStatusRows(
     }
     controller.lastError?.let { err ->
         Text(
-            "The check stopped: $err",
+            err,
             style = inspectorBodyStyle(),
             color = colors.outlines.error,
             modifier = Modifier.padding(horizontal = InspectorTokens.SectionHorizontalPadding, vertical = 4.dp),
@@ -486,11 +487,11 @@ private fun LintToolbar(
                 val total = controller.totalSlidesToAudit.coerceAtLeast(1)
                 "Cancel (${controller.auditedSlides}/$total)"
             }
-            isCheckingCopyInsights -> "Cancel copy check"
-            controller.isPaused && controller.hasPausedAudit -> "Cancel paused"
-            else -> "Check deck"
+            isCheckingCopyInsights -> "Cancel Check"
+            controller.isPaused && controller.hasPausedAudit -> "Cancel Check"
+            else -> "Check Deck"
         }
-        // Fixed order, always mounted: `Check deck` (primary) then `Check slide` (secondary), so
+        // Fixed order, always mounted: `Check Deck` (primary) then `Check Slide` (secondary), so
         // neither button moves under the pointer after the first check.
         DefaultButton(
             onClick = onCheckDeck,
@@ -504,7 +505,7 @@ private fun LintToolbar(
             onClick = onCheckSlide,
             enabled = !controller.isAuditing && !controller.isPaused,
             modifier = Modifier.testTag("ciacola-doc-lint-audit-slide"),
-        ) { Text("Check slide", style = inspectorBodyStyle()) }
+        ) { Text("Check Slide", style = inspectorBodyStyle()) }
     }
     // A view toggle like `Show Ignored` in the IntelliJ Problems view: hidden Insights come back dimmed.
     val hiddenToggle: (@Composable () -> Unit)? = if (hiddenCount > 0 || showingHidden) {
@@ -559,7 +560,7 @@ private fun LintEmptyState(
     val (title, detail) = when {
         controller.isAuditing -> "Checking slide ${controller.auditedSlides} of ${controller.totalSlidesToAudit.coerceAtLeast(1)}…" to null
         controller.isPaused && controller.hasPausedAudit ->
-            "Deck check paused" to "Will resume automatically when you leave Present mode."
+            "Deck check paused" to "It continues when you leave Present mode."
         controller.isPaused ->
             "Checks paused while presenting" to "Leave Present mode to run slide or deck checks."
         controller.issues.isNotEmpty() -> when (controller.severityFilter) {
@@ -593,7 +594,7 @@ private fun LintEmptyState(
             }
             LintSeverityFilter.All -> "No issues" to null
         }
-        controller.auditScope == LintAuditScope.None -> "Not checked yet" to "Use Check deck to look for contrast, overflow, and layout problems."
+        controller.auditScope == LintAuditScope.None -> "Not checked yet" to "Use Check Deck to look for contrast, overflow, and layout problems."
         hasCopyInsightsError -> when (controller.auditScope) {
             LintAuditScope.Slide ->
                 "Copy check did not complete" to "Slide layout and structure checks ran, but copy checks failed above."
@@ -700,7 +701,7 @@ private fun LintIssueRow(
             } else {
                 fixes.forEach { fix -> add(ContextMenuItem(fix.label) { onFix(fix.id) }) }
             }
-            add(ContextMenuItem("Show on slide") { onShow() })
+            add(ContextMenuItem("Show on Slide") { onShow() })
         }
     }
 

@@ -116,7 +116,7 @@ class LayersRowScrubRecompositionTest {
             .config
             .getOrNull(SemanticsProperties.StateDescription)
             .orEmpty()
-            .contains("hidden on current build step")
+            .contains("hidden on current Build Step")
 
     /** 10 containers of 20 shapes each; the shapes enter on build steps 1 to 4 in turn. */
     private fun manyNodesDoc(): DeckDocument {

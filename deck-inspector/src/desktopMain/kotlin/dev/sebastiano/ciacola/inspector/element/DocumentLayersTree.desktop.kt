@@ -82,6 +82,7 @@ import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ShapeGeometry
+import dev.sebastiano.ciacola.document.beatDisplayName
 import dev.sebastiano.ciacola.document.contentDisplayName
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.ui.CiacolaContextMenuArea
@@ -255,7 +256,7 @@ internal class LayerBeatStatesCache {
     }
 }
 
-internal fun buildLabel(beat: Int): String = if (beat <= 0) "Base" else "Build $beat"
+internal fun buildLabel(beat: Int): String = beatDisplayName(beat)
 
 /**
  * The icon of [node]'s Layers row (#201): a stock IntelliJ icon where one fits the kind, else one of
@@ -689,7 +690,7 @@ private fun LayerTreeRow(
                             selected = isSelected
                             contentDescription = "$name, $typeLabel"
                             val rowState = buildList {
-                                if (!onBeat.presentOnBeat) add("hidden on current build step")
+                                if (!onBeat.presentOnBeat) add("hidden on current Build Step")
                                 if (row.hasChildren) add(if (collapsed[row.id] == true) "collapsed" else "expanded")
                             }.joinToString(", ")
                             if (rowState.isNotEmpty()) {

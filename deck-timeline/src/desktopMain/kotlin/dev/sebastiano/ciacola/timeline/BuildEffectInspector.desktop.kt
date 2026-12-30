@@ -381,7 +381,7 @@ private fun EffectPickerField(
                     {
                         // A Change is not an effect, so it is offered beside the list, as in the add menu.
                         Link(
-                            text = "Turn into a Change animation",
+                            text = "Turn into a Change Animation",
                             onClick = {
                                 open = false
                                 turn()

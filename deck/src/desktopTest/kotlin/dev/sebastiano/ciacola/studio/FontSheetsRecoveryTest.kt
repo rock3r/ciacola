@@ -145,7 +145,7 @@ class FontSheetsRecoveryTest {
         waitForTag("${FontSheetTags.BROWSE_STATUS}-failed")
         pointAt(other)
         onNodeWithTag(rowTag(other), useUnmergedTree = true).assertIsSelected()
-        onNodeWithText("Try again").performClick()
+        onNodeWithText("Try Again").performClick()
         waitUntil(timeoutMillis = 5_000) { source.prepared.size == 2 }
 
         assertEquals(listOf(failing.family.family, failing.family.family), source.prepared.toList())

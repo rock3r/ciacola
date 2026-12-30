@@ -127,7 +127,7 @@ internal fun MagicMoveElementSection(controller: DocumentTimelineController, ref
         }
         if (editable && facts.hasOwnTiming) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                CompactTextButton("Reset to transition", { MagicMoveElementEdits.resetToTransition(controller, ref) }, "ciacola-mm-element-reset")
+                CompactTextButton("Reset to Transition", { MagicMoveElementEdits.resetToTransition(controller, ref) }, "ciacola-mm-element-reset")
             }
         }
     }

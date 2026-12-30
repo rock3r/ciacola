@@ -9,7 +9,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 
-/** Use pairing sets the fonts that the bar shows, and the previews show the files that it adds. */
+/** Use Pairing sets the fonts that the bar shows, and the previews show the files that it adds. */
 class PairFontsShownFontsTest {
     private val deck = mapOf(FontRole.Display to "Inter", FontRole.Body to "Inter", FontRole.Code to "JetBrains Mono")
 

@@ -48,7 +48,7 @@ fun rememberInstalledFontFamilies(): List<String> {
  * - `Google Fonts`: one item that opens a search of the Google Fonts catalog, when
  *   [onBrowseGoogleFonts] is not `null`, labelled [browseGoogleFontsLabel]. The catalog holds too
  *   many families for a menu, so the caller shows the search in its own popup or sheet and embeds
- *   the family the author picks there. [onPairFonts] adds `Pair fonts…`, which opens the Pair
+ *   the family the author picks there. [onPairFonts] adds `Pair Fonts…`, which opens the Pair
  *   Fonts sheet. The group comes before the long groups, so it is in view when the menu opens;
  * - `Built-in`: the bundled families the deck does not declare yet;
  * - `Installed`: the families in [installedFamilies] that the deck does not declare and Ciacola
@@ -113,7 +113,7 @@ fun MenuScope.fontFamilyItems(
         }
         if (onPairFonts != null) {
             selectableItem(selected = false, onClick = onPairFonts) {
-                Text("Pair fonts…", style = inspectorBodyStyle(), modifier = Modifier.testTag("$tagPrefix-pair"))
+                Text("Pair Fonts…", style = inspectorBodyStyle(), modifier = Modifier.testTag("$tagPrefix-pair"))
             }
         }
     }

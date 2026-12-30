@@ -107,12 +107,12 @@ internal object DocumentClipLint {
                             warn(
                                 "CLIP_SOURCE_NOT_ANIMATED",
                                 "Playback settings on a still image",
-                                "Node '${node.id}' sets playback animations or clip fields, but '${image.src}' is not an animated GIF/WebP.",
+                                "Node '${node.id}' has playback animations or clip settings, but '${image.src}' is not an animated GIF or WebP.",
                             )
                         }
                     }
                     is ClipSource.Animated -> overBudgetDetail(image, source.info)?.let { detail ->
-                        warn("CLIP_OVER_BUDGET", "Animated image exceeds its decode budget", detail)
+                        warn("CLIP_OVER_BUDGET", "Animated image is too large to play", detail)
                     }
                 }
             }
@@ -124,11 +124,12 @@ internal object DocumentClipLint {
         val budget = AnimationBudget(maxPixels = image.maxPixels?.takeIf { it > 0 } ?: AnimationBudget().maxPixels)
         return when {
             info.width > budget.maxSidePx || info.height > budget.maxSidePx ->
-                "'${image.src}' is ${info.width}x${info.height}, over the ${budget.maxSidePx} px side limit for animation; " +
-                    "it will show only its first frame. Scale the clip down."
+                "'${image.src}' is ${info.width}x${info.height}, and Studio plays a clip only up to ${budget.maxSidePx} px on each side. " +
+                    "Studio shows only its first frame. Make the clip smaller."
             info.totalPixels > budget.maxPixels ->
-                "'${image.src}' is ${info.width}x${info.height} with ${info.frameCount} frames (${info.totalPixels} pixels, " +
-                    "budget ${budget.maxPixels}); it will show only its first frame. Set image.maxPixels to at least ${info.totalPixels}."
+                "'${image.src}' is ${info.width}x${info.height} with ${info.frameCount} frames. That is ${info.totalPixels} pixels, " +
+                    "and Studio plays at most ${budget.maxPixels} here. Studio shows only its first frame. Make the clip smaller or shorter, " +
+                    "or set image.maxPixels in the deck file to at least ${info.totalPixels}."
             else -> null
         }
     }

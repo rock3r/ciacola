@@ -73,7 +73,7 @@ internal fun LoopStartRows(controller: DocumentTimelineController, ref: Document
         val beat = (start.anchorBeat ?: 0).coerceAtMost(beatCount - 1)
         InspectorRow("Build Step", labelStyle = studioLabelStyle()) {
             InspectorMenuComboBox(
-                labelContent = { Text("Build Step ${beat + 1}", style = studioLabelStyle()) },
+                labelContent = { Text(TimelineDisplayNames.beatLabel(beat), style = studioLabelStyle()) },
                 enabled = enabled,
                 modifier = Modifier.weight(1f).testTag("ciacola-loop-start-beat-${ref.loopId}"),
                 content = {
@@ -81,7 +81,7 @@ internal fun LoopStartRows(controller: DocumentTimelineController, ref: Document
                         selectableItem(
                             selected = index == beat,
                             onClick = { controller.setLoopStart(ref.loopId, start.copy(beat = index)) },
-                        ) { Text("Build Step ${index + 1}", style = studioLabelStyle()) }
+                        ) { Text(TimelineDisplayNames.beatLabel(index), style = studioLabelStyle()) }
                     }
                 },
             )

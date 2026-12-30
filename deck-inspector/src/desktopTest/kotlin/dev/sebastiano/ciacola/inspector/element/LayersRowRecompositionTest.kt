@@ -164,7 +164,7 @@ class LayersRowRecompositionTest {
         show()
         val enter = during { row("title").performMouseInput { moveTo(center) } }
         val move = during { row("subtitle").performMouseInput { moveTo(center) } }
-        // g2 is absent on build step 0: hovering its row shows its `Go to Build 1` link.
+        // g2 is absent on build step 0: hovering its row shows its `Go to Build Step 2` link.
         val absent = during { row("g2").performMouseInput { moveTo(center) } }
         onNodeWithTag("ciacola-doc-node-go-to-build-g2", useUnmergedTree = true).assertExists()
         report("hover enters title", enter)

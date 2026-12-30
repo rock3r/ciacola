@@ -11,14 +11,14 @@ import dev.sebastiano.ciacola.ui.rovingFocusGroup
  */
 internal enum class ReviewHudItem(val label: String) {
     Inspect("Inspect"),
-    OpenPanel("Open panel"),
+    OpenPanel("Open Panel"),
     Applying("Comments with the agent"),
     Timeline("Timeline"),
     NeedsAttention("Comments that need attention"),
     Applied("Applied comments"),
     Waiting("Waiting comments"),
-    SendNow("Send now"),
-    SetAgent("Set agent"),
+    SendNow("Send"),
+    SetAgent("Set Agent"),
 }
 
 /**

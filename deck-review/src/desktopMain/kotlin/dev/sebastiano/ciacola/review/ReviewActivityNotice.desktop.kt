@@ -72,10 +72,17 @@ internal fun formatCommentNumbers(numbers: List<Int>): String = when (numbers.si
 private fun plural(numbers: List<Int>, one: String, many: String) =
     if (numbers.size == 1) one else many
 
+/** `1 comment`, `2 comments`. */
+internal fun commentCount(count: Int): String = if (count == 1) "1 comment" else "$count comments"
+
+/** `1 comment needs attention`, `2 comments need attention`. */
+internal fun commentsNeedAttention(count: Int): String =
+    "${commentCount(count)} ${if (count == 1) "needs" else "need"} attention"
+
 internal fun queuedNotice(numbers: List<Int>, agentConfigured: Boolean): Pair<String, String> {
     val subject = formatCommentNumbers(numbers)
     val title = "Queued ${plural(numbers, "comment", "comments")} $subject"
-    val push = if (agentConfigured) " Or click Send now to push ${itThem(numbers)} now." else ""
+    val push = if (agentConfigured) " Or click Send to send ${itThem(numbers)} now." else ""
     return title to
         "A listening agent picks ${itThem(numbers)} up within seconds.$push"
 }
@@ -94,7 +101,7 @@ private fun comments(numbers: List<Int>) = if (numbers.size == 1) "This comment"
 internal fun alreadyWithAnAgentNotice(numbers: List<Int>): Pair<String, String> =
     "${comments(numbers)} ${isAre(numbers)} already with an agent" to
         "Sending again would give two agents the same slide. If that agent has stopped, " +
-        "use Take back from agent on the pin."
+        "use Take Back from Agent on the pin."
 
 /** Shown: plain words. [title] names the action that failed; the file name stays out. */
 internal fun queueBusyNotice(title: String): Pair<String, String> =

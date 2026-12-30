@@ -61,7 +61,7 @@ class StyleGuidePickerActions(
 
 /**
  * Hector popup picker for the style guide the visual critique checks slides against: every preset
- * and imported guide, then **Import style guide…** and **Create style guide…**, with a quiet
+ * and imported guide, then **Import Style Guide…** and **Create Style Guide…**, with a quiet
  * notice line for the last import or handoff.
  */
 @Composable
@@ -116,14 +116,14 @@ internal fun HectorStyleGuidePicker(
                 separator()
                 selectableItem(selected = false, onClick = actions.onImport) {
                     Text(
-                        text = "Import style guide…",
+                        text = "Import Style Guide…",
                         style = JewelTheme.typography.regular,
                         modifier = Modifier.testTag("ciacola-hector-style-guide-import"),
                     )
                 }
                 selectableItem(selected = false, onClick = actions.onCreate) {
                     Text(
-                        text = "Create style guide…",
+                        text = "Create Style Guide…",
                         style = JewelTheme.typography.regular,
                         modifier = Modifier.testTag("ciacola-hector-style-guide-create"),
                     )

@@ -312,7 +312,7 @@ class CiacolaDocumentSessionTest {
             assertEquals(SyncState.Saved, controller.keepMine())
             assertEquals("Mine", titleIn())
             val notice = controller.statusMessage.orEmpty()
-            assertTrue("External version saved to" in notice && dataDir.toString() !in notice, notice)
+            assertTrue("Saved the other version to" in notice && dataDir.toString() !in notice, notice)
             assertEquals(CloseFlushResult.Clean, controller.requestClose(onAllowClose = { closed = true }))
             assertTrue(closed)
         }

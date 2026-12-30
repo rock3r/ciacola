@@ -358,7 +358,7 @@ class SyncBannerThemeTest {
                         )
 
                         // 6. ExternalInvalid (unified branch + optional statusMessage)
-                        currentStatus = SyncStatusNotice("Retry failed: file still malformed", SyncStatusSeverity.Error)
+                        currentStatus = SyncStatusNotice("Studio still cannot save the deck file.", SyncStatusSeverity.Error)
                         currentSync = SyncState.ExternalInvalid(
                             errors = sampleIssues,
                             targetPath = displayDeckPath,
@@ -372,7 +372,7 @@ class SyncBannerThemeTest {
                         // Raw parser output and file paths stay out of the banner.
                         onNodeWithText(displayDeckPath, substring = true, useUnmergedTree = true).assertDoesNotExist()
                         onNodeWithText("Expected ',' or '}'", substring = true, useUnmergedTree = true).assertDoesNotExist()
-                        onNodeWithText("Retry failed: file still malformed", useUnmergedTree = true).assertExists()
+                        onNodeWithText("Studio still cannot save the deck file.", useUnmergedTree = true).assertExists()
                         val externalInvalidImg = onNodeWithTag(captureRootTag).captureToImage()
                         maybeSaveScreenshot("banner-external-invalid-$themeLabel-${widthDp}dp", externalInvalidImg)
                         assertThemeLuminance(
@@ -436,11 +436,11 @@ class SyncBannerThemeTest {
 
                         // 2. An error statusMessage renders in an error banner (NOT a success banner).
                         runOnIdle {
-                            controller.setStatusNotice("Retry failed: disk is read-only", SyncStatusSeverity.Error)
+                            controller.setStatusNotice("Studio still cannot save the deck file.", SyncStatusSeverity.Error)
                         }
                         waitForIdle()
                         onNodeWithTag(SyncUiTestTags.STATUS_NOTICE_BANNER).assertExists()
-                        onNodeWithText("Retry failed: disk is read-only", useUnmergedTree = true).assertExists()
+                        onNodeWithText("Studio still cannot save the deck file.", useUnmergedTree = true).assertExists()
                         val standaloneErrorImg = onNodeWithTag(captureRootTag).captureToImage()
                         maybeSaveScreenshot("banner-status-error-$themeLabel-${widthDp}dp", standaloneErrorImg)
                         assertThemeLuminance("StatusError $themeLabel ${widthDp}dp", isDark, meanRegionLuminance(standaloneErrorImg))
@@ -543,7 +543,7 @@ class SyncBannerThemeTest {
                 sync2.close()
             }
 
-            // Overwrote conflict: Load External Version failed when recoveryDir is blocked by a file
+            // Overwrote conflict: Load Other Version failed when recoveryDir is blocked by a file
             recoveryDir.toFile().delete()
             writeDeck(deckFile, sampleDeck("Clean Overwrote"))
             val store3 = DeckDocumentStore()
@@ -572,8 +572,8 @@ class SyncBannerThemeTest {
                 val overwroteTakeRes = controller3.takeTheirs()
                 assertTrue(overwroteTakeRes.isFailure)
                 assertTrue(
-                    controller3.statusMessage?.startsWith("Load External Version failed:") == true,
-                    "Expected 'Load External Version failed:', got ${controller3.statusMessage}",
+                    controller3.statusMessage?.startsWith("Load Other Version failed:") == true,
+                    "Expected 'Load Other Version failed:', got ${controller3.statusMessage}",
                 )
                 assertEquals(SyncStatusSeverity.Error, controller3.statusNotice?.severity)
             } finally {
@@ -633,7 +633,7 @@ class SyncBannerThemeTest {
                                 modifiedMillis = 1_760_000_000_000L + idx * 1_000L,
                             )
                         } + quarantineBase.copy(
-                            label = "Theirs (theirs.deck.json)",
+                            label = "Version from another app (theirs.deck.json)",
                             path = Path.of("/decks/talk/.sync/quarantine/theirs.deck.json"),
                             modifiedMillis = 1_760_000_000_000L,
                         )
@@ -668,14 +668,14 @@ class SyncBannerThemeTest {
                         onNodeWithText("Open recovery copy", useUnmergedTree = true).assertExists()
                         onNodeWithText("displaced", substring = true, ignoreCase = true, useUnmergedTree = true)
                             .assertDoesNotExist()
-                        onAllNodesWithText("Quarantine", useUnmergedTree = true).assertCountEquals(1)
-                        onAllNodesWithText("App-Data Recovery", useUnmergedTree = true).assertCountEquals(4)
+                        onAllNodesWithText("Copy next to the deck", useUnmergedTree = true).assertCountEquals(1)
+                        onAllNodesWithText("Recovery copy", useUnmergedTree = true).assertCountEquals(4)
 
                         // Verify Dismiss is to the left of Open on Quarantine rows and all Open buttons
                         // align cleanly along the trailing edge (matching Close when no scrollbar).
                         val openButtons = onAllNodesWithText("Open", useUnmergedTree = false)
                         openButtons.assertCountEquals(5)
-                        val dismissBtn = onNodeWithText("Dismiss", useUnmergedTree = false)
+                        val dismissBtn = onNodeWithText("Delete", useUnmergedTree = false)
                         dismissBtn.assertExists()
                         val firstOpenBounds = openButtons[0].getBoundsInRoot()
                         val lastOpenBounds = openButtons[4].getBoundsInRoot()
@@ -760,7 +760,7 @@ class SyncBannerThemeTest {
                         onNodeWithTag(SyncUiTestTags.BTN_SAVE_RECOVERY_AND_CLOSE).assertExists()
                         onNodeWithText("Unsaved changes couldn\u2019t be saved", useUnmergedTree = true).assertExists()
                         onNodeWithText("Save Recovery Copy and Close", useUnmergedTree = true).assertExists()
-                        onNodeWithText("An unresolved unsaved edit conflict remains", substring = true, useUnmergedTree = true)
+                        onNodeWithText("The deck file changed on disk while Studio had unsaved edits", substring = true, useUnmergedTree = true)
                             .assertExists()
                         onNodeWithText("flush", substring = true, ignoreCase = true, useUnmergedTree = true).assertDoesNotExist()
                         onNodeWithText("displaced", substring = true, ignoreCase = true, useUnmergedTree = true).assertDoesNotExist()
@@ -920,7 +920,7 @@ class SyncBannerThemeTest {
                 onNodeWithTag(SyncUiTestTags.LOAD_INVALID_SCREEN).assertExists()
                 onNodeWithText("Re-read File", useUnmergedTree = false).assertIsDisplayed()
                 onNodeWithText("Open Recovery Copy\u2026", useUnmergedTree = false).assertIsDisplayed()
-                onNodeWithText("[Line 4, Col 3] SCHEMA_ERR_1", useUnmergedTree = true).assertIsDisplayed()
+                onNodeWithText("Line 4, column 3", useUnmergedTree = true).assertIsDisplayed()
 
                 val errorBoxBounds = onNodeWithTag(SyncUiTestTags.LOAD_INVALID_ERROR_BOX).getBoundsInRoot()
                 val errorBoxHeight = errorBoxBounds.bottom - errorBoxBounds.top
@@ -931,7 +931,7 @@ class SyncBannerThemeTest {
 
                 onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex)).performScrollToIndex(24)
                 waitForIdle()
-                onNodeWithText("[Line 100, Col 3] SCHEMA_ERR_25", useUnmergedTree = true).assertIsDisplayed()
+                onNodeWithText("Line 100, column 3", useUnmergedTree = true).assertIsDisplayed()
                 onNodeWithText("Re-read File", useUnmergedTree = false).assertIsDisplayed()
             } finally {
                 sync.close()

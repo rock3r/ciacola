@@ -34,7 +34,7 @@ import org.jetbrains.jewel.ui.component.Text
 class StudioAppBarGroupsAndIconsTest {
 
     private val model = StudioAppBarModel(
-        breadcrumb = "Slide 1 of 5 · “A scene begins with one detail” · Build 1 of 3",
+        breadcrumb = "Slide 1 of 5 · “A scene begins with one detail” · Build Step 1 of 3",
         mode = StudioMode.Edit,
         canUndo = true,
         canRedo = true,
@@ -180,7 +180,7 @@ class StudioAppBarGroupsAndIconsTest {
         setContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.width(room.dp).height(40.dp)) {
-                    AppBarBreadcrumb(text = "Slide 2 of 5 · “Shared Move with a very long title” · Build 1 of 2", onOpenQuickJump = null)
+                    AppBarBreadcrumb(text = "Slide 2 of 5 · “Shared Move with a very long title” · Build Step 1 of 2", onOpenQuickJump = null)
                 }
             }
         }

@@ -128,7 +128,7 @@ class DocumentDeckLintWindow(
         mutableStateOf(onSendToReview, referentialEqualityPolicy())
     var onRestoreStageFocus: (() -> Unit)? by mutableStateOf(onRestoreStageFocus, referentialEqualityPolicy())
 
-    override val name: String = "Linter"
+    override val name: String = "Issues"
     override val initialSize: DpSize = DpSize(440.dp, 640.dp)
     override val minimumSize: DpSize = DpSize(360.dp, 420.dp)
     override var visible: Boolean by mutableStateOf(false)
@@ -140,7 +140,7 @@ class DocumentDeckLintWindow(
         val checksAllowed = LocalStudioCommandAvailability.current(StudioActions.Issues)
         // Showing the panel is View ▸ Issues, with its keys; this menu keeps the panel's own checks.
         Item(
-            text = "Lint Current Slide",
+            text = "Check Slide",
             enabled = checksAllowed && !controller.isAuditing && !controller.isPaused,
             onClick = {
                 if (!controller.isPaused) {
@@ -156,10 +156,9 @@ class DocumentDeckLintWindow(
         )
         Item(
             text = when {
-                controller.isAuditing || checkingCopy -> "Cancel Full-Deck Audit"
-                controller.isPaused && controller.hasPausedAudit -> "Cancel Paused Full-Deck Audit"
-                controller.isPaused -> "Audit Full Deck (Paused while presenting)"
-                else -> "Audit Full Deck"
+                controller.isAuditing || checkingCopy || (controller.isPaused && controller.hasPausedAudit) -> "Cancel Check"
+                controller.isPaused -> "Check Deck (Paused While Presenting)"
+                else -> "Check Deck"
             },
             // A running check can always be cancelled; a new one needs the host's go-ahead.
             enabled = controller.isAuditing || controller.hasPausedAudit || checkingCopy || (checksAllowed && !controller.isPaused),

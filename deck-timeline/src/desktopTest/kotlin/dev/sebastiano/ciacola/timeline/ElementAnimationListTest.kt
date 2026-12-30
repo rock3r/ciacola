@@ -52,13 +52,13 @@ class AnimationRowLabelTest {
     @Test
     fun `a build alone on its step has no order, and the duration ends the label`() {
         val label = animationRowLabel(listOf(enter0, exit1), index = 0, durationMs = 700)
-        kotlin.test.assertTrue(label.startsWith("Base · ") && label.endsWith(" · 700 ms") && " of " !in label, label)
+        kotlin.test.assertTrue(label.startsWith("Build Step 1 · ") && label.endsWith(" · 700 ms") && " of " !in label, label)
     }
 
     @Test
     fun `builds sharing a step are numbered in play order`() {
         val builds = listOf(enter0, exit1, enter1)
-        kotlin.test.assertTrue(animationRowLabel(builds, index = 1, durationMs = null).startsWith("Build 1 · 1 of 2 · "))
-        kotlin.test.assertTrue(animationRowLabel(builds, index = 2, durationMs = null).startsWith("Build 1 · 2 of 2 · "))
+        kotlin.test.assertTrue(animationRowLabel(builds, index = 1, durationMs = null).startsWith("Build Step 2 · 1 of 2 · "))
+        kotlin.test.assertTrue(animationRowLabel(builds, index = 2, durationMs = null).startsWith("Build Step 2 · 2 of 2 · "))
     }
 }

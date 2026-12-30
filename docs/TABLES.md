@@ -61,11 +61,11 @@ each cell. Header cells are bold, on a darker or lighter fill, and an empty one 
 - **Line breaks.** A cell shows a line break as `↵`. The deck file keeps the line break. You cannot type
   one in this window, but you can paste a spreadsheet cell that has one.
 
-On a later build, the **All builds** and **This build** choice of the inspector also works here:
+On a later Build Step, the **All steps** and **This step** choice of the inspector also works here:
 
-- **This build** writes the complete new `rows` list to the `change` of that build.
-- **All builds** changes the cells where they come from: the table itself, or the last `change` that has
-  `rows`. All builds that show these cells change.
+- **This step** writes the complete new `rows` list to the `change` of that Build Step.
+- **All steps** changes the cells where they come from: the table itself, or the last `change` that has
+  `rows`. All Build Steps that show these cells change.
 
 A later `change` that has its own `rows` always keeps its cells. So a new row or a new text does not
 appear there. But if this `change` does not set `columnWidths`, `columnAlign`, `headerRows` or

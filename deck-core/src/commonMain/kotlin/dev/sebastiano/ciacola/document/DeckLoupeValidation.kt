@@ -140,7 +140,7 @@ internal object DeckLoupeValidation {
         if (wrongModeFields.isNotEmpty()) {
             val modeName = if (loupe.isGlass) LoupeModes.GLASS else LoupeModes.CALLOUT
             val hint = if (loupe.isGlass) {
-                "Use size for the lens width and anchor for its centre."
+                "Use size for the lens width and anchor for its center."
             } else {
                 "Set \"mode\": \"glass\" to use them."
             }

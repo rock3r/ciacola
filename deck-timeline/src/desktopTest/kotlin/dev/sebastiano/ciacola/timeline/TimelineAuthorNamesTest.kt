@@ -101,9 +101,9 @@ class TimelineAuthorNamesTest {
         fun undoName() = HistoryActionNames.undoTitle(store.undoLabel)
 
         assertTrue(controller.insertBeat("s1", 2))
-        assertEquals("Undo Add build step", undoName())
+        assertEquals("Undo Add Build Step", undoName())
         assertTrue(controller.deleteBeat("s1", 2))
-        assertEquals("Undo Delete build step", undoName())
+        assertEquals("Undo Delete Build Step", undoName())
         assertTrue(controller.deleteBuild("s1", "t", 1))
         assertEquals("Undo Delete animation", undoName())
     }

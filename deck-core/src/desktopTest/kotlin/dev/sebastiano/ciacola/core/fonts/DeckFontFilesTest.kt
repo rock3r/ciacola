@@ -11,7 +11,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
-/** The families that need files, the faces that stay next to new files, and what Use pairing plans for them. */
+/** The families that need files, the faces that stay next to new files, and what Use Pairing plans for them. */
 class DeckFontFilesTest {
     private fun face(file: String, weight: Int? = null, italic: Boolean = false, variable: Boolean = false, family: String = "Bitter") =
         DeckFontDeclaration(family = family, src = "fonts/$file.ttf", weight = weight, italic = italic, variable = variable)

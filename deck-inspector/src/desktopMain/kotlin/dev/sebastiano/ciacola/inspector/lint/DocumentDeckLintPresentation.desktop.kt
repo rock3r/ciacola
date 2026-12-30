@@ -226,7 +226,7 @@ fun plainLintSentence(issue: DocumentLintIssue, document: DeckDocument? = null):
             val body = if (isDirectInsight) {
                 issue.detail.trim()
             } else {
-                issue.detail.substringAfter(": ", issue.detail).trim()
+                studioLintWords(issue.detailWithoutAddress())
             }
             namesForQuotedNodeIds(body, document, issue.slideId)
                 .replaceFirstChar { it.uppercaseChar() }

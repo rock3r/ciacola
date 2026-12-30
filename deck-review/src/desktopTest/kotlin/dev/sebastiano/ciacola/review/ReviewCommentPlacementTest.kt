@@ -213,12 +213,12 @@ class ReviewCommentPlacementTest {
         setContent { ReviewedDeck(store, listOf("intro", "end"), steps) }
         waitForIdle()
         fun captions(text: String) = onAllNodes(hasText(text), useUnmergedTree = true).fetchSemanticsNodes().size
-        assertEquals(1, captions("#1 · Build 3 · Text"))
+        assertEquals(1, captions("#1 · Build Step 3 · Text"))
 
         runOnIdle { steps = 2 }
         waitForIdle()
 
-        assertEquals(1, captions("#1 · Build 2 · Text"), "the card goes to the second step, the last one there is")
+        assertEquals(1, captions("#1 · Build Step 2 · Text"), "the card goes to the second step, the last one there is")
         assertEquals(2, store.comments.single().frameIndex, "the saved comment stays as it is")
     }
 

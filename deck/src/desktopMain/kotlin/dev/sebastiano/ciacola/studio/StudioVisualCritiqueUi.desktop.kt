@@ -49,12 +49,12 @@ fun visualCritiqueStatusText(state: VisualCritiqueRunState): String? = when (sta
         }
     }
     is VisualCritiqueRunState.Cancelled ->
-        if (state.byPresentMode) "Paused while presenting" else "Visual critique cancelled"
+        if (state.byPresentMode) "Paused while presenting" else "Visual critique canceled"
     is VisualCritiqueRunState.Failed -> state.message
 }
 
 /**
- * Hector popup row for the on-demand visual critique: the `Visual critique…` action, then a quiet
+ * Hector popup row for the on-demand visual critique: the `Visual Critique…` action, then a quiet
  * status line with progress and a `Cancel` link while it runs.
  */
 @Composable
@@ -66,7 +66,7 @@ internal fun HectorVisualCritiqueSection(
 ) {
     val running = state.isActive()
     HectorPopupActionRow(
-        label = "Visual critique…",
+        label = "Visual Critique…",
         testTag = "ciacola-hector-visual-critique",
         onClick = onStart,
         enabled = available && !running,

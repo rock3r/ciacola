@@ -274,7 +274,7 @@ private fun SelectionHeader(controller: DocumentElementInspectorController, show
     )
 }
 
-/** `“Title” isn’t on Base.`; generic names (`Group · 17 items`) read `This group isn’t on Base.` */
+/** `“Title” isn’t on Build Step 1.`; generic names (`Group · 17 items`) read `This group isn’t on Build Step 1.` */
 internal fun absentNodeNotice(name: String, typeLabel: String?, build: String): String =
     if (typeLabel != null && name.startsWith(typeLabel)) {
         "This ${typeLabel.lowercase()} isn\u2019t on $build."

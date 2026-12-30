@@ -161,7 +161,7 @@ private fun AddChangePropertyButton(addable: List<Property>, enabled: Boolean, o
     var open by remember { mutableStateOf(false) }
     Box {
         CompactTextButton(
-            label = "Add property",
+            label = "Add Property",
             onClick = { open = !open },
             tag = "ciacola-change-add",
             enabled = enabled && addable.isNotEmpty(),

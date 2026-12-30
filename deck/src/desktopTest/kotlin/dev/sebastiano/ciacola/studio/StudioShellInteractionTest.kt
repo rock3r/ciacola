@@ -182,7 +182,7 @@ class StudioShellInteractionTest {
     @Test
     fun breadcrumbNeverDoublesQuotesAndQuickJumpLabelIsPlatformAware() {
         assertEquals(
-            "Slide 3 of 136 · \u201CI want to display rich text\u201D · Build 1 of 2",
+            "Slide 3 of 136 · \u201CI want to display rich text\u201D · Build Step 1 of 2",
             formatStudioBreadcrumb(2, 136, "\u201CI want to display rich text\u201D", 0, 2),
         )
         assertEquals("Slide 1 of 1 · \u201CQuoted\u201D", formatStudioBreadcrumb(0, 1, "\"Quoted\"", 0, 1))

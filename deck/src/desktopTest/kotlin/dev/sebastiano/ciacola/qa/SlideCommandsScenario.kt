@@ -252,7 +252,7 @@ private class SlideCommandsRun(private val decks: File) {
 
     private companion object {
         val BREADCRUMB = Regex("Slide (\\d+) of (\\d+)")
-        val BUILD = Regex("Build (\\d+) of \\d+")
+        val BUILD = Regex("Build Step (\\d+) of \\d+")
         val TIMELINE = Regex("· Slide (\\d+) ·")
     }
 }

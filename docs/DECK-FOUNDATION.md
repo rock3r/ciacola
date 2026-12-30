@@ -253,7 +253,7 @@ app to open. A request waits there until the welcome window or Studio takes it.
      `timelineController.playheadMs` while Studio is open)
   2. **Presenter Current & Next Previews** (`RenderSession.forStill`)
   3. **Overview Grid (`Esc`)** (`RenderSession.forStill`)
-  4. **Deck Linter (`F8`)** (dedicated offscreen `RenderSession.forStill` inside `DocumentDeckLintEngine`)
+  4. **Issues panel (`F8`)** (dedicated offscreen `RenderSession.forStill` inside `DocumentDeckLintEngine`)
   5. **PDF Export** (fresh `RenderSession.forStill` per export)
   6. **Video Export** (fresh `RenderSession.forVideo(fps = 60)` per export, wired with
      `holdDurationForState` for `autoAdvanceMs` holds)
@@ -286,7 +286,7 @@ Run the desktop deck or verification gates on JetBrains Runtime 25 with:
 | `F9` | Timeline tracks docked in the Story window |
 | `F6` | Studio in a detached window |
 | `F7` | Focus `Theme` tab in Studio (or toggle Theme sidecar window) |
-| `F8` | Focus `Lint` tab in Studio (or toggle Deck Linter sidecar window) |
+| `F8` | Show or hide the Issues panel (or its side window) |
 | `⌘Z` / `⇧⌘Z` | Unified Undo / Redo on `DeckDocumentStore` across Motion, Element, and Theme (yields to focused text inputs) |
 | `⇧⌘C` / `⇧⌘V` | Animation Painter: copy the inspected element's enter/exit/emphasis builds and paste them onto another element (one undoable step) |
 

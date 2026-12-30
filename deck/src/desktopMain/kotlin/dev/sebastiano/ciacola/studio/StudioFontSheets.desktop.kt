@@ -87,7 +87,7 @@ class StudioFontSheets internal constructor(private val workspace: StudioWorkspa
         request = next
     }
 
-    /** Closes the open sheet: Esc, Cancel, a finished Use pairing or Add, or the window's close button. */
+    /** Closes the open sheet: Esc, Cancel, a finished Use Pairing or Add, or the window's close button. */
     fun close() {
         if (request == null) return
         request = null
