@@ -87,8 +87,11 @@ internal fun BuildEffectInspectorSection(controller: DocumentTimelineController,
     val nodeAtBuild = remember(node, ref.buildIndex) { EffectAvailability.nodeForPicker(node, ref.buildIndex) }
 
     fun edit(label: String, transform: (Build) -> Build) {
+        // A segment takes no focus, so a value typed in another field is not saved yet. Saved later, a typed
+        // Stagger would come back on an animation that now plays whole.
+        val index = controller.saveTypingBeforeBuildEdit(ref.slideId, ref.nodeId, ref.buildIndex) ?: return
         controller.applyDocumentMutation(label, useActiveGesture = false) { doc ->
-            BuildEffectEdits.updateBuildAndStarts(doc, ref, transform)
+            BuildEffectEdits.updateBuildAndStarts(doc, ref.copy(buildIndex = index), transform)
         }
     }
 
@@ -280,7 +283,8 @@ internal object BuildChangeEdits {
             set = JsonObject(mapOf("opacity" to JsonPrimitive(before.opacity))),
             after = build.after,
             delayMs = build.delayMs,
-            durationMs = build.durationMs,
+            // Only the typing of a whole text has a duration next to a spring, and a Change types nothing.
+            durationMs = build.durationMs.takeUnless { build.curve is Curve.Spring },
             curve = build.curve,
             fps = build.fps,
         )
