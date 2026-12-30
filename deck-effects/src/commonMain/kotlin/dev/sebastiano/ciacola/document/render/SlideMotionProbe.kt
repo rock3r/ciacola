@@ -111,7 +111,7 @@ internal class SlideMotionProbe(
                 clock = moment.clock,
                 segmentPlan = plan,
                 stageSize = stageSize,
-                densityValue = 1f,
+                densityValue = AUDIT_DENSITY,
                 colorResolver = colorResolver,
                 reducedMotion = false,
                 inheritedDelivery = element.parent?.let { frame(it, moment).childDeliveries[element.raw.id] },
@@ -282,6 +282,9 @@ internal fun TrackPlan.range(): ClosedFloatingPointRange<Float> = startMs - CUT_
 
 /** Builds that show or hide an object at once because the author asked for it. */
 internal val CUT_EFFECTS: Set<String?> = setOf(BuildEffects.APPEAR)
+
+/** The density that the stage draws with. A text without a size of its own gets its size, and so its distances, from it. */
+internal val AUDIT_DENSITY: Float = DocumentRenderConfig().baseDensity
 
 internal const val UNKNOWN_WIDTH: Double = 200.0
 internal const val UNKNOWN_HEIGHT: Double = 100.0

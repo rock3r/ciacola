@@ -368,7 +368,7 @@ private class DocumentMotionAudit(
                 tMs = t,
                 nodesById = { id -> atRest(id, exiting = true) ?: atRest(id, exiting = false) },
                 stageSize = stageSize,
-                density = 1f,
+                density = AUDIT_DENSITY,
                 reducedMotion = false,
                 colorResolver = colorsOf(from),
                 nodeOnSide = { id, exiting -> atRest(id, exiting) },

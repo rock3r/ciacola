@@ -145,7 +145,7 @@ internal fun StudioWorkspaceController.insertSlideAfter(afterSlideId: String? = 
     return created?.takeIf { ok }?.also { showNewSlides(listOf(it)) }
 }
 
-/** Inserts a copy of [slideId] after it, with fresh element ids, and shows the copy. */
+/** Inserts a copy of [slideId] after it and shows the copy. Its elements keep their ids (see [DeckSlideEdits.duplicateSlide]). */
 internal fun StudioWorkspaceController.duplicateSlide(slideId: String? = presentedSlideId): String? {
     val source = slideId ?: return null
     var created: String? = null
