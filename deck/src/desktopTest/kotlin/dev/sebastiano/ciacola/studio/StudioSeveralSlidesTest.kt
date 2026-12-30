@@ -246,7 +246,7 @@ class StudioSeveralSlidesTest {
         workspace.select("b", "c")
         workspace.runSlideOperation(StudioActions.DeleteSlide)
         val message = workspace.notice?.message.orEmpty()
-        assertTrue(message.startsWith("Deleted 2 slides. 1 zoom(s) now show a later slide"), message)
+        assertTrue(message.startsWith("Deleted 2 slides. 1 zoom now shows a later slide"), message)
         assertEquals("e", workspace.store.document.slides.first().nodes.single().zoom?.target)
         assertEquals("e", workspace.presentedSlideId)
     }
