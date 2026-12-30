@@ -128,14 +128,14 @@ internal fun DocumentElementInspectorController.switchTextLayout(toBox: Boolean)
     }
     if (!switches) return false
     val measurer = textHeightMeasurer
-    val bounds = stageBoundsProvider
+    val rendered = at.nodeIds.associateWith { renderedFrameBox(it) }
     return applyMutation(if (toBox) "Make text box" else "Make text area", useActiveGesture = false) { doc ->
         val slide = doc.slides.firstOrNull { it.id == at.slideId }
         at.nodeIds.fold(doc) { acc, id ->
             val anchorBeats = slide?.let { JsonMergePatch.referencedNodeAnchorBeats(it, id) }.orEmpty()
             DocumentThemeResolver.updateNodeInSlide(acc, at.slideId, id) { node ->
                 withTextLayout(node, at, anchorBeats) { was ->
-                    val switched = was.switchedLayout(toBox, measurer, bounds?.invoke(id))
+                    val switched = was.switchedLayout(toBox, measurer, rendered[id])
                     // The weight in a row sets the width: what the box measures now does not become a width of its own.
                     val keepsShare = was.frame?.w == null && weightedSide(slide?.parentOf(id), was) == WeightedSide.Width
                     if (keepsShare) switched.copy(frame = switched.frame?.copy(w = null)) else switched
@@ -163,7 +163,18 @@ internal fun List<NodeSpec>.haveBodyMadeFrom(ids: Collection<String>): Boolean =
     node.particles?.physics?.bodies.orEmpty().any { it.shape == PhysicsBodyShapes.NODE && it.node in ids } || node.children.haveBodyMadeFrom(ids)
 }
 
-/** This node as one build shows it, switched. [rendered] is its measured box on the active build. */
+/**
+ * The box that the stage measured for [nodeId] on the active build, in the units of its frame: the scale and
+ * rotation of its containers are taken out. `null` when the stage does not draw it.
+ */
+private fun DocumentElementInspectorController.renderedFrameBox(nodeId: String): Rect? {
+    val measured = stageBoundsProvider?.invoke(nodeId) ?: return null
+    val chain = DocumentElementArrangeOps.findAncestorChain(activeSlide()?.nodes.orEmpty(), nodeId) ?: return measured
+    val layers = DocumentElementArrangeOps.ancestorLayers(this, chain, stageBoundsProvider)
+    return boxBeforeLayers(measured, layers, JsonMergePatch.resolveNodeAtBeat(chain.last(), activeBeat).layoutFrame)
+}
+
+/** This node as one build shows it, switched. [rendered] is its [renderedFrameBox]. */
 private fun NodeSpec.switchedLayout(toBox: Boolean, measurer: DocumentTextHeightMeasurer?, rendered: Rect?): NodeSpec {
     val text = text ?: return this
     if (toBox) {
