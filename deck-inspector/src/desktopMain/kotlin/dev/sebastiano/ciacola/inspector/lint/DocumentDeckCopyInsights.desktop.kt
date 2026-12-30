@@ -5,6 +5,7 @@ import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.insights.InsightsConfig
 import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreStore
 import dev.sebastiano.ciacola.inspector.insights.SlideInsightCheckIds
@@ -61,10 +62,13 @@ object DocumentDeckCopyInsights {
         }
 
         val collected = mutableListOf<DocumentLintIssue>()
-        for ((slideIndex, slide) in activeSlides) {
+        val themeSpec = DocumentThemeResolver.resolveThemeSpec(document, DocumentThemeResolver.resolveActiveThemeName(document))
+        for ((slideIndex, stored) in activeSlides) {
             currentCoroutineContext().ensureActive()
+            // A return slide stores no elements: read what the stage draws, without the texts that the hub shows too.
+            val slide = document.drawnSlide(stored.id) ?: stored
             val beatCount = slide.beats.size.coerceAtLeast(1)
-            val evaluatedNodeTextKeys = HashSet<Pair<String, String>>()
+            val evaluatedNodeTextKeys = HashSet(textsCheckedOnHub(document, stored, themeSpec))
             val visibleStatesToEvaluate = mutableListOf<VisibleTextState>()
             val visibleTextsByBeat = ArrayList<List<String>>(beatCount)
 

@@ -73,8 +73,16 @@ class StudioVisualCritiqueController(
     private val backgroundDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : AutoCloseable {
 
-    var state: VisualCritiqueRunState by mutableStateOf(VisualCritiqueRunState.Idle)
-        private set
+    private var runState: VisualCritiqueRunState by mutableStateOf(VisualCritiqueRunState.Idle)
+
+    /** Where the last run is. A completed one counts the findings that Issues shows now, so Hide, Unhide and edits change it. */
+    val state: VisualCritiqueRunState
+        get() = when (val current = runState) {
+            is VisualCritiqueRunState.Completed -> current.copy(findingCount = shownFindingCount())
+            else -> current
+        }
+
+    private fun shownFindingCount(): Int = insights.lintController.issues.count { it.source == DocumentLintSource.VisualInsight }
 
     /** Guards [evaluatorHolder] and the change of [closed]: runs ask for the evaluator on the background dispatcher. */
     private val evaluatorLock = Any()
@@ -111,7 +119,7 @@ class StudioVisualCritiqueController(
             return
         }
         if (!canRun) {
-            state = VisualCritiqueRunState.Failed("Set Insights to All and configure a model to run a visual critique.")
+            runState = VisualCritiqueRunState.Failed("Set Insights to All and configure a model to run a visual critique.")
             return
         }
         job?.cancel()
@@ -126,13 +134,13 @@ class StudioVisualCritiqueController(
         val mechanical = lintController.allIssues.filter { it.source != DocumentLintSource.VisualInsight }
         val deckFile = deckFileProvider()
         val styleGuide = insights.styleGuides.selected
-        state = VisualCritiqueRunState.Capturing(0, 0)
+        runState = VisualCritiqueRunState.Capturing(0, 0)
 
         val launched = scope.launch(start = CoroutineStart.LAZY) {
             // Progress arrives on the background dispatcher. This scope's thread, which also cancels runs,
             // checks the run and writes the state: a cancel can never land between the two and be overwritten.
             fun update(next: VisualCritiqueRunState) {
-                launch { if (runId == currentRun) state = next }
+                launch { if (runId == currentRun) runState = next }
             }
 
             try {
@@ -171,10 +179,9 @@ class StudioVisualCritiqueController(
                     if (insights.level == InsightsLevel.All) {
                         insights.lintController.replaceVisualInsights(findings)
                         // Count what Issues shows: hidden findings and those of slides edited meanwhile are not there.
-                        val shown = insights.lintController.issues.count { it.source == DocumentLintSource.VisualInsight }
-                        state = VisualCritiqueRunState.Completed(shown, usedBrief, undrawn)
+                        runState = VisualCritiqueRunState.Completed(shownFindingCount(), usedBrief, undrawn)
                     } else {
-                        state = VisualCritiqueRunState.Idle
+                        runState = VisualCritiqueRunState.Idle
                     }
                 }
             } catch (c: CancellationException) {
@@ -183,12 +190,12 @@ class StudioVisualCritiqueController(
                 // Presenting started before the credential was known: stop silently and rerun afterwards.
                 if (runId == currentRun && !closed) {
                     resumeAfterPresent = true
-                    state = VisualCritiqueRunState.Cancelled(byPresentMode = true)
+                    runState = VisualCritiqueRunState.Cancelled(byPresentMode = true)
                 }
             } catch (t: Throwable) {
                 if (runId == currentRun && !closed) {
                     val message = formatConnectionErrorMessage(t, config)
-                    state = VisualCritiqueRunState.Failed(message)
+                    runState = VisualCritiqueRunState.Failed(message)
                     runCatching {
                         withContext(backgroundDispatcher) { evaluator.logger.warn("Visual critique stopped: $message") }
                     }
@@ -208,7 +215,7 @@ class StudioVisualCritiqueController(
         job?.cancel()
         job = null
         resumeAfterPresent = false
-        state = VisualCritiqueRunState.Cancelled(byPresentMode = false)
+        runState = VisualCritiqueRunState.Cancelled(byPresentMode = false)
     }
 
     /**
@@ -220,7 +227,7 @@ class StudioVisualCritiqueController(
         job?.cancel()
         job = null
         resumeAfterPresent = false
-        state = VisualCritiqueRunState.Idle
+        runState = VisualCritiqueRunState.Idle
     }
 
     /** Silent pause when Present mode starts; the run restarts from its caches afterwards. */
@@ -230,13 +237,13 @@ class StudioVisualCritiqueController(
         job?.cancel()
         job = null
         resumeAfterPresent = true
-        state = VisualCritiqueRunState.Cancelled(byPresentMode = true)
+        runState = VisualCritiqueRunState.Cancelled(byPresentMode = true)
     }
 
     fun resumeAfterPresenting(scope: CoroutineScope) {
         if (!resumeAfterPresent || closed) return
         resumeAfterPresent = false
-        if (canRun) start(scope) else state = VisualCritiqueRunState.Idle
+        if (canRun) start(scope) else runState = VisualCritiqueRunState.Idle
     }
 
     override fun close() {

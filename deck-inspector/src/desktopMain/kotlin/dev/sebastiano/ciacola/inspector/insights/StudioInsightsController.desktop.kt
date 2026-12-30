@@ -9,15 +9,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
 import dev.sebastiano.ciacola.core.paths.CiacolaAppPaths
 import dev.sebastiano.ciacola.document.DeckDocument
-import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
-import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintLayout
 import dev.sebastiano.ciacola.inspector.lint.DocumentLintIssue
 import dev.sebastiano.ciacola.inspector.lint.DocumentLintSource
 import dev.sebastiano.ciacola.inspector.lint.LintAuditScope
 import dev.sebastiano.ciacola.inspector.lint.LintSeverity
 import dev.sebastiano.ciacola.inspector.lint.copyInsightContentFingerprint
+import dev.sebastiano.ciacola.inspector.lint.drawnSlide
+import dev.sebastiano.ciacola.inspector.lint.textsCheckedOnHub
+import dev.sebastiano.ciacola.inspector.lint.visibleTextsAtBeat
 import java.awt.Desktop
 import java.io.IOException
 import java.net.ConnectException
@@ -163,9 +164,10 @@ class StudioInsightsController(
         val model: String,
     )
 
+    /** A copy check of the whole deck, or of slide [slideId]. While it waits, slides can move, so it keeps no position. */
     private data class PendingCopyRun(
         val fullDeck: Boolean,
-        val slideIndex: Int,
+        val slideId: String?,
         val themeNames: List<String>,
     )
 
@@ -428,7 +430,7 @@ class StudioInsightsController(
         if (expectsCopy) {
             startCopyCheck(
                 scope = scope,
-                requested = PendingCopyRun(fullDeck = true, slideIndex = 0, themeNames = themeNames),
+                requested = PendingCopyRun(fullDeck = true, slideId = null, themeNames = themeNames),
             )
         } else {
             skipCopyCheck()
@@ -467,7 +469,10 @@ class StudioInsightsController(
             if (!clean) return@launch
             val (liveDoc, liveRevision) = controller.store.committedSnapshot()
             if (liveRevision != revision || liveDoc !== doc) return@launch
-            val snapshot = InsightsTrend.snapshot(doc, controller.issues, InsightsTrend.ORIGIN_STUDIO, runLevel, themeNames, clockMillis())
+            val snapshot = InsightsTrend.snapshot(
+                doc, controller.issues, InsightsTrend.ORIGIN_STUDIO, runLevel, themeNames, clockMillis(),
+                hiddenIssues = controller.hiddenIssues,
+            )
             val delta = withContext(backgroundDispatcher) {
                 runCatching { trendStore.record(snapshot) }
                     .onFailure { evaluator.logger.warn("Insights trend snapshot not saved: ${it.message}") }
@@ -497,14 +502,15 @@ class StudioInsightsController(
         scope.launch {
             lintController.lintSlideNow(slideIndex = slideIndex, themeNames = themeNames)
         }
+        val slides = lintController.store.document.slides
         if (level == InsightsLevel.All && hasConfiguredModelAndEndpoint()) {
+            val slideId = slides.getOrNull(slideIndex.coerceIn(0, (slides.size - 1).coerceAtLeast(0)))?.id
             startCopyCheck(
                 scope = scope,
-                requested = PendingCopyRun(fullDeck = false, slideIndex = slideIndex, themeNames = themeNames),
+                requested = PendingCopyRun(fullDeck = false, slideId = slideId, themeNames = themeNames),
             )
         } else {
-            val slideId = lintController.store.document.slides.getOrNull(slideIndex)?.id
-            skipCopyCheck(keep = copyInsightsOutside(slideId))
+            skipCopyCheck(keep = copyInsightsOutside(slides.getOrNull(slideIndex)?.id))
         }
     }
 
@@ -537,7 +543,10 @@ class StudioInsightsController(
         }
         isPaused = false
         visualCritique?.resumeAfterPresenting(scope)
-        val pending = pausedCopyScope.takeIf { hasPausedCopyCheck }
+        // The slide can be deleted while presenting, when the deck file changes on disk. Then nothing is left to check.
+        val pending = pausedCopyScope?.takeIf { run ->
+            hasPausedCopyCheck && (run.fullDeck || lintController.store.document.slides.any { it.id == run.slideId })
+        }
         pausedCopyScope = null
         hasPausedCopyCheck = false
         if (pending != null && level == InsightsLevel.All && hasConfiguredModelAndEndpoint()) {
@@ -599,7 +608,7 @@ class StudioInsightsController(
                     if (spec.fullDeck) {
                         lintController.replaceCopyInsights(collected)
                     } else {
-                        lintController.replaceCopyInsights(copyInsightsOutside(doc.slides.getOrNull(spec.slideIndex)?.id) + collected)
+                        lintController.replaceCopyInsights(copyInsightsOutside(spec.slideId) + collected)
                     }
                     cacheEntryCount = entryCount
                     if (expectedConfigKey != null) recordCredentialAvailability(expectedConfigKey, CredentialResolution.Keyless)
@@ -629,7 +638,7 @@ class StudioInsightsController(
                     if (spec.fullDeck) {
                         lintController.replaceCopyInsights(emptyList())
                     } else {
-                        lintController.replaceCopyInsights(copyInsightsOutside(doc.slides.getOrNull(spec.slideIndex)?.id))
+                        lintController.replaceCopyInsights(copyInsightsOutside(spec.slideId))
                     }
                     withContext(backgroundDispatcher) {
                         evaluator.logger.warn("Insights copy check stopped: $msg")
@@ -811,37 +820,26 @@ class StudioInsightsController(
         evaluator: SystemOneInsightsEvaluator,
         ignoreStore: InsightsIgnoreStore?,
     ): List<DocumentLintIssue> {
-        val slidesToCheck = if (spec.fullDeck) {
-            doc.slides.mapIndexedNotNull { idx, slide -> if (slide.skipped) null else idx to slide }
-        } else {
-            val idx = spec.slideIndex.coerceIn(0, (doc.slides.size - 1).coerceAtLeast(0))
-            val slide = doc.slides.getOrNull(idx)
-            if (slide != null && !slide.skipped) listOf(idx to slide) else emptyList()
+        val slidesToCheck = doc.slides.withIndex().filter { (_, slide) ->
+            !slide.skipped && (spec.fullDeck || slide.id == spec.slideId)
         }
         val themeSpec = DocumentThemeResolver.resolveThemeSpec(doc, themeName)
         val collected = mutableListOf<DocumentLintIssue>()
-        for ((slideIndex, slide) in slidesToCheck) {
+        for ((slideIndex, stored) in slidesToCheck) {
             currentCoroutineContext().ensureActive()
+            // A return slide stores no elements: read what the stage draws, without the texts that the hub shows too.
+            val slide = doc.drawnSlide(stored.id) ?: stored
+            val onHub = textsCheckedOnHub(doc, stored, themeSpec)
             val beatCount = slide.beats.size.coerceAtLeast(1)
             val seenNodeTexts = HashMap<String, MutableSet<String>>()
             for (beatIndex in 0 until beatCount) {
                 currentCoroutineContext().ensureActive()
-                val laidOut = DocumentDeckLintLayout.layoutSlideAtBeat(
-                    slide = slide,
-                    beat = beatIndex,
-                    document = doc,
-                    themeSpec = themeSpec,
-                )
-                val visibleTextEntries = laidOut.filter { entry ->
-                    val text = entry.node.text ?: return@filter false
-                    text.value.plainText.isNotBlank() &&
-                        DocumentDeckLintLayout.hasVisibleTextColor(text, slide, doc, themeSpec)
-                }
+                val visibleTextEntries = visibleTextsAtBeat(slide, beatIndex, doc, themeSpec)
                 for (entry in visibleTextEntries) {
                     currentCoroutineContext().ensureActive()
                     val node = entry.node
                     val text = node.text?.value?.plainText?.trim().orEmpty()
-                    if (text.isEmpty()) continue
+                    if (text.isEmpty() || (node.id to text) in onHub) continue
                     val nodeSeen = seenNodeTexts.getOrPut(node.id) { HashSet() }
                     if (!nodeSeen.add(text)) continue
                     for (checkId in COPY_CHECK_IDS) {

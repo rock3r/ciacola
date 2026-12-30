@@ -915,7 +915,7 @@ class DocumentDeckLintController(
         }
         val validIncoming = newVisualInsights.filter {
             it.source == DocumentLintSource.VisualInsight && isVisualInsightStillValid(it)
-        }
+        }.atCurrentPositions(store.document)
         reloadHideRules()
         allIssues = (kept + validIncoming).distinctBy { it.id }
             .sortedWith(
