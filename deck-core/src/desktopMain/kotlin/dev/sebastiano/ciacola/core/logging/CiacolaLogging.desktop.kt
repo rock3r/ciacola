@@ -78,6 +78,18 @@ object CiacolaLogging {
         appPaths: CiacolaAppPaths = CiacolaAppPaths.current(),
         console: Boolean = true,
         level: Level = resolveLevel(),
+    ): Path? = installWithLimits(
+        appPaths = appPaths,
+        console = console,
+        level = level,
+    )
+
+    internal fun installWithLimits(
+        appPaths: CiacolaAppPaths = CiacolaAppPaths.current(),
+        console: Boolean = true,
+        level: Level = resolveLevel(),
+        maxFileSize: String = MAX_FILE_SIZE,
+        maxArchivedFiles: Int = MAX_ARCHIVED_FILES,
     ): Path? {
         val context = LoggerFactory.getILoggerFactory() as? LoggerContext ?: return null
         val logFile = logFile(appPaths)
@@ -91,7 +103,7 @@ object CiacolaLogging {
             root.addAppender(consoleAppender(context))
         }
         runCatching { Files.createDirectories(logFile.parent) }
-        root.addAppender(fileAppender(context, logFile))
+        root.addAppender(fileAppender(context, logFile, maxFileSize, maxArchivedFiles))
         return logFile
     }
 
@@ -209,7 +221,12 @@ object CiacolaLogging {
             start()
         }
 
-    private fun fileAppender(context: LoggerContext, logFile: Path): RollingFileAppender<ILoggingEvent> {
+    private fun fileAppender(
+        context: LoggerContext,
+        logFile: Path,
+        maxFileSize: String,
+        maxArchivedFiles: Int,
+    ): RollingFileAppender<ILoggingEvent> {
         val appender = RollingFileAppender<ILoggingEvent>()
         appender.context = context
         appender.name = "FILE"
@@ -222,11 +239,11 @@ object CiacolaLogging {
             setParent(appender)
             fileNamePattern = logFile.resolveSibling("ciacola.%i.log").toString().replace('\\', '/')
             minIndex = 1
-            maxIndex = MAX_ARCHIVED_FILES
+            maxIndex = maxArchivedFiles
         }
         val triggeringPolicy = SizeBasedTriggeringPolicy<ILoggingEvent>().apply {
             this.context = context
-            maxFileSize = FileSize.valueOf(MAX_FILE_SIZE)
+            this.maxFileSize = FileSize.valueOf(maxFileSize)
         }
         appender.rollingPolicy = rollingPolicy
         appender.triggeringPolicy = triggeringPolicy
