@@ -112,6 +112,19 @@ class PresenterStageReadyTest {
         slide.beats.indices.forEach { saveSpeakerNote(store, slide.id, it, null) }
     }
 
+    private fun androidx.compose.ui.test.ComposeUiTest.awaitTransition(
+        animatic: Animatic,
+        from: Storyboard.Index? = null,
+    ) {
+        waitUntil(timeoutMillis = 5_000) {
+            mainClock.advanceTimeByFrame()
+            val settled = animatic.currentIndex == animatic.targetIndex &&
+                animatic.activeFromStateIndex == animatic.activeToStateIndex
+            settled && (from == null || animatic.currentIndex != from)
+        }
+        waitForIdle()
+    }
+
     @Test
     fun currentAndNextShareOneLeftEdgeAndWidthAndNotesPaneAdaptsToContent() = runComposeUiTest {
         val store = createLoadedTestDeckStore()
@@ -324,8 +337,7 @@ class PresenterStageReadyTest {
         onNodeWithTag("ciacola-presenter-notes-input").performTextInput("Story side draft")
         val before = store.revision
         runOnIdle { mounted().scope.launch { mounted().animatic.advance(AdvanceDirection.Forward) } }
-        mainClock.advanceTimeBy(1_500)
-        waitForIdle()
+        awaitTransition(mounted().animatic, from = start)
         assertTrue(mounted().animatic.targetIndex > start)
         assertFalse(mounted().window.controller.isEditingNotes, "Navigating away must close the editor")
         assertEquals(before + 1, store.revision, "Auto-commit must be one undoable edit")
@@ -350,8 +362,7 @@ class PresenterStageReadyTest {
         val beforeNext = store.revision
         val indexBeforeNext = mounted().animatic.targetIndex
         onNodeWithTag("ciacola-presenter-next-beat").performClick()
-        mainClock.advanceTimeBy(1_500)
-        waitForIdle()
+        awaitTransition(mounted().animatic, from = indexBeforeNext)
         assertTrue(mounted().animatic.targetIndex > indexBeforeNext)
         assertFalse(mounted().window.controller.isEditingNotes)
         assertEquals(beforeNext + 1, store.revision)
@@ -370,9 +381,9 @@ class PresenterStageReadyTest {
         waitForIdle()
         assertTrue(mounted().window.controller.isEditingNotes)
         val before = store.revision
+        val indexBefore = mounted().animatic.targetIndex
         onNodeWithTag("ciacola-presenter-next-beat").performClick()
-        mainClock.advanceTimeBy(1_500)
-        waitForIdle()
+        awaitTransition(mounted().animatic, from = indexBefore)
         assertFalse(mounted().window.controller.isEditingNotes)
         assertEquals(before, store.revision, "An unchanged draft must not add an undo entry")
         assertEquals("Unchanged", store.document.slides.first().beats[0].notes)
@@ -393,9 +404,9 @@ class PresenterStageReadyTest {
         waitForIdle()
         assertFalse(mounted().window.controller.isEditingNotes)
         // Navigating afterwards must not resurrect the discarded draft.
+        val indexBefore = mounted().animatic.targetIndex
         onNodeWithTag("ciacola-presenter-next-beat").performClick()
-        mainClock.advanceTimeBy(1_500)
-        waitForIdle()
+        awaitTransition(mounted().animatic, from = indexBefore)
         assertEquals(before, store.revision)
         assertEquals("Original", store.document.slides.first().beats[0].notes)
     }
@@ -534,29 +545,25 @@ class PresenterStageReadyTest {
         val start = mounted().animatic.targetIndex
 
         dashboard.performKeyInput { pressKey(Key.Spacebar) }
-        mainClock.advanceTimeBy(1_500)
-        waitForIdle()
+        awaitTransition(mounted().animatic, from = start)
         val afterSpace = mounted().animatic.targetIndex
         assertTrue(afterSpace > start, "Space must advance ($start -> $afterSpace)")
 
         dashboard.performKeyInput { pressKey(Key.DirectionLeft) }
-        mainClock.advanceTimeBy(1_500)
-        waitForIdle()
+        awaitTransition(mounted().animatic, from = afterSpace)
         assertEquals(start, mounted().animatic.targetIndex, "Left must step back")
 
         dashboard.performKeyInput { pressKey(Key.PageDown) }
-        mainClock.advanceTimeBy(1_500)
-        waitForIdle()
-        assertTrue(mounted().animatic.targetIndex > start, "PageDown (clicker forward) must advance")
+        awaitTransition(mounted().animatic, from = start)
+        val afterPageDown = mounted().animatic.targetIndex
+        assertTrue(afterPageDown > start, "PageDown (clicker forward) must advance")
 
         dashboard.performKeyInput { pressKey(Key.PageUp) }
-        mainClock.advanceTimeBy(1_500)
-        waitForIdle()
+        awaitTransition(mounted().animatic, from = afterPageDown)
         assertEquals(start, mounted().animatic.targetIndex, "PageUp (clicker back) must step back")
 
         dashboard.performKeyInput { pressKey(Key.DirectionRight) }
-        mainClock.advanceTimeBy(1_500)
-        waitForIdle()
+        awaitTransition(mounted().animatic, from = start)
         assertTrue(mounted().animatic.targetIndex > start, "Right must advance")
 
         dashboard.performKeyInput { pressKey(Key.B) }

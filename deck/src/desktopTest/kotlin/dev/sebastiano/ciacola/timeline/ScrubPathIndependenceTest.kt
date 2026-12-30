@@ -187,12 +187,16 @@ class ScrubPathIndependenceTest {
             runOnUi(scope) { pathAnimatic.seekToSegment(stateIdx, frac, rebuildScene = rebuildScene) }
             if (i !in checkpointIndices) continue
 
+            val previousRef = refAnimatic
             runOnIdle {
                 refIndex = settledIndexFor(stateIdx)
                 refGeneration++
             }
-            mainClock.advanceTimeBy(500)
             waitForIdle()
+            if (refAnimatic === previousRef) {
+                mainClock.advanceTimeByFrame()
+                waitForIdle()
+            }
             runOnUi(scope) { refAnimatic.seekToSegment(stateIdx, frac, rebuildScene = false) }
 
             val pathImg = onNodeWithTag("path").captureToImage()
@@ -371,7 +375,7 @@ class ScrubPathIndependenceTest {
                 }
             }
         }
-        mainClock.advanceTimeBy(500)
+        repeat(4) { mainClock.advanceTimeByFrame() }
 
         class Sample(val from: Int, val fraction: Float, val image: ImageBitmap)
         val failures = mutableListOf<String>()
@@ -392,7 +396,7 @@ class ScrubPathIndependenceTest {
                     samples += Sample(from, live.activeFraction, onNodeWithTag("live").captureToImage())
                 }
             }
-            mainClock.advanceTimeBy(200)
+            repeat(2) { mainClock.advanceTimeByFrame() }
             for (i in samples.indices step 3) {
                 val s = samples[i]
                 runOnUi(scope) { path.seekToSegment(s.from, s.fraction) }
@@ -441,7 +445,7 @@ class ScrubPathIndependenceTest {
                 Easel(animatic)
             }
         }
-        mainClock.advanceTimeBy(500)
+        repeat(4) { mainClock.advanceTimeByFrame() }
 
         val startMs = snapshot.stateSpans.last { it.sceneIndex == 1 && it.isHold }.startMs
         val slide3RestMs = snapshot.stateSpans.first { it.sceneIndex == 2 && it.isHold }.startMs
@@ -449,7 +453,7 @@ class ScrubPathIndependenceTest {
         val endMs = slide4Rest.startMs + slide4Rest.durationMs / 2
         val (startState, startFrac) = snapshot.stateFractionForTimeMs(startMs)
         runOnUi(scope) { animatic.seekToSegment(startState, startFrac) }
-        mainClock.advanceTimeBy(300)
+        repeat(2) { mainClock.advanceTimeByFrame() }
         val slide2 = onNodeWithTag("stage").captureToImage()
 
         var completedMs = startMs
@@ -498,7 +502,7 @@ class ScrubPathIndependenceTest {
                 Easel(animatic)
             }
         }
-        mainClock.advanceTimeBy(300)
+        repeat(4) { mainClock.advanceTimeByFrame() }
         val segment = indexFoundationTimelineSnapshot().stateSpans.first { !it.isHold && it.durationMs > 0 }.durationMs
         runOnIdle { scope.launch { animatic.advance(AdvanceDirection.Forward) } }
         mainClock.advanceTimeBy(100)
@@ -539,13 +543,16 @@ class ScrubPathIndependenceTest {
 
         val failures = mutableListOf<String>()
         fun compareAt(label: String) {
-            mainClock.advanceTimeBy(2_000)
+            val previousRef = refAnimatic
             runOnIdle {
                 refIndex = pathAnimatic.currentIndex
                 refGeneration++
             }
-            mainClock.advanceTimeBy(2_000)
             waitForIdle()
+            if (refAnimatic === previousRef) {
+                mainClock.advanceTimeByFrame()
+                waitForIdle()
+            }
             val pathImg = onNodeWithTag("path").captureToImage()
             val refImg = onNodeWithTag("ref").captureToImage()
             val d = diff(pathImg, refImg)
@@ -559,18 +566,14 @@ class ScrubPathIndependenceTest {
         var steps = 0
         while (true) {
             var advanced = false
-            runOnIdle { scope.launch { advanced = pathAnimatic.advance(AdvanceDirection.Forward) } }
-            mainClock.advanceTimeBy(2_000)
-            waitForIdle()
+            runOnUi(scope) { advanced = pathAnimatic.advance(AdvanceDirection.Forward) }
             if (!advanced) break
             compareAt("fwd${steps++}")
         }
         steps = 0
         while (true) {
             var advanced = false
-            runOnIdle { scope.launch { advanced = pathAnimatic.advance(AdvanceDirection.Backward) } }
-            mainClock.advanceTimeBy(2_000)
-            waitForIdle()
+            runOnUi(scope) { advanced = pathAnimatic.advance(AdvanceDirection.Backward) }
             if (!advanced) break
             compareAt("back${steps++}")
         }

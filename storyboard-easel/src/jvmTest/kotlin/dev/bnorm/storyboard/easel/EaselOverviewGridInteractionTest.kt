@@ -60,7 +60,6 @@ class EaselOverviewGridInteractionTest {
     }
 
     private fun ComposeUiTest.settle() {
-        mainClock.advanceTimeBy(1_000)
         waitForIdle()
     }
 

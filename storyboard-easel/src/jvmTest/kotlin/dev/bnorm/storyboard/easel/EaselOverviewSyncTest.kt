@@ -50,13 +50,13 @@ class EaselOverviewSyncTest {
 
         onRoot().performKeyInput { pressKey(Key.Escape) }
         waitUntil(conditionDescription = "Esc opens the overview", timeoutMillis = 5_000) { overviewOpen() }
-        mainClock.advanceTimeBy(1_000)
+        waitForIdle()
 
         runOnIdle { scope.launch { animatic.jumpTo(Storyboard.Index(1, 2)) } }
         waitUntil(conditionDescription = "external move lands", timeoutMillis = 5_000) {
             animatic.currentIndex == Storyboard.Index(1, 2)
         }
-        mainClock.advanceTimeBy(500)
+        waitForIdle()
 
         onRoot().performKeyInput { pressKey(Key.Enter) }
         waitUntil(conditionDescription = "Enter closes the overview", timeoutMillis = 5_000) { !overviewOpen() }
@@ -76,10 +76,10 @@ class EaselOverviewSyncTest {
 
         onRoot().performKeyInput { pressKey(Key.Escape) }
         waitUntil(conditionDescription = "Esc opens the overview", timeoutMillis = 5_000) { overviewOpen() }
-        mainClock.advanceTimeBy(1_000)
+        waitForIdle()
 
         onRoot().performKeyInput { pressKey(Key.NumPadDirectionRight) }
-        mainClock.advanceTimeBy(500)
+        waitForIdle()
         onRoot().performKeyInput { pressKey(Key.NumPadEnter) }
         waitUntil(conditionDescription = "numpad Enter closes the overview", timeoutMillis = 5_000) { !overviewOpen() }
         assertEquals(1, animatic.currentIndex.sceneIndex, "the numpad arrow and Enter must pick the next slide")
@@ -100,17 +100,17 @@ class EaselOverviewSyncTest {
 
         runOnIdle { visibility.toggle() }
         waitUntil(conditionDescription = "toggle opens the overview", timeoutMillis = 5_000) { overviewOpen() }
-        mainClock.advanceTimeBy(1_000)
+        waitForIdle()
         runOnIdle { visibility.toggle() }
         waitUntil(conditionDescription = "toggle closes the overview", timeoutMillis = 5_000) { !overviewOpen() }
         assertEquals(Storyboard.Index(0, 0), animatic.currentIndex)
     }
 
-    /** Two beats with a 5 s animation between them, and a second slide. */
+    /** Two beats with a 400 ms animation between them, and a second slide. */
     private val slowDeck = Storyboard.build(title = "OverviewDuringAdvance") {
         scene(frames = listOf(0, 1)) {
             val x by transition.animateFloat(
-                transitionSpec = { tween(durationMillis = 5_000, easing = LinearEasing) },
+                transitionSpec = { tween(durationMillis = 400, easing = LinearEasing) },
                 label = "x",
             ) { frame -> if (frame is Frame.Value) frame.value.toFloat() else 0f }
             Text("x=$x")
@@ -118,7 +118,7 @@ class EaselOverviewSyncTest {
         scene(frames = listOf(0)) { Text("Next") }
     }
 
-    /** Where [slowDeck] rests after [move] ran for 1 s and the overview then opened and closed. */
+    /** Where [slowDeck] rests after [move] ran for 120 ms and the overview then opened and closed. */
     private fun landingAfterOpeningDuring(
         from: Storyboard.Index = Storyboard.Index(0, 0),
         to: Storyboard.Index = Storyboard.Index(0, 1),
@@ -135,17 +135,17 @@ class EaselOverviewSyncTest {
                 animatic = rememberAnimatic(storyboard = { slowDeck })
                 EaselOverview(animatic, visibility = visibility) { Easel(animatic) }
             }
-            mainClock.advanceTimeBy(200)
+            mainClock.advanceTimeBy(50)
             runOnIdle { scope.launch { move(animatic) } }
-            mainClock.advanceTimeBy(1_000)
+            mainClock.advanceTimeBy(120)
             runOnIdle {
                 assertEquals(from, animatic.currentIndex, "the story is still between the beats")
                 assertEquals(to, animatic.targetIndex)
                 visibility.open()
             }
-            mainClock.advanceTimeBy(1_000)
+            mainClock.advanceTimeBy(120)
             runOnIdle { visibility.close() }
-            mainClock.advanceTimeBy(1_000)
+            mainClock.advanceTimeBy(120)
             landed = runOnIdle { animatic.currentIndex }
         }
         return landed!!

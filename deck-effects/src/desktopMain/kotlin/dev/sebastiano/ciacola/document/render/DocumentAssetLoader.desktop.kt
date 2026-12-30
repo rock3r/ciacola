@@ -107,6 +107,10 @@ internal object DocumentAssetLoader {
         return load(deckId, clean, assetsRootDir, { bytes -> bytes?.let { decodeImage(clean, it) } }) { cacheImage(cacheKey, it) }?.painter
     }
 
+    /** Test hook invoked between decoding and checking reload state before caching. */
+    @Volatile
+    internal var beforeCacheForTest: ((String) -> Unit)? = null
+
     /**
      * Reads and decodes an asset, then caches it unless the file was reloaded meanwhile: what was read
      * before that is old, and would replace the new image for good.
@@ -121,6 +125,7 @@ internal object DocumentAssetLoader {
         val asset = tracked(assetKey(deckId, clean, assetsRootDir))
         val reloads = asset.reloads
         val decoded = decode(readAssetBytes(deckId, clean, assetsRootDir)) ?: return null
+        beforeCacheForTest?.invoke(clean)
         synchronized(asset) { if (asset.reloads == reloads) cache(decoded) }
         return decoded
     }

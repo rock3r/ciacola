@@ -42,6 +42,8 @@ import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.Transferable
 import java.awt.datatransfer.UnsupportedFlavorException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -57,111 +59,167 @@ class InPlacePasteEscapeTest {
 
     @Test
     fun escRightAfterAPasteKeepsThePaste() = runComposeUiTest {
-        val scene = openEditor(FakeClipboard(SlowText(" world", 200)))
-        onNodeWithTag(FIELD).performKeyInput {
-            primaryPaste()
-            pressKey(Key.Escape)
+        val text = GatedText(" world")
+        try {
+            val scene = openEditor(FakeClipboard(text))
+            onNodeWithTag(FIELD).performKeyInput {
+                primaryPaste()
+                pressKey(Key.Escape)
+            }
+            text.release()
+            scene.awaitSessionEnd(this)
+            assertEquals("Hello world", scene.savedText())
+        } finally {
+            text.release()
         }
-        scene.awaitSessionEnd(this)
-        assertEquals("Hello world", scene.savedText())
     }
 
     @Test
     fun shiftInsertRightBeforeEscKeepsThePaste() = runComposeUiTest {
-        val scene = openEditor(FakeClipboard(SlowText(" world", 200)))
-        onNodeWithTag(FIELD).performKeyInput {
-            withKeyDown(Key.ShiftLeft) { pressKey(Key.Insert) }
-            pressKey(Key.Escape)
+        val text = GatedText(" world")
+        try {
+            val scene = openEditor(FakeClipboard(text))
+            onNodeWithTag(FIELD).performKeyInput {
+                withKeyDown(Key.ShiftLeft) { pressKey(Key.Insert) }
+                pressKey(Key.Escape)
+            }
+            text.release()
+            scene.awaitSessionEnd(this)
+            assertEquals("Hello world", scene.savedText())
+        } finally {
+            text.release()
         }
-        scene.awaitSessionEnd(this)
-        assertEquals("Hello world", scene.savedText())
     }
 
     @Test
     fun thePasteKeyRightBeforeEscKeepsThePaste() = runComposeUiTest {
-        val scene = openEditor(FakeClipboard(SlowText(" world", 200)))
-        onNodeWithTag(FIELD).performKeyInput {
-            pressKey(Key.Paste)
-            pressKey(Key.Escape)
+        val text = GatedText(" world")
+        try {
+            val scene = openEditor(FakeClipboard(text))
+            onNodeWithTag(FIELD).performKeyInput {
+                pressKey(Key.Paste)
+                pressKey(Key.Escape)
+            }
+            text.release()
+            scene.awaitSessionEnd(this)
+            assertEquals("Hello world", scene.savedText())
+        } finally {
+            text.release()
         }
-        scene.awaitSessionEnd(this)
-        assertEquals("Hello world", scene.savedText())
     }
 
     @Test
     fun saveEditRightAfterAPasteKeepsThePaste() = runComposeUiTest {
-        val scene = openEditor(FakeClipboard(SlowText(" world", 200)))
-        onNodeWithTag(FIELD).performKeyInput {
-            primaryPaste()
-            withKeyDown(PrimaryModifierKey) { pressKey(Key.Enter) }
+        val text = GatedText(" world")
+        try {
+            val scene = openEditor(FakeClipboard(text))
+            onNodeWithTag(FIELD).performKeyInput {
+                primaryPaste()
+                withKeyDown(PrimaryModifierKey) { pressKey(Key.Enter) }
+            }
+            text.release()
+            scene.awaitSessionEnd(this)
+            assertEquals("Hello world", scene.savedText())
+        } finally {
+            text.release()
         }
-        scene.awaitSessionEnd(this)
-        assertEquals("Hello world", scene.savedText())
     }
 
     @Test
     fun aBlurRightAfterAPasteKeepsThePaste() = runComposeUiTest {
-        val scene = openEditor(FakeClipboard(SlowText(" world", 200)))
-        onNodeWithTag(FIELD).performKeyInput { primaryPaste() }
-        onNodeWithTag(OTHER).requestFocus()
-        scene.awaitSessionEnd(this)
-        assertEquals("Hello world", scene.savedText())
+        val text = GatedText(" world")
+        try {
+            val scene = openEditor(FakeClipboard(text))
+            onNodeWithTag(FIELD).performKeyInput { primaryPaste() }
+            onNodeWithTag(OTHER).requestFocus()
+            waitForIdle()
+            text.release()
+            scene.awaitSessionEnd(this)
+            assertEquals("Hello world", scene.savedText())
+        } finally {
+            text.release()
+        }
     }
 
     @Test
     fun aSlowClipboardDoesNotHoldTheKeys() = runComposeUiTest {
-        val scene = openEditor(FakeClipboard(SlowText(" world", 1_500)))
-        val started = System.nanoTime()
-        onNodeWithTag(FIELD).performKeyInput { primaryPaste() }
-        val pressMs = (System.nanoTime() - started) / 1_000_000
-        assertTrue(pressMs < 750, "⌘V returned after $pressMs ms: the clipboard was read on the UI thread")
-        // Text that comes without a key (as from an input method) waits for the paste, then follows it.
-        onNodeWithTag(FIELD).performTextInput("!")
-        assertEquals("Hello", scene.liveText())
-        waitUntil(conditionDescription = "the paste lands, then the typed text", timeoutMillis = 5_000) { scene.liveText() == "Hello world!" }
-        onNodeWithTag(FIELD).performKeyInput { pressKey(Key.Escape) }
-        scene.awaitSessionEnd(this)
-        assertEquals("Hello world!", scene.savedText())
+        val text = GatedText(" world")
+        try {
+            val scene = openEditor(FakeClipboard(text))
+            val started = System.nanoTime()
+            onNodeWithTag(FIELD).performKeyInput { primaryPaste() }
+            val pressMs = (System.nanoTime() - started) / 1_000_000
+            assertTrue(pressMs < 500, "⌘V returned after $pressMs ms: the clipboard was read on the UI thread")
+            // Text that comes without a key (as from an input method) waits for the paste, then follows it.
+            onNodeWithTag(FIELD).performTextInput("!")
+            assertEquals("Hello", scene.liveText())
+            text.release()
+            waitUntil(conditionDescription = "the paste lands, then the typed text", timeoutMillis = 5_000) { scene.liveText() == "Hello world!" }
+            onNodeWithTag(FIELD).performKeyInput { pressKey(Key.Escape) }
+            scene.awaitSessionEnd(this)
+            assertEquals("Hello world!", scene.savedText())
+        } finally {
+            text.release()
+        }
     }
 
     @Test
     fun aKeyPressedWhileAPasteReadsActsAfterIt() = runComposeUiTest {
-        val scene = openEditor(FakeClipboard(SlowText(" world", 400)))
-        onNodeWithTag(FIELD).performKeyInput {
-            primaryPaste()
-            // The paste lands first; then Backspace removes its last character, as a typed key would follow it.
-            pressKey(Key.Backspace)
-            pressKey(Key.Escape)
+        val text = GatedText(" world")
+        try {
+            val scene = openEditor(FakeClipboard(text))
+            onNodeWithTag(FIELD).performKeyInput {
+                primaryPaste()
+                // Release shortly after the read starts so Backspace enters awaitBlocking() on the UI thread.
+                text.releaseAfterReadStarts(delayMs = 30)
+                // The paste lands first; then Backspace removes its last character, as a typed key would follow it.
+                pressKey(Key.Backspace)
+                pressKey(Key.Escape)
+            }
+            scene.awaitSessionEnd(this)
+            assertEquals("Hello worl", scene.savedText())
+        } finally {
+            text.release()
         }
-        scene.awaitSessionEnd(this)
-        assertEquals("Hello worl", scene.savedText())
     }
 
     @Test
     fun aCaretMoveWhileAPasteReadsWaitsForIt() = runComposeUiTest {
-        val scene = openEditor(FakeClipboard(SlowText(" world", 400)))
-        onNodeWithTag(FIELD).performKeyInput {
-            primaryPaste()
-            // The paste lands first, at the end; then the caret moves one back from there.
-            pressKey(Key.DirectionLeft)
+        val text = GatedText(" world")
+        try {
+            val scene = openEditor(FakeClipboard(text))
+            onNodeWithTag(FIELD).performKeyInput {
+                primaryPaste()
+                text.releaseAfterReadStarts(delayMs = 30)
+                // The paste lands first, at the end; then the caret moves one back from there.
+                pressKey(Key.DirectionLeft)
+            }
+            onNodeWithTag(FIELD).performTextInput("!")
+            onNodeWithTag(FIELD).performKeyInput { pressKey(Key.Escape) }
+            scene.awaitSessionEnd(this)
+            assertEquals("Hello worl!d", scene.savedText())
+        } finally {
+            text.release()
         }
-        onNodeWithTag(FIELD).performTextInput("!")
-        onNodeWithTag(FIELD).performKeyInput { pressKey(Key.Escape) }
-        scene.awaitSessionEnd(this)
-        assertEquals("Hello worl!d", scene.savedText())
     }
 
     @Test
     fun aSecondPasteSomewhereElseLandsThere() = runComposeUiTest {
-        val scene = openEditor(FakeClipboard(SlowText(" world", 300), SlowText("X", 0)))
-        onNodeWithTag(FIELD).performKeyInput {
-            primaryPaste()
-            pressKey(Key.MoveHome)
-            primaryPaste()
-            pressKey(Key.Escape)
+        val first = GatedText(" world")
+        try {
+            val scene = openEditor(FakeClipboard(first, GatedText("X", initiallyOpen = true)))
+            onNodeWithTag(FIELD).performKeyInput {
+                primaryPaste()
+                first.releaseAfterReadStarts(delayMs = 30)
+                pressKey(Key.MoveHome)
+                primaryPaste()
+                pressKey(Key.Escape)
+            }
+            scene.awaitSessionEnd(this)
+            assertEquals("XHello world", scene.savedText())
+        } finally {
+            first.release()
         }
-        scene.awaitSessionEnd(this)
-        assertEquals("XHello world", scene.savedText())
     }
 
     @Test
@@ -169,19 +227,29 @@ class InPlacePasteEscapeTest {
         // Type X at the start, paste, then undo, with the paste still reading or already in.
         fun run(waitForThePaste: Boolean): String {
             var saved = ""
-            runComposeUiTest {
-                val scene = openEditor(FakeClipboard(SlowText("!", 400)))
-                onNodeWithTag(FIELD).performKeyInput { pressKey(Key.MoveHome) }
-                onNodeWithTag(FIELD).performTextInput("X")
-                onNodeWithTag(FIELD).performKeyInput { primaryPaste() }
-                if (waitForThePaste) waitUntil(conditionDescription = "the paste lands", timeoutMillis = 5_000) { scene.liveText() == "X!Hello" }
-                if (!waitForThePaste) assertEquals("XHello", scene.liveText())
-                onNodeWithTag(FIELD).performKeyInput {
-                    withKeyDown(PrimaryModifierKey) { pressKey(Key.Z) }
-                    pressKey(Key.Escape)
+            val text = GatedText("!")
+            try {
+                runComposeUiTest {
+                    val scene = openEditor(FakeClipboard(text))
+                    onNodeWithTag(FIELD).performKeyInput { pressKey(Key.MoveHome) }
+                    onNodeWithTag(FIELD).performTextInput("X")
+                    onNodeWithTag(FIELD).performKeyInput { primaryPaste() }
+                    if (waitForThePaste) {
+                        text.release()
+                        waitUntil(conditionDescription = "the paste lands", timeoutMillis = 5_000) { scene.liveText() == "X!Hello" }
+                    } else {
+                        assertEquals("XHello", scene.liveText())
+                        text.releaseAfterReadStarts(delayMs = 30)
+                    }
+                    onNodeWithTag(FIELD).performKeyInput {
+                        withKeyDown(PrimaryModifierKey) { pressKey(Key.Z) }
+                        pressKey(Key.Escape)
+                    }
+                    scene.awaitSessionEnd(this)
+                    saved = scene.savedText()
                 }
-                scene.awaitSessionEnd(this)
-                saved = scene.savedText()
+            } finally {
+                text.release()
             }
             return saved
         }
@@ -190,131 +258,196 @@ class InPlacePasteEscapeTest {
 
     @Test
     fun pastesLandInTheOrderTheyWereMade() = runComposeUiTest {
-        val scene = openEditor(FakeClipboard(SlowText(" one", 300), SlowText(" two", 0)))
-        onNodeWithTag(FIELD).performKeyInput {
-            primaryPaste()
-            primaryPaste()
-            pressKey(Key.Escape)
+        val first = GatedText(" one")
+        try {
+            val scene = openEditor(FakeClipboard(first, GatedText(" two", initiallyOpen = true)))
+            onNodeWithTag(FIELD).performKeyInput {
+                primaryPaste()
+                primaryPaste()
+                pressKey(Key.Escape)
+            }
+            first.release()
+            scene.awaitSessionEnd(this)
+            assertEquals("Hello one two", scene.savedText())
+        } finally {
+            first.release()
         }
-        scene.awaitSessionEnd(this)
-        assertEquals("Hello one two", scene.savedText())
     }
 
     @Test
     fun typingAfterEscWhileAPasteLandsIsDropped() = runComposeUiTest {
-        val scene = openEditor(FakeClipboard(SlowText(" world", 400)))
-        onNodeWithTag(FIELD).performKeyInput {
-            primaryPaste()
-            pressKey(Key.Escape)
+        val text = GatedText(" world")
+        try {
+            val scene = openEditor(FakeClipboard(text))
+            onNodeWithTag(FIELD).performKeyInput {
+                primaryPaste()
+                pressKey(Key.Escape)
+            }
+            onNodeWithTag(FIELD).performTextInput("!")
+            text.release()
+            scene.awaitSessionEnd(this)
+            assertEquals("Hello world", scene.savedText())
+        } finally {
+            text.release()
         }
-        onNodeWithTag(FIELD).performTextInput("!")
-        scene.awaitSessionEnd(this)
-        assertEquals("Hello world", scene.savedText())
     }
 
     @Test
     fun aClipboardThatNeverAnswersEndsTheSessionAfterTheWait() = runComposeUiTest {
-        val scene = openEditor(FakeClipboard(SlowText(" world", 8_000)))
-        onNodeWithTag(FIELD).performTextInput("!")
-        val started = System.nanoTime()
-        onNodeWithTag(FIELD).performKeyInput {
-            primaryPaste()
-            pressKey(Key.Escape)
+        val text = GatedText(" world")
+        try {
+            inPlacePasteWaitMs = 150L
+            val scene = openEditor(FakeClipboard(text))
+            onNodeWithTag(FIELD).performTextInput("!")
+            val started = System.nanoTime()
+            onNodeWithTag(FIELD).performKeyInput {
+                primaryPaste()
+                pressKey(Key.Escape)
+            }
+            scene.awaitSessionEnd(this)
+            val waitedMs = (System.nanoTime() - started) / 1_000_000
+            assertEquals("Hello!", scene.savedText(), "the typed text is saved without the paste")
+            assertTrue(waitedMs in 140L..2_500L, "Esc waited $waitedMs ms for the paste")
+        } finally {
+            inPlacePasteWaitMs = PASTE_WAIT_MS
+            text.release()
         }
-        scene.awaitSessionEnd(this)
-        val waitedMs = (System.nanoTime() - started) / 1_000_000
-        assertEquals("Hello!", scene.savedText(), "the typed text is saved without the paste")
-        assertTrue(waitedMs in PASTE_WAIT_MS..PASTE_WAIT_MS + 3_000, "Esc waited $waitedMs ms for the paste")
     }
 
     @Test
     fun aSlideChangeRightAfterAPasteKeepsThePaste() = runComposeUiTest {
-        val scene = openEditor(FakeClipboard(SlowText(" world", 200)))
-        onNodeWithTag(FIELD).performKeyInput { primaryPaste() }
-        // A way out that cannot wait, as a slide change or a mode switch is.
-        runOnIdle { scene.controller.saveInlineTextEdit() }
-        assertEquals(null, scene.controller.inlineEditingNodeId)
-        assertEquals("Hello world", scene.savedText())
+        val text = GatedText(" world")
+        try {
+            val scene = openEditor(FakeClipboard(text))
+            onNodeWithTag(FIELD).performKeyInput { primaryPaste() }
+            // A way out that cannot wait, as a slide change or a mode switch is.
+            runOnIdle {
+                text.releaseAfterReadStarts(delayMs = 30)
+                scene.controller.saveInlineTextEdit()
+            }
+            assertEquals(null, scene.controller.inlineEditingNodeId)
+            assertEquals("Hello world", scene.savedText())
+        } finally {
+            text.release()
+        }
     }
 
     @Test
     fun enterAfterEscWhileAPasteLandsIsDropped() = runComposeUiTest {
-        val scene = openEditor(FakeClipboard(SlowText(" world", 400)))
-        onNodeWithTag(FIELD).performKeyInput {
-            primaryPaste()
-            pressKey(Key.Escape)
-            pressKey(Key.Enter)
+        val text = GatedText(" world")
+        try {
+            val scene = openEditor(FakeClipboard(text))
+            onNodeWithTag(FIELD).performKeyInput {
+                primaryPaste()
+                pressKey(Key.Escape)
+                pressKey(Key.Enter)
+            }
+            text.release()
+            scene.awaitSessionEnd(this)
+            assertEquals("Hello world", scene.savedText())
+        } finally {
+            text.release()
         }
-        scene.awaitSessionEnd(this)
-        assertEquals("Hello world", scene.savedText())
     }
 
     @Test
     fun undoAfterEscWhileAPasteLandsIsDropped() = runComposeUiTest {
-        val scene = openEditor(FakeClipboard(SlowText(" world", 400)))
-        onNodeWithTag(FIELD).performTextInput("!")
-        onNodeWithTag(FIELD).performKeyInput {
-            primaryPaste()
-            pressKey(Key.Escape)
-            withKeyDown(PrimaryModifierKey) { pressKey(Key.Z) }
+        val text = GatedText(" world")
+        try {
+            val scene = openEditor(FakeClipboard(text))
+            onNodeWithTag(FIELD).performTextInput("!")
+            onNodeWithTag(FIELD).performKeyInput {
+                primaryPaste()
+                pressKey(Key.Escape)
+                withKeyDown(PrimaryModifierKey) { pressKey(Key.Z) }
+            }
+            text.release()
+            scene.awaitSessionEnd(this)
+            assertEquals("Hello! world", scene.savedText())
+        } finally {
+            text.release()
         }
-        scene.awaitSessionEnd(this)
-        assertEquals("Hello! world", scene.savedText())
     }
 
     @Test
     fun boldAfterEscWhileAPasteLandsIsDropped() = runComposeUiTest {
-        val scene = openEditor(FakeClipboard(SlowText(" world", 400)))
-        onNodeWithTag(FIELD).performKeyInput {
-            primaryPaste()
-            pressKey(Key.Escape)
-            // At the caret, ⌘B would make the text put in next (the paste) bold.
-            withKeyDown(PrimaryModifierKey) { pressKey(Key.B) }
+        val text = GatedText(" world")
+        try {
+            val scene = openEditor(FakeClipboard(text))
+            onNodeWithTag(FIELD).performKeyInput {
+                primaryPaste()
+                pressKey(Key.Escape)
+                // At the caret, ⌘B would make the text put in next (the paste) bold.
+                withKeyDown(PrimaryModifierKey) { pressKey(Key.B) }
+            }
+            text.release()
+            scene.awaitSessionEnd(this)
+            assertEquals(TextPayload(value = RichTextValue.Plain("Hello world")), scene.savedPayload())
+        } finally {
+            text.release()
         }
-        scene.awaitSessionEnd(this)
-        assertEquals(TextPayload(value = RichTextValue.Plain("Hello world")), scene.savedPayload())
     }
 
     @Test
     fun aBlurRightAfterAPasteReplacesTheSelection() = runComposeUiTest {
-        val scene = openEditor(FakeClipboard(SlowText("y", 200)))
-        onNodeWithTag(FIELD).performKeyInput {
-            selectLastThree()
-            primaryPaste()
+        val text = GatedText("y")
+        try {
+            val scene = openEditor(FakeClipboard(text))
+            onNodeWithTag(FIELD).performKeyInput {
+                selectLastThree()
+                primaryPaste()
+            }
+            onNodeWithTag(OTHER).requestFocus()
+            waitForIdle()
+            text.release()
+            scene.awaitSessionEnd(this)
+            assertEquals("Hey", scene.savedText())
+        } finally {
+            text.release()
         }
-        onNodeWithTag(OTHER).requestFocus()
-        scene.awaitSessionEnd(this)
-        assertEquals("Hey", scene.savedText())
     }
 
     @Test
     fun escRightAfterAPasteReplacesTheSelection() = runComposeUiTest {
-        val scene = openEditor(FakeClipboard(SlowText("y", 200)))
-        onNodeWithTag(FIELD).performKeyInput {
-            selectLastThree()
-            primaryPaste()
-            pressKey(Key.Escape)
+        val text = GatedText("y")
+        try {
+            val scene = openEditor(FakeClipboard(text))
+            onNodeWithTag(FIELD).performKeyInput {
+                selectLastThree()
+                primaryPaste()
+                pressKey(Key.Escape)
+            }
+            text.release()
+            scene.awaitSessionEnd(this)
+            assertEquals("Hey", scene.savedText())
+        } finally {
+            text.release()
         }
-        scene.awaitSessionEnd(this)
-        assertEquals("Hey", scene.savedText())
     }
 
     @Test
     fun twoPastesOverASelectionReplaceItOnceThenFollow() = runComposeUiTest {
-        val scene = openEditor(FakeClipboard(SlowText("y", 300), SlowText("!", 0)))
-        onNodeWithTag(FIELD).performKeyInput {
-            selectLastThree()
-            primaryPaste()
-            primaryPaste()
+        val first = GatedText("y")
+        try {
+            val scene = openEditor(FakeClipboard(first, GatedText("!", initiallyOpen = true)))
+            onNodeWithTag(FIELD).performKeyInput {
+                selectLastThree()
+                primaryPaste()
+                primaryPaste()
+            }
+            onNodeWithTag(OTHER).requestFocus()
+            waitForIdle()
+            first.release()
+            scene.awaitSessionEnd(this)
+            assertEquals("Hey!", scene.savedText())
+        } finally {
+            first.release()
         }
-        onNodeWithTag(OTHER).requestFocus()
-        scene.awaitSessionEnd(this)
-        assertEquals("Hey!", scene.savedText())
     }
 
     @Test
     fun windowsAndOldMacLineEndsPasteAsPlainNewLines() = runComposeUiTest {
-        val scene = openEditor(FakeClipboard(SlowText(" one\r\ntwo\rthree", 0)))
+        val scene = openEditor(FakeClipboard(GatedText(" one\r\ntwo\rthree", initiallyOpen = true)))
         onNodeWithTag(FIELD).performKeyInput {
             primaryPaste()
             pressKey(Key.Escape)
@@ -325,7 +458,7 @@ class InPlacePasteEscapeTest {
 
     @Test
     fun softLineBreaksFromSlideAppsPasteAsNewLines() = runComposeUiTest {
-        val scene = openEditor(FakeClipboard(SlowText(" one\u000Btwo\u2028three\u2029four", 0)))
+        val scene = openEditor(FakeClipboard(GatedText(" one\u000Btwo\u2028three\u2029four", initiallyOpen = true)))
         onNodeWithTag(FIELD).performKeyInput {
             primaryPaste()
             pressKey(Key.Escape)
@@ -404,16 +537,42 @@ class InPlacePasteEscapeTest {
         private var next = 0
         override suspend fun getClipEntry(): ClipEntry = ClipEntry(entries[minOf(next++, entries.lastIndex)])
         override suspend fun setClipEntry(clipEntry: ClipEntry?) = Unit
+
+        @Deprecated("Overrides deprecated Clipboard.nativeClipboard")
         override val nativeClipboard: Any get() = this
     }
 
-    /** Text that the clipboard gives only after [delayMs], as a clipboard shared with another device can. */
-    private class SlowText(private val text: String, private val delayMs: Long) : Transferable {
+    /**
+     * Text that the clipboard holds behind a latch until [release] is called, as a clipboard shared
+     * with another device can stall. A safety timeout ensures a failed test cannot block forever.
+     */
+    private class GatedText(private val text: String, initiallyOpen: Boolean = false) : Transferable {
+        private val readStarted = CountDownLatch(1)
+        private val gate = CountDownLatch(if (initiallyOpen) 0 else 1)
+
+        fun release() = gate.countDown()
+
+        /**
+         * Releases [gate] on a daemon thread shortly after the clipboard read begins, for paths
+         * that call `awaitBlocking()` synchronously on the UI thread.
+         */
+        fun releaseAfterReadStarts(delayMs: Long = 30) {
+            Thread({
+                readStarted.await(5, TimeUnit.SECONDS)
+                if (delayMs > 0) Thread.sleep(delayMs)
+                release()
+            }, "paste-gate-releaser").apply {
+                isDaemon = true
+                start()
+            }
+        }
+
         override fun getTransferDataFlavors(): Array<DataFlavor> = arrayOf(DataFlavor.stringFlavor)
         override fun isDataFlavorSupported(flavor: DataFlavor): Boolean = flavor == DataFlavor.stringFlavor
         override fun getTransferData(flavor: DataFlavor): Any {
             if (flavor != DataFlavor.stringFlavor) throw UnsupportedFlavorException(flavor)
-            if (delayMs > 0) Thread.sleep(delayMs)
+            readStarted.countDown()
+            gate.await(5, TimeUnit.SECONDS)
             return text
         }
     }

@@ -422,9 +422,14 @@ class ReviewCommentPlacementTest {
             holder.join()
         }
         try {
-            waitUntil(timeoutMillis = 10_000) { store.activityNotice?.kind == ReviewNoticeKind.Failed }
+            waitUntil(conditionDescription = "failed notice is posted", timeoutMillis = 10_000) {
+                store.activityNotice?.kind == ReviewNoticeKind.Failed
+            }
             // The notice comes just before the note is given back.
-            Thread.sleep(200)
+            waitUntil(conditionDescription = "failed note is returned to drafts", timeoutMillis = 10_000) {
+                coordinator.composerDrafts.returned[store.storyboardDir]?.contains("first") == true ||
+                    coordinator.composerDraftText == "first"
+            }
             waitForIdle()
             assertEquals("second", coordinator.composerDraftText, "the open composer keeps its own text")
         } finally {

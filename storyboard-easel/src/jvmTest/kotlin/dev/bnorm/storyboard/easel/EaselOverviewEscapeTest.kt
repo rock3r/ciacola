@@ -43,7 +43,7 @@ class EaselOverviewEscapeTest {
 
         onRoot().performKeyInput { keyUp(Key.Escape) }
         waitUntil(conditionDescription = "the overview shows", timeoutMillis = 5_000) { shown() }
-        mainClock.advanceTimeBy(1_000)
+        waitForIdle()
         assertEquals(true, visibility.isVisible, "the release of the same press does not close it")
     }
 
@@ -58,14 +58,13 @@ class EaselOverviewEscapeTest {
         fun shown() = onAllNodesWithText("Scene 1").fetchSemanticsNodes().isNotEmpty()
 
         onRoot().performKeyInput { pressKey(Key.Escape) }
-        mainClock.advanceTimeBy(1_000)
         waitForIdle()
         assertEquals(false, visibility.isVisible)
         assertEquals(false, shown())
 
         runOnIdle { visibility.open() }
         waitUntil(conditionDescription = "open() shows the overview", timeoutMillis = 5_000) { shown() }
-        mainClock.advanceTimeBy(1_000)
+        waitForIdle()
 
         // With the overview open, Esc closes it.
         onRoot().performKeyInput { pressKey(Key.Escape) }
@@ -85,13 +84,12 @@ class EaselOverviewEscapeTest {
 
         onRoot().performKeyPress(KeyEvent(Key.Escape, KeyEventType.KeyDown))
         waitUntil(conditionDescription = "the key-down opens the overview", timeoutMillis = 5_000) { shown() }
-        mainClock.advanceTimeBy(1_000)
+        mainClock.advanceTimeBy(300)
         waitForIdle()
 
         // Auto-repeat after the entry animation: still the same press.
         repeat(3) {
             onRoot().performKeyPress(KeyEvent(Key.Escape, KeyEventType.KeyDown))
-            mainClock.advanceTimeBy(500)
             waitForIdle()
             assertEquals(true, visibility.isVisible, "a repeat of the opening Esc must not close the overview")
         }
@@ -111,8 +109,6 @@ class EaselOverviewEscapeTest {
             EaselOverview(animatic, visibility = visibility) { Easel(animatic) }
         }
         waitForIdle()
-        mainClock.advanceTimeBy(1_000)
-        waitForIdle()
         onRoot().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.K) } }
         waitForIdle()
         assertEquals(true, visibility.isQuickJumpOpen)
@@ -122,7 +118,6 @@ class EaselOverviewEscapeTest {
         assertEquals(false, visibility.isQuickJumpOpen, "the press closes the quick jump field")
         repeat(3) {
             onRoot().performKeyPress(KeyEvent(Key.Escape, KeyEventType.KeyDown))
-            mainClock.advanceTimeBy(500)
             waitForIdle()
             assertEquals(true, visibility.isVisible, "its repeats must not close the overview")
         }
@@ -131,8 +126,6 @@ class EaselOverviewEscapeTest {
         assertEquals(false, visibility.escapePressHeld)
 
         onRoot().performKeyInput { pressKey(Key.Escape) }
-        waitForIdle()
-        mainClock.advanceTimeBy(1_000)
         waitForIdle()
         assertEquals(false, visibility.isVisible, "the next press closes the overview")
     }

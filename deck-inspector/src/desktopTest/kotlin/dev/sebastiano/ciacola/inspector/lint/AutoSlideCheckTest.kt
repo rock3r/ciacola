@@ -103,7 +103,7 @@ class AutoSlideCheckTest {
 
     private fun withFollowedSlide(
         slideIndex: Int = 0,
-        settleMs: Long = 150,
+        settleMs: Long = 40,
         block: suspend CoroutineScope.(DeckDocumentStore, DocumentDeckLintController, AtomicInteger) -> Unit,
     ) = runBlocking {
         val store = DeckDocumentStore(deck(), initialLoad = DeckLoadState.Loaded)
@@ -166,7 +166,7 @@ class AutoSlideCheckTest {
         val dark = deck().run { copy(slides = slides.map { it.copy(background = Fill.Image(ImageFillSpec("photo.png", fit = "cover"))) }) }
         val store = DeckDocumentStore(dark, initialLoad = DeckLoadState.Loaded)
         val controller = DocumentDeckLintController(store, deckDir = folder, assetsDir = folder)
-        controller.autoCheckSettleMs = 50
+        controller.autoCheckSettleMs = 40
         val follow = launch(Dispatchers.Default) { controller.followSlide(0, enabled = true) { listOf("dark") } }
         try {
             awaitThat("the dark text on the dark photo is flagged") { controller.flagged("s0-dim") }
@@ -231,7 +231,7 @@ class AutoSlideCheckTest {
         val named = deck().copy(fonts = listOf(DeckFontDeclaration(family = "Own Mono", src = "fonts/own/OwnMono.ttf")))
         val store = DeckDocumentStore(named, initialLoad = DeckLoadState.Loaded)
         val controller = DocumentDeckLintController(store, deckDir = folder, assetsDir = folder)
-        controller.autoCheckSettleMs = 50
+        controller.autoCheckSettleMs = 40
         fun isMissing() = controller.allIssues.any { it.code == "FONT_FILE_NOT_FOUND" }
         val follow = launch(Dispatchers.Default) { controller.followSlide(0, enabled = true) { listOf("dark") } }
         try {
@@ -260,9 +260,9 @@ class AutoSlideCheckTest {
         repeat(10) { i ->
             tx.update { it.withColor("s0-dim", if (i % 2 == 0) "#FFFFFF" else "#FAFAFA") }
             sendStateChanges()
-            delay(30)
+            delay(15)
         }
-        delay(300)
+        delay(100)
         assertEquals(before, checks.get(), "no check runs while the gesture is open")
         assertTrue(controller.flagged("s0-dim"), "the list keeps the last settled result during the gesture")
 
@@ -272,20 +272,20 @@ class AutoSlideCheckTest {
         awaitThat("the fix is checked") { !controller.flagged("s0-dim") }
         val latencyMs = (System.nanoTime() - endedAt) / 1_000_000
         assertEquals(before + 1, checks.get(), "one check after the gesture")
-        assertTrue(latencyMs >= 150, "the check waits for the edit to settle ($latencyMs ms)")
+        assertTrue(latencyMs >= 30, "the check waits for the edit to settle ($latencyMs ms)")
         assertTrue(latencyMs < 1_500, "the check lands soon after the gesture ends ($latencyMs ms)")
     }
 
     @Test
-    fun aBurstOfEditsCostsOneCheckAtItsEnd() = withFollowedSlide { store, controller, checks ->
+    fun aBurstOfEditsCostsOneCheckAtItsEnd() = withFollowedSlide(settleMs = 80) { store, controller, checks ->
         val before = checks.get()
         repeat(20) { i ->
             edit(store, "Nudge $i") { it.withColor("s0-dim", if (i % 2 == 0) "#202020" else "#FFFFFF") }
-            delay(20)
+            delay(10)
         }
         awaitThat("the burst is checked") { !controller.flagged("s0-dim") }
-        delay(400)
-        assertEquals(before + 1, checks.get(), "20 edits 20 ms apart cost one check")
+        delay(120)
+        assertEquals(before + 1, checks.get(), "20 edits 10 ms apart cost one check")
     }
 
     @Test
@@ -306,7 +306,7 @@ class AutoSlideCheckTest {
     fun aSlideChangeShowsThatSlidesIssues() = runBlocking {
         val store = DeckDocumentStore(deck(), initialLoad = DeckLoadState.Loaded)
         val controller = DocumentDeckLintController(store)
-        controller.autoCheckSettleMs = 150
+        controller.autoCheckSettleMs = 40
         var follow: Job = launch(Dispatchers.Default) { controller.followSlide(0, enabled = true) { listOf("dark") } }
         awaitThat("slide 1 is checked") { controller.flagged("s0-dim") }
         // A slide change restarts the follow, the way the Issues panel's effect is keyed on the slide.
@@ -398,7 +398,7 @@ class AutoSlideCheckTest {
     }
 
     @Test
-    fun aNewerEditCancelsAPendingCheck() = withFollowedSlide(settleMs = 50) { store, controller, checks ->
+    fun aNewerEditCancelsAPendingCheck() = withFollowedSlide(settleMs = 40) { store, controller, checks ->
         val stalled = CompletableDeferred<Unit>()
         val cancelled = CompletableDeferred<Unit>()
         controller.beforeSingleSlideCheck = { _ ->
@@ -422,7 +422,7 @@ class AutoSlideCheckTest {
         awaitThat("the newer edit is checked") {
             controller.allIssues.firstOrNull { it.nodeId == "s0-dim" }?.detail.let { it != null && it != initialDetail }
         }
-        delay(200)
+        delay(80)
         assertEquals(before + 2, checks.get(), "the stalled check and the one after the newer edit")
         assertTrue(controller.flagged("s0-dim"), "the cancelled check published nothing: ${controller.allIssues}")
     }

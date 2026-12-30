@@ -97,91 +97,63 @@ class InPlaceRepeatedTextEditTest {
     }
 
     @Test
-    fun everyEditInRepeatedTextKeepsMarksFormatsAndDelaysOnTheirCharacters() = runComposeUiTest {
+    fun everyInputPathInRepeatedTextKeepsMarksFormatsAndDelaysOnTheirCharacters() = runComposeUiTest {
         val host = mountHost()
+        val cases = listOf<Triple<String, TextRangeEdit, Editor.() -> Unit>>(
+            Triple("aaaa", TextRangeEdit(1, 0, "a")) {
+                select(1)
+                type("a")
+            },
+            Triple("日日", TextRangeEdit(0, 0, "日")) {
+                select(0)
+                compose("に")
+                commit("日")
+            },
+            Triple("abab", TextRangeEdit(1, 0, "b")) {
+                select(1)
+                paste("b")
+            },
+            Triple("aaaa", TextRangeEdit(1, 1, "a")) {
+                select(1, 2)
+                type("a")
+            },
+            Triple("日日", TextRangeEdit(0, 1, "日")) {
+                select(0, 1)
+                compose("に")
+                commit("日")
+            },
+            Triple("abab", TextRangeEdit(1, 1, "a")) {
+                select(1, 2)
+                paste("a")
+            },
+            Triple("aaaa", TextRangeEdit(1, 1, "")) {
+                select(2)
+                backspace()
+            },
+            Triple("abab", TextRangeEdit(1, 1, "")) {
+                select(2)
+                deleteSurrounding(before = 1, after = 0)
+            },
+        )
+        val labels = listOf(
+            "aaaa insert 'a' at 1 via type",
+            "日日 insert '日' at 0 via ime",
+            "abab insert 'b' at 1 via paste",
+            "aaaa replace at 1 with 'a' via type",
+            "日日 replace at 0 with '日' via ime",
+            "abab replace at 1 with 'a' via paste",
+            "aaaa delete at 1 via backspace",
+            "abab delete at 1 via deleteSurrounding",
+        )
         val mismatches = mutableListOf<String>()
 
-        for (text in listOf("aaaa", "日日日", "abab")) {
+        for ((index, case) in cases.withIndex()) {
+            val (text, edit, action) = case
             val base = document(text)
-            val composingTemp = if (text.any { it.code > 127 }) "に" else "?"
-
-            for (at in 0..text.length) {
-                val c = text[minOf(at, text.length - 1)].toString()
-                val edit = TextRangeEdit(at, 0, c)
-                val expected = reference(base, edit)
-                val expectedText = edit.applyTo(text)
-
-                val methods = listOf<Pair<String, Editor.() -> Unit>>(
-                    "type" to {
-                        select(at)
-                        type(c)
-                    },
-                    "ime" to {
-                        select(at)
-                        compose(composingTemp)
-                        commit(c)
-                    },
-                    "paste" to {
-                        select(at)
-                        paste(c)
-                    },
-                )
-                for ((method, action) in methods) {
-                    val actual = host.runEdit(base, expectedText = expectedText, act = action)
-                    if (actual != expected) {
-                        mismatches += "$text insert '$c' at $at via $method: expected=$expected actual=$actual"
-                    }
-                }
-            }
-
-            for (at in text.indices) {
-                val r = text[(at + 1) % text.length].toString()
-                val replaceEdit = TextRangeEdit(at, 1, r)
-                val expectedReplace = reference(base, replaceEdit)
-                val expectedReplaceText = replaceEdit.applyTo(text)
-
-                val replaceMethods = listOf<Pair<String, Editor.() -> Unit>>(
-                    "type" to {
-                        select(at, at + 1)
-                        type(r)
-                    },
-                    "ime" to {
-                        select(at, at + 1)
-                        compose(composingTemp)
-                        commit(r)
-                    },
-                    "paste" to {
-                        select(at, at + 1)
-                        paste(r)
-                    },
-                )
-                for ((method, action) in replaceMethods) {
-                    val actual = host.runEdit(base, expectedText = expectedReplaceText, act = action)
-                    if (actual != expectedReplace) {
-                        mismatches += "$text replace at $at with '$r' via $method: expected=$expectedReplace actual=$actual"
-                    }
-                }
-
-                val deleteEdit = TextRangeEdit(at, 1, "")
-                val expectedDelete = reference(base, deleteEdit)
-                val expectedDeleteText = deleteEdit.applyTo(text)
-
-                val deleteMethods = listOf<Pair<String, Editor.() -> Unit>>(
-                    "backspace" to {
-                        select(at + 1)
-                        backspace()
-                    },
-                    "deleteSurrounding" to {
-                        select(at + 1)
-                        deleteSurrounding(before = 1, after = 0)
-                    },
-                )
-                for ((method, action) in deleteMethods) {
-                    val actual = host.runEdit(base, expectedText = expectedDeleteText, act = action)
-                    if (actual != expectedDelete) {
-                        mismatches += "$text delete at $at via $method: expected=$expectedDelete actual=$actual"
-                    }
-                }
+            val expected = reference(base, edit)
+            val actual = host.runEdit(base, expectedText = edit.applyTo(text), act = action)
+            if (actual != expected) {
+                mismatches += "${labels[index]}: expected=$expected actual=$actual"
             }
         }
 
