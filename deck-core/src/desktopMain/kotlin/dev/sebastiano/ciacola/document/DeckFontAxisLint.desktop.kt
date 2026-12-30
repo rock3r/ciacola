@@ -36,8 +36,9 @@ object DeckFontAxisLint {
 
     /**
      * Warns about builds that play an axis effect ([AxisEffects]) on text whose face, under any
-     * theme, has no variable axis of that tag. Such a build still plays, but the text does not move,
-     * so Studio keeps it and only flags it. [resolver] is the same as for [validate].
+     * theme, has no variable axis of that tag. Such a build still plays, but its axis changes nothing,
+     * so Studio keeps it and only flags it. The text then does not move, unless the build also moves
+     * something else ([movesWithoutAxis]). [resolver] is the same as for [validate].
      */
     fun validateAxisEffects(document: DeckDocument, resolver: DeckFontResolver?): List<DocumentIssue> {
         val catalog = FontAxisCatalog { family, italic ->
@@ -59,19 +60,44 @@ object DeckFontAxisLint {
                     if (!blocked) return@forEachIndexed
                     val axis = AxisEffects.requiredAxis(effect, args)
                     val address = "${slide.id}/${node.id}"
+                    val faces = themes.flatMap { theme -> AxisEffects.textFaces(atBuild, theme) }
+                    val hasAxis = { tag: String -> faces.any { (family, italic) -> catalog.axesFor(family, italic).any { it.tag == tag } } }
+                    val result = if (movesWithoutAxis(build, effect, axis, hasAxis)) {
+                        "so only the rest of the animation plays"
+                    } else {
+                        "so the text does not move"
+                    }
                     issues.putIfAbsent(
                         "$address|$index",
                         warning(
                             CODE_AXIS_EFFECT_STATIC_FONT,
                             address,
                             "Build ${index + 1} of '${node.id}' plays '$effect', which drives font axis '$axis', but the " +
-                                "text's font has no such variable axis, so the text does not move. Use a variable font.",
+                                "text's font has no such variable axis, $result. Use a variable font.",
                         ),
                     )
                 }
             }
         }
         return issues.values.toList()
+    }
+
+    /**
+     * Whether [build] moves the text also in a font without [axis]: `axisRise` lifts the text into place,
+     * and the author can add a channel to any effect, such as a rotation or another axis that a font of the
+     * text has ([hasAxis]).
+     */
+    private fun movesWithoutAxis(build: Build, effect: String, axis: String?, hasAxis: (String) -> Boolean): Boolean =
+        effect !in AxisEffects.AXIS_ONLY_IDS || channelsOf(build).any { channel ->
+            val tag = MotionChannelNames.axisTagOrNull(channel)
+            tag == null || (tag != axis && hasAxis(tag))
+        }
+
+    private fun channelsOf(build: Build): Set<String> = when (build) {
+        is Build.Enter -> build.channels.keys
+        is Build.Exit -> build.channels.keys
+        is Build.Emphasis -> build.channels.keys
+        else -> emptySet()
     }
 
     private fun effectOf(build: Build): String? = when (build) {

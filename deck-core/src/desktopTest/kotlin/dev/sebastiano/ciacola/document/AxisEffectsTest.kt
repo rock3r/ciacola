@@ -146,6 +146,32 @@ class AxisEffectsTest {
     }
 
     @Test
+    fun `the lint says that the text does not move only when nothing but the axis would move it`() {
+        val rotation = mapOf(MotionChannelNames.ROTATION to MotionChannelSpec(from = -10.0, to = 0.0))
+        val axes = listOf("wght", "wdth").associate { MotionChannelNames.axis(it) to MotionChannelSpec(from = -10.0, to = 0.0) }
+        fun messageOf(build: Build): String {
+            val doc = deckWith(textNode(font = "Inter", builds = listOf(build)))
+            return DeckFontAxisLint.validateAxisEffects(doc, resolverFor(doc)).single().message
+        }
+        val moving = listOf(
+            Build.Enter(beat = 1, effect = MotionPresetDeclarations.AXIS_RISE),
+            Build.Exit(beat = 1, effect = MotionPresetDeclarations.AXIS_RISE),
+            emphasis(EmphasisPresetDeclarations.WEIGHT_PULSE).copy(channels = rotation),
+        )
+        for (build in moving) {
+            val message = messageOf(build)
+            assertFalse("does not move" in message, message)
+            assertTrue("only the rest of the animation plays" in message, message)
+        }
+        val still = listOf(
+            emphasis(MotionPresetDeclarations.AXIS_WAVE),
+            emphasis(EmphasisPresetDeclarations.WEIGHT_PULSE),
+            emphasis(EmphasisPresetDeclarations.WEIGHT_PULSE).copy(channels = axes),
+        )
+        for (build in still) assertTrue("so the text does not move" in messageOf(build), messageOf(build))
+    }
+
+    @Test
     fun `lint warns about axis effects when the deck declares no fonts`() {
         val doc = deckWith(textNode(font = null, builds = listOf(emphasis(MotionPresetDeclarations.AXIS_RISE)))).copy(fonts = emptyList())
         val issues = DeckFontAxisLint.validateAxisEffects(doc, resolver = null)

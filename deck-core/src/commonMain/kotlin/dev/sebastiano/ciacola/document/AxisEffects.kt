@@ -7,8 +7,8 @@ import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * Effects that drive a variable font axis (`axisWave`, `axisRise`, `weightPulse`). On a face
- * without that axis they draw nothing, so the effect picker offers them disabled there and lint
- * warns about builds that already use them.
+ * without that axis the axis part of the effect changes nothing (see [AXIS_ONLY_IDS]), so the effect
+ * picker offers them disabled there and lint warns about builds that already use them.
  */
 object AxisEffects {
 
