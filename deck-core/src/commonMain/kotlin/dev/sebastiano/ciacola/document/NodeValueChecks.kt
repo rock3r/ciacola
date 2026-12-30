@@ -7,18 +7,24 @@ package dev.sebastiano.ciacola.document
  */
 internal object NodeValueChecks {
 
-    /** Checks [node] as the deck stores it. */
-    fun validate(node: NodeSpec, address: String, issues: MutableList<DocumentIssue>) {
+    /** Checks [node] as the deck stores it. [parent] is the container that holds it, or `null` on the slide itself. */
+    fun validate(node: NodeSpec, parent: NodeSpec?, address: String, issues: MutableList<DocumentIssue>) {
         TextValueChecks.check(node, address, issues)
         DrawnNumberChecks.check(node, address, issues)
-        LayoutNameChecks.check(node, address, issues)
+        LayoutNameChecks.check(node, parent, address, issues)
     }
 
     /** Checks what a patch changed: a problem that [before] has too is reported there, not again at [address]. */
-    fun validatePatched(before: NodeSpec, after: NodeSpec, address: String, issues: MutableList<DocumentIssue>) {
-        val found = mutableListOf<DocumentIssue>().also { validate(after, address, it) }
+    fun validatePatched(
+        before: NodeSpec,
+        after: NodeSpec,
+        parent: NodeSpec?,
+        address: String,
+        issues: MutableList<DocumentIssue>,
+    ) {
+        val found = mutableListOf<DocumentIssue>().also { validate(after, parent, address, it) }
         if (found.isEmpty()) return
-        val known = mutableListOf<DocumentIssue>().also { validate(before, address, it) }
+        val known = mutableListOf<DocumentIssue>().also { validate(before, parent, address, it) }
         issues += found - known.toSet()
     }
 }
