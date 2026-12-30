@@ -398,7 +398,7 @@ Studio's splitters never take focus, as in IntelliJ. To resize a panel from the 
 - **File ▸ Export ▸ Video (MP4)…:** exports deterministic 60 fps H.264 video via `ffmpeg` (press `Esc` to cancel an active export).
 - **File ▸ Export ▸ Current Slide as Image…:** saves the slide on stage, at its current Build Step, as one image at the deck's stage size. The file extension picks the format: `.png` (the default) or `.jpg` / `.jpeg`. A name of another format, such as `.webp`, is an error. A JPEG has no transparency, so Studio fills transparent areas with the slide's background color (read from its top-left corner), or with black when that corner is transparent too. The image has no Studio chrome, selection handles or guides. To render chosen slides and Build Steps as PNG files from a script, use `render-slides --slides=N --beats=M` below.
 
-When an export is ready, a message under the App Bar names the file. Its link shows the file in Finder, Explorer or Files.
+When an export is ready, a message under the App Bar names the file. Its link shows the file in Finder, Explorer or Files. If you close the deck or quit while an export runs, Studio first asks whether to stop the export.
 
 ### From the Command Line
 

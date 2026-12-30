@@ -40,6 +40,8 @@ class DesktopExportActions(
      * drawn from the PDF export's storyboard. The second argument is the suggested file name.
      */
     val exportImage: (frame: Storyboard.Index, suggestedName: String) -> Unit = { _, _ -> },
+    /** Stops the running export, if any. It leaves no unfinished file. */
+    val cancelExport: () -> Unit = {},
 )
 
 /** Easel's own menu items, for an app that lays out the menu bar itself (`DesktopEasel(menuBar = …)`). */
@@ -154,6 +156,7 @@ fun ApplicationScope.DesktopEasel(
                     }
                 }
             },
+            cancelExport = { exportCoordinator.cancel() },
         )
     }
     SideEffect { onRegisterExportActions?.invoke(exportActions) }

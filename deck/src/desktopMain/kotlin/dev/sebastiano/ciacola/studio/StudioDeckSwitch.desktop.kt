@@ -14,6 +14,7 @@ import dev.sebastiano.ciacola.document.CloseFlushResult
 import dev.sebastiano.ciacola.document.SyncState
 import dev.sebastiano.ciacola.inspector.sync.CloseGuardState
 import dev.sebastiano.ciacola.inspector.sync.DocumentSyncController
+import dev.sebastiano.ciacola.inspector.sync.ExportStoppingLeave
 import dev.sebastiano.ciacola.isSameDeckTarget
 import dev.sebastiano.ciacola.keepOpenDeck
 import kotlinx.coroutines.CancellationException
@@ -129,6 +130,7 @@ internal class LatestDeckChoice(private val onStopEarlier: () -> Unit = {}) {
  * @param loads Runs [openSession]. It knows the loads that were stopped but did not end yet.
  * @param openSession Opens a deck off the UI thread, with the load token that it gets.
  * @param openWithoutStudio Opens a deck once Studio closed the open one, as the welcome window does.
+ * @param exportGuard Asks first when Close Deck or Quit stops a running export. `null` never asks.
  * @param onSwap Runs just before the next deck shows, to end what belongs to the open one.
  */
 @Stable
@@ -140,6 +142,7 @@ internal class StudioDeckSwitch(
     private val loads: DeckLoads,
     private val openSession: suspend (DeckEntry, Int) -> ActiveDeckSession,
     private val openWithoutStudio: (DeckEntry) -> Unit,
+    private val exportGuard: RunningExportGuard? = null,
     private val onSwap: () -> Unit,
 ) {
     val choices = LatestDeckChoice(::stopEarlierChoice)
@@ -185,11 +188,7 @@ internal class StudioDeckSwitch(
     fun chooseToLeave(rest: LeaveRest = LeaveRest.None, onLeft: () -> Unit) {
         // The deck that closes is saved already, and its rest is being written.
         if (choices.leaveInstead { onLeft() }) return
-        choices.start()
-        leaveOpenDeck {
-            choices.startClosing(onLeft)
-            finishLeaving(rest)
-        }
+        askAboutExport(ExportStoppingLeave.Quit) { startLeaving(rest, onLeft) }
     }
 
     /**
@@ -198,6 +197,14 @@ internal class StudioDeckSwitch(
      */
     fun chooseToClose(rest: LeaveRest, close: () -> Unit) {
         if (choices.leaveInstead { closeNow -> closeNow() }) return
+        askAboutExport(ExportStoppingLeave.CloseDeck) { startLeaving(rest, close) }
+    }
+
+    /** Asks before a choice starts, because a choice stops the earlier one. "Keep Exporting" must change nothing. */
+    private fun askAboutExport(leave: ExportStoppingLeave, onLeave: () -> Unit) =
+        exportGuard?.askBefore(leave, onLeave) ?: onLeave()
+
+    private fun startLeaving(rest: LeaveRest, close: () -> Unit) {
         choices.start()
         leaveOpenDeck {
             choices.startClosing(close)
@@ -302,6 +309,7 @@ internal class StudioDeckSwitch(
         heldLeave = null
         // A question about the earlier choice has no meaning any more. The typed notes stay in their field.
         notesGuard.stay()
+        exportGuard?.keepExporting()
         workspace.syncController?.cancelCloseGuard()
     }
 
@@ -405,11 +413,12 @@ internal fun rememberStudioDeckSwitch(
     loads: DeckLoads,
     openSession: suspend (DeckEntry, Int) -> ActiveDeckSession,
     openWithoutStudio: (DeckEntry) -> Unit,
+    exportGuard: RunningExportGuard? = null,
     onSwap: () -> Unit,
 ): StudioDeckSwitch {
     val latestOnSwap by rememberUpdatedState(onSwap)
-    val deckSwitch = remember(sessions, workspace, notesGuard, scope, loads) {
-        StudioDeckSwitch(sessions, workspace, notesGuard, scope, loads, openSession, openWithoutStudio) { latestOnSwap() }
+    val deckSwitch = remember(sessions, workspace, notesGuard, scope, loads, exportGuard) {
+        StudioDeckSwitch(sessions, workspace, notesGuard, scope, loads, openSession, openWithoutStudio, exportGuard) { latestOnSwap() }
     }
     SideEffect {
         workspace.pendingTextEdits.leavingProvider = deckSwitch.isLeavingDeck
