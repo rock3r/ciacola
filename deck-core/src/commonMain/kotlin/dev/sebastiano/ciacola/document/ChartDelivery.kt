@@ -19,11 +19,6 @@ object ChartDelivery {
     fun isChartUnit(by: DeliveryBy): Boolean = by in UNITS
 
     /**
-     * [node] as it stands when its enter or exit build at [buildIndex] starts: every change before it
-     * applied, including earlier changes on the same beat. Enter and exit builds patch nothing, so
-     * this is also the node after them. `null` when a patch does not decode (a load error).
-     */
-    /**
      * True when an exit has played between [node]'s `perBeat` enter at [buildIndex] and its step on
      * [beat]: the exit ends the delivery, so the enter delivers nothing more (a later enter brings the
      * chart back whole or in its own pieces).
@@ -35,6 +30,11 @@ object ChartDelivery {
         return node.builds.withIndex().any { (i, b) -> b is Build.Exit && after(b, i, enter.beat, buildIndex) && !after(b, i, beat, buildIndex) }
     }
 
+    /**
+     * [node] as it stands when its enter or exit build at [buildIndex] starts: every change before it
+     * applied, including earlier changes on the same beat. Enter and exit builds patch nothing, so
+     * this is also the node after them. `null` when a patch does not decode (a load error).
+     */
     fun nodeAtBuild(node: NodeSpec, buildIndex: Int): NodeSpec? =
         runCatching { JsonMergePatch.resolveNodeAfterBuild(node, buildIndex) }.getOrNull()
 
