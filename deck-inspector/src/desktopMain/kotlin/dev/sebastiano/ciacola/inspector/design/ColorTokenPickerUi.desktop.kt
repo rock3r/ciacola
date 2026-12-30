@@ -6,6 +6,7 @@ import dev.sebastiano.ciacola.ui.shortcut.EscapeHoldLatch
 import dev.bnorm.storyboard.easel.isEnterKey
 import dev.sebastiano.ciacola.ui.FallbackFocusTarget
 import dev.sebastiano.ciacola.ui.NoTouchSelectionHandles
+import dev.sebastiano.ciacola.ui.RegisterPendingTextEdit
 import dev.sebastiano.ciacola.ui.fallbackFocusTarget
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -235,6 +236,11 @@ internal fun ThemeColorSwatchPicker(
                             onColorChanged = { next, _ -> change(next) },
                             onTextInputFocusChanged = {},
                             onConfirmHexChanged = { confirmHex = it },
+                            // Studio leaves the deck, or changes its mode, with the popover open.
+                            onSaveSession = {
+                                if (changed) onCommit()
+                                changed = false
+                            },
                         )
                     }
                 }
@@ -343,6 +349,7 @@ private fun InlineHsvColorEditor(
     onColorChanged: (Color, coalesce: Boolean) -> Unit,
     onTextInputFocusChanged: (Boolean) -> Unit,
     onConfirmHexChanged: (() -> Unit) -> Unit,
+    onSaveSession: () -> Unit,
 ) {
     val globalColors = JewelTheme.globalColors
     val focusRingColor = rememberAccessibleFocusRingColor()
@@ -407,6 +414,24 @@ private fun InlineHsvColorEditor(
         applyHex(full, parsed)
     }
     SideEffect { onConfirmHexChanged(::confirmShortHex) }
+
+    val leaving = RegisterPendingTextEdit(
+        flush = {
+            confirmShortHex()
+            onSaveSession()
+        },
+        revert = {
+            // Only text that is not a colour yet: a full hex is in the theme already.
+            val typed = hexHasFocus && parseHexColorOrNull(hexState.text.toString()) == null
+            if (typed) {
+                val shown = color.toHexString(includeAlpha = supportsAlpha)
+                lastProgrammaticHex = shown
+                hexState.setTextAndPlaceCursorAtEnd(shown)
+            }
+            typed
+        },
+        inOpenGesture = true,
+    )
 
     val liveText = hexState.text.toString()
     LaunchedEffect(liveText) {
@@ -473,6 +498,7 @@ private fun InlineHsvColorEditor(
                 NoTouchSelectionHandles {
                     TextField(
                         state = hexState,
+                        readOnly = leaving,
                         outline = if (hexError != null) Outline.Error else Outline.None,
                         placeholder = { Text(if (supportsAlpha) "#AARRGGBB" else "#RRGGBB") },
                         modifier = Modifier

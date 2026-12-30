@@ -4,6 +4,7 @@ import dev.sebastiano.ciacola.inspector.element.setKeymapContent
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -38,6 +39,8 @@ import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SyncState
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import dev.sebastiano.ciacola.ui.LocalPendingTextEdits
+import dev.sebastiano.ciacola.ui.PendingTextEdits
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -58,6 +61,7 @@ class ThemeColorPickerTest {
     )
 
     private var dialogOpen by mutableStateOf(true)
+    private val pendingTextEdits = PendingTextEdits()
 
     private fun ComposeUiTest.showTheme(readOnly: Boolean = false): DeckDocumentStore {
         val store = DeckDocumentStore(
@@ -67,8 +71,10 @@ class ThemeColorPickerTest {
         )
         val controller = DocumentThemeInspectorController(store)
         setKeymapContent {
-            CiacolaJewelTheme(isDark = true) {
-                Box(Modifier.size(420.dp, 900.dp)) { if (dialogOpen) DocumentThemeInspectorUi(controller = controller) }
+            CompositionLocalProvider(LocalPendingTextEdits provides pendingTextEdits) {
+                CiacolaJewelTheme(isDark = true) {
+                    Box(Modifier.size(420.dp, 900.dp)) { if (dialogOpen) DocumentThemeInspectorUi(controller = controller) }
+                }
             }
         }
         waitForIdle()
@@ -292,6 +298,38 @@ class ThemeColorPickerTest {
         onNodeWithTag("design-color-accent-popover", useUnmergedTree = true).assertDoesNotExist()
         assertNull(store.accent())
         assertFalse(store.hasOpenTransaction)
+        assertFalse(store.canUndo)
+    }
+
+    @Test
+    fun `a short hex that was not confirmed is saved when Studio saves the typed text`() = runComposeUiTest {
+        val store = showTheme()
+        openAccentPicker()
+        typeOneByOne("design-color-accent-hex", "#f80") { assertNull(store.accent(), "after $it") }
+
+        runOnIdle { pendingTextEdits.flushAll() }
+        waitForIdle()
+
+        assertEquals("#FF8800", store.accent())
+        assertFalse(store.hasOpenTransaction, "an open session would keep the deck from being saved")
+        runOnIdle { store.undo() }
+        assertNull(store.accent(), "the colour is one undo step")
+    }
+
+    @Test
+    fun `Undo outside the field puts back a hex that is not a colour yet`() = runComposeUiTest {
+        val store = showTheme()
+        openAccentPicker()
+        val hex = onNodeWithTag("design-color-accent-hex", useUnmergedTree = true)
+        val first = hex.fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+        assertFalse(runOnIdle { pendingTextEdits.revertTyping() }, "nothing is typed")
+        typeOneByOne("design-color-accent-hex", "#f80") {}
+
+        assertTrue(runOnIdle { pendingTextEdits.revertTyping() })
+        waitForIdle()
+
+        assertEquals(first, hex.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+        assertNull(store.accent())
         assertFalse(store.canUndo)
     }
 

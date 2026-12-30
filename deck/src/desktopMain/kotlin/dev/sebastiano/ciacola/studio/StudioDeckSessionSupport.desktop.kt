@@ -296,7 +296,8 @@ internal fun pickCodeSchemeFile(): Path? {
  * can land in the incoming deck:
  * 1. every open live text edit is saved (the stage session and the inspector Text field, see
  *    [DocumentElementInspectorController.saveOpenTextEdits]). Saving comes first: cancelling
- *    gestures must never be what ends a text edit;
+ *    gestures must never be what ends a text edit. The colours picked in an open theme colour popover are
+ *    saved for the same reason;
  * 2. uncommitted drags are cancelled;
  * 3. every field registered in [StudioWorkspaceController.pendingTextEdits] saves its typed text
  *    (the Studio speaker notes draft, the inspector's element and theme fields);
@@ -308,6 +309,7 @@ internal fun prepareToLeaveDeck(
     presenterController: PresenterController?,
 ) {
     elementController.saveOpenTextEdits()
+    workspace.pendingTextEdits.flushOpenGestures()
     workspace.cancelAnyActiveGesture()
     workspace.pendingTextEdits.flushAll()
     presenterController?.commitEditingNotesIfDirty()
