@@ -60,6 +60,8 @@ data class InsightsTrendSnapshot(
     /** Content hash of every slide, keyed by slide ID, in deck order. */
     val slideHashes: Map<String, String>,
     val findings: List<InsightsTrendFinding>,
+    /** IDs of the findings that the check found too, but that the author has hidden. They are not in [findings]. */
+    val hiddenIds: List<String> = emptyList(),
 ) {
     /** Open finding counts keyed by `severity/source`, e.g. `insight/CopyInsight`. */
     val openByCategory: Map<String, Int>
@@ -95,7 +97,8 @@ object InsightsTrend {
     /**
      * Builds a snapshot of [issues] for [document]. Visual critique and playback performance findings
      * are left out: they come from separate, optional runs, so including them would show them as
-     * resolved whenever a later check skipped that run.
+     * resolved whenever a later check skipped that run. [hiddenIssues] are the findings that the author
+     * has hidden: Hide does not resolve a finding, and Unhide does not make a new one.
      */
     fun snapshot(
         document: DeckDocument,
@@ -104,6 +107,7 @@ object InsightsTrend {
         level: InsightsLevel,
         themeNames: Collection<String>,
         recordedAtMillis: Long = System.currentTimeMillis(),
+        hiddenIssues: List<DocumentLintIssue> = emptyList(),
     ): InsightsTrendSnapshot {
         val slideHashes = LinkedHashMap<String, String>()
         for (slide in document.slides) slideHashes[slide.id] = slideHash(slide)
@@ -129,12 +133,13 @@ object InsightsTrend {
             deckFingerprint = InsightsHashing.sha256Hex(slideHashes.map { (id, hash) -> "$id=$hash" }).take(24),
             slideHashes = slideHashes,
             findings = findings,
+            hiddenIds = hiddenIssues.filter { it.source !in OPTIONAL_RUN_SOURCES }.map { it.id }.distinct().sorted(),
         )
     }
 
     fun delta(previous: InsightsTrendSnapshot, current: InsightsTrendSnapshot): InsightsTrendDelta {
-        val currentIds = current.findings.mapTo(HashSet()) { it.id }
-        val previousIds = previous.findings.mapTo(HashSet()) { it.id }
+        val currentIds = current.findings.mapTo(HashSet(current.hiddenIds)) { it.id }
+        val previousIds = previous.findings.mapTo(HashSet(previous.hiddenIds)) { it.id }
         val resolved = previous.findings.filter { it.id !in currentIds }
         val unchanged = current.slideHashes.count { (id, hash) -> previous.slideHashes[id] == hash }
         return InsightsTrendDelta(
