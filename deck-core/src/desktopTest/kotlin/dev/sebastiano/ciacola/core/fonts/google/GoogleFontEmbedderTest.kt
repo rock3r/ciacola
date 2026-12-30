@@ -1,7 +1,11 @@
 package dev.sebastiano.ciacola.core.fonts.google
 
+import androidx.compose.ui.text.font.FontWeight
 import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
+import dev.sebastiano.ciacola.core.fonts.DeckFontResolver
+import dev.sebastiano.ciacola.core.fonts.FontResourceLoader
 import dev.sebastiano.ciacola.core.fonts.SyntheticTtfBuilder
+import dev.sebastiano.ciacola.core.fonts.SystemFontLookup
 import dev.sebastiano.ciacola.core.fonts.pairing.FontRole
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
@@ -151,6 +155,62 @@ class GoogleFontEmbedderTest {
             store.document.fonts.filter { it.family == "Test Mono" },
         )
         assertContentEquals(fake.license, Files.readAllBytes(deckFontDir("testmono").resolve("LICENSE.txt")))
+    }
+
+    /** A static family with one upright file per entry of [faces]: its name, its weight in `METADATA.pb`, and the one in its `OS/2` table. */
+    private fun staticFamilyOf(vararg faces: Triple<String, Int, Int>) = FakeFamily(
+        family = catalogFamily("Test Light", "ofl/testlight"),
+        metadata = faces.joinToString("\n", prefix = "name: \"Test Light\"\n") { (style, published, _) ->
+            "fonts {\n  style: \"normal\"\n  weight: $published\n  filename: \"TestLight-$style.ttf\"\n}"
+        },
+        fonts = faces.associate { (style, _, os2) ->
+            "TestLight-$style.ttf" to SyntheticTtfBuilder.buildTtf(familyName = "Test Light", os2WeightClass = os2)
+        },
+        licenseName = "OFL.txt",
+        license = "SIL OPEN FONT LICENSE Version 1.1\n".toByteArray(),
+    )
+
+    @Test
+    fun `text of weight 200 draws with ExtraLight when the files have the old light weights`() {
+        val fake = staticFamilyOf(
+            Triple("Thin", 100, 250),
+            Triple("ExtraLight", 200, 275),
+            Triple("Light", 300, 300),
+            Triple("Regular", 400, 400),
+        )
+        fake.serveFrom(transport, "jsdelivr")
+        val store = store()
+
+        embedder().embed(store, location, listOf(fake.family))
+
+        val resolver = DeckFontResolver(
+            declarations = store.document.fonts.filter { it.family == "Test Light" },
+            resourceLoader = FontResourceLoader { src -> Files.readAllBytes(location.assetsDir.resolve(src)) },
+            systemFontLookup = SystemFontLookup { null },
+        )
+        val drawn = listOf(100, 200, 300, 400).associateWith { weight ->
+            resolver.resolveFace("Test Light", FontWeight(weight))?.src?.substringAfterLast('/')
+        }
+        assertEquals(
+            mapOf(
+                100 to "TestLight-Thin.ttf",
+                200 to "TestLight-ExtraLight.ttf",
+                300 to "TestLight-Light.ttf",
+                400 to "TestLight-Regular.ttf",
+            ),
+            drawn,
+        )
+    }
+
+    @Test
+    fun `a font that is not light keeps the weight of its OS2 table`() {
+        val fake = staticFamilyOf(Triple("Regular", 400, 400), Triple("Bold", 400, 700))
+        fake.serveFrom(transport, "jsdelivr")
+        val store = store()
+
+        embedder().embed(store, location, listOf(fake.family))
+
+        assertEquals(listOf(400, 700), store.document.fonts.filter { it.family == "Test Light" }.map { it.weight })
     }
 
     @Test

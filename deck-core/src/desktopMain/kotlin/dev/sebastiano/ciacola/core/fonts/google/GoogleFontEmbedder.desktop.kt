@@ -262,8 +262,8 @@ class GoogleFontEmbedder(private val cache: GoogleFontsCache) {
 
         /**
          * The declaration for one font file. A font with a `wght` axis is `variable`; any other
-         * font has the exact static weight from its `OS/2` table. The italic flag comes from the
-         * font's `OS/2` table, then from `METADATA.pb`.
+         * font has the static weight from its `OS/2` table, except for some light fonts ([staticWeight]).
+         * The italic flag comes from the font's `OS/2` table, then from `METADATA.pb`.
          */
         fun declarationFor(family: String, src: String, bytes: ByteArray, face: GoogleFontFaceInfo? = null): DeckFontDeclaration {
             val inspection = FontTableInspector.inspect(bytes)
@@ -271,9 +271,23 @@ class GoogleFontEmbedder(private val cache: GoogleFontsCache) {
             return if (inspection.weightAxis != null) {
                 DeckFontDeclaration(family = family, src = src, italic = italic, variable = true)
             } else {
-                val weight = (inspection.os2WeightClass ?: face?.weight ?: 400).coerceIn(1, 1000)
+                val weight = staticWeight(inspection.os2WeightClass, face?.weight).coerceIn(1, 1000)
                 DeckFontDeclaration(family = family, src = src, weight = weight, italic = italic)
             }
         }
+
+        /**
+         * The weight of a static font whose `OS/2` table has [os2] and whose `METADATA.pb` entry has [published].
+         * Many older Google Fonts files, such as Prompt, have 250 for Thin and 275 for ExtraLight in the table, to
+         * avoid false bold text on old Windows versions. Text of weight 200 would then draw with Thin. So the
+         * published weight wins when both are lighter than Regular.
+         */
+        private fun staticWeight(os2: Int?, published: Int?): Int = when {
+            os2 == null -> published ?: REGULAR_WEIGHT
+            published != null && os2 < REGULAR_WEIGHT && published < REGULAR_WEIGHT -> published
+            else -> os2
+        }
+
+        private const val REGULAR_WEIGHT = 400
     }
 }
