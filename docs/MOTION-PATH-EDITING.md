@@ -51,7 +51,8 @@ Sources (read on 2026-12-15):
 
 Studio draws the path from the element's centre at the moment the build starts. This is the
 position the path data is relative to. The centre includes the element's `offset`, because the
-element plays there.
+element plays there. When the element turns or scales about an `origin` that is not its centre, the
+path starts at the centre as the stage draws it.
 
 A text box has no height in the document, and an element can also have no width. Studio then uses
 the size that the stage measured while the playhead rests on a step. This size changes only where
@@ -217,6 +218,10 @@ Only one of the two elements is on stage. When neither slide gives the height (t
 Studio uses the measured height of the one on stage for both ends. When the two texts have different
 heights, the end that is not on stage is off by half the difference. An element with a turn or a
 scale, or with a height on one slide only, is drawn from the values in the document.
+
+A `row`, a `column` or an `align` places an element without an `x` and a `y` in the document. Studio
+then does not know both ends of the move, so it shows no path on the stage. The exception is an
+element in the top left corner of the slide, which is the default place.
 
 ## Feedback while dragging
 

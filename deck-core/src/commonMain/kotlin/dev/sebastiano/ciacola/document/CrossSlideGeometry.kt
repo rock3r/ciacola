@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.document
 
 import androidx.compose.runtime.Immutable
+import androidx.compose.ui.Alignment
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -215,6 +216,11 @@ data class MatchedPair(
      */
     val fromContainerOpacity: Double = 1.0,
     val toContainerOpacity: Double = 1.0,
+    /**
+     * Whether [fromAffine] and [toAffine] both put the node where its slide shows it. It is false when only
+     * layout knows a place, as in a row, in a column or by `align`: that affine then has no position.
+     */
+    val hasKnownPlaces: Boolean = true,
 )
 
 @Immutable
@@ -502,6 +508,8 @@ object CrossSlideGeometry {
                                         ),
                                         fromContainerOpacity = fromEntry.containerOpacity,
                                         toContainerOpacity = toEntry.containerOpacity,
+                                        hasKnownPlaces = hasKnownPlace(fromGeom, fromSlide, fromId, fromBeat) &&
+                                            hasKnownPlace(toGeom, toSlide, id, 0),
                                     )
                                     matchedIds += id
                                     isMatchedHere = true
@@ -644,6 +652,33 @@ object CrossSlideGeometry {
             if (sx != 1.0 || sy != 1.0) linear *= Affine2D.scale(sx, sy)
         }
         return linear
+    }
+
+    /** Whether the transform that a pair takes from [geometry] has the position of [nodeId] on [slide]. */
+    private fun hasKnownPlace(geometry: DocumentTransformResult, slide: SlideSpec, nodeId: String, beat: Int): Boolean =
+        when (geometry) {
+            is DocumentTransformResult.Determined -> true
+            is DocumentTransformResult.NotDetermined -> geometry.withoutUnknownSize != null || sitsInSlideCorner(slide, nodeId, beat)
+        }
+
+    /**
+     * Whether [nodeId] has no position because it needs none: it is upright, and it and the stacks around it
+     * start in the top left corner of [slide]. A transform without a position is then the right one.
+     */
+    private fun sitsInSlideCorner(slide: SlideSpec, nodeId: String, beat: Int): Boolean {
+        if (computeDocumentLinearTransform(slide, nodeId, beat) != Affine2D.Identity) return false
+        val chain = findNodeChain(slide.nodes, nodeId)?.map { JsonMergePatch.resolveNodeAtBeat(it, beat) } ?: return false
+        val corner = Vec2(0.0, 0.0)
+        return chain.withIndex().all { (index, node) ->
+            val parent = chain.getOrNull(index - 1)
+            val stack = parent?.stack
+            val padding = stack?.let { drawnContainerPadding(it.padding, it.surface?.padding) }
+            val position = node.frame.explicitPosition
+            (parent == null || stack != null) &&
+                (padding == null || (padding.left == 0.0 && padding.top == 0.0)) &&
+                (node.offset ?: corner) == corner &&
+                if (position != null) position == corner else parseBoxAlignment(node.align ?: stack?.alignItems) == Alignment.TopStart
+        }
     }
 
     private fun satisfiesSpecimenSizeRule(

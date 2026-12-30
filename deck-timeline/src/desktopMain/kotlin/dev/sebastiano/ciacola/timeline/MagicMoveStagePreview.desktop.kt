@@ -18,6 +18,8 @@ import kotlin.math.abs
  * matched pair's document transforms, so nested containers and flow layout are included. A raw
  * `frame` would place a nested or flowed element in the wrong spot. A side that no slide sets, such
  * as the height of a text box, comes from the size the stage measured, as in the path editor.
+ *
+ * There is no preview when only layout knows where the element starts or ends ([MatchedPair.hasKnownPlaces]).
  */
 internal data class MagicMoveStagePreview(val start: Offset, val end: Offset, val pathData: String?)
 
@@ -27,7 +29,7 @@ internal fun magicMoveStagePreview(
     ref: DocumentTimelineTrackRef.TransitionTrackBar,
     stageSize: (MatchedPair) -> Size? = { null },
 ): MagicMoveStagePreview? {
-    val pair = MagicMovePathPresets.pair(doc, ref.fromSlideId, ref.toSlideId, ref.nodeId) ?: return null
+    val pair = MagicMovePathPresets.pair(doc, ref.fromSlideId, ref.toSlideId, ref.nodeId)?.takeIf { it.hasKnownPlaces } ?: return null
     val fromFrame = pair.fromNode.frame
     val toFrame = pair.toNode.frame
     val s = pair.fromAffine.mapPoint((fromFrame?.w ?: 0.0) / 2, (fromFrame?.h ?: 0.0) / 2)

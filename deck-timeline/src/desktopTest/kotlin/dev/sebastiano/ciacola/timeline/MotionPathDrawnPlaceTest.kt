@@ -7,6 +7,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -22,6 +24,7 @@ import dev.bnorm.storyboard.easel.LocalSceneMode
 import dev.bnorm.storyboard.easel.SceneMode
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.ContainerPayload
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
@@ -52,6 +55,7 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -204,11 +208,13 @@ class MotionPathDrawnPlaceTest {
         SlideSpec(id = "two", nodes = listOf(textBox(900.0))),
     )
 
-    @Test
-    fun `the path shown for a hovered Magic Move row of a text box ends in the measured centre`() = runComposeUiTest {
-        val controller = studio(textBoxMove()).controller
-        val theme = DeckThemes.stageDark()
-        val registry = registryWith(Rect(100f, 100f, 500f, 300f))
+    /**
+     * The colours on a stage at a quarter of its size, while the pointer hovers the Magic Move row of "a",
+     * which the stage draws at [bounds].
+     */
+    private fun ComposeUiTest.stageWithHoveredMove(document: DeckDocument, bounds: Rect): PixelMap {
+        val controller = studio(document).controller
+        val registry = registryWith(bounds)
         setKeymapContent {
             CompositionLocalProvider(
                 LocalStageInspectionRegistry provides registry,
@@ -217,7 +223,6 @@ class MotionPathDrawnPlaceTest {
             ) {
                 CiacolaJewelTheme(isDark = true) {
                     Column {
-                        // A quarter of the stage's size.
                         Box(Modifier.size(480.dp, 270.dp)) { DocumentTimelineStageOverlay(controller = controller, enabled = true) }
                         Box(Modifier.size(900.dp, 420.dp)) { DocumentTimelineStudioPanel(controller = controller, showInlineInspector = false) }
                     }
@@ -228,14 +233,57 @@ class MotionPathDrawnPlaceTest {
         val row = controller.snapshot.trackRefsByTrackId.entries.single { (_, ref) -> ref.magicMoveElement()?.nodeId == "a" }.key
         onNodeWithTag("ciacola-doc-track-row-$row", useUnmergedTree = true).performMouseInput { moveTo(Offset(20f, height / 2f)) }
         waitForIdle()
-        val pixels = onNodeWithTag("ciacola-stage-selection-overlay", useUnmergedTree = true).captureToImage().toPixelMap()
-        // The box is 200 high, so it lands with its centre at (1100, 200).
-        val dot = pixels[275, 50]
+        return onNodeWithTag("ciacola-stage-selection-overlay", useUnmergedTree = true).captureToImage().toPixelMap()
+    }
+
+    private val theme = DeckThemes.stageDark()
+
+    private fun isPathColor(actual: Color): Boolean {
         val color = theme.colors.motionPathPreview
-        assertTrue(
-            abs(dot.red - color.red) < 0.05f && abs(dot.green - color.green) < 0.05f && abs(dot.blue - color.blue) < 0.05f,
-            "the end dot is in the centre of the box: expected $color, got $dot",
+        return abs(actual.red - color.red) < 0.05f && abs(actual.green - color.green) < 0.05f && abs(actual.blue - color.blue) < 0.05f
+    }
+
+    @Test
+    fun `the path shown for a hovered Magic Move row of a text box ends in the measured centre`() = runComposeUiTest {
+        // The box is 200 high, so it lands with its centre at (1100, 200).
+        val dot = stageWithHoveredMove(textBoxMove(), Rect(100f, 100f, 500f, 300f))[275, 50]
+        assertTrue(isPathColor(dot), "the end dot is in the centre of the box: got $dot")
+    }
+
+    /** A Magic Move of a shape that a row places on both slides, and that grows from 80 x 40 to 240 x 120. */
+    private fun moveBetweenRows(): DeckDocument {
+        fun row(id: String, w: Double, h: Double) = NodeSpec(
+            id = id,
+            frame = FrameSpec(900.0, 600.0, 800.0, 300.0),
+            row = ContainerPayload(children = listOf(shape().copy(frame = FrameSpec(w = w, h = h)))),
         )
+        return deck(
+            SlideSpec(
+                id = "one",
+                transition = TransitionSpec(type = TransitionType.MagicMove, durationMs = 600, curve = Curve.Linear),
+                nodes = listOf(row("left", 80.0, 40.0)),
+            ),
+            SlideSpec(id = "two", nodes = listOf(row("right", 240.0, 120.0))),
+        )
+    }
+
+    @Test
+    fun `hovering the Magic Move row of an element in a row draws no path in the corner`() = runComposeUiTest {
+        val pixels = stageWithHoveredMove(moveBetweenRows(), Rect(900f, 600f, 980f, 640f))
+        // Without a position, the centres of the two sizes would be (40, 20) and (120, 60).
+        assertFalse(isPathColor(pixels[10, 5]), "a start dot in the corner of the slide")
+        assertFalse(isPathColor(pixels[30, 15]), "an end dot in the corner of the slide")
+    }
+
+    @Test
+    fun `a drag in the corner of the slide does not bend the Magic Move of an element in a row`() = runComposeUiTest {
+        val document = moveBetweenRows()
+        val studio = studio(document)
+        val bar = studio.controller.snapshot.trackRefsByTrackId.entries.single { (_, ref) -> ref.magicMoveElement()?.nodeId == "a" }.key
+        studio.controller.selectTrack(bar)
+        show(studio, selected = emptySet())
+        drag(80.0, 40.0, dy = 120f)
+        assertNull(studio.store.document.slides.first().transition?.elements?.get("a")?.path, "the drag wrote a path")
     }
 
     @Test
@@ -349,5 +397,25 @@ class MotionPathDrawnPlaceTest {
         val document = oneSlide(shape(build, offset = Vec2(60.0, 200.0)))
         val target = assertNotNull(motionPathEditTarget(document, "s0", null, setOf("a"), readOnly = false))
         assertEquals(MotionPath.Point(200.0, 320.0), target.origin)
+    }
+
+    // ── Turned elements ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `the path of an element turned about its corner is drawn where the element plays`() = runComposeUiTest {
+        val turned = shape(move(1, 500, 100, "M 0 0 L 400 0")).copy(rotation = 90.0, origin = Vec2(0.0, 0.0))
+        val studio = studio(oneSlide(turned))
+        show(studio)
+        // A quarter turn about (100, 100) brings the centre to (80, 140).
+        drag(480.0, 140.0, dy = 120f)
+        assertPoint(400.0, 120.0, parsed(studio.path).end, "the drag moved the end point")
+    }
+
+    @Test
+    fun `the path of an element turned about its centre starts in the middle of its frame`() = runComposeUiTest {
+        val studio = studio(oneSlide(shape(move(1, 500, 100, "M 0 0 L 400 0")).copy(rotation = 90.0)))
+        show(studio)
+        drag(540.0, 120.0, dy = 120f)
+        assertPoint(400.0, 120.0, parsed(studio.path).end, "the drag moved the end point")
     }
 }
