@@ -388,6 +388,7 @@ object DeckDocumentCodec {
                 issues += lintError("MISSING_ASSET", slideAddr, "Background image asset '${slide.background.image.src}' not found.")
             }
         }
+        LayoutNameChecks.checkBackground(slide.background, slideAddr, issues)
 
         if (slide.beats.isEmpty()) {
             issues += loadError("EMPTY_BEATS", slideAddr, "Slide '${slide.id}' must have at least one beat.")
@@ -417,6 +418,7 @@ object DeckDocumentCodec {
         val allNodesById = LinkedHashMap<String, NodeSpec>()
         if (collectAndValidateNodes(
                 nodes = slide.nodes,
+                parent = null,
                 slide = slide,
                 isFirstNonSkipped = isFirstNonSkipped,
                 declaredFonts = declaredFonts,
@@ -444,6 +446,7 @@ object DeckDocumentCodec {
 
     private fun collectAndValidateNodes(
         nodes: List<NodeSpec>,
+        parent: NodeSpec?,
         slide: SlideSpec,
         isFirstNonSkipped: Boolean,
         declaredFonts: Set<String>,
@@ -493,7 +496,7 @@ object DeckDocumentCodec {
                 validateAxisTags(text.axes, addr, issues)
                 (text.value as? RichTextValue.Runs)?.runs?.forEach { run -> validateAxisTags(run.axes, addr, issues) }
             }
-            NodeValueChecks.validate(node, addr, issues)
+            NodeValueChecks.validate(node, parent, addr, issues)
 
             val imageSources = node.imageSources()
             if (imageSources.isNotEmpty()) hasImageRefs = true
@@ -521,6 +524,7 @@ object DeckDocumentCodec {
             // Validate builds
             validateNodeBuilds(
                 node = node,
+                parent = parent,
                 kind = kind,
                 slide = slide,
                 isFirstNonSkipped = isFirstNonSkipped,
@@ -535,6 +539,7 @@ object DeckDocumentCodec {
             if (node.children.isNotEmpty()) {
                 if (collectAndValidateNodes(
                         nodes = node.children,
+                        parent = node,
                         slide = slide,
                         isFirstNonSkipped = isFirstNonSkipped,
                         declaredFonts = declaredFonts,
@@ -641,6 +646,7 @@ object DeckDocumentCodec {
 
     private fun validateNodeBuilds(
         node: NodeSpec,
+        parent: NodeSpec?,
         kind: NodeKind?,
         slide: SlideSpec,
         isFirstNonSkipped: Boolean,
@@ -719,6 +725,7 @@ object DeckDocumentCodec {
                     }
                     validateChangeSet(
                         node = node,
+                        parent = parent,
                         kind = kind,
                         build = build,
                         buildIdx = buildIdx,
@@ -802,6 +809,7 @@ object DeckDocumentCodec {
 
     private fun validateChangeSet(
         node: NodeSpec,
+        parent: NodeSpec?,
         kind: NodeKind?,
         build: Build.Change,
         buildIdx: Int,
@@ -859,7 +867,7 @@ object DeckDocumentCodec {
             issues += loadError("OPACITY_OUT_OF_RANGE", buildAddr, "Patched opacity ${afterNode.opacity} must be in 0..1.")
         }
         if (build.set["image"] is JsonObject) afterNode.image?.let { validateImagePlaybackFields(it, "$buildAddr/set/image", issues) }
-        NodeValueChecks.validatePatched(beforeNode, afterNode, "$buildAddr/set", issues)
+        NodeValueChecks.validatePatched(beforeNode, afterNode, parent, "$buildAddr/set", issues)
 
         // Validate patched specimen params if present
         if (afterNode.specimen != null) {

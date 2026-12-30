@@ -32,13 +32,21 @@ fun NodeSpec.imageSources(): Set<String> = buildSet {
 
 private fun MutableSet<String>.addShown(node: NodeSpec) {
     node.image?.let { add(it.src) }
-    addFill(node.text?.surface?.fill)
-    addFill(node.code?.surface?.fill)
-    addFill(node.shape?.fill)
-    addFill(node.stack?.surface?.fill)
-    addFill(node.row?.surface?.fill)
-    addFill(node.column?.surface?.fill)
-    addFill(node.loupe?.lensFill)
+    node.forEachFill { _, fill -> addFill(fill) }
+}
+
+/** Where an element has a [Fill]. */
+internal enum class FillPlace { Surface, Shape, Lens }
+
+/** Calls [visit] for each fill of this node as it is now, without its children and its builds. */
+internal fun NodeSpec.forEachFill(visit: (place: FillPlace, fill: Fill) -> Unit) {
+    text?.surface?.fill?.let { visit(FillPlace.Surface, it) }
+    code?.surface?.fill?.let { visit(FillPlace.Surface, it) }
+    shape?.fill?.let { visit(FillPlace.Shape, it) }
+    stack?.surface?.fill?.let { visit(FillPlace.Surface, it) }
+    row?.surface?.fill?.let { visit(FillPlace.Surface, it) }
+    column?.surface?.fill?.let { visit(FillPlace.Surface, it) }
+    loupe?.lensFill?.let { visit(FillPlace.Lens, it) }
 }
 
 private fun MutableSet<String>.addFill(fill: Fill?) {

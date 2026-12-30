@@ -41,6 +41,7 @@ internal object DeckJsonScanner {
             "seed", "maxParticles", "lifespanMs", "lifespanVariance", "gravity", "drag", "mass",
             "preRollMs", "beatMs", "stillMs", "clip", "look", "emitters", "fields", "physics",
         ),
+        NodeKind.Zoom to setOf("target", "beat", "background", "border"),
         NodeKind.Chart to setOf("type", "categories", "series", "colors", "labelSize"),
         NodeKind.Table to setOf(
             "rows", "headerRows", "headerColumns", "columnWidths", "columnAlign", "textSize", "banded",

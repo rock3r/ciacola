@@ -14,16 +14,23 @@ internal object RepriseOverrideChecks {
     fun validate(slide: SlideSpec, hub: SlideSpec, issues: MutableList<DocumentIssue>) {
         if (slide.overrides.isEmpty()) return
         val lastBeat = hub.beats.lastIndex.coerceAtLeast(0)
-        fun walk(nodes: List<NodeSpec>) {
+        fun walk(nodes: List<NodeSpec>, parent: NodeSpec?) {
             for (node in nodes) {
-                slide.overrides[node.id]?.let { check(node, lastBeat, it, "${slide.id}/overrides/${node.id}", issues) }
-                walk(node.children)
+                slide.overrides[node.id]?.let { check(node, parent, lastBeat, it, "${slide.id}/overrides/${node.id}", issues) }
+                walk(node.children, parent = node)
             }
         }
-        walk(hub.nodes)
+        walk(hub.nodes, parent = null)
     }
 
-    private fun check(node: NodeSpec, beat: Int, patch: JsonObject, address: String, issues: MutableList<DocumentIssue>) {
+    private fun check(
+        node: NodeSpec,
+        parent: NodeSpec?,
+        beat: Int,
+        patch: JsonObject,
+        address: String,
+        issues: MutableList<DocumentIssue>,
+    ) {
         // A hub node whose own patch does not decode is reported as `SET_INVALID_PATCH`.
         val shown = runCatching { JsonMergePatch.resolveNodeAtBeat(node, beat) }.getOrDefault(node)
         val json = JsonMergePatch.strictJson.encodeToJsonElement(NodeSpec.serializer(), shown)
@@ -38,6 +45,6 @@ internal object RepriseOverrideChecks {
             )
             return
         }
-        NodeValueChecks.validatePatched(shown, patched, address, issues)
+        NodeValueChecks.validatePatched(shown, patched, parent, address, issues)
     }
 }
