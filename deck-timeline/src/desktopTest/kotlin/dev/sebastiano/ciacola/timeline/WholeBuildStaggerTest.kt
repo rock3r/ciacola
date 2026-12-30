@@ -175,4 +175,29 @@ class WholeBuildStaggerTest {
         assertNull(c.enter().durationMs)
         assertFalse(c.reports("DURATION_WITH_SPRING"))
     }
+
+    private fun ComposeUiTest.turnIntoChange() {
+        click("ciacola-track-effect")
+        click("ciacola-effect-browser-to-change")
+    }
+
+    private fun DocumentTimelineController.change() = store.document.slides.single().nodes.single().builds.single() as Build.Change
+
+    @Test
+    fun `typing with a spring that becomes a Change drops its duration`() = runComposeUiTest {
+        val c = inspect(text(typingWithASpring))
+        assertFalse(c.reports("DURATION_WITH_SPRING"), "typing fits into its duration")
+        turnIntoChange()
+        assertEquals(typingWithASpring.curve, c.change().curve)
+        assertNull(c.change().durationMs)
+        assertFalse(c.reports("DURATION_WITH_SPRING"))
+    }
+
+    @Test
+    fun `typing without a spring that becomes a Change keeps its duration`() = runComposeUiTest {
+        val c = inspect(text(typingWithASpring.copy(curve = Curve.EaseOut)))
+        turnIntoChange()
+        assertEquals(Curve.EaseOut, c.change().curve)
+        assertEquals(1500, c.change().durationMs)
+    }
 }

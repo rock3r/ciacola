@@ -12,6 +12,7 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
@@ -22,12 +23,15 @@ import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.DeckThemeSpec
+import dev.sebastiano.ciacola.document.DeliveryBy
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.Stagger
+import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import dev.sebastiano.ciacola.ui.LocalPendingTextEdits
 import dev.sebastiano.ciacola.ui.PendingTextEdits
@@ -43,10 +47,10 @@ import kotlin.test.assertNull
 class TypedValueThenChoiceTest {
     private val typing = PendingTextEdits()
 
-    private fun ComposeUiTest.show(content: @Composable () -> Unit) {
+    private fun ComposeUiTest.show(widthDp: Int = 400, content: @Composable () -> Unit) {
         setKeymapContent {
             CompositionLocalProvider(LocalPendingTextEdits provides typing) {
-                CiacolaJewelTheme(isDark = true) { Box(Modifier.size(400.dp, 1400.dp)) { content() } }
+                CiacolaJewelTheme(isDark = true) { Box(Modifier.size(widthDp.dp, 1400.dp)) { content() } }
             }
         }
         waitForIdle()
@@ -151,5 +155,59 @@ class TypedValueThenChoiceTest {
 
         choose("ciacola-loop-repeat-count-$loopId")
         assertEquals(5, loop().effectiveIterations, "Count returns to the typed count")
+    }
+
+    /** Types 400 in the Stagger field of a text that enters word by word with [effect], then picks "Object" in "Deliver by". */
+    private fun ComposeUiTest.typeStaggerThenDeliverWhole(effect: String): DocumentTimelineController {
+        val words = NodeSpec(
+            id = "words",
+            frame = FrameSpec(0.0, 0.0, 800.0, 80.0),
+            text = TextPayload(RichTextValue.Plain("one two three")),
+            builds = listOf(Build.Enter(beat = 1, effect = effect, by = DeliveryBy.Word, stagger = Stagger(ms = 120))),
+        )
+        val deck = DeckDocument(
+            id = "typed-stagger",
+            defaultTheme = "dark",
+            themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark")),
+            slides = listOf(SlideSpec(id = "s", beats = listOf(BeatSpec(), BeatSpec()), nodes = listOf(words))),
+        )
+        val controller = DocumentTimelineController(DeckDocumentStore(deck, initialLoad = DeckLoadState.Loaded))
+        // As the Studio workspace does.
+        controller.onBeforeBuildStepEdit = { typing.flushAll() }
+        controller.updatePresentedLocation("s", sceneIndex = 0, beatIndex = 1)
+        controller.selectTrack(controller.wordsTrack().trackId)
+        show(widthDp = 480) { DocumentTimelineMotionInspector(controller = controller) }
+        // A menu would take the focus, and so save the typed value before the choice.
+        onNodeWithTag("ciacola-track-by-segments", useUnmergedTree = true).assertExists()
+
+        onNodeWithTag("ciacola-scrub-input-delivery-stagger", useUnmergedTree = true).performScrollTo()
+        type("delivery-stagger", "400")
+        assertEquals(120, controller.wordsBuild().stagger?.ms, "nothing is saved while typing")
+        onNodeWithTag("ciacola-track-by-whole", useUnmergedTree = true).performScrollTo()
+        choose("ciacola-track-by-whole")
+        assertEquals(DeliveryBy.Whole, controller.wordsBuild().by)
+        return controller
+    }
+
+    private fun DocumentTimelineController.wordsTrack() =
+        snapshot.trackRefsByTrackId.values.filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>().single()
+
+    private fun DocumentTimelineController.wordsBuild() =
+        store.document.slides.single().nodes.single().builds.single() as Build.Enter
+
+    @Test
+    fun `typing that plays whole keeps its speed after a stagger that was typed and not saved yet`() = runComposeUiTest {
+        val controller = typeStaggerThenDeliverWhole("keyboard")
+        assertNull(controller.wordsBuild().stagger, "the typing speed sets the gaps again")
+
+        runOnIdle { controller.store.undo() }
+        assertEquals(DeliveryBy.Word, controller.wordsBuild().by, "the choice is the last undo step")
+        assertEquals(400, controller.wordsBuild().stagger?.ms, "the typed value was saved before it")
+    }
+
+    @Test
+    fun `another effect that plays whole keeps a stagger that was typed and not saved yet`() = runComposeUiTest {
+        val controller = typeStaggerThenDeliverWhole("dissolve")
+        assertEquals(Stagger(ms = 400), controller.wordsBuild().stagger, "the gap waits for the next pieces")
     }
 }
