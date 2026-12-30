@@ -112,7 +112,7 @@ class OverviewSlideClipboardKeysTest {
 
         press(Key.DirectionRight, primary = false)
         press(Key.C)
-        assertEquals("b", StudioSlideClipboard.content?.copied?.slide?.id)
+        assertEquals("b", StudioSlideClipboard.content?.copied?.single()?.slide?.id)
         press(Key.V)
         assertEquals(listOf("a", "off", "b", "b-copy", "c"), ids())
         press(Key.X)
@@ -126,7 +126,7 @@ class OverviewSlideClipboardKeysTest {
         press(Key.X)
         assertNull(StudioSlideClipboard.content)
         press(Key.C)
-        assertEquals("a", StudioSlideClipboard.content?.copied?.slide?.id)
+        assertEquals("a", StudioSlideClipboard.content?.copied?.single()?.slide?.id)
         press(Key.V)
         assertEquals(document, workspace.store.document)
     }
@@ -179,6 +179,19 @@ class OverviewSlideClipboardKeysTest {
         runOnIdle { item(paste).doClick() }
         waitForIdle()
         assertEquals(listOf("a", "a-copy", "off", "b", "c"), ids())
+
+        runOnIdle {
+            workspace.overview.isVisible = true
+            workspace.showSlide("a")
+            workspace.overview.selection.select(listOf("a", "b"))
+        }
+        waitForIdle()
+        assertTrue(item("Copy 2 Slides").isEnabled, "the items say how many slides are selected")
+        assertEquals(paste, item(paste).text, "one slide is copied")
+        runOnIdle { item("Delete 2 Slides").doClick() }
+        waitForIdle()
+        assertEquals(listOf("a-copy", "off", "c"), ids())
+        runOnIdle { workspace.overview.close() }
 
         runOnIdle { workspace.store.loadInitial(document, readOnlyReason = "An example") }
         waitForIdle()

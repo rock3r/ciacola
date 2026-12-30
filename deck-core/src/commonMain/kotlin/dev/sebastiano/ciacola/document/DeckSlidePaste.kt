@@ -48,16 +48,36 @@ object DeckSlidePaste {
         reservedIds: Set<String> = emptySet(),
         keepId: Boolean = false,
         specimens: DeckSpecimenRegistry = DeckSpecimenRegistry.Empty,
-    ): Pair<DeckDocument, String> {
-        val id = copied.slide.id
-        val original = document.slides.firstOrNull { it.id == id }
-        if (afterSlideId == id && original == copied.slide && document.hasLoopsOf(copied)) {
-            return DeckSlideEdits.duplicateSlide(document, id, reservedIds)
+    ): Pair<DeckDocument, String> =
+        pasteInSameDeck(document, listOf(copied), afterSlideId, reservedIds, keepId, specimens).let { (pasted, ids) -> pasted to ids.single() }
+
+    /**
+     * Pastes the slides [copied] together from this deck, in their order, after [afterSlideId] or at the end, and
+     * returns `(document, newSlideIds)`. Slides that refer to each other refer to the pasted ones, so a pasted
+     * return slide shows the pasted hub. For the rest, each slide is as one that is pasted alone, but only a slide that
+     * really is alone can be a duplicate.
+     */
+    fun pasteInSameDeck(
+        document: DeckDocument,
+        copied: List<CopiedSlide>,
+        afterSlideId: String?,
+        reservedIds: Set<String> = emptySet(),
+        keepIds: Boolean = false,
+        specimens: DeckSpecimenRegistry = DeckSpecimenRegistry.Empty,
+    ): Pair<DeckDocument, List<String>> {
+        copied.singleOrNull()?.let { only ->
+            val id = only.slide.id
+            if (afterSlideId == id && document.slides.firstOrNull { it.id == id } == only.slide && document.hasLoopsOf(only)) {
+                return DeckSlideEdits.duplicateSlide(document, id, reservedIds).let { (pasted, newId) -> pasted to listOf(newId) }
+            }
         }
-        val newId = if (keepId && original == null) id else DeckSlideEdits.nextCopyId(id, document.usedIds(reservedIds))
-        val hubStays = document.slides.any { it.id == copied.slide.reprise && it.reprise == null }
-        val slide = if (hubStays) copied.slide else detached(copied, specimens)
-        return insert(document, slide.copy(id = newId), afterSlideId, copied) to newId
+        val present = document.slides.mapTo(HashSet()) { it.id }
+        val newIds = newIds(copied, document.usedIds(reservedIds)) { keepIds && it !in present }
+        val slides = copied.zip(detached(copied, specimens)) { one, alone ->
+            val hubStays = document.slides.any { it.id == one.slide.reprise && it.reprise == null }
+            if (hubStays) one.slide else alone
+        }
+        return insert(document, slides, copied, newIds, afterSlideId) to copied.map { newIds.getValue(it.slide.id) }
     }
 
     /**
@@ -73,12 +93,30 @@ object DeckSlidePaste {
         reservedIds: Set<String> = emptySet(),
         themeName: String? = null,
     ): Pair<DeckDocument, String> {
+        return pasteInOtherDeck(document, listOf(copied), listOf(adapted), afterSlideId, reservedIds, themeName).let { (pasted, ids) -> pasted to ids.single() }
+    }
+
+    /**
+     * Pastes the slides [copied] together from another deck, in their order. [adapted] has what [adapt] made of each
+     * one. A style or a palette that several of them bring comes once. Returns `(document, newSlideIds)`.
+     */
+    fun pasteInOtherDeck(
+        document: DeckDocument,
+        copied: List<CopiedSlide>,
+        adapted: List<AdaptedSlide>,
+        afterSlideId: String?,
+        reservedIds: Set<String> = emptySet(),
+        themeName: String? = null,
+    ): Pair<DeckDocument, List<String>> {
+        require(copied.size == adapted.size) { "Every copied slide needs its adapted one." }
         val used = document.usedIds(reservedIds)
-        val newId = copied.slide.id.takeIf { it !in used } ?: DeckSlideEdits.nextCopyId(copied.slide.id, used)
+        val newIds = newIds(copied, used) { it !in used }
+        val styles = adapted.fold(emptyMap<String, TextStyleOverride>()) { all, one -> all + one.styles }
+        val palettes = adapted.fold(emptyMap<String, SlidePaletteSpec>()) { all, one -> all + one.palettes }
         val ready = document
-            .withStyles(adapted.styles, themeName ?: document.defaultTheme ?: DEFAULT_THEME_NAME)
-            .copy(palettes = document.palettes + adapted.palettes.filterKeys { it !in document.palettes })
-        return insert(ready, adapted.slide.copy(id = newId), afterSlideId, copied) to newId
+            .withStyles(styles, themeName ?: document.defaultTheme ?: DEFAULT_THEME_NAME)
+            .copy(palettes = document.palettes + palettes.filterKeys { it !in document.palettes })
+        return insert(ready, adapted.map { it.slide }, copied, newIds, afterSlideId) to copied.map { newIds.getValue(it.slide.id) }
     }
 
     /**
@@ -93,6 +131,15 @@ object DeckSlidePaste {
     }
 
     /**
+     * The slides [copied] together, each as one that needs no slide outside of them: a return slide whose hub was
+     * copied too stays a return slide.
+     */
+    fun detached(copied: List<CopiedSlide>, specimens: DeckSpecimenRegistry = DeckSpecimenRegistry.Empty): List<SlideSpec> {
+        val hubs = copied.filter { it.slide.reprise == null }.mapTo(HashSet()) { it.slide.id }
+        return copied.map { if (it.slide.reprise in hubs) it.slide else detached(it, specimens) }
+    }
+
+    /**
      * [slide], the [detached] slide of [copied], as [target] with the theme [targetThemeName] can draw it.
      *
      * A colour token or a text style that both decks have takes the look of [target]. A colour token that
@@ -103,8 +150,10 @@ object DeckSlidePaste {
         val sourceTheme = copied.document.shownTheme(copied.themeName)
         val targetTheme = target.shownTheme(targetThemeName)
 
-        val sourcePalette = slide.palette?.let { copied.document.palettes[it] }
-        val broughtPalette = sourcePalette?.takeIf { slide.palette !in target.palettes }?.let { palette ->
+        // A return slide without a palette is drawn with the one of its hub.
+        val paletteName = slide.palette ?: slide.reprise?.let { hub -> copied.document.slides.firstOrNull { it.id == hub }?.palette }
+        val sourcePalette = paletteName?.let { copied.document.palettes[it] }
+        val broughtPalette = sourcePalette?.takeIf { paletteName !in target.palettes }?.let { palette ->
             val literal = literals(ThemeColorTokens.resolver(sourceTheme, palette), ThemeColorTokens.resolver(targetTheme))
             palette.copy(
                 canvas = palette.canvas?.let(literal),
@@ -115,7 +164,7 @@ object DeckSlidePaste {
                 border = palette.border?.let(literal),
             )
         }
-        val targetPalette = slide.palette?.let { target.palettes[it] } ?: broughtPalette
+        val targetPalette = paletteName?.let { target.palettes[it] } ?: broughtPalette
         val literal = literals(
             ThemeColorTokens.resolver(sourceTheme, sourcePalette),
             ThemeColorTokens.resolver(targetTheme, targetPalette),
@@ -128,7 +177,7 @@ object DeckSlidePaste {
         return AdaptedSlide(
             slide = slide.rewritten { it.recoloured(isColour = false, literal) },
             styles = styles,
-            palettes = if (slide.palette != null && broughtPalette != null) mapOf(slide.palette to broughtPalette) else emptyMap(),
+            palettes = if (paletteName != null && broughtPalette != null) mapOf(paletteName to broughtPalette) else emptyMap(),
         )
     }
 
@@ -159,16 +208,55 @@ object DeckSlidePaste {
         return count
     }
 
-    /** Puts [slide] after [afterSlideId], or at the end, with the loop settings that [copied] had in its deck. */
-    private fun insert(document: DeckDocument, slide: SlideSpec, afterSlideId: String?, copied: CopiedSlide): DeckDocument {
+    /** The new id for each slide of [copied], by its old one: that one again where [keeps] says so, and a free one otherwise. */
+    private fun newIds(copied: List<CopiedSlide>, used: Set<String>, keeps: (String) -> Boolean): Map<String, String> {
+        val (kept, others) = copied.map { it.slide.id }.partition(keeps)
+        val newIds = kept.associateWithTo(LinkedHashMap()) { it }
+        // The kept ids come first, so a new one cannot take the id that another slide of the set keeps.
+        val taken = HashSet(used + kept)
+        for (id in others) newIds[id] = DeckSlideEdits.nextCopyId(id, taken).also { taken += it }
+        return newIds
+    }
+
+    /**
+     * Puts [slides] after [afterSlideId], or at the end, under their [newIds] and with the loop settings that
+     * [copied] had in its deck. What they say about each other uses the new ids too.
+     */
+    private fun insert(
+        document: DeckDocument,
+        slides: List<SlideSpec>,
+        copied: List<CopiedSlide>,
+        newIds: Map<String, String>,
+        afterSlideId: String?,
+    ): DeckDocument {
         val anchor = document.slides.indexOfFirst { it.id == afterSlideId }
         val at = if (anchor < 0) document.slides.size else anchor + 1
-        val pasted = document.copy(
-            slides = document.slides.take(at) + slide + document.slides.drop(at),
-            loopPeriodsMs = document.loopPeriodsMs + copied.document.loopPeriodsMs.copiedLoops(copied.slide.id, slide.id) { it },
-            loopConfigs = document.loopConfigs + copied.document.loopConfigs.copiedLoops(copied.slide.id, slide.id) { it },
-        )
+        val renamed = newIds.filter { (old, new) -> old != new }
+        val ready = slides.map { slide ->
+            val linked = if (slides.size > 1 && renamed.isNotEmpty()) slide.rewritten { it.withZoomTargets(renamed) } else slide
+            linked.copy(id = newIds.getValue(slide.id), reprise = slide.reprise?.let { newIds[it] ?: it })
+        }
+        val pasted = copied.fold(document.copy(slides = document.slides.take(at) + ready + document.slides.drop(at))) { deck, one ->
+            val newId = newIds.getValue(one.slide.id)
+            deck.copy(
+                loopPeriodsMs = deck.loopPeriodsMs + one.document.loopPeriodsMs.copiedLoops(one.slide.id, newId) { it },
+                loopConfigs = deck.loopConfigs + one.document.loopConfigs.copiedLoops(one.slide.id, newId) { it },
+            )
+        }
         return SectionZoomOuts.follow(before = document, after = pasted)
+    }
+
+    /** This JSON with the zooms on the slides that [renamed] names on their new ids, also those that `change` builds set. */
+    private fun JsonElement.withZoomTargets(renamed: Map<String, String>): JsonElement = when (this) {
+        is JsonObject -> JsonObject(
+            mapValues { (key, value) ->
+                val changed = if (key in OPAQUE_KEYS) value else value.withZoomTargets(renamed)
+                val target = if (key == "zoom") (changed as? JsonObject)?.get("target").stringOrNull()?.let(renamed::get) else null
+                if (target == null) changed else JsonObject((changed as JsonObject) + ("target" to JsonPrimitive(target)))
+            },
+        )
+        is JsonArray -> JsonArray(map { it.withZoomTargets(renamed) })
+        is JsonPrimitive -> this
     }
 
     private fun DeckDocument.usedIds(reservedIds: Set<String>): Set<String> = slides.mapTo(HashSet(reservedIds)) { it.id }

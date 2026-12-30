@@ -70,6 +70,8 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -340,7 +342,7 @@ private fun OverviewModeSegment(
             .width(56.dp)
             .fillMaxHeight()
             .clip(shape)
-            .background(if (selected) style.accent.copy(alpha = 0.18f) else Color.Transparent, shape)
+            .background(if (selected) style.selectedFill else Color.Transparent, shape)
             .border(1.dp, if (selected) style.accent else Color.Transparent, shape)
             .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onClick),
@@ -369,6 +371,8 @@ internal fun BoxScope.OverviewGridView(
     matchSnippet: (OverviewState.SceneColumn<*>) -> OverviewMatchSnippet? = { null },
     thumbnailFrameIndex: ((sceneIndex: Int, currentFrameIndex: Int) -> Int)? = null,
     drag: OverviewCardDrag,
+    selectedKeys: Set<Any>,
+    onSelectionClick: (columnIndex: Int, toggles: Boolean) -> Unit,
     onSelectOrExit: (OverviewState.SceneColumn<*>) -> Unit,
 ) {
     val style = currentOverviewChromeStyle()
@@ -454,12 +458,13 @@ internal fun BoxScope.OverviewGridView(
             .testTag("easel-overview-grid"),
     ) {
         items(columns, key = { slideKey?.invoke(it.index) ?: it.index }) { column ->
+            val isInSelection = (slideKey?.invoke(column.index) ?: column.index) in selectedKeys
             val isSelected = column.index == (highlightedColumnIndex ?: overviewState.currentColumnIndex)
             // When Quick Jump's input owns focus, soften the card selection border so there is only
             // one active focus ring on screen (the search field).
             val targetBorder = when {
                 isSelected && quickJumpOpen -> style.onSurface.copy(alpha = 0.55f)
-                isSelected -> style.accent
+                isSelected || isInSelection -> style.accent
                 else -> style.border
             }
             val borderColor by animateColorAsState(targetBorder)
@@ -473,8 +478,10 @@ internal fun BoxScope.OverviewGridView(
             val selectedItem = column.items[previewFrameIdx]
             val captionText = overviewCardCaption(column.index, overviewSlideLabel(column, slideTitle))
             val badgeText = slideBadge?.invoke(column.index)?.trim()?.takeIf { it.isNotEmpty() }
-            val isDragged = drag.from == column.index
-            val isDropTarget = drag.to == column.index && drag.from != column.index
+            // A drag of one selected card moves all of them.
+            val dragsSelection = drag.from?.let { (slideKey?.invoke(it) ?: it) in selectedKeys } == true
+            val isDragged = drag.from == column.index || (dragsSelection && isInSelection)
+            val isDropTarget = drag.to == column.index && !isDragged
 
             OverviewCardFrame(column.index, cardDecorator) {
             Column(
@@ -486,8 +493,11 @@ internal fun BoxScope.OverviewGridView(
                         if (isDropTarget) style.accent else borderColor,
                         RoundedCornerShape(6.dp),
                     )
+                    .overviewSelectionClicks(enabled = quickJumpQuery.isBlank()) { toggles -> onSelectionClick(column.index, toggles) }
                     .then(if (reorder != null) Modifier.overviewCardDrag(column.index, gridState, drag, onMoveCard) else Modifier)
                     .background(style.surface, RoundedCornerShape(6.dp))
+                    .background(if (isInSelection) style.selectedFill else Color.Transparent, RoundedCornerShape(6.dp))
+                    .semantics { selected = isSelected || isInSelection }
                     .pointerHoverIcon(PointerIcon.Hand)
                     .clickable(
                         interactionSource = null,

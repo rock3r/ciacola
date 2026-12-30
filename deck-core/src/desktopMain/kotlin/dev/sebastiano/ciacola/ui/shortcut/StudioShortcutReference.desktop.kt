@@ -163,10 +163,13 @@ object StudioShortcutReference {
             entry("Overview", "Go to the selected slide", key(Key.Enter)),
             entry("Overview", "Jump to Slide", ShortcutKeys.Bound(StudioActions.JumpToSlide)),
             entry("Overview", "Go to the next / previous match", key(Key.DirectionDown), key(Key.DirectionUp)),
-            // The Overview's own cards (StudioSlideClipboard).
-            entry("Overview", "Cut the selected slide", ShortcutKeys.Bound(StudioActions.CutElements)),
-            entry("Overview", "Copy the selected slide", ShortcutKeys.Bound(StudioActions.CopyElements)),
-            entry("Overview", "Paste a slide after the selected one", ShortcutKeys.Bound(StudioActions.PasteElements)),
+            // The Overview's own cards (OverviewSelection, StudioSlideClipboard).
+            entry("Overview", "Add or remove a slide from the selection", ShortcutKeys.Label("⌘-Click", "Ctrl+Click")),
+            entry("Overview", "Select a range of slides", ShortcutKeys.Label("⇧-Click", "Shift+Click"), ShortcutKeys.Label("⇧ Arrow", "Shift+Arrow")),
+            entry("Overview", "Select every slide", ShortcutKeys.Bound(StudioActions.SelectAllElements)),
+            entry("Overview", "Cut the selected slides", ShortcutKeys.Bound(StudioActions.CutElements)),
+            entry("Overview", "Copy the selected slides", ShortcutKeys.Bound(StudioActions.CopyElements)),
+            entry("Overview", "Paste slides after the selected ones", ShortcutKeys.Bound(StudioActions.PasteElements)),
             // StudioActions.StageAuthoring and Cancel on the Story window (studioStageBindings; Design tab, stage focused).
             entry("Stage editing", "Nudge the selection by 1", arrows),
             entry("Stage editing", "Nudge the selection by 10", ShortcutKeys.Label("⇧ Arrow, ⌥ Arrow", "Shift+Arrow, Alt+Arrow")),

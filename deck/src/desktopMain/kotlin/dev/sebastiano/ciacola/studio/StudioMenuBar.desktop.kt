@@ -244,7 +244,7 @@ private fun MenuScope.EditItems(workspace: StudioWorkspaceController) {
 }
 
 /**
- * Edit ▸ Slide: the slide operations on the slide on stage, and a `Skipped Slides` submenu that
+ * Edit ▸ Slide: the slide operations on the slide on stage, or on the slides selected in the Overview, and a `Skipped Slides` submenu that
  * lists every skipped slide so it can be unskipped.
  */
 @Composable
@@ -253,10 +253,11 @@ private fun MenuScope.SlideItems(workspace: StudioWorkspaceController) {
         val enabled = workspace.canEditSlides && !workspace.isTextEditingActive
         // A text field or a captured keyboard specimen keeps its keys, as in the View menu.
         val withShortcut = !workspace.isTextEditingActive && !workspace.isKeyboardCapturedBySpecimen
+        val targets = workspace.slideCommandTargets()
         StudioActions.SlideOperations.forEach {
             // Not `enabled`: a read-only deck can still copy a slide.
             val canRun = !workspace.isTextEditingActive && workspace.canRunSlideOperation(it)
-            CommandItem(workspace, it, enabled = canRun, withShortcut = withShortcut) { workspace.runSlideOperation(it) }
+            CommandItem(workspace, it, slideCommandTitle(it, targets), canRun, withShortcut) { workspace.runSlideOperation(it) }
         }
         val skipped = workspace.skippedSlideMenuItems()
         Menu("Skipped Slides", enabled = enabled && skipped.isNotEmpty()) { skipped.forEach { (label, unskip) -> Item(label, onClick = unskip) } }

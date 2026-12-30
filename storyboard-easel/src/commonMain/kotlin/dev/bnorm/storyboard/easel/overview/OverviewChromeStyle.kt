@@ -34,6 +34,9 @@ data class OverviewChromeStyle(
     /** Quick Jump shortcut hint: `⌘K` on macOS, `Ctrl+K` elsewhere (set by the host). */
     val quickJumpShortcutLabel: String = "⌘K",
 ) {
+    /** The fill of something selected: the chosen layout, and each of several selected cards. */
+    internal val selectedFill: Color get() = accent.copy(alpha = 0.18f)
+
     /** 13sp UI text (chrome bar, captions). */
     fun body(weight: FontWeight = FontWeight.Normal, color: Color = onSurface): TextStyle =
         textStyle(13.sp, weight, color)

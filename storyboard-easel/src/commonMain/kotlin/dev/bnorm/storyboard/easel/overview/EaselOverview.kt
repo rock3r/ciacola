@@ -119,7 +119,17 @@ val LocalOverviewThumbnailFrameProvider = compositionLocalOf<((sceneIndex: Int, 
 /** Whether [EaselOverview] shows the grid; hoist it to toggle the overview from outside (e.g. a menu). */
 @Stable
 class OverviewVisibility(initiallyVisible: Boolean = false) {
-    var isVisible: Boolean by mutableStateOf(initiallyVisible)
+    private var isShown: Boolean by mutableStateOf(initiallyVisible)
+
+    var isVisible: Boolean
+        get() = isShown
+        set(value) {
+            isShown = value
+            if (!value) selection.clear()
+        }
+
+    /** The slides selected together, when the host lets the user select several. It ends when the overview closes. */
+    val selection: OverviewSelection = OverviewSelection()
 
     /**
      * Whether an Esc that reaches the story opens the overview (on key-down). A host that binds Esc

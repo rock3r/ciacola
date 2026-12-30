@@ -26,20 +26,21 @@ import java.nio.file.Path
 data class DeckFolders(val deckDir: Path?, val assetsDir: Path?)
 
 /**
- * The images, clips and fonts of a slide that goes from one deck to another, for *Paste Slide*.
+ * The images, clips and fonts of the slides that go from one deck to another, for *Paste Slide*. [copied] has
+ * the slides that were copied together, all from one deck. A file that several of them show is copied once.
  *
  * [prepare] copies the files into the assets folder of [target]. It reads and writes files, so call it off
  * the UI thread. Then [pasteInto] makes the edit, which touches no file. When the deck does not take the edit,
  * [discard] removes the copied files again. Undo leaves them in place, so redo finds them.
  *
  * A file is never replaced. A file with the same name and the same content is used as it is. With other
- * content, the copy gets a free name, and the slide names that one.
+ * content, the copy gets a free name, and the slides name that one.
  *
  * [sourceDocument] is the `.ciacola` document of the source deck, if it has one. A document that opened read-only
  * loses its unpacked files when it closes. The files then come from the document itself.
  */
 class PastedSlideFiles(
-    private val copied: CopiedSlide,
+    private val copied: List<CopiedSlide>,
     private var sourceFolders: DeckFolders,
     private val target: DeckDocument,
     private val targetFolders: DeckFolders,
@@ -47,7 +48,12 @@ class PastedSlideFiles(
     private val sourceDocument: Path? = null,
     specimens: DeckSpecimenRegistry = DeckSpecimenRegistry.Empty,
 ) {
-    private val slide: SlideSpec = DeckSlidePaste.detached(copied, specimens)
+    init {
+        require(copied.isNotEmpty()) { "There is no slide to paste." }
+    }
+
+    private val sourceDeck: DeckDocument = copied.first().document
+    private val slides: List<SlideSpec> = DeckSlidePaste.detached(copied, specimens)
     private val renamed = HashMap<String, String>()
     private val created = mutableListOf<Path>()
 
@@ -59,7 +65,7 @@ class PastedSlideFiles(
     /** Made on first use: [prepare] can point [sourceFolders] at the unpacked document before. */
     private val fonts by lazy {
         CopiedThemeFonts(
-            source = copied.document,
+            source = sourceDeck,
             sourceDir = sourceFolders.assetsDir ?: sourceFolders.deckDir,
             target = target,
             targetDir = targetFolders.deckDir,
@@ -67,7 +73,7 @@ class PastedSlideFiles(
         )
     }
 
-    /** How many images and clips could not be found or copied. The slide still names them. */
+    /** How many images and clips could not be found or copied. The slides still name them. */
     var missingFiles: Int = 0
         private set
 
@@ -93,38 +99,40 @@ class PastedSlideFiles(
     }
 
     private fun copyFiles() {
-        val missing = slide.imageSources().filter { src ->
+        // A return slide that stays one can show other images on the elements of its hub.
+        val byId = slides.associateBy { it.id }
+        val sources = slides.flatMapTo(LinkedHashSet()) { ZoomNavigation.resolveReprise(it, byId).imageSources() }
+        val missing = sources.filter { src ->
             val copy = original(src)?.let { copyOf(src, it) }
             if (copy != null) renamed[src] = copy
             copy == null
         }
         missingFiles = missing.size
         // Under its old name, a missing file could show an unrelated picture of this deck. The names come after all
-        // copies, and each one is used once, so it cannot show another picture of this slide either.
+        // copies, and each one is used once, so it cannot show another picture of these slides either.
         val used = HashSet<String>()
         for (src in missing) renamed[src] = freeName(src, used).also { used += locations(it) }
-        val adapted = DeckSlidePaste.adapt(copied, slide, target, targetThemeName)
-        val known = DeckFontFamilyChoices.declaredFamilies(copied.document.fonts + BundledFontCatalog.AllBundled)
-        val families = DeckFontReferences.of(fontSample(adapted.slide, adapted.styles)).map { it.family }
+        val known = DeckFontFamilyChoices.declaredFamilies(sourceDeck.fonts + BundledFontCatalog.AllBundled)
+        val families = DeckFontReferences.of(fontSample(adapted(slides, target, targetThemeName))).map { it.family }
         // A family that the source deck does not have either is no loss.
         fonts.prepare(families.filter { DeckFontFamilyChoices.isDeclared(it, known) })
     }
 
-    /** The edit: [document] with the slide after [afterSlideId], or at the end, and the id of the new slide. */
+    private fun adapted(slides: List<SlideSpec>, target: DeckDocument, themeName: String?): List<AdaptedSlide> =
+        copied.zip(slides) { one, slide -> DeckSlidePaste.adapt(one, slide, target, themeName) }
+
+    /** The edit: [document] with the slides after [afterSlideId], or at the end, and the ids of the new slides. */
     fun pasteInto(
         document: DeckDocument,
         afterSlideId: String?,
         reservedIds: Set<String> = emptySet(),
         themeName: String? = targetThemeName,
-    ): Pair<DeckDocument, String> {
+    ): Pair<DeckDocument, List<String>> {
         val deckFonts = fonts.addTo(document.fonts)
-        val adapted = DeckSlidePaste.adapt(copied, DeckSlidePaste.withImageSources(slide, renamed), document, themeName)
-        val spelled = fonts.respell(fontSample(adapted.slide, adapted.styles), deckFonts)
-        val ready = AdaptedSlide(
-            slide = spelled.slides.single(),
-            styles = spelled.themes.getValue(SAMPLE).typography,
-            palettes = adapted.palettes,
-        )
+        val adapted = adapted(slides.map { DeckSlidePaste.withImageSources(it, renamed) }, document, themeName)
+        val spelled = fonts.respell(fontSample(adapted), deckFonts)
+        val styles = spelled.themes.getValue(SAMPLE).typography
+        val ready = adapted.zip(spelled.slides) { one, slide -> AdaptedSlide(slide, styles, one.palettes) }
         return DeckSlidePaste.pasteInOtherDeck(document.copy(fonts = deckFonts), copied, ready, afterSlideId, reservedIds, themeName)
     }
 
@@ -137,9 +145,11 @@ class PastedSlideFiles(
         }
     }
 
-    /** A deck with only [slide] and [styles], for the font functions, which work on a whole deck. */
-    private fun fontSample(slide: SlideSpec, styles: Map<String, TextStyleOverride>) =
-        DeckDocument(id = SAMPLE, themes = mapOf(SAMPLE to DeckThemeSpec(typography = styles)), slides = listOf(slide))
+    /** A deck with only the slides and styles of [adapted], for the font functions, which work on a whole deck. */
+    private fun fontSample(adapted: List<AdaptedSlide>): DeckDocument {
+        val styles = adapted.fold(emptyMap<String, TextStyleOverride>()) { all, one -> all + one.styles }
+        return DeckDocument(id = SAMPLE, themes = mapOf(SAMPLE to DeckThemeSpec(typography = styles)), slides = adapted.map { it.slide })
+    }
 
     /** A file of the source deck: on disk, or in the app for a built-in deck. */
     private sealed interface Original {
@@ -160,7 +170,7 @@ class PastedSlideFiles(
 
     /** The file that the source deck shows for [src], or `null` when there is none. */
     private fun original(src: String): Original? = try {
-        val id = copied.document.id
+        val id = sourceDeck.id
         val inFolders = DocumentDeckLintAssets.resolveAssetPathOnDisk(id, src, sourceFolders.deckDir, sourceFolders.assetsDir)
         val file = inFolders ?: Path.of(src).takeIf { it.isAbsolute && Files.isRegularFile(it) }
         when {
@@ -245,7 +255,7 @@ class PastedSlideFiles(
     /** Whether [src] is the full path of a file. A path that only starts with `/` counts from the assets folder. */
     private fun isAbsoluteFile(src: String): Boolean =
         Path.of(src).isAbsolute &&
-            DocumentDeckLintAssets.resolveAssetPathOnDisk(copied.document.id, src, sourceFolders.deckDir, sourceFolders.assetsDir) == null &&
+            DocumentDeckLintAssets.resolveAssetPathOnDisk(sourceDeck.id, src, sourceFolders.deckDir, sourceFolders.assetsDir) == null &&
             Files.isRegularFile(Path.of(src))
 
     private fun spelledOnDisk(parts: List<String>): String {
