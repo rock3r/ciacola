@@ -10,6 +10,7 @@ import java.io.IOException
 import java.nio.file.AccessDeniedException
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -84,13 +85,36 @@ class SyncProblemWordsTest {
         }
         assertPlain(SyncBannerLabels.FILE_MISSING_TEXT, "banner")
         assertPlain(SyncBannerLabels.FOLDER_MISSING_TEXT, "banner")
-        assertTrue("Put the folder back, then" in SyncBannerLabels.FOLDER_MISSING_TEXT)
+        assertTrue(SyncBannerLabels.SAVE_AS_NEW_FILE in SyncBannerLabels.FILE_MISSING_TEXT)
+        assertFalse(SyncBannerLabels.SAVE_AS_NEW_FILE in SyncBannerLabels.FOLDER_MISSING_TEXT, "that link is not there")
+    }
+
+    @Test
+    fun theBannerSaysThatStudioKeepsTryingOnlyWhenItDoes() {
+        fun keepsTrying(failure: WriteFailure): Boolean {
+            val text = failedSaveBannerText(failure)
+            assertPlain(text, failure.message)
+            return SyncBannerLabels.KEEPS_TRYING_TEXT in text
+        }
+        val message = "Failed preparing save files: No space left on device"
+        assertTrue(keepsTrying(WriteFailure.BeforeExchange(message)))
+        assertTrue(keepsTrying(WriteFailure.AfterExchange("/decks/old", "removing journal failed: null")))
+
+        assertFalse(keepsTrying(WriteFailure.BeforeExchange("Refused to persist document with load errors: X", waitsForChange = true)))
+        assertFalse(keepsTrying(WriteFailure.AfterExchange("/decks/old", "moved", isFileMissing = true)))
+        assertFalse(keepsTrying(WriteFailure.FileMissing(folderMissing = false)))
+        assertFalse(keepsTrying(WriteFailure.FileMissing(folderMissing = true)))
+
+        assertEquals(
+            "Studio could not save the deck file. The disk is full. Free some space. Studio keeps trying. Your edits are still in Studio.",
+            failedSaveBannerText(WriteFailure.BeforeExchange(message)),
+        )
     }
 
     @Test
     fun theCauseSaysWhatToDoWhenTheDiskIsFullOrLocked() {
         assertEquals(
-            "The disk is full. Free some space and try again.",
+            "The disk is full. Free some space.",
             saveFailureReason(WriteFailure.BeforeExchange("Failed preparing save files: No space left on device")),
         )
         assertEquals(

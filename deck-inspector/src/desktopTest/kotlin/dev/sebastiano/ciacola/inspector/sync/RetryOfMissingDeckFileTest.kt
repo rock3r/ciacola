@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.inspector.sync
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
 import dev.sebastiano.ciacola.document.CanonicalJson
 import dev.sebastiano.ciacola.document.CloseFlushResult
@@ -11,6 +12,7 @@ import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckFileSync
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SyncState
+import dev.sebastiano.ciacola.document.WriteFailure
 import dev.sebastiano.ciacola.inspector.element.setKeymapContent
 import dev.sebastiano.ciacola.inspector.insights.TestFoldersRule
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
@@ -19,6 +21,7 @@ import java.nio.file.Path
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
@@ -68,17 +71,17 @@ class RetryOfMissingDeckFileTest {
     }
 
     @Test
-    fun retrySaysThatItMadeANewFile() = withMissingFile({ Files.delete(deckFile) }) { controller ->
-        assertEquals(SyncState.Saved, runBlocking { controller.retryWrite() })
+    fun saveAsNewFileSaysThatItMadeANewFile() = withMissingFile({ Files.delete(deckFile) }) { controller ->
+        assertEquals(SyncState.Saved, runBlocking { controller.saveAsNewFile() })
         assertTrue("Local" in Files.readString(deckFile))
         assertEquals(SyncStatusSeverity.Success, controller.statusNotice?.severity)
         assertTrue("talk.deck.json" in controller.statusMessage.orEmpty(), controller.statusMessage)
     }
 
     @Test
-    fun retrySaysThatTheFolderIsMissing() =
+    fun saveAsNewFileSaysThatTheFolderIsMissing() =
         withMissingFile({ Files.move(folder, root.resolve("moved")) }) { controller ->
-            assertIs<SyncState.WriteFailed>(runBlocking { controller.retryWrite() })
+            assertIs<SyncState.WriteFailed>(runBlocking { controller.saveAsNewFile() })
             assertEquals(SyncStatusSeverity.Error, controller.statusNotice?.severity)
             assertTrue(folder.toString() in controller.statusMessage.orEmpty(), controller.statusMessage)
         }
@@ -91,8 +94,43 @@ class RetryOfMissingDeckFileTest {
             onNodeWithTag(SyncUiTestTags.STICKY_BANNER).assertExists()
             onNodeWithText("The deck file was moved or deleted.", substring = true, useUnmergedTree = true).assertExists()
             onNodeWithText(SyncBannerLabels.SAVE_AS_NEW_FILE, useUnmergedTree = true).assertExists()
-            onNodeWithText(SyncBannerLabels.RETRY, useUnmergedTree = true).assertDoesNotExist()
+            onNodeWithText("Retry", useUnmergedTree = true).assertDoesNotExist()
         }
+    }
+
+    @Test
+    fun theLinkIsThereOnlyWhileTheFolderIsThere() =
+        withMissingFile({ Files.move(folder, root.resolve("moved")) }) { controller ->
+            runComposeUiTest {
+                setKeymapContent { CiacolaJewelTheme(isDark = true) { DocumentSyncStatusBanner(controller) } }
+                waitForIdle()
+                onNodeWithText(SyncBannerLabels.FOLDER_MISSING_TEXT, useUnmergedTree = true).assertExists()
+                onNodeWithText(SyncBannerLabels.SAVE_AS_NEW_FILE, useUnmergedTree = true).assertDoesNotExist()
+                onNodeWithText(SyncBannerLabels.OPEN_RECOVERY, useUnmergedTree = true).assertExists()
+
+                // The folder is back, but it is empty. The background sync looks in the same way.
+                Files.createDirectory(folder)
+                runBlocking { controller.fileSync.pollExternalChangesNow() }
+                waitForIdle()
+                onNodeWithText(SyncBannerLabels.FILE_MISSING_TEXT, useUnmergedTree = true).assertExists()
+                onNodeWithText(SyncBannerLabels.SAVE_AS_NEW_FILE, useUnmergedTree = true).performClick()
+                waitUntil(timeoutMillis = 10_000) { store.sync == SyncState.Saved && !controller.isBusy }
+                assertTrue("Local" in Files.readString(deckFile))
+            }
+        }
+
+    @Test
+    fun anUnfinishedSaveOfAMissingFileAsksForThatFile() = withMissingFile({ Files.delete(deckFile) }) { controller ->
+        store.setSyncState(SyncState.WriteFailed(WriteFailure.AfterExchange("/decks/old", "moved", isFileMissing = true)))
+        runComposeUiTest {
+            setKeymapContent { CiacolaJewelTheme(isDark = true) { DocumentSyncStatusBanner(controller) } }
+            waitForIdle()
+            onNodeWithText(SyncBannerLabels.UNFINISHED_SAVE_TEXT, useUnmergedTree = true).assertExists()
+            onNodeWithText(SyncBannerLabels.SAVE_AS_NEW_FILE, useUnmergedTree = true).assertDoesNotExist()
+        }
+        // A click that comes late changes nothing either.
+        runBlocking { controller.saveAsNewFile() }
+        assertFalse(Files.exists(deckFile))
     }
 
     @Test

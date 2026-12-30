@@ -64,7 +64,7 @@ internal fun refusedSave(store: DeckDocumentStore, document: DeckDocument): Writ
     val loadErrors = store.validateDocument(document).filter { it.severity == IssueSeverity.LoadError }
     if (loadErrors.isEmpty()) return null
     val detail = loadErrors.joinToString("; ") { "${it.address}: ${it.message}" }
-    return WriteFailure.BeforeExchange("Refused to persist document with load errors: $detail")
+    return WriteFailure.BeforeExchange("Refused to persist document with load errors: $detail", waitsForChange = true)
 }
 
 /** The conflict for a version of [targetFile] on disk that Studio has not loaded and did not write over. */
