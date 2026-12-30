@@ -69,6 +69,8 @@ import dev.sebastiano.ciacola.studio.StudioBottomIssuesDockBody
 import dev.sebastiano.ciacola.studio.StudioBottomIssuesDockHeaderTrailing
 import dev.sebastiano.ciacola.studio.StudioExportObserver
 import dev.sebastiano.ciacola.studio.StudioMenus
+import dev.sebastiano.ciacola.studio.RefreshPasteOnFocusAndMenu
+import dev.sebastiano.ciacola.studio.stageMediaDrop
 import dev.sebastiano.ciacola.studio.StudioMenuActions
 import dev.sebastiano.ciacola.studio.StudioMenuWindows
 import dev.sebastiano.ciacola.studio.StudioMode
@@ -158,6 +160,7 @@ internal fun rememberDirectEditStageDecorator(
             onRestoreStageFocus = { studioWorkspace.onRestoreStageFocus?.invoke() },
             // The Story window binds the stage keys itself (studioStageBindings).
             ownsStageKeys = false,
+            modifier = Modifier.stageMediaDrop(studioWorkspace.media),
         ) {
             Box(modifier = Modifier.fillMaxSize().markFirstDraw(StartupTrace.STAGE_FIRST_FRAME)) {
                 content()
@@ -577,6 +580,7 @@ internal fun ApplicationScope.MainDesktopEaselHost(
                     title = title,
                 ) {
                     MarkWindowShown(window)
+                    RefreshPasteOnFocusAndMenu(window, studioWorkspace.media)
                     StudioShortcutRoot(shortcutHost) { content() }
                 }
             },

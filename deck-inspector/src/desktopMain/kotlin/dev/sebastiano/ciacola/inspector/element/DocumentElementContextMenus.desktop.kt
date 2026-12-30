@@ -80,7 +80,7 @@ internal object DocumentElementAuthoringOps {
     fun hostCallbacksFor(controller: DocumentElementInspectorController): StageHostCallbacks? =
         synchronized(hostCallbacks) { hostCallbacks[controller] }
 
-    private fun reservedIds(controller: DocumentElementInspectorController, slideId: String): Set<String> =
+    fun reservedIds(controller: DocumentElementInspectorController, slideId: String): Set<String> =
         hostCallbacksFor(controller)?.reservedElementIds?.invoke(slideId).orEmpty()
 
     fun isMacOs(osName: String = System.getProperty("os.name").orEmpty()): Boolean {
@@ -101,14 +101,18 @@ internal object DocumentElementAuthoringOps {
         }
 
     /** Whether [slide] can have elements of its own. A return slide draws those of its hub instead. */
-    private fun takesElements(slide: SlideSpec?): Boolean = slide?.reprise == null
+    fun takesElements(slide: SlideSpec?): Boolean = slide?.reprise == null
 
-    fun canPasteNodes(controller: DocumentElementInspectorController? = null): Boolean =
+    fun canPasteNodes(controller: DocumentElementInspectorController? = null, mediaCopied: Boolean? = null): Boolean =
         if (controller != null) {
-            clipboardFor(controller) != null && takesElements(controller.activeSlide())
+            takesElements(controller.activeSlide()) &&
+                (clipboardFor(controller) != null || (mediaCopied ?: isMediaCopiedLast(controller)))
         } else {
             synchronized(nodeClipboards) { nodeClipboards.values.any { it.nodes.isNotEmpty() } }
         }
+
+    private fun isMediaCopiedLast(controller: DocumentElementInspectorController): Boolean =
+        hostCallbacksFor(controller)?.media?.isMediaCopiedLast() == true
 
     fun clearNodeClipboardForTests() {
         synchronized(nodeClipboards) { nodeClipboards.clear() }
@@ -253,7 +257,7 @@ internal object DocumentElementAuthoringOps {
      *
      * Returns [targetIds] as they are after the save, see [idsAfterSave].
      */
-    private fun saveTypedValues(
+    fun saveTypedValues(
         controller: DocumentElementInspectorController,
         targetIds: List<String> = emptyList(),
     ): List<String> {
@@ -297,6 +301,7 @@ internal object DocumentElementAuthoringOps {
                 settings = DeckStructureEdits.copiedNodeSettings(controller.store.document, slide.id, copiedIds),
             )
         }
+        hostCallbacksFor(controller)?.media?.onElementsCopied()
         return true
     }
 
@@ -328,18 +333,23 @@ internal object DocumentElementAuthoringOps {
         return ok
     }
 
+    /**
+     * Pastes what was copied last: the media that another app copied, or the elements copied in Studio. Media
+     * arrives later, when Studio has read it.
+     */
     fun pasteNodes(
         controller: DocumentElementInspectorController,
         targetStagePoint: Offset? = null,
     ): Boolean {
         if (controller.store.isReadOnly) return false
-        val clipboard = clipboardFor(controller) ?: return false
+        val media = hostCallbacksFor(controller)?.media?.takeIf { it.isMediaCopiedLast() }
+        val clipboard = clipboardFor(controller)
+        if (media == null && clipboard == null) return false
         val slide = controller.activeSlide() ?: return false
+        if (controller.refusePasteOnReturnSlide()) return false
+        if (media != null) return media.pasteMedia(targetStagePoint)
+        if (clipboard == null) return false
         fun notice(text: String) = PasteNotice(text, slide.id, controller.selectedNodeIds, controller.store.revision)
-        if (!takesElements(slide)) {
-            controller.pasteNotice = notice(HUB_PASTE_NOTICE)
-            return false
-        }
         saveTypedValues(controller)
         controller.yieldStageSession()
         val slidesBefore = clipboard.slidesBeforePastes[slide.id].orEmpty()

@@ -465,6 +465,7 @@ object DeckStructureEdits {
      * position, so that several new elements in a row can be told apart. It stays on the stage.
      *
      * When [kind] is [InsertElementKind.Image], [imageSrc] must be a non-blank resolved asset path.
+     * With its [imageAspect], the width divided by the height, the element has the proportions of the picture.
      * The new id is none of [reservedIds], such as the ids of deleted elements that something outside the
      * deck still names. No other element of the deck has it, so the element pairs with nothing in Magic Move.
      */
@@ -476,8 +477,9 @@ object DeckStructureEdits {
         centerY: Double? = null,
         imageSrc: String? = null,
         reservedIds: Set<String> = emptySet(),
+        imageAspect: Double? = null,
     ): Pair<DeckDocument, String> =
-        DeckStructureAuthoringEdits.insertNode(document, slideId, kind, centerX, centerY, imageSrc, reservedIds)
+        DeckStructureAuthoringEdits.insertNode(document, slideId, kind, centerX, centerY, imageSrc, reservedIds, imageAspect)
 
     /**
      * Inserts an explicit [node] into [slideId] (at [index] when provided, else at the top of z-order).

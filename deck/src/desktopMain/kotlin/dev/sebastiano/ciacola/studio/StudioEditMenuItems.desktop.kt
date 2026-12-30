@@ -45,7 +45,7 @@ internal fun MenuScope.ClipboardItems(workspace: StudioWorkspaceController) {
 
     item(StudioActions.CutElements, "Cut", writable && showsSelection) { DocumentElementArrangeOps.cutSelectedNodes(element) }
     item(StudioActions.CopyElements, "Copy", canEdit && hasSelection) { DocumentElementArrangeOps.copySelectedNodes(element) }
-    item(StudioActions.PasteElements, "Paste", writable && DocumentElementArrangeOps.canPasteNodes(element)) {
+    item(StudioActions.PasteElements, "Paste", writable && DocumentElementArrangeOps.canPasteNodes(element, workspace.media.isMediaOnClipboard)) {
         DocumentElementArrangeOps.pasteNodes(element)
     }
     item(StudioActions.DuplicateElements, "Duplicate", writable && showsSelection) {
