@@ -80,7 +80,7 @@ fun studioNoUsableDeck(store: DeckDocumentStore): StudioNoUsableDeck? = when (va
  *   keeps only the commands that need no deck: opening or switching decks, Edit mode, Studio's own
  *   preferences, the panel keys and Help.
  * - An empty deck ([StudioNoUsableDeck.NoSlides]) did load, so it also keeps the commands that change
- *   the deck as a whole: Insert Slide, Undo, Redo and Deck Theme.
+ *   the deck as a whole: Insert Slide, Paste Slide, Undo, Redo and Deck Theme.
  *
  * Every other command needs a slide. A new command needs a slide too, unless it is added here.
  */
@@ -135,7 +135,7 @@ private val CommandsWithoutADeck: Set<JewelAction> = buildSet {
 }
 
 private val CommandsOnAnEmptyDeck: Set<JewelAction> =
-    setOf(StudioActions.InsertSlide, StudioActions.Undo, StudioActions.Redo, StudioActions.DeckTheme)
+    setOf(StudioActions.InsertSlide, StudioActions.PasteSlide, StudioActions.Undo, StudioActions.Redo, StudioActions.DeckTheme)
 
 /**
  * What the no-usable-deck panel needs from the Studio root: the open deck, the last deck that loaded

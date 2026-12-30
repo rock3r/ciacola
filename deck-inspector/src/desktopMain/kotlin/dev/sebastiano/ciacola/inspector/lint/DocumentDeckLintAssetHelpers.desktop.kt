@@ -12,6 +12,7 @@ import dev.sebastiano.ciacola.document.SlidePaletteSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.StageSize
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
+import java.net.URL
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Locale
@@ -109,9 +110,14 @@ internal object DocumentDeckLintAssets {
         return candidates.firstOrNull { Files.isRegularFile(it) }
     }
 
-    fun hasClasspathAsset(deckId: String, src: String): Boolean {
+    fun hasClasspathAsset(deckId: String, src: String): Boolean = classpathAssetUrl(deckId, src) != null
+
+    /** The content of the image [src] of the built-in deck [deckId], or `null` when the app has none. */
+    fun classpathAsset(deckId: String, src: String): ByteArray? = classpathAssetUrl(deckId, src)?.openStream()?.use { it.readBytes() }
+
+    private fun classpathAssetUrl(deckId: String, src: String): URL? {
         val clean = src.trim().removePrefix("/")
-        if (clean.isEmpty()) return false
+        if (clean.isEmpty()) return null
         val cpCandidates = listOf(
             "decks/$deckId.assets/$clean",
             "$deckId.assets/$clean",
@@ -121,12 +127,7 @@ internal object DocumentDeckLintAssets {
             Thread.currentThread().contextClassLoader,
             DocumentDeckLintEngine::class.java.classLoader,
         ).distinct()
-        for (cp in cpCandidates) {
-            for (loader in loaders) {
-                if (loader.getResource(cp) != null) return true
-            }
-        }
-        return false
+        return cpCandidates.firstNotNullOfOrNull { cp -> loaders.firstNotNullOfOrNull { it.getResource(cp) } }
     }
 
     fun rectsIntersectStrictly(a: Rect, b: Rect): Boolean =

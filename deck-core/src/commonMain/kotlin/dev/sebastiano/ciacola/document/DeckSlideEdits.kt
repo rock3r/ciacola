@@ -459,7 +459,8 @@ object DeckSlideEdits {
             slide.copy(beats = slide.beats.toMutableList().apply { this[beat] = this[beat].copy(autoAdvanceMs = autoAdvanceMs) })
         }
 
-    private fun nextCopyId(sourceId: String, usedIds: Set<String>): String {
+    /** The first free id for a copy of the slide [sourceId]: `id-copy`, then `id-copy-2` and so on. */
+    internal fun nextCopyId(sourceId: String, usedIds: Set<String>): String {
         val stripped = sourceId.replace(Regex("-copy(?:-\\d+)?$"), "")
         val candidate = "$stripped-copy"
         if (candidate !in usedIds) return candidate

@@ -352,6 +352,26 @@ class StageAuthoringAndContextMenuTest {
     }
 
     @Test
+    fun aReadOnlyDeckOffersOnlyTheSlideMenuOfTheHostOnTheEmptyStage() {
+        val store = DeckDocumentStore(twoSlideDoc(), initialLoad = DeckLoadState.Loaded)
+        store.loadInitial(store.document, readOnlyReason = "An example")
+        val controller = DocumentElementInspectorController(store)
+        controller.selectLocation("s1", 0)
+        assertEquals(emptyList(), DocumentElementArrangeOps.buildCanvasContextMenuEntries(controller, Offset(100f, 100f)))
+
+        val copy = CiacolaContextMenuEntry.Action(label = "Copy Slide") {}
+        DocumentElementArrangeOps.registerHostCallbacks(controller, StageHostCallbacks(slideMenuEntries = { listOf(copy) }))
+        try {
+            assertEquals(
+                listOf<CiacolaContextMenuEntry>(copy),
+                DocumentElementArrangeOps.buildCanvasContextMenuEntries(controller, Offset(100f, 100f)),
+            )
+        } finally {
+            DocumentElementArrangeOps.unregisterHostCallbacks(controller)
+        }
+    }
+
+    @Test
     fun structuredContextMenuEntriesIncludeSectionDividersAndOsShortcutHints() {
         val store = DeckDocumentStore(twoSlideDoc(), initialLoad = DeckLoadState.Loaded)
         val controller = DocumentElementInspectorController(store)

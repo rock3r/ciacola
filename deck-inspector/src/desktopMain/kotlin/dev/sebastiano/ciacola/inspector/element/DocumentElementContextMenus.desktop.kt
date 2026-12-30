@@ -814,8 +814,9 @@ internal object DocumentElementAuthoringOps {
         controller: DocumentElementInspectorController,
         stagePoint: Offset?,
     ): List<CiacolaContextMenuEntry> {
-        if (controller.store.isReadOnly) return emptyList()
         val callbacks = hostCallbacksFor(controller)
+        // The host's slide menu knows what a read-only deck can still do, such as Copy Slide.
+        if (controller.store.isReadOnly) return callbacks?.slideMenuEntries?.invoke().orEmpty()
         val clipboardSection = if (canPasteNodes(controller)) {
             listOf(
                 CiacolaContextMenuEntry.Action(
