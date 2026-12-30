@@ -110,14 +110,15 @@ object FontChange {
         catalog: FontAxisCatalog = FontAxisCatalog.Empty,
     ): Map<String, TextStyleOverride> {
         val next = LinkedHashMap(typography)
-        next[role] = (typography[role] ?: TextStyleOverride()).copy(font = family)
-        val compactFollows = role == CODE && typography[CODE_COMPACT]?.let { it.font == null } == true
+        next[typography.styleKey(role)] = (typography.forStyle(role) ?: TextStyleOverride()).copy(font = family)
+        val compactFollows = role == CODE && typography.forStyle(CODE_COMPACT)?.let { it.font == null } == true
         for (name in if (compactFollows) listOf(role, CODE_COMPACT) else listOf(role)) {
-            val style = next.getValue(name)
+            val key = next.styleKey(name)
+            val style = next.getValue(key)
             fun tags(styles: Map<String, TextStyleOverride>) =
                 axisTags(fontOf(styles, name), style.italic ?: false, declarations, catalog)
             val carried = carry(style.weight, style.axes, from = tags(typography), to = tags(next))
-            next[name] = style.copy(weight = carried.weight, axes = carried.axes)
+            next[key] = style.copy(weight = carried.weight, axes = carried.axes)
         }
         return next
     }
@@ -127,7 +128,7 @@ object FontChange {
     const val CODE_COMPACT: String = "codeCompact"
 
     private fun fontOf(styles: Map<String, TextStyleOverride>, role: String): String? =
-        styles[role]?.font ?: if (role == CODE_COMPACT) styles[CODE]?.font else null
+        styles.forStyle(role)?.font ?: if (role == CODE_COMPACT) styles.forStyle(CODE)?.font else null
 
     private fun declaredTags(face: DeckFontDeclaration): Set<String>? {
         val src = face.src

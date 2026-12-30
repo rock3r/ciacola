@@ -31,6 +31,7 @@ import dev.sebastiano.ciacola.core.fonts.FontFamilySource
 import dev.sebastiano.ciacola.core.fonts.google.PreparedGoogleFontFamily
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckFontRename
 import dev.sebastiano.ciacola.document.MotionPresetDeclarations
 import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import dev.sebastiano.ciacola.ui.InspectorPickerButton
@@ -74,6 +75,12 @@ internal object FontCycleEdits {
     /** The stored text for [families]. */
     fun serialize(families: List<String>): String = families.joinToString(", ")
 
+    /**
+     * [family] as the list can hold it: without commas, which separate the families. The font resolver
+     * ignores punctuation, so the name still finds the same font.
+     */
+    fun listName(family: String): String = family.replace(",", "").trim()
+
     /** The families [build] cycles through. */
     fun familiesOf(build: Build): List<String> {
         val raw = (BuildEffectEdits.argsOf(build)[ARG] as? JsonPrimitive)?.takeIf { it.isString }?.content
@@ -113,7 +120,8 @@ internal object FontCycleEdits {
     /**
      * [doc] with the families of the build at [buildIndex] set to [families]. When [picked] comes
      * from outside the deck ([source]), its declarations join the deck's fonts too, so the whole
-     * edit is one undo step.
+     * edit is one undo step. A [picked] name with a comma is written as its [listName], and the deck
+     * then declares the family under that name, because it checks font names exactly.
      */
     fun applyTo(
         doc: DeckDocument,
@@ -124,8 +132,18 @@ internal object FontCycleEdits {
         picked: String? = null,
         source: FontFamilySource = FontFamilySource.Deck,
     ): DeckDocument {
-        val declared = if (picked == null) doc else doc.copy(fonts = doc.fonts + DeckFontFamilyChoices.declarationsFor(picked, source, doc.fonts))
-        return DocumentTimelineAxisEdits.updateBuild(declared, slideId, nodeId, buildIndex) { withFamilies(it, families) }
+        val name = picked?.let(::listName)
+        val renamed = if (picked == null || name == null || name == picked) doc else withFamilyNamed(doc, picked, name)
+        val declared = if (name == null) renamed else renamed.copy(fonts = renamed.fonts + DeckFontFamilyChoices.declarationsFor(name, source, renamed.fonts))
+        val listed = if (name == null) families else families.map { if (it == picked) name else it }
+        return DocumentTimelineAxisEdits.updateBuild(declared, slideId, nodeId, buildIndex) { withFamilies(it, listed) }
+    }
+
+    /** [doc] with the declared [family] called [name] in its declarations and everywhere it is used; unchanged when the deck has [name] already. */
+    private fun withFamilyNamed(doc: DeckDocument, family: String, name: String): DeckDocument {
+        if (doc.fonts.none { it.family == family } || doc.fonts.any { it.family == name }) return doc
+        val fonts = doc.fonts.map { if (it.family == family) it.copy(family = name) else it }
+        return DeckFontRename.apply(doc.copy(fonts = fonts)) { if (it == family) name else it }
     }
 
     /**

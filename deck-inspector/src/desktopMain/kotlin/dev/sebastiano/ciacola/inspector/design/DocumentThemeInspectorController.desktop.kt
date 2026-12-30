@@ -26,10 +26,13 @@ import dev.sebastiano.ciacola.document.ThemeMotionDefaults
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.document.documentErrorMessage
+import dev.sebastiano.ciacola.document.forStyle
 import dev.sebastiano.ciacola.document.isCiacolaDocument
 import dev.sebastiano.ciacola.document.isLightThemePreset
+import dev.sebastiano.ciacola.document.styleKey
 import dev.sebastiano.ciacola.document.toCodeSchemeSpec
 import dev.sebastiano.ciacola.document.withType
+import dev.sebastiano.ciacola.document.withoutStyle
 import dev.sebastiano.ciacola.inspector.document.DOCUMENT_THEME_COLOR_KEYS
 import dev.sebastiano.ciacola.inspector.document.DOCUMENT_TYPOGRAPHY_ROLES
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
@@ -95,7 +98,7 @@ internal fun themeRoleStyle(role: String, theme: DeckThemeSpec): ResolvedTypogra
  * compact code, that is with the font of the Code role.
  */
 internal fun inheritedRoleStyle(role: String, theme: DeckThemeSpec): ResolvedTypographyStyle =
-    themeRoleStyle(role, theme.copy(typography = theme.typography - role))
+    themeRoleStyle(role, theme.copy(typography = theme.typography.withoutStyle(role)))
 
 /**
  * The typography roles whose style differs from what they inherit ([inheritedRoleStyle]).
@@ -107,8 +110,8 @@ internal fun inheritedRoleStyle(role: String, theme: DeckThemeSpec): ResolvedTyp
 internal fun modifiedTypographyRoles(theme: DeckThemeSpec): Set<String> {
     if (theme.typography.isEmpty()) return emptySet()
     return DOCUMENT_TYPOGRAPHY_ROLES.filterTo(LinkedHashSet()) { role ->
-        val override = theme.typography[role] ?: return@filterTo false
-        val inherited = theme.copy(typography = theme.typography - role)
+        val override = theme.typography.forStyle(role) ?: return@filterTo false
+        val inherited = theme.copy(typography = theme.typography.withoutStyle(role))
         override.axes.isNotEmpty() ||
             themeRoleStyle(role, theme) != inheritedRoleStyle(role, theme) ||
             DocumentThemeResolver.resolveTypographyAxes(role, theme) != DocumentThemeResolver.resolveTypographyAxes(role, inherited)
@@ -481,9 +484,9 @@ class DocumentThemeInspectorController(
         useActiveGesture: Boolean = false,
         transform: (TextStyleOverride) -> TextStyleOverride,
     ): Boolean = mutateActiveTheme("Edit typography role $role", useActiveGesture) { theme ->
-        val existing = theme.typography[role] ?: TextStyleOverride()
+        val existing = theme.typography.forStyle(role) ?: TextStyleOverride()
         val next = LinkedHashMap(theme.typography)
-        next[role] = transform(existing)
+        next[theme.typography.styleKey(role)] = transform(existing)
         val edited = theme.copy(typography = next)
         // As for colours: a drag back to the start leaves an inherited value inherited.
         val unchanged = drawnAxes(role, edited) == drawnAxes(role, theme) &&
@@ -501,9 +504,8 @@ class DocumentThemeInspectorController(
 
     fun resetTypographyRole(role: String): Boolean =
         mutateActiveTheme("Reset typography role $role") { theme ->
-            if (role !in theme.typography) return@mutateActiveTheme theme
-            val next = LinkedHashMap(theme.typography).apply { remove(role) }
-            theme.copy(typography = next)
+            if (theme.typography.forStyle(role) == null) return@mutateActiveTheme theme
+            theme.copy(typography = theme.typography.withoutStyle(role))
         }
 
     /**
@@ -513,7 +515,7 @@ class DocumentThemeInspectorController(
      * yet) join the deck's fonts in the same undo step.
      */
     fun setTypographyFamily(role: String, family: String?, declare: List<DeckFontDeclaration> = emptyList()): Boolean {
-        val current = currentThemeSpec().typography[role]?.font
+        val current = currentThemeSpec().typography.forStyle(role)?.font
         if (current == family) return false
         val key = activeThemeName
         return applyMutation(activeThemeLabel("Change typography $role font"), useActiveGesture = false) { document ->

@@ -11,6 +11,8 @@ import dev.sebastiano.ciacola.document.FontChange
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextStyleOverride
+import dev.sebastiano.ciacola.document.forStyle
+import dev.sebastiano.ciacola.document.withoutStyle
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -95,7 +97,7 @@ object GoogleFontDeckEdit {
             for (style in ROLE_STYLES.getValue(role)) {
                 val follows = style == FontChange.CODE_COMPACT && compactFollowsCode
                 typography = FontChange.setRoleFont(typography, style, family.takeUnless { follows }, fonts, catalog)
-                if (follows && typography[style] == TextStyleOverride()) typography = typography - style
+                if (follows && typography.forStyle(style) == TextStyleOverride()) typography = typography.withoutStyle(style)
             }
         }
         return withFonts.copy(themes = withFonts.themes + (target to theme.copy(typography = typography)))

@@ -44,6 +44,8 @@ internal class StudioDeckTheme(val name: String, val controller: DocumentThemeIn
 /**
  * The theme of the deck in [store]. The author's pick belongs to [deckKey] (see [sessionKeyFor]): it stays
  * when the same deck reloads or opens again, and never reaches another deck, also not one with the same id.
+ * Without a pick, the deck shows its `defaultTheme`, also after an undo or an outside edit changes it. The
+ * default stands in for a picked theme that is gone, until that theme is back.
  */
 @Composable
 internal fun rememberStudioDeckTheme(
@@ -54,14 +56,15 @@ internal fun rememberStudioDeckTheme(
 ): StudioDeckTheme {
     val document = store.document
     var pickedName by remember(deckKey) { mutableStateOf<String?>(null) }
-    val storedName = remember(rootStoryboardDir, deckKey, document.themes, document.defaultTheme) {
+    // The names and not the themes: a colour drag must not read `session.json` again.
+    val themeNames = document.themes.keys.toList()
+    val storedName = remember(rootStoryboardDir, deckKey, themeNames, document.defaultTheme) {
         lazy { resolveSelectedThemeForDeck(rootStoryboardDir, deckKey, document, envTheme) }
     }
-    val name = pickedName ?: storedName.value
-    val controller = remember(store, deckKey) { createDeckThemeController(store, rootStoryboardDir, deckKey, name) }
-    LaunchedEffect(controller, controller.activeThemeName, document.themes) {
-        val next = controller.activeThemeName
-        if (next.isNotBlank() && next in document.themes) pickedName = next
+    val name = pickedName?.takeIf { it in themeNames } ?: storedName.value
+    val controller = remember(store, deckKey) {
+        createDeckThemeController(store, rootStoryboardDir, deckKey, name, onPicked = { pickedName = it })
     }
+    LaunchedEffect(controller, name) { controller.activeThemeName = name }
     return StudioDeckTheme(name, controller)
 }

@@ -386,18 +386,22 @@ fun resolveSelectedThemeForDeck(
 
 /**
  * The Deck Theme controller of the open deck. It stores the theme that the author picks, and only that:
- * a deck without a pick follows its own `defaultTheme` the next time it opens. The pick is stored for
- * [deckId], which is the deck's [sessionKeyFor] in Studio.
+ * a deck without a pick follows its own `defaultTheme`. The pick is stored for [deckId], which is the
+ * deck's [sessionKeyFor] in Studio. [onPicked] gets it too.
  */
 internal fun createDeckThemeController(
     store: DeckDocumentStore,
     rootStoryboardDir: Path,
     deckId: String,
     initialThemeName: String,
+    onPicked: (String) -> Unit = {},
 ): DocumentThemeInspectorController = DocumentThemeInspectorController(
     store = store,
     initialThemeName = initialThemeName,
-    onThemePicked = { persistSelectedThemeForDeck(rootStoryboardDir, deckId, it) },
+    onThemePicked = {
+        onPicked(it)
+        persistSelectedThemeForDeck(rootStoryboardDir, deckId, it)
+    },
 )
 
 /** Persists the selected theme name for [deckId] in [StudioSessionStore]. */

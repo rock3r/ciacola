@@ -32,6 +32,7 @@ import dev.sebastiano.ciacola.core.fonts.FontFamilySource
 import dev.sebastiano.ciacola.core.fonts.FontAxes
 import dev.sebastiano.ciacola.core.fonts.FontAxisCatalog
 import dev.sebastiano.ciacola.document.DeckThemeSpec
+import dev.sebastiano.ciacola.document.forStyle
 import dev.sebastiano.ciacola.inspector.document.DOCUMENT_TYPOGRAPHY_ROLES
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.document.ResolvedTypographyStyle
@@ -73,7 +74,7 @@ internal fun typeRoleSummary(style: ResolvedTypographyStyle): String =
 
 /** The font that [role] sets itself or takes from the role it inherits from, or `null` for the preset's font. */
 private fun setRoleFont(role: String, themeSpec: DeckThemeSpec): String? =
-    themeSpec.typography[role]?.font ?: DocumentThemeResolver.inheritedFontRole(role)?.let { themeSpec.typography[it]?.font }
+    themeSpec.typography.forStyle(role)?.font ?: DocumentThemeResolver.inheritedFontRole(role)?.let { themeSpec.typography.forStyle(it)?.font }
 
 /** Whether the face [font] has the Weight axis slider, in place of the weight picker. */
 private fun FontAxisCatalog.hasWeightSlider(font: String?, italic: Boolean): Boolean =
@@ -210,9 +211,9 @@ private fun ThemeTypeRoleEditor(
     val role = controller.selectedTypographyRole
     val resolved = themeRoleStyle(role, themeSpec)
     val base = remember(themeSpec, role) { inheritedRoleStyle(role, themeSpec) }
-    val roleOverride = themeSpec.typography[role]
+    val roleOverride = themeSpec.typography.forStyle(role)
     // Compact code draws with the font of the Code role until it has its own.
-    val fontSource = DocumentThemeResolver.inheritedFontRole(role)?.takeIf { themeSpec.typography[it]?.font != null }
+    val fontSource = DocumentThemeResolver.inheritedFontRole(role)?.takeIf { themeSpec.typography.forStyle(it)?.font != null }
     val roleFont = setRoleFont(role, themeSpec)
     val writable = !controller.store.isReadOnly
 
