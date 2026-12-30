@@ -16,6 +16,7 @@ import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.render.DocumentTextHeightMeasurer
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -94,6 +95,56 @@ class TextFrameAutoGrowTest {
         controller.applyWholeTextReplacement("FOUNDATION /\nPROVISIONAL")
         val node = store.document.slides.single().nodes.single()
         assertEquals(listOf(88.0, 88.0, 300.0), (0..2).map { JsonMergePatch.resolveNodeAtBeat(node, it).frame?.h })
+    }
+
+    /** [doc] with three steps, where the last one has a [change] of its own. */
+    private fun withLastStep(change: JsonObject) = doc.copy(
+        slides = doc.slides.map { s ->
+            s.copy(beats = List(3) { BeatSpec() }, nodes = s.nodes.map { it.copy(builds = listOf(Build.Change(beat = 2, set = change))) })
+        },
+    )
+
+    private fun ownHeight(h: Double) = buildJsonObject { put("frame", buildJsonObject { put("h", h) }) }
+
+    private fun heights(store: DeckDocumentStore): List<Double?> {
+        val node = store.document.slides.single().nodes.single()
+        return (0..2).map { JsonMergePatch.resolveNodeAtBeat(node, it).frame?.h }
+    }
+
+    private fun typeOnFirstStep(store: DeckDocumentStore, text: String) {
+        val controller = DocumentElementInspectorController(store).apply { textHeightMeasurer = perLine }
+        controller.selectLocation("s1", 0)
+        controller.selectNode("eyebrow")
+        controller.applyWholeTextReplacement(text)
+    }
+
+    @Test
+    fun `a new line on the first step also grows a later step with a height of its own, in one undo step`() {
+        val steps = withLastStep(ownHeight(60.0))
+        val store = DeckDocumentStore(steps, initialLoad = DeckLoadState.Loaded)
+
+        typeOnFirstStep(store, "FOUNDATION /\nPROVISIONAL")
+        assertEquals(listOf<Double?>(88.0, 88.0, 88.0), heights(store), "the last step shows the new line too")
+
+        store.undo()
+        assertEquals(steps, store.document)
+    }
+
+    @Test
+    fun `a new line on the first step leaves a later step with a text of its own alone`() {
+        val ownText = JsonObject(ownHeight(20.0) + JsonMergePatch.nestedPatch(listOf("text", "value"), JsonPrimitive("OTHER")))
+        val store = DeckDocumentStore(withLastStep(ownText), initialLoad = DeckLoadState.Loaded)
+
+        typeOnFirstStep(store, "FOUNDATION /\nPROVISIONAL")
+        assertEquals(listOf<Double?>(88.0, 88.0, 20.0), heights(store), "the text of the last step did not change")
+    }
+
+    @Test
+    fun `a text of the same height on the first step leaves the small frame of a later step alone`() {
+        val store = DeckDocumentStore(withLastStep(ownHeight(20.0)), initialLoad = DeckLoadState.Loaded)
+
+        typeOnFirstStep(store, "FOUNDATION")
+        assertEquals(listOf<Double?>(44.0, 44.0, 20.0), heights(store))
     }
 
     @Test
