@@ -28,6 +28,7 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.render.DocumentImageReloads
 import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
 import dev.sebastiano.ciacola.document.render.buildDocumentStoryboard
 import dev.sebastiano.ciacola.document.zoomedSlides
@@ -89,6 +90,16 @@ private val digestJson = Json { encodeDefaults = true }
 
 /** The folder that checks load a deck's images from. */
 internal fun lintAssetsRootDir(deckDir: Path?, assetsDir: Path?): String? = (assetsDir ?: deckDir)?.toAbsolutePath()?.toString()
+
+/**
+ * These fingerprints of asset files, with a mark on each image that still draws as it was before its
+ * file changed. A picture drawn then is not kept as a picture of the new file. The mark goes away with
+ * the reload, and does not count reloads: pictures kept on disk must stay good after a restart.
+ */
+internal fun Map<String, String>.withOldImages(deckId: String, assetsRootDir: String?): Map<String, String> =
+    mapValues { (src, fingerprint) ->
+        DocumentImageReloads.oldImage(deckId, src, assetsRootDir)?.let { "$fingerprint:draws:$it" } ?: fingerprint
+    }
 
 /** The folder that checks load a deck's fonts from, or `null` for a deck that is not a file on disk. */
 internal fun lintFontsDir(deckDir: Path?, assetsDir: Path?): Path? = deckDir?.let { assetsDir ?: it }
