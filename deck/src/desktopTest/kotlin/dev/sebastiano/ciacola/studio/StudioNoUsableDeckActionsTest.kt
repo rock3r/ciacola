@@ -71,7 +71,7 @@ class StudioNoUsableDeckActionsTest {
     @Test
     fun `an empty deck also keeps the commands that change the deck as a whole`() {
         val empty = StudioNoUsableDeck.NoSlides
-        for (action in listOf(StudioActions.InsertSlide, StudioActions.Undo, StudioActions.Redo, StudioActions.DeckTheme, StudioActions.OpenDeck)) {
+        for (action in listOf(StudioActions.InsertSlide, StudioActions.PasteSlide, StudioActions.Undo, StudioActions.Redo, StudioActions.DeckTheme, StudioActions.OpenDeck)) {
             assertTrue(empty.allows(action), "${action.id} works on an empty deck")
         }
         for (action in listOf(StudioActions.Timeline, StudioActions.PresenterView, StudioActions.Issues, StudioActions.ExportPdf, StudioActions.PresentMode)) {

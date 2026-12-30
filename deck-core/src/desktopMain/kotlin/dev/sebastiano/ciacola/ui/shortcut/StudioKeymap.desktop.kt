@@ -121,9 +121,16 @@ object StudioActions {
     /** Focuses the Title field of the Design inspector's Slide section. */
     val RenameSlide: JewelAction = command("slide.rename", "Rename Slide…", "Slide")
 
+    // The slide clipboard. These have no keys of their own: cut, copy and paste on the stage are for
+    // elements. In the Overview, the keys of CutElements, CopyElements and PasteElements run them.
+    val CutSlide: JewelAction = command("slide.cut", "Cut Slide", "Slide")
+    val CopySlide: JewelAction = command("slide.copy", "Copy Slide", "Slide")
+    val PasteSlide: JewelAction = command("slide.paste", "Paste Slide", "Slide")
+
     /** The slide operations, in menu order. */
-    val SlideOperations: List<JewelAction> =
-        listOf(InsertSlide, DuplicateSlide, RenameSlide, SkipSlide, MoveSlideUp, MoveSlideDown, DeleteSlide)
+    val SlideOperations: List<JewelAction> = listOf(
+        InsertSlide, DuplicateSlide, RenameSlide, CutSlide, CopySlide, PasteSlide, SkipSlide, MoveSlideUp, MoveSlideDown, DeleteSlide,
+    )
 
     val KeyboardShortcuts: JewelAction = command("help.keyboardShortcuts", "Keyboard Shortcuts…", "Help")
 
@@ -604,6 +611,9 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
                 define(StudioActions.MoveSlideDown, stroke(Key.DirectionDown, primary = true, alt = true)),
                 define(StudioActions.SkipSlide, stroke(Key.H, primary = true, shift = true)),
                 define(StudioActions.RenameSlide, stroke(Key.R, primary = true, alt = true)),
+                define(StudioActions.CutSlide),
+                define(StudioActions.CopySlide),
+                define(StudioActions.PasteSlide),
                 define(StudioActions.KeyboardShortcuts, stroke(Key.F1), stroke(Key.Slash, primary = true)),
                 define(StudioActions.ShowLogFile),
                 // What presentation clickers send to start (and, again, stop) a show: F5 / Shift+F5, or

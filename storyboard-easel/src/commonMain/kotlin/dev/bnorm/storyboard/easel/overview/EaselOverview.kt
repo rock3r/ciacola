@@ -94,6 +94,13 @@ val LocalOverviewCardDecorator = compositionLocalOf<(@Composable (sceneIndex: In
  */
 val LocalOverviewCardReorder = compositionLocalOf<((fromSceneIndex: Int, toSceneIndex: Int) -> Unit)?> { null }
 
+/**
+ * Optional key bindings for the slide that the overview's keyboard selection is on. The function gets a
+ * reader of that slide's scene index, which is `null` while the keyboard is in Quick Jump, and returns the modifier
+ * that binds the keys. They work while the slides have the focus.
+ */
+val LocalOverviewKeyBindings = compositionLocalOf<((currentSceneIndex: () -> Int?) -> Modifier)?> { null }
+
 /** Optional provider of a short per-slide badge (e.g. "Return to Agenda") shown on Overview cards. */
 val LocalOverviewSlideBadgeProvider = compositionLocalOf<((Int) -> String?)?> { null }
 

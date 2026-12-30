@@ -8,6 +8,7 @@ import dev.sebastiano.ciacola.core.fonts.google.GoogleFontsDeckLocation
 import dev.sebastiano.ciacola.core.fonts.google.GoogleFontsPathGuard
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckFontReferences
+import dev.sebastiano.ciacola.document.DeckFontRename
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.render.documentFontFile
 import java.io.IOException
@@ -16,7 +17,8 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 /**
- * The fonts that the themes of [source] need in [target], for *Copy themes from another deck*.
+ * The fonts that the themes of [source] need in [target], for *Copy themes from another deck*, or that one
+ * of its slides needs there, for *Paste Slide*.
  *
  * [prepare] copies the font files next to the target deck and collects the declarations to add. A
  * family that [target] declares is left alone. A family that cannot be added whole, with its files
@@ -39,12 +41,14 @@ internal class CopiedThemeFonts(
     /** The families that the themes name but that could not be added. */
     val notCopied = linkedSetOf<String>()
 
-    fun prepare(): CopiedThemeFonts = apply {
+    /** Copies the files for [families], which are the ones that the source themes name unless the caller names others. */
+    fun prepare(families: List<String> = themeFamilies()): CopiedThemeFonts = apply {
         // With no fonts in either deck, the themes draw here as they do in their own deck.
         if (source.fonts.isEmpty() && target.fonts.isEmpty()) return@apply
-        source.themes.values.flatMap { it.typography.values }.mapNotNull { it.font }.distinct()
-            .forEach { if (!declare(it, emptySet())) notCopied += it }
+        families.distinct().forEach { if (!declare(it, emptySet())) notCopied += it }
     }
+
+    private fun themeFamilies(): List<String> = source.themes.values.flatMap { it.typography.values }.mapNotNull { it.font }
 
     /** [fonts] with the new declarations after them. */
     fun addTo(fonts: List<DeckFontDeclaration>): List<DeckFontDeclaration> {
@@ -56,6 +60,10 @@ internal class CopiedThemeFonts(
     /** [theme] with its fonts spelled as [fonts] declares them, because the deck check compares names exactly. */
     fun respell(theme: DeckThemeSpec, fonts: List<DeckFontDeclaration>): DeckThemeSpec =
         theme.copy(typography = theme.typography.mapValues { (_, style) -> style.copy(font = style.font?.let { spelled(it, fonts) }) })
+
+    /** [document] with every font name in its themes and slides spelled as [fonts] declares it (see the other [respell]). */
+    fun respell(document: DeckDocument, fonts: List<DeckFontDeclaration>): DeckDocument =
+        DeckFontRename.apply(document) { spelled(it, fonts) }
 
     /** What the author needs to know about the fonts of [document], the deck after the copy; empty when all is well. */
     fun statusNote(document: DeckDocument): String = buildString {

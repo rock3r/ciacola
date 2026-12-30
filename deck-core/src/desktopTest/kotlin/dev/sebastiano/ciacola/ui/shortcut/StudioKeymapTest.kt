@@ -85,6 +85,10 @@ class StudioKeymapTest {
             StudioActions.MoveSlideDown to listOf(Triple(Key.DirectionDown, false, true)),
             StudioActions.SkipSlide to listOf(Triple(Key.H, true, false)),
             StudioActions.RenameSlide to listOf(Triple(Key.R, false, true)),
+            // No keys of their own: cut, copy and paste are for elements.
+            StudioActions.CutSlide to emptyList(),
+            StudioActions.CopySlide to emptyList(),
+            StudioActions.PasteSlide to emptyList(),
         )
         assertEquals(StudioActions.SlideOperations.toSet(), expected.keys)
         for (keymap in listOf(linux, mac)) {

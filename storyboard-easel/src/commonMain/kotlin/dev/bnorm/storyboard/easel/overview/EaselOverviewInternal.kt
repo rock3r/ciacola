@@ -27,6 +27,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
@@ -446,10 +447,15 @@ internal fun EaselOverviewInternal(
                 maxItemsInColumn = maxItemsInColumn,
             )
             val itemSize = stripLayout.itemSize
+            val isQuickJumpOpen by rememberUpdatedState(quickJumpOpen)
+            val currentSceneIndex = remember(overviewState) {
+                { if (isQuickJumpOpen) null else overviewState.currentItem.index.sceneIndex }
+            }
 
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .then(LocalOverviewKeyBindings.current?.invoke(currentSceneIndex) ?: Modifier)
                     .focusRequester(overviewFocusRequester)
                     .onOverviewNavigation(
                         overview = overviewState,

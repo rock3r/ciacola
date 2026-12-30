@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ProvidedValue
 import dev.bnorm.storyboard.easel.overview.LocalOverviewCardDecorator
 import dev.bnorm.storyboard.easel.overview.LocalOverviewCardReorder
+import dev.bnorm.storyboard.easel.overview.LocalOverviewKeyBindings
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckSlideEdits
 import dev.sebastiano.ciacola.document.DeckStructureEdits
@@ -21,14 +22,18 @@ import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.JewelAction
 
 /**
- * Slide operations (insert, duplicate, rename, skip, move, delete) for the Studio. Each one is a
- * single undoable [DeckSlideEdits] edit through the document store. An operation that adds a slide, or
- * changes the presented one, then shows the slide it left behind; the others leave the stage where it is.
- * They act on the presented slide by default; the Overview, the timeline's slide band and
+ * Slide operations (insert, duplicate, rename, skip, move, delete) for the Studio. Cut, copy and paste are in
+ * StudioSlideClipboard. Each one is a single undoable [DeckSlideEdits] edit through the document store. An
+ * operation that adds a slide, or changes the presented one, then shows the slide it left behind; the others leave
+ * the stage where it is. They act on the presented slide by default; the Overview, the timeline's slide band and
  * the stage's right-click menu pass the slide under the pointer.
  */
 internal val StudioWorkspaceController.canEditSlides: Boolean
     get() = !store.isReadOnly && mode == StudioMode.Edit
+
+/** Whether a slide can be copied. This changes nothing in the deck, so a read-only deck can do it too. */
+internal val StudioWorkspaceController.canCopySlides: Boolean
+    get() = mode == StudioMode.Edit
 
 /** The slide the stage presents, the default target of the slide commands. */
 internal val StudioWorkspaceController.presentedSlideId: String?
@@ -37,7 +42,7 @@ internal val StudioWorkspaceController.presentedSlideId: String?
 /** Why Delete Slide or Skip Slide was refused on the last slide that plays. */
 internal const val LAST_PLAYING_SLIDE_MESSAGE: String = "A deck needs at least one slide that plays."
 
-private fun DeckDocument.slide(id: String): SlideSpec? = slides.firstOrNull { it.id == id }
+internal fun DeckDocument.slide(id: String): SlideSpec? = slides.firstOrNull { it.id == id }
 
 /** The slide's title in quotes, or `slide N` by its place in the deck: never its raw id (#180). */
 private fun DeckDocument.slideName(slide: SlideSpec): String =
@@ -60,7 +65,12 @@ internal fun StudioWorkspaceController.showSlide(slideId: String) {
     elementController.selectNode(null)
     timelineController.updatePresentedLocation(slideId, sceneIdx, 0)
     if (timelineController.onPlayheadChanged != null) pendingSlideJump.request(slideId)
-    onRestoreStageFocus?.invoke()
+    returnFocusToStage()
+}
+
+/** Gives the keyboard back to the stage. An open Overview covers the stage, so it keeps the keyboard for its cards. */
+private fun StudioWorkspaceController.returnFocusToStage() {
+    if (!isStageCoveredByOverview) onRestoreStageFocus?.invoke()
 }
 
 /**
@@ -75,15 +85,20 @@ private fun StudioWorkspaceController.stayOrShow(presented: String?, changed: St
     }
     // The slide can have another number now. The rebuilt stage finds it by its id.
     timelineController.updatePresentedLocation(presented, scene, elementController.activeBeat)
-    onRestoreStageFocus?.invoke()
+    returnFocusToStage()
 }
 
-/** Runs [transform] as one undoable edit labelled [label]; `false` when read-only or rejected. */
-private fun StudioWorkspaceController.slideEdit(label: String, transform: (DeckDocument) -> DeckDocument): Boolean {
-    if (!canEditSlides) return false
+/** Puts what the author is typing or dragging in the deck, while its slide is still there. */
+internal fun StudioWorkspaceController.saveBeforeSlideCommand() {
     commitOtherActiveGestures()
     elementController.commitLiveTextEdit()
     pendingTextEdits.flushAll() // Typed notes and field values go in first, while their slide is there.
+}
+
+/** Runs [transform] as one undoable edit labelled [label]; `false` when read-only or rejected. */
+internal fun StudioWorkspaceController.slideEdit(label: String, transform: (DeckDocument) -> DeckDocument): Boolean {
+    if (!canEditSlides) return false
+    saveBeforeSlideCommand()
     val ok = store.edit(label, transform)
     if (ok) {
         timelineController.refreshSnapshot()
@@ -96,7 +111,7 @@ private fun StudioWorkspaceController.slideEdit(label: String, transform: (DeckD
  * The slide ids that review comments and hidden problems name. They are saved outside the deck and
  * stay when their slide is deleted, so a new slide with the same id would show them as its own.
  */
-private fun StudioWorkspaceController.slideIdsInUseOutsideDeck(): Set<String> = buildSet {
+internal fun StudioWorkspaceController.slideIdsInUseOutsideDeck(): Set<String> = buildSet {
     reviewStore?.let { reviews ->
         // Undo brings a dismissed comment back.
         (reviews.comments + reviews.trashedComments).mapNotNullTo(this) { it.slideId }
@@ -142,9 +157,14 @@ internal fun StudioWorkspaceController.duplicateSlide(slideId: String? = present
 /**
  * Deletes [slideId] and fixes what referred to it (see [DeckSlideEdits.deleteSlide]). When the stage
  * showed it, the slide that took its place shows. When the deletion also changed other slides or added lint issues, the
- * banner under the App Bar says so: the stage does not show those changes.
+ * banner under the App Bar says so: the stage does not show those changes. [label] names the undo step and
+ * [verb] starts the message, for a slide that is cut.
  */
-internal fun StudioWorkspaceController.deleteSlide(slideId: String? = presentedSlideId): Boolean {
+internal fun StudioWorkspaceController.deleteSlide(
+    slideId: String? = presentedSlideId,
+    label: String = "Delete slide",
+    verb: String = "Deleted",
+): Boolean {
     val target = slideId ?: return false
     val presented = presentedSlideId
     val before = store.document
@@ -158,7 +178,7 @@ internal fun StudioWorkspaceController.deleteSlide(slideId: String? = presentedS
     val specimens = elementController.specimens
     val themeName = themeController.activeThemeName
     var report = DeckSlideEdits.deleteReport(before, target, specimens, themeName)
-    val ok = slideEdit("Delete slide") { doc -> DeckSlideEdits.deleteSlide(doc, target, specimens, themeName).also { report = it.second }.first }
+    val ok = slideEdit(label) { doc -> DeckSlideEdits.deleteSlide(doc, target, specimens, themeName).also { report = it.second }.first }
     if (!ok) return false
     val after = store.document.slides
     val next = after.drop(index).firstOrNull { !it.skipped } ?: after.take(index).lastOrNull { !it.skipped }
@@ -174,7 +194,7 @@ internal fun StudioWorkspaceController.deleteSlide(slideId: String? = presentedS
         )
         if (newIssues > 0) add("$newIssues new issue(s), see Issues")
     }
-    if (parts.isNotEmpty()) showNotice("Deleted $name. ${parts.joinToString(". ")}.", StudioNotice.Kind.Information)
+    if (parts.isNotEmpty()) showNotice("$verb $name. ${parts.joinToString(". ")}.", StudioNotice.Kind.Information)
     return true
 }
 
@@ -254,11 +274,12 @@ internal fun StudioWorkspaceController.skippedSlideMenuItems(): List<Pair<String
     }
 
 /**
- * The right-click menu rows for [slideId]: insert, duplicate and rename; skip (and unskip the skipped
- * slides that follow it); move up and down; delete. Empty unless the deck can be edited in Edit mode.
+ * The right-click menu rows for [slideId]: insert, duplicate and rename; cut, copy and paste; skip (and unskip
+ * the skipped slides that follow it); move up and down; delete. A read-only deck only has Copy Slide. Empty
+ * outside Edit mode.
  */
 internal fun StudioWorkspaceController.slideMenuEntries(slideId: String): List<CiacolaContextMenuEntry> {
-    if (!canEditSlides) return emptyList()
+    if (!canCopySlides) return emptyList()
     val doc = store.document
     if (doc.slide(slideId) == null) return emptyList()
     fun entry(action: JewelAction, label: String = action.title, enabled: Boolean = true, onClick: () -> Unit) =
@@ -269,12 +290,19 @@ internal fun StudioWorkspaceController.slideMenuEntries(slideId: String): List<C
             testTag = "ciacola-slide-menu-${action.id.value.substringAfterLast('.')}",
             onClick = onClick,
         )
+    val copy = entry(StudioActions.CopySlide) { copySlide(slideId) }
+    if (!canEditSlides) return listOf(copy)
     return joinContextMenuSections(
         listOf(
             listOf(
                 entry(StudioActions.InsertSlide) { insertSlideAfter(slideId) },
                 entry(StudioActions.DuplicateSlide) { duplicateSlide(slideId) },
                 entry(StudioActions.RenameSlide) { renameSlide(slideId) },
+            ),
+            listOf(
+                entry(StudioActions.CutSlide, enabled = DeckSlideEdits.canDeleteSlide(doc, slideId)) { cutSlide(slideId) },
+                copy,
+                entry(StudioActions.PasteSlide, enabled = canPasteSlide) { pasteSlide(slideId) },
             ),
             listOf(entry(StudioActions.SkipSlide, enabled = DeckSlideEdits.canSkipSlide(doc, slideId)) { setSlideSkipped(true, slideId) }) +
                 skippedSlidesAfter(doc, slideId).map { skipped ->
@@ -314,9 +342,12 @@ internal fun StudioWorkspaceController.registerSlideMenus() {
 
 /**
  * Whether [action] has something to do on the presented slide: the first and last playing slides
- * cannot move further. Skip and Delete stay on, because they say why they refuse.
+ * cannot move further, and Paste needs a copied slide. Skip, Cut and Delete stay on, because they say why they refuse.
  */
 internal fun StudioWorkspaceController.canRunSlideOperation(action: JewelAction): Boolean {
+    if (action == StudioActions.CopySlide) return canCopySlides && presentedSlideId != null
+    if (!canEditSlides) return false
+    if (action == StudioActions.PasteSlide) return canPasteSlide
     val direction = when (action) {
         StudioActions.MoveSlideUp -> -1
         StudioActions.MoveSlideDown -> 1
@@ -331,6 +362,9 @@ internal fun StudioWorkspaceController.runSlideOperation(action: JewelAction) {
         StudioActions.InsertSlide -> insertSlideAfter()
         StudioActions.DuplicateSlide -> duplicateSlide()
         StudioActions.RenameSlide -> renameSlide()
+        StudioActions.CutSlide -> cutSlide()
+        StudioActions.CopySlide -> copySlide()
+        StudioActions.PasteSlide -> pasteSlide()
         StudioActions.SkipSlide -> setSlideSkipped(true)
         StudioActions.MoveSlideUp -> moveSlide(-1)
         StudioActions.MoveSlideDown -> moveSlide(1)
@@ -339,8 +373,8 @@ internal fun StudioWorkspaceController.runSlideOperation(action: JewelAction) {
 }
 
 /**
- * The Overview's slide menu on each grid card and dragging a card onto another to move that slide,
- * while slides can be edited (Edit mode).
+ * In Edit mode, the Overview's slide menu on each grid card, and the cut, copy and paste keys on the card with the
+ * keyboard. While slides can be edited, also dragging a card onto another to move that slide.
  */
 internal fun StudioWorkspaceController.overviewSlideOperationValues(): Array<ProvidedValue<*>> {
     val editable = canEditSlides
@@ -349,7 +383,8 @@ internal fun StudioWorkspaceController.overviewSlideOperationValues(): Array<Pro
     }
     val reorder: (Int, Int) -> Unit = { from, to -> moveSlideInOverview(from, to) }
     return arrayOf(
-        LocalOverviewCardDecorator provides if (editable) menu else null,
+        LocalOverviewCardDecorator provides if (canCopySlides) menu else null,
+        LocalOverviewKeyBindings provides if (canCopySlides) this::overviewSlideClipboardKeys else null,
         LocalOverviewCardReorder provides if (editable) reorder else null,
     )
 }

@@ -254,7 +254,9 @@ private fun MenuScope.SlideItems(workspace: StudioWorkspaceController) {
         // A text field or a captured keyboard specimen keeps its keys, as in the View menu.
         val withShortcut = !workspace.isTextEditingActive && !workspace.isKeyboardCapturedBySpecimen
         StudioActions.SlideOperations.forEach {
-            CommandItem(workspace, it, enabled = enabled && workspace.canRunSlideOperation(it), withShortcut = withShortcut) { workspace.runSlideOperation(it) }
+            // Not `enabled`: a read-only deck can still copy a slide.
+            val canRun = !workspace.isTextEditingActive && workspace.canRunSlideOperation(it)
+            CommandItem(workspace, it, enabled = canRun, withShortcut = withShortcut) { workspace.runSlideOperation(it) }
         }
         val skipped = workspace.skippedSlideMenuItems()
         Menu("Skipped Slides", enabled = enabled && skipped.isNotEmpty()) { skipped.forEach { (label, unskip) -> Item(label, onClick = unskip) } }
