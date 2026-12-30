@@ -13,6 +13,10 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** How long the in-place editor waits for a paste that is still reading the clipboard. */
 internal const val PASTE_WAIT_MS = 2_000L
 
+/** Test seam overriding [PASTE_WAIT_MS] for timeout tests without touching public API/ABI. */
+@Volatile
+internal var inPlacePasteWaitMs: Long = PASTE_WAIT_MS
+
 /**
  * The pastes of one in-place text session, from the keys to the text.
  *
@@ -104,7 +108,7 @@ internal class InPlacePastes(
         queued.addLast(action)
         val waitingFor = pending.toList()
         scope.launch {
-            withTimeoutOrNull(PASTE_WAIT_MS) { waitingFor.forEach { it.job.join() } }
+            withTimeoutOrNull(inPlacePasteWaitMs) { waitingFor.forEach { it.job.join() } }
             if (waitingFor.any { it in pending }) dropPending()
             applyReady()
         }
@@ -115,7 +119,7 @@ internal class InPlacePastes(
      * reading, without holding the UI thread. Without a pending paste, it runs [then] at once. A
      * second call while it waits does nothing.
      */
-    fun afterPastes(timeoutMs: Long = PASTE_WAIT_MS, then: () -> Unit) {
+    fun afterPastes(timeoutMs: Long = inPlacePasteWaitMs, then: () -> Unit) {
         applyReady()
         if (pending.isEmpty()) return then()
         if (finishing) return
@@ -130,7 +134,7 @@ internal class InPlacePastes(
     }
 
     /** Waits on this thread for pending pastes, at most [timeoutMs], and puts them in. The settle point. */
-    fun awaitBlocking(timeoutMs: Long = PASTE_WAIT_MS) {
+    fun awaitBlocking(timeoutMs: Long = inPlacePasteWaitMs) {
         applyReady()
         if (pending.isEmpty()) return
         runBlocking { withTimeoutOrNull(timeoutMs) { pending.toList().forEach { it.job.join() } } }

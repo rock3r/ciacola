@@ -60,6 +60,19 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalTestApi::class)
 class PresenterWindowAndStageAidsTest {
 
+    private fun androidx.compose.ui.test.ComposeUiTest.awaitTransition(
+        animatic: Animatic,
+        from: Storyboard.Index? = null,
+    ) {
+        waitUntil(timeoutMillis = 5_000) {
+            mainClock.advanceTimeByFrame()
+            val settled = animatic.currentIndex == animatic.targetIndex &&
+                animatic.activeFromStateIndex == animatic.activeToStateIndex
+            settled && (from == null || animatic.currentIndex != from)
+        }
+        waitForIdle()
+    }
+
     @Test
     fun presenterWindowSurvivesThemeAndStoryboardRebuildsAndNeverStealsStoryHooks() = runComposeUiTest {
         var preset by mutableStateOf(DeckThemePreset.StageDark)
@@ -280,10 +293,9 @@ class PresenterWindowAndStageAidsTest {
         assertTrue(swapped)
 
         // Advance smoothly via Next Beat button.
+        val beforeNextBeat = animatic.targetIndex
         onNodeWithTag("ciacola-presenter-next-beat").performClick()
-        waitForIdle()
-        mainClock.advanceTimeBy(1_000)
-        waitForIdle()
+        awaitTransition(animatic, from = beforeNextBeat)
         assertEquals(Storyboard.Index(0, 1), animatic.currentIndex)
         onNodeWithTag("ciacola-presenter-slide-beat").assertTextContains("Slide 1 of 5 · Build Step 2 of 3")
     }
@@ -529,10 +541,9 @@ class PresenterWindowAndStageAidsTest {
         assertEquals(StageCurtain.Whiteout, presenterWindow.controller.curtain)
         onNodeWithTag("ciacola-stage-curtain").assertIsDisplayed()
 
+        val beforeRight1 = animatic.targetIndex
         onRoot().performKeyInput { pressKey(Key.DirectionRight) }
-        waitForIdle()
-        mainClock.advanceTimeBy(1_000)
-        waitForIdle()
+        awaitTransition(animatic, from = beforeRight1)
         assertEquals(StageCurtain.None, presenterWindow.controller.curtain)
         assertEquals(Storyboard.Index(0, 1), animatic.currentIndex)
 
@@ -568,10 +579,9 @@ class PresenterWindowAndStageAidsTest {
         waitForIdle()
         onNodeWithTag("ciacola-presenter-jump-dialog").assertDoesNotExist()
         assertFalse(overviewVisibility.isVisible, "Esc closing jump dialog must NOT open Overview")
+        val beforeRight2 = animatic.targetIndex
         onRoot().performKeyInput { pressKey(Key.DirectionRight) }
-        waitForIdle()
-        mainClock.advanceTimeBy(1_000)
-        waitForIdle()
+        awaitTransition(animatic, from = beforeRight2)
         assertEquals(Storyboard.Index(0, 2), animatic.currentIndex, "Stage navigation must still work after Esc closes jump dialog")
 
         // Re-open with Cmd+G, try invalid slide 99, then valid slide 4 + Enter.
@@ -587,10 +597,9 @@ class PresenterWindowAndStageAidsTest {
         onNodeWithTag("ciacola-presenter-jump-error").assertIsDisplayed()
 
         onNodeWithTag("ciacola-presenter-jump-input").performTextReplacement("4")
+        val beforeJump4 = animatic.targetIndex
         onNodeWithTag("ciacola-presenter-jump-input").performKeyInput { pressKey(Key.Enter) }
-        waitForIdle()
-        mainClock.advanceTimeBy(200)
-        waitForIdle()
+        awaitTransition(animatic, from = beforeJump4)
         onNodeWithTag("ciacola-presenter-jump-dialog").assertDoesNotExist()
         assertEquals(Storyboard.Index(3, 0), animatic.currentIndex)
 
@@ -617,10 +626,9 @@ class PresenterWindowAndStageAidsTest {
         onNodeWithTag("ciacola-presenter-jump-dialog").assertIsDisplayed()
         onNodeWithTag("ciacola-presenter-jump-input").performTextReplacement("Beats")
         waitForIdle()
+        val beforeJumpBeats = animatic.targetIndex
         onNodeWithTag("ciacola-presenter-jump-input").performKeyInput { pressKey(Key.Enter) }
-        waitForIdle()
-        mainClock.advanceTimeBy(200)
-        waitForIdle()
+        awaitTransition(animatic, from = beforeJumpBeats)
         onNodeWithTag("ciacola-presenter-jump-dialog").assertDoesNotExist()
         assertEquals(Storyboard.Index(0, 0), animatic.currentIndex, "Cmd+G title jump must land on matching slide")
 
@@ -632,10 +640,9 @@ class PresenterWindowAndStageAidsTest {
         }
         waitForIdle()
         onNodeWithTag("ciacola-presenter-jump-input").performTextReplacement("4")
+        val beforeJump4Again = animatic.targetIndex
         onNodeWithTag("ciacola-presenter-jump-input").performKeyInput { pressKey(Key.Enter) }
-        waitForIdle()
-        mainClock.advanceTimeBy(200)
-        waitForIdle()
+        awaitTransition(animatic, from = beforeJump4Again)
         assertEquals(Storyboard.Index(3, 0), animatic.currentIndex)
 
         onRoot().performKeyInput {
@@ -644,13 +651,12 @@ class PresenterWindowAndStageAidsTest {
             keyUp(PrimaryModifierKey)
         }
         waitForIdle()
+        val beforeJump5 = animatic.targetIndex
         onNodeWithTag("ciacola-presenter-jump-input").performKeyInput {
             pressKey(Key.DirectionDown)
             pressKey(Key.Enter)
         }
-        waitForIdle()
-        mainClock.advanceTimeBy(200)
-        waitForIdle()
+        awaitTransition(animatic, from = beforeJump5)
         assertEquals(Storyboard.Index(4, 0), animatic.currentIndex, "Arrow navigation with empty query must start at the current slide (#4)")
 
         // Clicking an active curtain resumes the stage without leaking clicks underneath.
@@ -689,7 +695,7 @@ class PresenterWindowAndStageAidsTest {
         waitForIdle()
         onNodeWithTag("ciacola-presenter-timer-play-pause").performKeyInput { pressKey(Key.Spacebar) }
         waitForIdle()
-        mainClock.advanceTimeBy(500)
+        repeat(5) { mainClock.advanceTimeByFrame() }
         waitForIdle()
         assertEquals(TimerRunState.Running, controller.timer.runState, "Space on focused timer button must start timer")
         assertEquals(Storyboard.Index(0, 0), animatic.currentIndex, "Space on focused button must not advance deck")
@@ -741,10 +747,9 @@ class PresenterWindowAndStageAidsTest {
         val nextBtn = onNodeWithTag("ciacola-presenter-next-beat")
         nextBtn.requestFocus()
         waitForIdle()
+        val beforeForward = animatic.targetIndex
         nextBtn.performKeyInput { pressKey(Key.Spacebar) }
-        waitForIdle()
-        mainClock.advanceTimeBy(600)
-        waitForIdle()
+        awaitTransition(animatic, from = beforeForward)
         assertEquals(Storyboard.Index(0, 1), animatic.currentIndex)
         nextBtn.assertIsNotEnabled()
 
@@ -753,10 +758,9 @@ class PresenterWindowAndStageAidsTest {
         waitForIdle()
         assertEquals(TimerRunState.Running, controller.timer.runState, "Keyboard shortcut T must work after focused button disables")
 
+        val beforeBack = animatic.targetIndex
         onNodeWithTag("ciacola-presenter-dashboard").performKeyInput { pressKey(Key.DirectionLeft) }
-        waitForIdle()
-        mainClock.advanceTimeBy(600)
-        waitForIdle()
+        awaitTransition(animatic, from = beforeBack)
         assertEquals(Storyboard.Index(0, 0), animatic.currentIndex, "Arrow navigation must work after focused button disables")
 
         // Hot-plug a second projector AFTER launch without rebuilding Storyboard or Animatic!
@@ -814,10 +818,9 @@ class PresenterWindowAndStageAidsTest {
             waitForIdle()
         }
         onNodeWithTag("ciacola-presenter-jump-option-10").assertIsDisplayed()
+        val beforeJump10 = animatic.targetIndex
         onNodeWithTag("ciacola-presenter-jump-input").performKeyInput { pressKey(Key.Enter) }
-        waitForIdle()
-        mainClock.advanceTimeBy(300)
-        waitForIdle()
+        awaitTransition(animatic, from = beforeJump10)
         assertEquals(Storyboard.Index(9, 0), animatic.currentIndex, "Quick jump must scroll and submit slide #10 beyond 8 results")
 
         // Numeric prefix query ("1" -> matches #1, #10, #11, #12) + Down + Enter must submit #10 rather than literal 1.
@@ -829,14 +832,13 @@ class PresenterWindowAndStageAidsTest {
         waitForIdle()
         onNodeWithTag("ciacola-presenter-jump-input").performTextReplacement("1")
         waitForIdle()
+        val beforeJump11 = animatic.targetIndex
         onNodeWithTag("ciacola-presenter-jump-input").performKeyInput {
             pressKey(Key.DirectionDown)
             pressKey(Key.DirectionDown)
             pressKey(Key.Enter)
         }
-        waitForIdle()
-        mainClock.advanceTimeBy(300)
-        waitForIdle()
+        awaitTransition(animatic, from = beforeJump11)
         assertEquals(Storyboard.Index(10, 0), animatic.currentIndex, "Arrow selection on numeric query '1' must jump to highlighted slide #11")
     }
 

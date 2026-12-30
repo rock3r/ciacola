@@ -149,7 +149,7 @@ class StudioAppHostTest {
 
     private fun StudioAppHost.opensWritableOnceItAnswers(disk: StalledDispatcher, id: String) {
         // Time for the last choice to find a lock that an earlier one still holds.
-        runBlocking { delay(2_000) }
+        runBlocking { delay(60) }
         assertNull(launch, "the disk did not answer yet")
         disk.answers = true
         disk.runAll()

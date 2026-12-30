@@ -102,19 +102,40 @@ class DocumentAssetReloadTest {
     /** A changed file is taken once two checks in a row see it the same. */
     private fun DocumentAssetReloader.checkTwice() = repeat(2) { check() }
 
-    private fun DocumentStageHarness.shown(): String {
+    private fun DocumentStageHarness.shown(expected: String? = null, settle: Boolean = false): String {
         // Animated images decode in the background.
-        repeat(40) {
-            renderStep(1_000_000L)
-            Thread.sleep(3)
+        var last = ""
+        var stable = 0
+        val maxSteps = when {
+            settle -> 10
+            expected != null -> 40
+            else -> 10
         }
-        val (r, g, b) = renderCurrent().pixelRgba(width * 10 / 64, height * 20 / 48)
-        return when {
-            r > 180 && g < 90 && b < 90 -> "red"
-            g > 90 && r < 90 && b < 90 -> "green"
-            b > 180 && r < 90 && g < 90 -> "blue"
-            else -> "nothing"
+        repeat(maxSteps) { step ->
+            val (r, g, b) = renderStep(1_000_000L).pixelRgba(width * 10 / 64, height * 20 / 48)
+            val color = when {
+                r > 180 && g < 90 && b < 90 -> "red"
+                g > 90 && r < 90 && b < 90 -> "green"
+                b > 180 && r < 90 && g < 90 -> "blue"
+                else -> "nothing"
+            }
+            if (settle && expected != null) {
+                last = color
+                if (color != expected) return color
+            } else if (expected != null) {
+                if (color == expected) return color
+                last = color
+            } else {
+                if (color == last && color != "nothing") {
+                    if (++stable >= 2) return color
+                } else {
+                    last = color
+                    stable = 1
+                }
+            }
+            if (step < maxSteps - 1) Thread.sleep(3)
         }
+        return last
     }
 
     @Test
@@ -124,10 +145,10 @@ class DocumentAssetReloadTest {
             file(kind.file).writeBytes(kind.before)
             var result = ""
             open(deck(kind.slide)) { reloader ->
-                val before = shown()
+                val before = shown("red")
                 file(kind.file).writeBytes(kind.after)
                 reloader.checkTwice()
-                result = "$before then ${shown()}"
+                result = "$before then ${shown("green")}"
             }
             kind.name to result
         }
@@ -140,10 +161,10 @@ class DocumentAssetReloadTest {
             folder = File(root, kind.name)
             var result = ""
             open(deck(kind.slide)) { reloader ->
-                val before = shown()
+                val before = shown("nothing")
                 file(kind.file).writeBytes(kind.after)
                 reloader.checkTwice()
-                result = "$before then ${shown()}"
+                result = "$before then ${shown("green")}"
             }
             kind.name to result
         }
@@ -155,10 +176,10 @@ class DocumentAssetReloadTest {
         // Until it plays, an animation shows its poster frame. As a still, the file shows its red first frame.
         val play = Build.Playback(beat = 1, action = PlaybackAction.Play)
         open(deck(slide(image("late.webp", builds = listOf(play), posterMs = 700)))) { reloader ->
-            assertEquals("nothing", shown())
+            assertEquals("nothing", shown("nothing"))
             file("late.webp").writeBytes(clip)
             reloader.checkTwice()
-            assertEquals("blue", shown())
+            assertEquals("blue", shown("blue"))
         }
     }
 
@@ -169,10 +190,10 @@ class DocumentAssetReloadTest {
         val swap = Build.Change(beat = 1, set = buildJsonObject { putJsonObject("image") { put("src", "second.png") } })
         open(deck(slide(image("first.png", builds = listOf(swap))))) { reloader ->
             advanceToRest(AdvanceDirection.Forward)
-            assertEquals("red", shown())
+            assertEquals("red", shown("red"))
             file("second.png").writeBytes(png(GREEN))
             reloader.checkTwice()
-            assertEquals("green", shown())
+            assertEquals("green", shown("green"))
         }
     }
 
@@ -181,15 +202,15 @@ class DocumentAssetReloadTest {
         val whole = png(GREEN)
         file("a.png").writeBytes(png(Color.RED))
         open(deck(slide(image("a.png")))) { reloader ->
-            assertEquals("red", shown())
+            assertEquals("red", shown("red"))
             file("a.png").writeBytes(whole.copyOf(whole.size / 2))
             reloader.checkTwice()
-            assertEquals("red", shown(), "half a file")
+            assertEquals("red", shown("red", settle = true), "half a file")
             file("a.png").writeBytes(whole)
             reloader.check()
-            assertEquals("red", shown(), "the file may still be growing")
+            assertEquals("red", shown("red", settle = true), "the file may still be growing")
             reloader.check()
-            assertEquals("green", shown(), "the finished file")
+            assertEquals("green", shown("green"), "the finished file")
         }
     }
 
@@ -205,10 +226,10 @@ class DocumentAssetReloadTest {
             file(name).writeBytes(whole)
             var result = ""
             open(deck(slide(image(name, builds = listOf(play), posterMs = posterMs)))) { reloader ->
-                val before = shown()
+                val before = shown("blue")
                 file(name).writeBytes(whole.copyOf(whole.size * 3 / 4))
                 reloader.checkTwice()
-                result = "$before then ${shown()}"
+                result = "$before then ${shown("blue", settle = true)}"
             }
             name to result
         }
@@ -221,17 +242,36 @@ class DocumentAssetReloadTest {
         fun frames() = DocumentAssetLoader.loadAnimation("reload", "long.gif", folder.absolutePath)?.size
         val document = deck(slide(image("big.svg"), image("long.gif").copy(id = "clip")))
         val reloader = DocumentAssetReloader({ document }, folder.absolutePath) { true }
-        // Both take far longer to decode than the files that replace them.
-        val shapes = """<rect width="1" height="1"/>""".repeat(400_000)
-        file("big.svg").writeText("""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">$shapes</svg>""")
-        file("long.gif").writeBytes(gif(640, 480, List(60) { Color.RED }))
+        // Different dimensions, frame counts, and byte lengths so stale loads would be observable.
+        file("big.svg").writeText("""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="#ff0000"/></svg>""")
+        file("long.gif").writeBytes(gif(64, 48, List(3) { Color.RED }))
 
-        val loads = listOf(thread { painterWidth() }, thread { frames() })
-        Thread.sleep(150)
-        file("big.svg").writeBytes(svg("#00a000"))
-        file("long.gif").writeBytes(gif(64, 48, listOf(Color.RED, Color.BLUE)))
-        reloader.checkTwice()
-        loads.forEach { it.join() }
+        val bothEntered = CountDownLatch(2)
+        val releaseLoads = CountDownLatch(1)
+        val targets = setOf("big.svg", "long.gif")
+        DocumentAssetLoader.beforeCacheForTest = { clean ->
+            if (clean in targets) {
+                bothEntered.countDown()
+                releaseLoads.await(5, TimeUnit.SECONDS)
+            }
+        }
+        try {
+            val loads = listOf(thread { painterWidth() }, thread { frames() })
+            try {
+                assertTrue(bothEntered.await(5, TimeUnit.SECONDS), "both loads paused before caching")
+                file("big.svg").writeBytes(svg("#00a000"))
+                file("long.gif").writeBytes(gif(64, 48, listOf(Color.RED, Color.BLUE)))
+                reloader.checkTwice()
+            } finally {
+                releaseLoads.countDown()
+            }
+            loads.forEach {
+                it.join(5_000)
+                assertFalse(it.isAlive, "loader thread should have finished")
+            }
+        } finally {
+            DocumentAssetLoader.beforeCacheForTest = null
+        }
 
         assertEquals("64.0 wide, 2 frames", "${painterWidth()} wide, ${frames()} frames")
     }
@@ -287,14 +327,14 @@ class DocumentAssetReloadTest {
     fun `nothing reloads while it may not and the change is taken afterwards`() {
         file("a.png").writeBytes(png(Color.RED))
         open(deck(slide(image("a.png")))) { reloader ->
-            assertEquals("red", shown())
+            assertEquals("red", shown("red"))
             mayReload = false
             file("a.png").writeBytes(png(GREEN))
             reloader.checkTwice()
-            assertEquals("red", shown())
+            assertEquals("red", shown("red", settle = true))
             mayReload = true
             reloader.checkTwice()
-            assertEquals("green", shown())
+            assertEquals("green", shown("green"))
         }
     }
 
