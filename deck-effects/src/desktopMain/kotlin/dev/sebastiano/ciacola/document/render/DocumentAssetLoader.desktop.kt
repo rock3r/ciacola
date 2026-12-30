@@ -192,6 +192,14 @@ internal object DocumentAssetLoader {
     fun version(deckId: String, src: String, assetsRootDir: String?): IntState =
         tracked(assetKey(deckId, src.trim().removePrefix("/"), assetsRootDir)).version
 
+    /** See [DocumentImageReloads.oldImage]. */
+    fun oldImage(deckId: String, src: String, assetsRootDir: String?): String? {
+        val clean = src.trim().removePrefix("/")
+        val asset = trackedAssets[assetKey(deckId, clean, assetsRootDir)] ?: return null
+        val loaded = synchronized(asset) { asset.loaded } ?: return null
+        return if (loaded == AssetStamp.of(assetFile(deckId, clean, assetsRootDir))) null else "${loaded.size}:${loaded.modified}"
+    }
+
     /**
      * Reloads [src] when its file is not the one that was loaded and two calls in a row found the same
      * new file. Decodes first, then swaps the caches and raises the [version], unless [maySwap] turned

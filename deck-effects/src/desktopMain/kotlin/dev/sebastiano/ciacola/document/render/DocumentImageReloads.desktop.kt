@@ -11,4 +11,11 @@ object DocumentImageReloads {
     /** How often the image [src] was reloaded: part of the key of a result that was drawn with it. */
     fun of(deckId: String, src: String, assetsRootDir: String?): Int =
         DocumentAssetLoader.version(deckId, src, assetsRootDir).intValue
+
+    /**
+     * Names the file that the image [src] still draws from when that file has changed and the new one is
+     * not loaded yet. `null` when the image draws its current file, or was not loaded before.
+     */
+    fun oldImage(deckId: String, src: String, assetsRootDir: String?): String? =
+        DocumentAssetLoader.oldImage(deckId, src, assetsRootDir)
 }

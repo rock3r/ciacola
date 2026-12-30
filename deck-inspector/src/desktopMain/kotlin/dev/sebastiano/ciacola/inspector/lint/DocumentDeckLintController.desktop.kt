@@ -930,7 +930,7 @@ class DocumentDeckLintController(
     /** Drops all [LintSeverity.Insight] entries when Insights are turned Off or cleared. */
     /** Content fingerprints of the assets `document.slides[slideIndex]` references, from this deck's folders. */
     fun assetFingerprints(document: dev.sebastiano.ciacola.document.DeckDocument, slideIndex: Int): Map<String, String> =
-        engine.computeAssetFingerprints(deckDir, document, slideIndex, assetsDir = assetsDir)
+        engine.computeAssetFingerprints(deckDir, document, slideIndex, assetsDir).withOldImages(document.id, lintAssetsRootDir(deckDir, assetsDir))
 
     fun clearInsightIssues() {
         allIssues = allIssues.filterNot { it.severity == LintSeverity.Insight }
