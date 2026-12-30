@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeDrawTransform
+import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.document.snapHalfUnit
@@ -228,6 +229,32 @@ internal fun withoutUnchangedThinSizes(next: FrameSpec, start: FrameSpec): Frame
     return next.copy(
         w = next.w.takeUnless { keptThin(it, start.w) },
         h = next.h.takeUnless { keptThin(it, start.h) },
+    )
+}
+
+/** The sizes that a row or a column takes from its children, because the deck gives it none. */
+internal data class HuggedSizes(val width: Boolean = false, val height: Boolean = false)
+
+/**
+ * The [HuggedSizes] of [nodeId] on [beat]. A node with its own turn, scale or offset has none here: it turns
+ * about its centre, so the frame that a resize computes is right only with both sizes.
+ */
+internal fun huggedSizesOf(slide: SlideSpec?, nodeId: String, beat: Int): HuggedSizes {
+    val node = slide?.let { DocumentThemeResolver.findNode(it.nodes, nodeId) }?.let { JsonMergePatch.resolveNodeAtBeat(it, beat) }
+    if (node == null || (node.row == null && node.column == null) || NodeDrawTransform.hasTransform(node)) return HuggedSizes()
+    return HuggedSizes(width = node.frame?.w == null, height = node.frame?.h == null)
+}
+
+/**
+ * This frame without each size of [hugged] that the resize leaves as it was at its [start]. A row or a
+ * column whose width changes then still takes its height from its children. [snap] is how the resize rounds.
+ */
+internal fun FrameSpec.withoutHuggedSizes(hugged: HuggedSizes, start: FrameSpec?, snap: (Double) -> Double): FrameSpec {
+    fun same(next: Double?, from: Double?) =
+        next != null && from != null && (abs(next - from) < SAME_SIZE_SLACK || abs(next - snap(from)) < SAME_SIZE_SLACK)
+    return copy(
+        w = w.takeUnless { hugged.width && same(it, start?.w) },
+        h = h.takeUnless { hugged.height && same(it, start?.h) },
     )
 }
 
