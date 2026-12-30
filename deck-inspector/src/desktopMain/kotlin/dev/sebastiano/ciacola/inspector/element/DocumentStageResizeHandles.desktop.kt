@@ -508,7 +508,8 @@ internal fun StageSelectionHandlesOverlay(
                         }
                     }
                 }
-                .pointerInput(nodeId, handle) {
+                // The slide too: the next one often has an element with the same ID, and this drag is not for that one.
+                .pointerInput(controller.activeSlideId, nodeId, handle) {
                     var gestureOpen = false
                     var rotateDrag: StageRotateDrag? = null
                     try {

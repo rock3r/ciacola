@@ -324,6 +324,7 @@ internal class GridPropertyEditor(
 ) {
     private var scrubStart: Map<String, Double> = emptyMap()
     private var scrubOffset: GridPropertyOffset? = null
+    private var scrubSlideId: String? = null
 
     /** Read from the document: a typed entry saved in this same event is not in [targets] yet. */
     private fun current(): Map<String, Double> =
@@ -370,12 +371,14 @@ internal class GridPropertyEditor(
 
     fun scrubStart() {
         scrubStart = current()
+        scrubSlideId = controller.activeSlideId
         controller.beginGesture(property.undoLabel)
         scrubOffset = offsetOnEachBuild()
     }
 
     fun scrub(total: Double) {
-        if (scrubStart.isEmpty()) return
+        // The start values are of the slide where the drag began; another slide can have an element with the same ID.
+        if (scrubStart.isEmpty() || scrubSlideId != controller.activeSlideId) return
         scrubOffset?.let { it.apply(total, useActiveGesture = true); return }
         applyValues(scrubStart.mapValues { (_, v) -> property.range.offset(v, total) }, useActiveGesture = true)
     }
