@@ -36,7 +36,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
  */
 @Stable
 class PendingTextEdits {
-    private class Entry(val flush: () -> Unit, val revert: () -> Boolean, val refusedText: () -> String?)
+    private class Entry(val flush: () -> Unit, val revert: () -> Boolean, val refusedText: () -> String?, val inOpenGesture: Boolean)
 
     private class Refused(val place: Any, val deck: Any, val text: String, val save: () -> Boolean)
 
@@ -102,16 +102,27 @@ class PendingTextEdits {
      * Registers [flush], and [revert] for [revertTyping]; call the returned function to unregister them.
      * [revert] puts back the field's text when the field has focus and holds typed text that is not
      * saved, and returns whether it did. [refusedText] returns the text that [flush] could not save, for
-     * [textRefusedBy], or `null`.
+     * [textRefusedBy], or `null`. [inOpenGesture] is for a popover whose edits are one open gesture: see
+     * [flushOpenGestures].
      */
     fun register(
         flush: () -> Unit,
         revert: () -> Boolean = { false },
         refusedText: () -> String? = { null },
+        inOpenGesture: Boolean = false,
     ): () -> Unit {
-        val entry = Entry(flush, revert, refusedText)
+        val entry = Entry(flush, revert, refusedText, inOpenGesture)
         entries += entry
         return { entries -= entry }
+    }
+
+    /**
+     * Saves the fields registered with `inOpenGesture`: a popover, such as a theme colour's, that keeps one gesture
+     * open and commits it in its flush. Its edits are finished, unlike a drag, so call this before a flow that
+     * cancels open gestures.
+     */
+    fun flushOpenGestures() {
+        for (entry in entries.toList()) if (entry.inOpenGesture) entry.flush()
     }
 
     /** Saves the text kept with [keepRefused] and every registered field's pending text now, in registration order. */
@@ -144,13 +155,14 @@ fun RegisterPendingTextEdit(
     flush: () -> Unit,
     revert: () -> Boolean = { false },
     refusedText: () -> String? = { null },
+    inOpenGesture: Boolean = false,
 ): Boolean {
     val registry = LocalPendingTextEdits.current ?: return false
     val latestFlush by rememberUpdatedState(flush)
     val latestRevert by rememberUpdatedState(revert)
     val latestRefusedText by rememberUpdatedState(refusedText)
-    DisposableEffect(registry) {
-        val unregister = registry.register({ latestFlush() }, { latestRevert() }, { latestRefusedText() })
+    DisposableEffect(registry, inOpenGesture) {
+        val unregister = registry.register({ latestFlush() }, { latestRevert() }, { latestRefusedText() }, inOpenGesture)
         onDispose { unregister() }
     }
     return registry.isLeaving
