@@ -38,8 +38,7 @@ internal fun growFrameToFitText(
     val base = DocumentThemeResolver.findNode(slide.nodes, nodeId) ?: return doc
     val anchorBeats = JsonMergePatch.referencedNodeAnchorBeats(slide, nodeId)
     val firstBeat = if (allBuilds) 0 else beat
-    fun growth(node: NodeSpec): JsonObject? =
-        neededHeight(node, fitting)?.let { needed -> buildJsonObject { put("frame", buildJsonObject { put("h", needed) }) } }
+    fun growth(node: NodeSpec): JsonObject? = neededHeight(node, fitting)?.let(::heightPatch)
     // Each build has its own size, so each one grows only when its text does not fit.
     val grown = if (allBuilds || beat > 0) {
         editBuilds(base, beat.takeUnless { allBuilds }, anchorBeats) { _, now -> growth(now) }
@@ -60,6 +59,8 @@ internal fun growFrameToFitText(
     return if (placed === base) doc else DocumentThemeResolver.updateNodeInSlide(doc, slideId, nodeId) { placed }
 }
 
+private fun heightPatch(height: Double): JsonObject = buildJsonObject { put("frame", buildJsonObject { put("h", height) }) }
+
 private fun nodeIn(doc: DeckDocument, slideId: String, nodeId: String): NodeSpec? =
     doc.slides.firstOrNull { it.id == slideId }?.let { DocumentThemeResolver.findNode(it.nodes, nodeId) }
 
@@ -78,7 +79,10 @@ private fun changesTextRoom(patch: JsonObject): Boolean {
     return changesPadding || text.keys.any { it in TEXT_ROOM_FIELDS } || ("w" in frame && "h" !in frame)
 }
 
-/** Whether a stage resize is open. Its handles choose the height themselves, so the frame does not grow again. */
+/**
+ * Whether a stage resize is open. Its handles choose the height of the build on screen, so that frame does
+ * not grow again. The other builds grow at the end: see [growOtherBuildsAfterResize].
+ */
 private val DocumentElementInspectorController.isStageResizing: Boolean
     get() = resizePreviewNodeId != null || groupResizeIds.isNotEmpty()
 
@@ -100,6 +104,65 @@ internal fun DocumentElementInspectorController.growFrameAfterTextEdit(
     // An edit that also moves the element has chosen its place: only the growth must not move the text.
     val moves = (patch["frame"] as? JsonObject).orEmpty().keys.any { it == "x" || it == "y" }
     return growFrameToFitText(after, slideId, nodeId, beat, allBuilds, textHeightMeasurer, before, placedAs = if (moves) after else before)
+}
+
+/**
+ * The end of a stage resize, still in its undo step: grows the frame of each build that is not on screen when
+ * the resize made its text need more height than at the start of the drag. A resize for one later build leaves
+ * the others alone. It does nothing when no resize is open. Once at the end, because it measures the text of
+ * every build, and only the build on screen shows during the drag.
+ */
+internal fun DocumentElementInspectorController.growOtherBuildsAfterResize() {
+    if (!isStageResizing || (activeBeat > 0 && !editAllBuilds)) return
+    val start = activeGestureStartDocument() ?: return
+    val resized = store.document
+    val measurer = textHeightMeasurer?.forDocument(resized) ?: return
+    val slideId = activeSlide()?.id ?: return
+    val ids = resizePreviewNodeId?.let(::setOf) ?: groupResizeIds
+    val grown = ids.fold(resized) { doc, id -> growOtherBuilds(start, doc, slideId, id, activeBeat, measurer) }
+    if (grown !== resized) applyMutation("Resize", useActiveGesture = true) { grown }
+}
+
+/** [resized] with the frames of [nodeId] grown on the builds other than the one that [shownBeat] shows. */
+private fun growOtherBuilds(
+    start: DeckDocument,
+    resized: DeckDocument,
+    slideId: String,
+    nodeId: String,
+    shownBeat: Int,
+    measurer: DocumentTextHeightMeasurer,
+): DeckDocument {
+    val slide = resized.slides.firstOrNull { it.id == slideId } ?: return resized
+    val node = DocumentThemeResolver.findNode(slide.nodes, nodeId)?.takeIf { it.text != null } ?: return resized
+    val before = nodeIn(start, slideId, nodeId) ?: return resized
+    val anchorBeats = JsonMergePatch.referencedNodeAnchorBeats(slide, nodeId)
+    val changes = node.changesAfter(0)
+    // One for each build that the edit below visits, in the same order.
+    val originals = listOf(JsonMergePatch.resolveNodeAtBeat(before, 0)) + changes.map { stateOfSameChange(before, node, it) }
+    val shown = JsonMergePatch.resolveNodeAtBeat(node, shownBeat)
+    val shownPosition = changes.count { node.builds[it].beat <= shownBeat }
+    var position = 0
+    val grown = editEachBuild(node, anchorBeats) { _, now, _ ->
+        val at = position++
+        val height = when {
+            // An earlier build that grew must not make this one taller.
+            at == shownPosition -> shown.frame?.h.takeIf { it != now.frame?.h }
+            !needsMoreHeight(originals[at], now, measurer) || hasChosenHeight(now, shown, measurer) -> null
+            else -> neededHeight(now, measurer)
+        }
+        height?.let(::heightPatch)
+    }
+    if (grown === node) return resized
+    // The drag chose the place, and a row or a column places its children itself.
+    val placed = if (DocumentElementArrangeOps.isFlowChild(slide, nodeId)) grown else withTurnedTextInPlace(node, grown, firstBeat = 0, anchorBeats, measurer)
+    return DocumentThemeResolver.updateNodeInSlide(resized, slideId, nodeId) { placed }
+}
+
+/** Whether [now] has the height that the author gave [shown], for a text that is no taller: a new color changes no size. */
+private fun hasChosenHeight(now: NodeSpec, shown: NodeSpec, measurer: DocumentTextHeightMeasurer): Boolean {
+    if (now.frame?.h != shown.frame?.h) return false
+    val height = measurer.heightAt(now.text ?: return true, now.frame?.w ?: return true)
+    return height <= measurer.heightAt(shown.text ?: return false, shown.frame?.w ?: return false)
 }
 
 /** The height [node] must grow to for its text to fit, or `null` when it fits or keeps its frame. */
