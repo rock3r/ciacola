@@ -3,7 +3,6 @@ package dev.sebastiano.ciacola.review
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
 
 /**
  * "Ask Agent…" about the stage selection: opens one comment composer about every element in
@@ -32,9 +31,9 @@ fun ReviewStageCoordinator.openComposerForElements(scope: CoroutineScope, nodeId
     val sceneTitle = currentSceneTitle
     val sceneHeader = currentSceneHeader
     val layer = activeGraphicsLayer
-    scope.launch {
+    openComposerWhenReady(scope) {
         val bitmap = layer?.let { runCatching { it.toImageBitmap() }.getOrNull() }
-        pendingSelection = PendingReviewSelection(
+        PendingReviewSelection(
             sceneIndex = slide.sceneIndex,
             frameIndex = slide.frameIndex,
             sceneCount = slide.sceneCount,

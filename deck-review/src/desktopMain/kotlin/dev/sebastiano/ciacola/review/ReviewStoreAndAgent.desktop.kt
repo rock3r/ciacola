@@ -919,7 +919,9 @@ class ReviewCommentStore(
                     existing.copy(
                         status = ReviewCommentStatus.Applied,
                         deliveryError = null,
-                        resolution = existing.resolution.ifBlank { resolutionNote },
+                        // Text that is here now is from an agent that did not apply the comment, for example why
+                        // it could not. Next to "Applied" it would look like a report of the finished work.
+                        resolution = resolutionNote,
                     )
                 } else {
                     existing

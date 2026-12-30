@@ -13,6 +13,9 @@ internal class ReviewComposerDrafts {
     var openDeck: Path? = null
     val otherDecks = mutableMapOf<Path, String>()
 
+    /** Goes up each time Studio leaves a deck; see [leaveDeck]. */
+    var deckVisit = 0
+
     /** Notes that came back or made room for another one while the composer was in use. Each one waits until its deck has no draft. */
     val returned = mutableMapOf<Path, MutableList<String>>()
 }

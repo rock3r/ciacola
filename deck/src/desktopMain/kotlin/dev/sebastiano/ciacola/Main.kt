@@ -46,6 +46,7 @@ import dev.sebastiano.ciacola.inspector.sync.DocumentSyncController
 import dev.sebastiano.ciacola.presenter.PresenterWindow
 import dev.sebastiano.ciacola.review.ReviewCommentStore
 import dev.sebastiano.ciacola.review.SlideReviewWindow
+import dev.sebastiano.ciacola.review.leaveDeck
 import dev.sebastiano.ciacola.review.rememberReviewStageCoordinator
 import dev.sebastiano.ciacola.review.rememberSlideReviewWindow
 import dev.sebastiano.ciacola.studio.ActiveDeckFileSyncEffect
@@ -545,7 +546,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         timelineController.clearSelection()
         keyboardController.exitInteractive()
         reviewStageCoordinator.preferredTargetNodeId = null
-        reviewStageCoordinator.dismissActivePopups()
+        reviewStageCoordinator.leaveDeck()
         presenterWindowHolder?.controller?.cancelEditingNotes()
     }
     SideEffect { launch.safeExit.bindTypedText(notesGuard) }

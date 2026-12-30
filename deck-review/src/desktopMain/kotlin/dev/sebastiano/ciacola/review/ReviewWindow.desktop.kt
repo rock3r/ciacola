@@ -111,6 +111,8 @@ class SlideReviewWindow(
     /** Goes up with every "Set Agent…": each press asks for the keyboard, also while the settings are open. */
     internal var agentConfigRequests: Int by mutableIntStateOf(0)
         private set
+    /** What the author typed as the Conversation ID when the panel closed, if it was not saved. */
+    internal var unsavedConversationId: UnsavedConversationId? = null
     /** The native window of the panel while it is open. */
     internal var panelWindow: Frame? = null
     internal var pollingWasPausedForPresenting: Boolean = false

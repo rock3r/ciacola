@@ -35,7 +35,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.ContextMenuState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -52,6 +51,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
@@ -135,14 +135,8 @@ internal fun ReviewSidecarPanel(windowController: SlideReviewWindow) {
     val statusPalette = rememberReviewStatusPalette()
 
     val resolvedConv = store.resolveConversationId()
-    val convIdState = rememberTextFieldState(initialText = resolvedConv.id)
+    val convIdState = rememberConversationIdField(windowController)
     val convIdFocusRequester = remember { FocusRequester() }
-    LaunchedEffect(store.config.conversationId) {
-        val current = store.effectiveConversationId()
-        if (current != convIdState.text.toString()) {
-            convIdState.setTextAndPlaceCursorAtEnd(current)
-        }
-    }
     val panelWindow = LocalAwtWindow.current as? Frame
     DisposableEffect(windowController, panelWindow) {
         windowController.panelWindow = panelWindow
@@ -169,9 +163,9 @@ internal fun ReviewSidecarPanel(windowController: SlideReviewWindow) {
     val editedConvId = typedConvId.takeIf { it.isNotEmpty() && it != resolvedConv.id }
     val isShowingAutoDetected = resolvedConv.isAutoDetected &&
         (typedConvId.isEmpty() || typedConvId == resolvedConv.id)
-    var agentConfigExpanded by remember { mutableStateOf(false) }
     // The Conversation ID is setup, not content: it stays behind the toolbar toggle unless the
-    // author asked for it or something was sent to configure it.
+    // author asked for it, typed an ID and did not save it, or something was sent to configure it.
+    var agentConfigExpanded by remember { mutableStateOf(windowController.typedConversationId() != null) }
     val showAgentSettings = windowController.highlightAgentConfigBanner || agentConfigExpanded
     val keyPresses = LocalStudioKeyPresses.current
     val hint = reviewCommentHint(windowController.stageCoordinator.inspectModeEnabled)
@@ -603,7 +597,9 @@ private fun ReviewCommentRowCard(
     val accent = inspectorAccent()
     val rowInteraction = remember { MutableInteractionSource() }
     val hovered by rowInteraction.collectIsHoveredAsState()
-    var confirmDiscard by remember(item.id) { mutableStateOf(false) }
+    val discardConfirmation = remember(item.id) { DiscardConfirmation() }
+    val isApplied = item.status == ReviewCommentStatus.Applied
+    CloseDiscardConfirmationWhenApplied(discardConfirmation, isApplied, onFocusList)
     val statusLabel = item.status.labelText(delivering, claimed)
     // The same model as the pin popup: at most one button, for the obvious next step, and the rest
     // in More. The panel's toolbar already holds Send for every waiting comment, so a waiting
@@ -621,7 +617,7 @@ private fun ReviewCommentRowCard(
             PinAction.SetAgent -> onConfigureAgent()
             PinAction.TakeBack -> onReleaseClaim()
             PinAction.MarkApplied -> onMarkApplied()
-            PinAction.Discard -> confirmDiscard = true
+            PinAction.Discard -> discardConfirmation.isOpen = true
         }
     }
     // The card's buttons are not Tab stops (the list is one): its menu offers every action, on a
@@ -759,10 +755,11 @@ private fun ReviewCommentRowCard(
                     }
                 }
 
-                if (confirmDiscard) {
+                if (discardConfirmation.isOpen && !isApplied) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .onFocusChanged { discardConfirmation.hasFocus = it.hasFocus }
                             .padding(top = 4.dp)
                             .border(1.dp, statusPalette.queued, shape)
                             .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
@@ -782,7 +779,7 @@ private fun ReviewCommentRowCard(
                         LaunchedEffect(Unit) { runCatching { keepFocus.requestFocus() } }
                         OutlinedButton(
                             onClick = {
-                                confirmDiscard = false
+                                discardConfirmation.isOpen = false
                                 onFocusList()
                             },
                             modifier = Modifier.focusRequester(keepFocus).testTag("ciacola-review-card-keep-${item.id}"),

@@ -60,6 +60,7 @@ import dev.sebastiano.ciacola.rememberMainTimelineWindow
 import dev.sebastiano.ciacola.rememberStoryShortcutBindings
 import dev.sebastiano.ciacola.review.ReviewCommentStore
 import dev.sebastiano.ciacola.review.SlideReviewWindow
+import dev.sebastiano.ciacola.review.leaveDeck
 import dev.sebastiano.ciacola.review.rememberReviewStageCoordinator
 import dev.sebastiano.ciacola.studio.ReviewQueueDeckErrorAgentHandoff
 import dev.sebastiano.ciacola.review.rememberSlideReviewWindow
@@ -399,7 +400,7 @@ internal fun ApplicationScope.QaStudioApplication(options: QaStudioLaunchOptions
                 elementController.selectNode(null)
                 timelineController.clearSelection()
                 keyboardController.exitInteractive()
-                reviewStageCoordinator.dismissActivePopups()
+                reviewStageCoordinator.leaveDeck()
                 persistActiveDeck(storyboardDir, target)
                 activeDeckHolder.set(target)
                 activeDeckId = target.id
