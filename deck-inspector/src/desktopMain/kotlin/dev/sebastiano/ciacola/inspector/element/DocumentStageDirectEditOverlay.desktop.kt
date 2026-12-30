@@ -412,10 +412,9 @@ fun DocumentStageDirectEditOverlay(
                 // A turned node takes the pointer inside its turned frame (8 px of slack), not in the corners of its bounds.
                 if (quad?.contains(stagePt, marginStage = 8f / windowPxPerStageUnit()) == false) return@mapNotNull null
                 if (!pressTakes(n, stagePt)) return@mapNotNull null
-                Triple(n, r.width * r.height, idx)
+                StagePressHit(n, r, quad, idx)
             }
-            .minWithOrNull(compareBy<Triple<NodeSpec, Float, Int>> { it.second }.thenByDescending { it.third })
-            ?.first
+            .let { hits -> pressedNode(hits, slack = 8f / windowPxPerStageUnit()) { inspectionRegistry?.drawnLineOf(it) } }
     }
 
     // A live specimen region (`stageHitRegion`) gets the press only once its node is selected (see

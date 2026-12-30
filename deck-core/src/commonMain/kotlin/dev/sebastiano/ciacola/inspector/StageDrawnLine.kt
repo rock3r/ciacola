@@ -30,24 +30,12 @@ class StageDrawnLine(
 ) {
     /** Whether the line passes through [area], in stage units. */
     fun touches(area: Rect): Boolean {
-        if (!coordinates.isAttached || !stageRoot.isAttached) return false
-        val toStage = Matrix()
-        if (runCatching { stageRoot.transformFrom(coordinates, toStage) }.isFailure) return false
-        // A 2D point has no depth, so depth must not take part in the inverse either.
-        for (i in 0..3) {
-            toStage[2, i] = if (i == 2) 1f else 0f
-            toStage[i, 2] = if (i == 2) 1f else 0f
-        }
-        if (!isInvertible(toStage)) return false // A scale of 0 draws nothing.
+        val toStage = toStage() ?: return false
         // In the line's own space the stroke has the same width everywhere. On the stage a scale can
         // make it wider in one direction than in the other.
         val toLocal = Matrix(toStage.values.copyOf()).apply { invert() }
         val corners = listOf(area.topLeft, area.topRight, area.bottomRight, area.bottomLeft).map(toLocal::map)
-        // At least the largest scale in any direction, so the pieces are never too long.
-        val stretch = sqrt(
-            toStage[0, 0] * toStage[0, 0] + toStage[0, 1] * toStage[0, 1] +
-                toStage[1, 0] * toStage[1, 0] + toStage[1, 1] * toStage[1, 1],
-        )
+        val stretch = stretchOf(toStage)
         return shapes.any { shape ->
             val points = pointsOf(shape.path, stretch)
             val distance = (shape.width ?: 0f) / 2f
@@ -55,6 +43,30 @@ class StageDrawnLine(
             points.zipWithNext().any { (a, b) -> isNear(a, b, corners, distance) } || (shape.width == null && isInside(corners.first(), points))
         }
     }
+
+    /** Whether every point of the line passes [test], in stage units. `false` when nothing is drawn. */
+    fun isAllIn(test: (Offset) -> Boolean): Boolean {
+        val toStage = toStage() ?: return false
+        val points = shapes.flatMap { pointsOf(it.path, stretchOf(toStage)) }
+        return points.isNotEmpty() && points.all { test(toStage.map(it)) }
+    }
+
+    /** Maps the line's own space to the stage, or `null` when the stage shows no line. */
+    private fun toStage(): Matrix? {
+        if (!coordinates.isAttached || !stageRoot.isAttached) return null
+        val toStage = Matrix()
+        if (runCatching { stageRoot.transformFrom(coordinates, toStage) }.isFailure) return null
+        // A 2D point has no depth, so depth must not take part in the inverse either.
+        for (i in 0..3) {
+            toStage[2, i] = if (i == 2) 1f else 0f
+            toStage[i, 2] = if (i == 2) 1f else 0f
+        }
+        return toStage.takeIf(::isInvertible) // A scale of 0 draws nothing.
+    }
+
+    /** At least the largest scale of [m] in any direction, so the pieces are never too long. */
+    private fun stretchOf(m: Matrix): Float =
+        sqrt(m[0, 0] * m[0, 0] + m[0, 1] * m[0, 1] + m[1, 0] * m[1, 0] + m[1, 1] * m[1, 1])
 
     private fun pointsOf(path: Path, stretch: Float): List<Offset> {
         val measure = PathMeasure().apply { setPath(path, forceClosed = false) }
