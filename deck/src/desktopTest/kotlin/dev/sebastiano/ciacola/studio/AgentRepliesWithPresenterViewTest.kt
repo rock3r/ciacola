@@ -103,7 +103,8 @@ class AgentRepliesWithPresenterViewTest {
         var presenterOpen by mutableStateOf(true)
         lateinit var workspace: StudioWorkspaceController
 
-        fun statusOf(id: String) = reviewStore.comments.firstOrNull { it.id == id }?.status
+        // The disk polling can change the list at any time: toList() is the list at one moment.
+        fun statusOf(id: String) = reviewStore.comments.toList().firstOrNull { it.id == id }?.status
 
         try {
             setContent {

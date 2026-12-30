@@ -54,8 +54,10 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Whatever way the user opens or leaves a deck, the last choice wins. The commands, the switch, the deck files
@@ -112,6 +114,10 @@ class LastDeckChoiceTest {
         lints.forEach { it.close() }
         host.close()
         sessions.close()
+        // The recent decks can still be written, and that uses the folder.
+        disk.answers = true
+        disk.runAll()
+        runBlocking { withTimeoutOrNull(10_000) { hostScope.coroutineContext.job.join() } }
         root.deleteRecursively()
     }
 
