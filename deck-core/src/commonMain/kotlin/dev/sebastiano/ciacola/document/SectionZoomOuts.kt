@@ -20,14 +20,17 @@ internal object SectionZoomOuts {
      *
      * Nothing changes for a section whose last slide had no zoom out to its return slide, or when the slide
      * that now comes before the return has another zoom of its own: a hub with no section left, or the
-     * end of an inner section. [edited] is the slide that was deleted, moved or skipped. When it is a hub
-     * or a return slide, the author changed the navigation itself, and [after] stays as it is.
+     * end of an inner section. [edited] has the slide that was deleted, moved or skipped. When it is a hub
+     * or a return slide, the author changed the navigation itself, and [after] stays as it is. With several
+     * edited slides, that holds for the sections whose hub or return slide is one of them.
      */
-    fun follow(before: DeckDocument, after: DeckDocument, edited: String? = null): DeckDocument {
+    fun follow(before: DeckDocument, after: DeckDocument, edited: Set<String> = emptySet()): DeckDocument {
         if (before.slides.none { it.reprise != null }) return after
-        if (edited != null && before.slides.any { it.reprise == edited || (it.id == edited && it.reprise != null) }) return after
+        val ownNavigation = before.slides.filter { it.reprise != null && (it.reprise in edited || it.id in edited) }.mapTo(HashSet()) { it.id }
+        if (edited.size == 1 && ownNavigation.isNotEmpty()) return after
 
-        val endings = before.slides.mapNotNull { slide -> endingOf(before, slide.id)?.let { slide.id to it } }.toMap()
+        val endings = before.slides.filter { it.id !in ownNavigation }
+            .mapNotNull { slide -> endingOf(before, slide.id)?.let { slide.id to it } }.toMap()
         val oldEnds = endings.values.mapTo(HashSet()) { it.id }
         val transitions = after.slides.associateTo(HashMap()) { it.id to it.transition }
         val handovers = endings.mapNotNull { (returnId, ending) ->

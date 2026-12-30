@@ -153,7 +153,7 @@ class StudioSlideClipboardTest {
         val rename = { doc: DeckDocument -> doc.copy(slides = doc.slides.map { it.copy(title = "Typed") }) }
         workspace.pendingTextEdits.register(flush = { workspace.store.edit("Rename", transform = rename) })
         workspace.copySlide("a")
-        assertEquals("Typed", StudioSlideClipboard.content?.copied?.slide?.title)
+        assertEquals("Typed", StudioSlideClipboard.content?.copied?.single()?.slide?.title)
     }
 
     @Test
@@ -203,7 +203,7 @@ class StudioSlideClipboardTest {
         workspace.copySlide("b")
         assertFalse(workspace.cutSlide("a"))
         assertEquals(LAST_PLAYING_SLIDE_MESSAGE, workspace.notice?.message)
-        assertEquals("b", StudioSlideClipboard.content?.copied?.slide?.id)
+        assertEquals("b", StudioSlideClipboard.content?.copied?.single()?.slide?.id)
     }
 
     @Test
@@ -248,6 +248,34 @@ class StudioSlideClipboardTest {
             "Pasted the slide. 1 file could not be found or copied. 1 zoom shows a slide that is not in this deck.",
             notice.message,
         )
+    }
+
+    @Test
+    fun severalSlidesGoToAnotherDeckTogetherWithOneMessage() {
+        fun zoom(target: String) = NodeSpec(id = "z", frame = frame, zoom = ZoomPayload(target = target))
+        val source = Deck(
+            "theirs",
+            SlideSpec(id = "a", nodes = listOf(image("gone.png"), zoom("c"))),
+            SlideSpec(id = "b"),
+            SlideSpec(id = "c", nodes = listOf(image("gone.png"), zoom("b"))),
+        )
+        val target = Deck("mine", SlideSpec(id = "a"), SlideSpec(id = "x"))
+        val workspace = open(source)
+        assertTrue(workspace.copySlides(listOf("c", "a")))
+        workspace.switchTo(target)
+        val before = target.store.document
+        workspace.pasteSlide("a")
+
+        assertEquals(listOf("a", "a-copy", "c", "x"), workspace.ids())
+        assertEquals("c", target.store.document.slides[1].nodes.last().zoom?.target)
+        assertEquals(
+            "Pasted 2 slides. 1 file could not be found or copied. 1 zoom shows a slide that is not in this deck.",
+            workspace.notice?.message,
+        )
+        assertEquals("Paste 2 slides", target.store.undoLabel)
+        target.store.undo()
+        assertEquals(before, target.store.document)
+        assertFalse(target.store.canUndo, "one undo step")
     }
 
     @Test

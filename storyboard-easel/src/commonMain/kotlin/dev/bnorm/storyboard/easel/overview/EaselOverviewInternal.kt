@@ -44,6 +44,8 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -330,7 +332,41 @@ internal fun EaselOverviewInternal(
         onExitOverview(column.items[column.currentItemIndex].index)
     }
 
+    val selection = modeOwner.selection
+    val selectsSeveral = LocalOverviewSelectionToggle.current != null
+    LaunchedEffect(selection, selectsSeveral) {
+        if (!selectsSeveral) selection.clear()
+    }
+    val currentSlideKey = slideKey(overviewState.columns[overviewState.currentColumnIndex])
+    val selectedKeys = remember(selection.keys, overviewState, slideKeyProvider, currentSlideKey) {
+        selection.among(overviewState.columns.map(::slideKey), currentSlideKey)
+    }
+
+    /** Moves to the slide at [columnIndex], which joins the selected range when [extends] and is selected alone otherwise. */
+    fun moveToSlide(columnIndex: Int, extends: Boolean) {
+        val columns = overviewState.columns
+        val target = columnIndex.coerceIn(columns.indices)
+        if (extends && selectsSeveral) {
+            selection.extend(columns.map(::slideKey), slideKey(columns[overviewState.currentColumnIndex]), slideKey(columns[target]))
+        } else {
+            selection.clear()
+        }
+        overviewState.jumpTo(target)
+    }
+
+    fun onSelectionClick(columnIndex: Int, toggles: Boolean) {
+        if (toggles) {
+            val keys = overviewState.columns.map(::slideKey)
+            overviewState.jumpTo(keys.indexOf(selection.toggle(keys, keys[overviewState.currentColumnIndex], keys[columnIndex])))
+        } else {
+            moveToSlide(columnIndex, extends = true)
+        }
+        // This click does not reach the slides, which take the keyboard on a plain one.
+        if (!quickJumpOpen) runCatching { overviewFocusRequester.requestFocus() }
+    }
+
     fun onClick(columnIndex: Int, itemIndex: Int, item: OverviewState.StateItem<*>) {
+        selection.clear()
         if (item == overviewState.currentItem) {
             onExitOverview(item.index)
         }
@@ -463,9 +499,11 @@ internal fun EaselOverviewInternal(
                         gridColumnCount = gridColumnCount,
                         navigableColumns = if (isGridMode) filteredColumns else overviewState.columns,
                         quickJumpOpen = quickJumpOpen,
+                        onMoveToSlide = ::moveToSlide,
                         onExitOverview = onExitOverview,
                         onDismiss = onDismiss,
                         visibility = visibility,
+                        hasSelection = selectedKeys.isNotEmpty(),
                     ),
             ) {
                 if (isGridMode) {
@@ -486,6 +524,10 @@ internal fun EaselOverviewInternal(
                         matchSnippet = matchSnippet,
                         thumbnailFrameIndex = thumbnailFrameIndex,
                         drag = cardDrag,
+                        selectedKeys = selectedKeys,
+                        // Not `::onSelectionClick`: two references to it are equal even when they hold
+                        // different slides, so after an edit the cards would keep the old one.
+                        onSelectionClick = { columnIndex, toggles -> onSelectionClick(columnIndex, toggles) },
                         onSelectOrExit = { column ->
                             if (quickJumpOpen && quickJumpQuery.isNotBlank()) {
                                 confirmColumnJump(column)
@@ -494,7 +536,7 @@ internal fun EaselOverviewInternal(
                                 if (column.index == overviewState.currentColumnIndex) {
                                     onExitOverview(item.index)
                                 } else {
-                                    overviewState.jumpTo(column.index)
+                                    moveToSlide(column.index, extends = false)
                                 }
                             }
                         },
@@ -528,6 +570,8 @@ internal fun EaselOverviewInternal(
                                 verticalPaddingDp = stripLayout.verticalPadding,
                                 itemSize = itemSize,
                                 isCurrentColumn = isCurrentColumn,
+                                isInSelection = slideKey(column) in selectedKeys,
+                                onSelectionClick = { toggles -> onSelectionClick(columnIndex, toggles) },
                                 onClick = { itemIndex, item ->
                                     onClick(
                                         columnIndex = columnIndex,
@@ -626,6 +670,8 @@ private fun OverviewLazyColumn(
     verticalPaddingDp: Dp,
     itemSize: DpSize,
     isCurrentColumn: Boolean,
+    isInSelection: Boolean,
+    onSelectionClick: (toggles: Boolean) -> Unit,
     onClick: (Int, OverviewState.StateItem<*>) -> Unit,
 ) {
     // Every build frame of a slide shows the same badge: ask the host once per column and build the
@@ -663,6 +709,7 @@ private fun OverviewLazyColumn(
             val currentColor by animateColorAsState(
                 when {
                     isCurrentIndex -> chrome.accent
+                    isInSelection -> chrome.accent.copy(alpha = 0.55f)
                     else -> chrome.border
                 }
             )
@@ -670,7 +717,12 @@ private fun OverviewLazyColumn(
             Item(
                 size = itemSize,
                 borderColor = currentColor,
+                fillColor = if (isInSelection) chrome.selectedFill else Color.Transparent,
                 badgeText = stripBadges[itemIndex],
+                cardModifier = Modifier
+                    .overviewSelectionClicks(enabled = true, onSelect = onSelectionClick)
+                    .semantics { selected = isCurrentColumn || isInSelection }
+                    .testTag("easel-overview-strip-card-${column.index}-$itemIndex"),
                 onClick = { onClick(itemIndex, item) }
             ) {
                 ScenePreview(
@@ -704,7 +756,9 @@ private fun OverviewLazyColumn(
 private fun Item(
     size: DpSize,
     borderColor: Color = Color.Transparent,
+    fillColor: Color = Color.Transparent,
     badgeText: String? = null,
+    cardModifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
@@ -713,6 +767,7 @@ private fun Item(
             .size(size)
             // !!! Make sure this padding is set in the default parameter of `toItemSize` !!!
             .padding(4.dp)
+            .background(fillColor, RoundedCornerShape(6.dp))
             .border(2.dp, borderColor, RoundedCornerShape(6.dp))
             .padding(4.dp)
     ) {
@@ -722,6 +777,7 @@ private fun Item(
         // to disable interaction while in overview.
         Box(
             modifier = Modifier.fillMaxSize()
+                .then(cardModifier)
                 .pointerHoverIcon(if (onClick != null) PointerIcon.Hand else PointerIcon.Default)
                 .clickable(
                     interactionSource = null, indication = null, // disable ripple effect
@@ -756,9 +812,11 @@ private fun Modifier.onOverviewNavigation(
     gridColumnCount: Int,
     navigableColumns: List<OverviewState.SceneColumn<*>>,
     quickJumpOpen: Boolean,
+    onMoveToSlide: (columnIndex: Int, extends: Boolean) -> Unit,
     onExitOverview: (Storyboard.Index) -> Unit,
     onDismiss: () -> Unit,
     visibility: OverviewVisibility?,
+    hasSelection: Boolean,
 ): Modifier {
     fun handle(event: KeyEvent): Boolean {
         // The auto-repeats of the Esc press that opened the overview must not close it again.
@@ -774,7 +832,8 @@ private fun Modifier.onOverviewNavigation(
         if (event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
             if (quickJumpOpen) return false
             visibility?.escapePressHeld = true
-            onDismiss()
+            // With several slides selected, the first Esc goes back to the current one.
+            if (hasSelection && visibility != null) visibility.selection.clear() else onDismiss()
             return true
         }
 
@@ -792,7 +851,7 @@ private fun Modifier.onOverviewNavigation(
                     Key.DirectionRight -> {
                         if (navigableColumns.isNotEmpty()) {
                             val nextPos = (if (pos < 0) 0 else pos + 1).coerceIn(navigableColumns.indices)
-                            overview.jumpTo(navigableColumns[nextPos].index)
+                            onMoveToSlide(navigableColumns[nextPos].index, event.isShiftPressed)
                         }
                         return true
                     }
@@ -800,7 +859,7 @@ private fun Modifier.onOverviewNavigation(
                     Key.DirectionLeft -> {
                         if (navigableColumns.isNotEmpty()) {
                             val nextPos = (if (pos < 0) 0 else pos - 1).coerceIn(navigableColumns.indices)
-                            overview.jumpTo(navigableColumns[nextPos].index)
+                            onMoveToSlide(navigableColumns[nextPos].index, event.isShiftPressed)
                         }
                         return true
                     }
@@ -808,7 +867,7 @@ private fun Modifier.onOverviewNavigation(
                     Key.DirectionDown -> {
                         if (navigableColumns.isNotEmpty()) {
                             val nextPos = (if (pos < 0) 0 else pos + gridColumnCount).coerceIn(navigableColumns.indices)
-                            overview.jumpTo(navigableColumns[nextPos].index)
+                            onMoveToSlide(navigableColumns[nextPos].index, event.isShiftPressed)
                         }
                         return true
                     }
@@ -816,7 +875,7 @@ private fun Modifier.onOverviewNavigation(
                     Key.DirectionUp -> {
                         if (navigableColumns.isNotEmpty()) {
                             val nextPos = (if (pos < 0) 0 else pos - gridColumnCount).coerceIn(navigableColumns.indices)
-                            overview.jumpTo(navigableColumns[nextPos].index)
+                            onMoveToSlide(navigableColumns[nextPos].index, event.isShiftPressed)
                         }
                         return true
                     }
@@ -834,25 +893,27 @@ private fun Modifier.onOverviewNavigation(
                 Key.DirectionRight -> {
                     var index = currentColumnIndex + 1
                     while (index < overview.columns.size && overview.columns[index].items.isEmpty()) index += 1
-                    overview.jumpTo(index)
+                    onMoveToSlide(index, event.isShiftPressed)
                     return true
                 }
 
                 Key.DirectionLeft -> {
                     var index = currentColumnIndex - 1
                     while (index >= 0 && overview.columns[index].items.isEmpty()) index -= 1
-                    overview.jumpTo(index)
+                    onMoveToSlide(index, event.isShiftPressed)
                     return true
                 }
 
                 Key.DirectionDown -> {
                     val column = overview.columns[currentColumnIndex]
+                    if (!event.isShiftPressed) visibility?.selection?.clear()
                     overview.jumpTo(currentColumnIndex, column.currentItemIndex + 1)
                     return true
                 }
 
                 Key.DirectionUp -> {
                     val column = overview.columns[currentColumnIndex]
+                    if (!event.isShiftPressed) visibility?.selection?.clear()
                     overview.jumpTo(currentColumnIndex, column.currentItemIndex - 1)
                     return true
                 }

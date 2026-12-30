@@ -67,8 +67,9 @@ class PastedSlideFilesTest {
         return file.also { it.writeText(content) }
     }
 
-    private fun files(source: DeckDocument, into: DeckDocument = target, sourceDocument: Path? = null) = PastedSlideFiles(
-        copied = CopiedSlide(source.slides.first(), source),
+    /** The files of the first [count] slides of [source]. */
+    private fun files(source: DeckDocument, into: DeckDocument = target, sourceDocument: Path? = null, count: Int = 1) = PastedSlideFiles(
+        copied = source.slides.take(count).map { CopiedSlide(it, source) },
         sourceFolders = DeckFolders(theirs, null),
         target = into,
         targetFolders = DeckFolders(mine, null),
@@ -268,6 +269,70 @@ class PastedSlideFilesTest {
 
         assertEquals(0, files.missingFiles)
         assertEquals(mapOf("d.assets/logo.png" to "logo"), myFiles())
+    }
+
+    @Test
+    fun `slides that share files bring each one once`() {
+        file(theirs, "other", "logo.png", "theirs")
+        file(theirs, "other", "fonts/acme/Acme.ttf", "acme")
+        file(mine, "d", "logo.png", "mine")
+        val acme = DeckFontDeclaration(family = "Acme", src = "fonts/acme/Acme.ttf")
+        fun slide(id: String) = SlideSpec(
+            id = id,
+            nodes = listOf(image("logo.png"), NodeSpec(id = "t", frame = frame, text = TextPayload(RichTextValue.Plain("A"), font = "Acme"))),
+        )
+        val source = deck("other", slide("s"), slide("u")).copy(fonts = listOf(acme))
+        val into = target.copy(fonts = BundledFontCatalog.Inter)
+
+        val files = files(source, into, count = 2)
+        val after = files.paste(into)
+
+        assertEquals(listOf("x", "s", "u"), after.slides.map { it.id })
+        assertEquals(listOf(setOf("logo-2.png"), setOf("logo-2.png")), after.slides.drop(1).map { it.imageSources() })
+        assertEquals(BundledFontCatalog.Inter + acme, after.fonts)
+        assertEquals(
+            mapOf("d.assets/logo.png" to "mine", "d.assets/logo-2.png" to "theirs", "d.assets/fonts/acme/Acme.ttf" to "acme"),
+            myFiles(),
+        )
+    }
+
+    @Test
+    fun `missing files of several slides are counted once and get names of their own`() {
+        file(mine, "d", "logo.png", "mine")
+        val source = deck(
+            "other",
+            SlideSpec(id = "s", nodes = listOf(image("logo.png"))),
+            SlideSpec(id = "u", nodes = listOf(image("logo.png"), image("logo-2.png", id = "j"))),
+        )
+        val files = files(source, count = 2)
+        val after = files.paste()
+
+        assertEquals(2, files.missingFiles, "logo.png is one file")
+        assertEquals(listOf("logo-2.png", "logo-2.png", "logo-2-2.png"), after.slides.drop(1).flatMap { it.nodes }.map { it.image?.src })
+        assertEquals(mapOf("d.assets/logo.png" to "mine"), myFiles())
+    }
+
+    @Test
+    fun `a return slide pasted with its hub brings the image that only it shows`() {
+        file(theirs, "other", "logo.png", "logo")
+        file(theirs, "other", "seen.png", "theirs")
+        file(mine, "d", "seen.png", "mine")
+        val change = buildJsonObject { putJsonObject("image") { put("src", "seen.png") } }
+        val source = deck(
+            "other",
+            SlideSpec(id = "hub", nodes = listOf(image("logo.png"))),
+            SlideSpec(id = "back", reprise = "hub", overrides = mapOf("i" to change)),
+        )
+        val files = files(source, count = 2)
+        val back = files.paste().slides.last()
+
+        assertEquals(0, files.missingFiles)
+        assertEquals("hub", back.reprise)
+        assertEquals(buildJsonObject { putJsonObject("image") { put("src", "seen-2.png") } }, back.overrides["i"])
+        assertEquals(
+            mapOf("d.assets/logo.png" to "logo", "d.assets/seen.png" to "mine", "d.assets/seen-2.png" to "theirs"),
+            myFiles(),
+        )
     }
 
     @Test

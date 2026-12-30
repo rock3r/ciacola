@@ -263,7 +263,7 @@ object DeckSlideEdits {
             loopPeriodsMs = document.loopPeriodsMs - removedKeys,
             loopConfigs = document.loopConfigs - removedKeys,
         )
-        val updated = SectionZoomOuts.follow(before = document, after = withoutSlide, edited = slideId)
+        val updated = SectionZoomOuts.follow(before = document, after = withoutSlide, edited = setOf(slideId))
         // The slide before can have the zoom out of the section now, in place of its Magic Move.
         val stillMorphs = relinked?.first?.let { id -> updated.slides.first { it.id == id }.transition == byId.getValue(id).transition } == true
         return updated to SlideDeleteReport(
@@ -388,14 +388,8 @@ object DeckSlideEdits {
      */
     fun moveSlideBy(document: DeckDocument, slideId: String, direction: Int): DeckDocument? {
         require(direction != 0) { "direction must not be 0" }
-        val index = document.slides.indexOfFirst { it.id == slideId }
-        require(index >= 0) { "Slide '$slideId' not found." }
-        val anchor = if (direction < 0) {
-            document.slides.take(index).lastOrNull { !it.skipped }
-        } else {
-            document.slides.drop(index + 1).firstOrNull { !it.skipped }
-        } ?: return null
-        return moveSlideNextTo(document, slideId, anchor.id, after = direction > 0)
+        require(document.slides.any { it.id == slideId }) { "Slide '$slideId' not found." }
+        return DeckSlidesEdits.moveSlidesBy(document, listOf(slideId), direction)
     }
 
     /** Whether [moveSlideBy] can move [slideId] in [direction]. */
@@ -415,12 +409,8 @@ object DeckSlideEdits {
      */
     fun moveSlideNextTo(document: DeckDocument, slideId: String, anchorSlideId: String, after: Boolean): DeckDocument {
         if (slideId == anchorSlideId) return document
-        val slide = document.slides.firstOrNull { it.id == slideId } ?: error("Slide '$slideId' not found.")
-        val without = document.slides.filter { it.id != slideId }.toMutableList()
-        val anchorIndex = without.indexOfFirst { it.id == anchorSlideId }
-        require(anchorIndex >= 0) { "Slide '$anchorSlideId' not found." }
-        without.add(if (after) anchorIndex + 1 else anchorIndex, slide)
-        return SectionZoomOuts.follow(before = document, after = document.copy(slides = without), edited = slideId)
+        check(document.slides.any { it.id == slideId }) { "Slide '$slideId' not found." }
+        return DeckSlidesEdits.moveSlidesNextTo(document, listOf(slideId), anchorSlideId, after)
     }
 
     /** Whether [slideId] can be skipped: at least one other slide must still play. */
@@ -434,7 +424,7 @@ object DeckSlideEdits {
     fun setSkipped(document: DeckDocument, slideId: String, skipped: Boolean): DeckDocument {
         if (skipped) require(canSkipSlide(document, slideId)) { "Cannot skip the last slide that plays." }
         val updated = DeckStructureEdits.updateSlide(document, slideId) { it.copy(skipped = skipped) }
-        return SectionZoomOuts.follow(before = document, after = updated, edited = slideId)
+        return SectionZoomOuts.follow(before = document, after = updated, edited = setOf(slideId))
     }
 
     /** Sets the slide's title; a blank [title] removes it, so Studio falls back to "Slide N". */
