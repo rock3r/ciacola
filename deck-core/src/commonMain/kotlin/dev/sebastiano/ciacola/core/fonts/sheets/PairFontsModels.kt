@@ -223,8 +223,7 @@ data class PairFontsApplyPlan(
                     names[family] = bundled.first().family
                     continue
                 }
-                val entry = catalog.family(family)
-                    ?: declared?.let { name -> catalog.families.firstOrNull { DeckFontFamilyChoices.sameFamily(it.family, name) } }
+                val entry = catalog.family(family) ?: declared?.let { catalog.familyLike(it) }
                 if (entry == null && declared != null) {
                     names[family] = declared
                     continue

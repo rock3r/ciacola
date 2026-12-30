@@ -134,10 +134,7 @@ internal fun PairFontsSheet(sheets: StudioFontSheets, request: FontSheetRequest.
                 continue
             }
             // The deck can spell a family another way (`LobsterTwo` for `Lobster Two`), as Use Pairing knows too.
-            val catalog = sheets.pairing.catalog
-            val entry = catalog.family(family)
-                ?: catalog.families.firstOrNull { DeckFontFamilyChoices.sameFamily(it.family, family) }
-                ?: continue
+            val entry = sheets.pairing.catalog.familyLike(family) ?: continue
             val previewSource = source ?: continue
             launch {
                 val loaded = permits.withPermit {

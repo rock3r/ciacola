@@ -226,14 +226,14 @@ object DocumentThemeResolver {
 
     /** The variable axes that [role] draws with in [themeSpec]: its own, over those of its [inheritedFontRole]. */
     fun resolveTypographyAxes(role: String, themeSpec: DeckThemeSpec): Map<String, Double> {
-        val own = themeSpec.typography[role]
-        val inherited = inheritedFontRole(role)?.let { themeSpec.typography[it] }
+        val own = themeSpec.typography.forStyle(role)
+        val inherited = inheritedFontRole(role)?.let { themeSpec.typography.forStyle(it) }
         return FontAxes.merge(inherited?.axes.orEmpty(), own?.axes.orEmpty(), own?.weight)
     }
 
     /** The style of [role] in [themeSpec], with every size in document units. The font can come from its [inheritedFontRole]. */
     fun resolveTypographyRole(role: String, themeSpec: DeckThemeSpec): ResolvedTypographyStyle =
-        resolveStyle(role, inheritedFontRole(role)?.let { themeSpec.typography[it]?.font }, themeSpec)
+        resolveStyle(role, inheritedFontRole(role)?.let { themeSpec.typography.forStyle(it)?.font }, themeSpec)
 
     /**
      * The style that the stage draws a text with, from its `style` and before the values of the

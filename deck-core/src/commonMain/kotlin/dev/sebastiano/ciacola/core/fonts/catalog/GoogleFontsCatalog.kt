@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.core.fonts.catalog
 
+import dev.sebastiano.ciacola.core.fonts.DeckFontFamilyChoices
 import dev.sebastiano.ciacola.core.fonts.FontMetrics
 import dev.sebastiano.ciacola.core.fonts.FontSubStyle
 import dev.sebastiano.ciacola.core.fonts.pairing.CandidateSource
@@ -64,6 +65,15 @@ class GoogleFontsCatalog(
 
     /** Returns the family named [name], ignoring case, or `null`. */
     fun family(name: String): GoogleFontFamily? = byKey[name.trim().lowercase()]
+
+    /**
+     * The family that a deck means with [name], which can be spelled another way (`NotoSansNKo`):
+     * [family], or else one that [DeckFontFamilyChoices.sameFamily] matches. Two families of the
+     * catalog can match, such as `Noto Sans NKo` and the unlisted `Noto Sans N Ko`: the most popular
+     * one is meant, and a family that is not on fonts.google.com comes last.
+     */
+    fun familyLike(name: String): GoogleFontFamily? =
+        family(name) ?: families.filter { DeckFontFamilyChoices.sameFamily(it.family, name) }.minByOrNull { it.popularityRank ?: Int.MAX_VALUE }
 
     /** Returns the family in the repository folder named [slug] (for example `bitter`), or `null`. */
     fun familyBySlug(slug: String): GoogleFontFamily? = bySlug[slug.trim().lowercase()]

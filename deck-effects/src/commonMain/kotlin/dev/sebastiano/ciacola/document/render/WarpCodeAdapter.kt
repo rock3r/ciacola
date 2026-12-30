@@ -100,6 +100,7 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SurfaceSpec
 import dev.sebastiano.ciacola.document.TrackKind
 import dev.sebastiano.ciacola.document.drawn
+import dev.sebastiano.ciacola.document.forStyle
 import dev.sebastiano.ciacola.document.mirroredWarpWindow
 import dev.sebastiano.ciacola.document.rootSegmentStructure
 import dev.sebastiano.ciacola.effects.LocalWarpSegmentObserver
@@ -742,7 +743,7 @@ internal fun resolveDocumentCodeTextStyle(
     val isCompact = fit == "compact"
     val fallback = if (isCompact) theme.typography.codeCompact else theme.typography.code
     val roles = colorResolver.themeSpec?.typography.orEmpty()
-    val override = if (isCompact) roles["codeCompact"] else roles["code"]
+    val override = roles.forStyle(if (isCompact) "codeCompact" else "code")
     val base = if (override != null) {
         val fontSizeSp = override.size?.toStageSp(density) ?: fallback.fontSize
         // A text style throws for a negative line height, so it counts as none.
@@ -768,8 +769,8 @@ internal fun resolveDocumentCodeTextStyle(
     } else {
         fallback
     }
-    val fontFamilyName = override?.font ?: roles["code"]?.font
-    val axes = FontAxes.merge(roles["code"]?.axes.orEmpty(), override?.axes.orEmpty(), override?.weight)
+    val fontFamilyName = override?.font ?: roles.forStyle("code")?.font
+    val axes = FontAxes.merge(roles.forStyle("code")?.axes.orEmpty(), override?.axes.orEmpty(), override?.weight)
     return resolveDocumentFontStyle(fontResolverHandle, fontFamilyName, base, axes)
 }
 

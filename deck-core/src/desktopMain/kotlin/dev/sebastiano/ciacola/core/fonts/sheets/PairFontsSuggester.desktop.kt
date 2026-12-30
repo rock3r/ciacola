@@ -1,6 +1,5 @@
 package dev.sebastiano.ciacola.core.fonts.sheets
 
-import dev.sebastiano.ciacola.core.fonts.DeckFontFamilyChoices
 import dev.sebastiano.ciacola.core.fonts.pairing.CandidateSource
 import dev.sebastiano.ciacola.core.fonts.pairing.FontAnchor
 import dev.sebastiano.ciacola.core.fonts.pairing.FontPairing
@@ -33,8 +32,7 @@ class PairFontsSuggester(
     fun anchorFor(family: String): FontAnchor? {
         if (pairing.catalog.family(family) != null) return FontAnchor.GoogleFont(family)
         localFile(family)?.takeIf { it.isFile }?.let { return FontAnchor.LocalFile(it, fallbackName = family) }
-        return pairing.catalog.families.firstOrNull { DeckFontFamilyChoices.sameFamily(it.family, family) }
-            ?.let { FontAnchor.GoogleFont(it.family) }
+        return pairing.catalog.familyLike(family)?.let { FontAnchor.GoogleFont(it.family) }
     }
 
     /**
