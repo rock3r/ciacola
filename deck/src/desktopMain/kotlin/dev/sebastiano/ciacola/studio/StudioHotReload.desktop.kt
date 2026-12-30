@@ -68,6 +68,10 @@ class HotReloadSupervisor(private val clock: () -> Long = System::currentTimeMil
     var problem: HotReloadProblem? by mutableStateOf(null)
         private set
 
+    // The reload or specimen problem that an open composition problem covers. Only the composition
+    // problem has its own window, and Studio's window is stuck then, so nothing may take its place.
+    private var problemBehind: HotReloadProblem? by mutableStateOf(null)
+
     private var reloadCount = 0
     private var statusBeforeBuild: HotReloadStatus = HotReloadStatus.Idle
     private var reloadRequestedSinceBuildStart = false
@@ -97,6 +101,7 @@ class HotReloadSupervisor(private val clock: () -> Long = System::currentTimeMil
         reloadCount += 1
         status = HotReloadStatus.Reloaded(atMillis = clock(), count = reloadCount)
         // New code replaces whatever failed before: reload and specimen problems are stale now.
+        problemBehind = null
         if (problem?.kind != HotReloadProblem.Kind.Composition) problem = null
         reportedSpecimenFailures.clear()
     }
@@ -104,50 +109,67 @@ class HotReloadSupervisor(private val clock: () -> Long = System::currentTimeMil
     fun onReloadFailed(message: String?, stackTrace: List<StackTraceElement>?) = update {
         val summary = message?.lineSequence()?.firstOrNull()?.take(160) ?: "Unknown error"
         status = HotReloadStatus.Failed(summary)
-        problem = HotReloadProblem(
-            kind = HotReloadProblem.Kind.Reload,
-            exceptionType = message?.substringBefore(':')?.substringAfterLast('.')?.takeIf { it.isNotBlank() && ' ' !in it }
-                ?: "ReloadError",
-            source = stackTrace?.firstOrNull()?.fileName ?: "class reload",
-            message = message,
-            stackTrace = buildString {
-                appendLine(message ?: "Reload failed")
-                stackTrace?.forEach { appendLine("\tat $it") }
-            }.trimEnd(),
+        showBehindCompositionProblem(
+            HotReloadProblem(
+                kind = HotReloadProblem.Kind.Reload,
+                exceptionType = message?.substringBefore(':')?.substringAfterLast('.')?.takeIf { it.isNotBlank() && ' ' !in it }
+                    ?: "ReloadError",
+                source = stackTrace?.firstOrNull()?.fileName ?: "class reload",
+                message = message,
+                stackTrace = buildString {
+                    appendLine(message ?: "Reload failed")
+                    stackTrace?.forEach { appendLine("\tat $it") }
+                }.trimEnd(),
+            ),
         )
     }
 
     fun onBuildFailed(taskId: String, messages: List<String>) = update {
         status = HotReloadStatus.Failed("Build failed: $taskId")
-        problem = HotReloadProblem(
-            kind = HotReloadProblem.Kind.Reload,
-            exceptionType = "BuildFailure",
-            source = taskId,
-            message = messages.firstOrNull(),
-            stackTrace = messages.joinToString("\n").ifBlank { "The task $taskId failed." },
+        showBehindCompositionProblem(
+            HotReloadProblem(
+                kind = HotReloadProblem.Kind.Reload,
+                exceptionType = "BuildFailure",
+                source = taskId,
+                message = messages.firstOrNull(),
+                stackTrace = messages.joinToString("\n").ifBlank { "The task $taskId failed." },
+            ),
         )
     }
 
     /** Shows [failure] unless the same specimen already reported a failure for the same code. */
     fun onSpecimenFailed(failure: SpecimenFailure) = update {
         if (!reportedSpecimenFailures.add(failure.specimenId to failure.codeGeneration)) return@update
-        problem = HotReloadProblem(
-            kind = HotReloadProblem.Kind.Specimen,
-            exceptionType = failure.exceptionType,
-            source = "specimen ${failure.specimenId}" + (sourceFileOf(failure.error)?.let { " ($it)" } ?: ""),
-            message = failure.error.message,
-            stackTrace = failure.error.stackTraceToString().trimEnd(),
+        showBehindCompositionProblem(
+            HotReloadProblem(
+                kind = HotReloadProblem.Kind.Specimen,
+                exceptionType = failure.exceptionType,
+                source = "specimen ${failure.specimenId}" + (sourceFileOf(failure.error)?.let { " ($it)" } ?: ""),
+                message = failure.error.message,
+                stackTrace = failure.error.stackTraceToString().trimEnd(),
+            ),
         )
+    }
+
+    /** Shows the reload or specimen problem [shown], after the composition problem when one is open. */
+    private fun showBehindCompositionProblem(shown: HotReloadProblem) {
+        if (problem?.kind == HotReloadProblem.Kind.Composition) problemBehind = shown else problem = shown
+    }
+
+    /** Closes the open problem and shows the one that it covered, if any. */
+    private fun closeOpenProblem() {
+        problem = problemBehind
+        problemBehind = null
     }
 
     /**
      * The composition error that a recomposer still holds after a poll, or `null` when none is left.
      * Each error opens the problem once: after Dismiss it stays closed until the error clears or
-     * changes. When the reported error clears, its problem closes too.
+     * changes. When the reported error clears, its problem closes too, and the one it covered shows.
      */
     fun onCompositionErrorPolled(error: Throwable?) = update {
         if (error == null) {
-            if (reportedCompositionError != null && problem?.kind == HotReloadProblem.Kind.Composition) problem = null
+            if (reportedCompositionError != null && problem?.kind == HotReloadProblem.Kind.Composition) closeOpenProblem()
             reportedCompositionError = null
         } else if (error !== reportedCompositionError) {
             showCompositionError(error)
@@ -158,6 +180,7 @@ class HotReloadSupervisor(private val clock: () -> Long = System::currentTimeMil
 
     private fun showCompositionError(error: Throwable) {
         reportedCompositionError = error
+        if (problem?.kind != HotReloadProblem.Kind.Composition) problemBehind = problem
         problem = HotReloadProblem(
             kind = HotReloadProblem.Kind.Composition,
             exceptionType = error::class.simpleName ?: "Throwable",
@@ -167,12 +190,13 @@ class HotReloadSupervisor(private val clock: () -> Long = System::currentTimeMil
         )
     }
 
-    /** Closes the problem. The errors behind it stay reported, so polling does not open it again. */
-    fun dismissProblem() = update { problem = null }
+    /** Closes the problem and shows the one it covered. Its error stays reported, so polling does not open it again. */
+    fun dismissProblem() = update { closeOpenProblem() }
 
     /** Closes the problem before a Retry and forgets every reported error, so one that persists shows again. */
     fun onRetry() = update {
         problem = null
+        problemBehind = null
         reportedCompositionError = null
         reportedSpecimenFailures.clear()
     }

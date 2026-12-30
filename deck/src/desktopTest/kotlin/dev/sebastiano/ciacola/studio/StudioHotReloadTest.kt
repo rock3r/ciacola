@@ -189,6 +189,68 @@ class StudioHotReloadTest {
     }
 
     @Test
+    fun aFailedBuildDoesNotReplaceTheProblemOfAStuckWindow() {
+        val supervisor = HotReloadSupervisor()
+        var error: Throwable? = IllegalStateException("stuck")
+        val poller = CompositionErrorPoller(supervisor, currentError = { error }, recoverSpecimens = { false })
+        repeat(2) { poller.poll() }
+        val stuck = supervisor.problem
+        assertEquals(HotReloadProblem.Kind.Composition, stuck?.kind)
+
+        // The author tries a fix, and it does not compile. The window is still stuck.
+        fun failBuild() {
+            supervisor.onBuildStarted()
+            supervisor.onBuildFailed(":deck:compileKotlinDesktop", listOf("e: Unresolved reference"))
+            supervisor.onBuildFinished()
+            repeat(2) { poller.poll() }
+        }
+        failBuild()
+        assertEquals(stuck, supervisor.problem, "only this problem has a window that offers Retry and Restart App")
+        assertEquals(HotReloadStatus.Failed("Build failed: :deck:compileKotlinDesktop"), supervisor.status)
+
+        // The build failure is not lost: it shows once the other problem is closed.
+        supervisor.dismissProblem()
+        assertEquals("BuildFailure", supervisor.problem?.exceptionType)
+        supervisor.dismissProblem()
+        assertNull(supervisor.problem)
+        repeat(2) { poller.poll() }
+        assertNull(supervisor.problem, "the dismissed error stays closed")
+
+        // A failure that comes after the dismissal shows at once.
+        failBuild()
+        assertEquals("BuildFailure", supervisor.problem?.exceptionType)
+
+        // The next build works and clears the error, so nothing is left to show.
+        supervisor.onCodeReloaded()
+        error = null
+        repeat(2) { poller.poll() }
+        assertNull(supervisor.problem)
+    }
+
+    @Test
+    fun aCompositionErrorShowsOverABuildFailureAndGivesItBackWhenItClears() {
+        val supervisor = HotReloadSupervisor()
+        var error: Throwable? = null
+        val poller = CompositionErrorPoller(supervisor, currentError = { error }, recoverSpecimens = { false })
+        supervisor.onBuildFailed(":deck:compileKotlinDesktop", listOf("e: Unresolved reference"))
+        error = IllegalStateException("stuck")
+        repeat(2) { poller.poll() }
+        assertEquals(HotReloadProblem.Kind.Composition, supervisor.problem?.kind)
+        error = null
+        poller.poll()
+        assertEquals("BuildFailure", supervisor.problem?.exceptionType, "the build is still broken")
+
+        // Once the code reloads, the covered failure is old and must not come back.
+        error = IllegalStateException("stuck again")
+        repeat(2) { poller.poll() }
+        supervisor.onCodeReloaded()
+        assertEquals(HotReloadProblem.Kind.Composition, supervisor.problem?.kind)
+        error = null
+        poller.poll()
+        assertNull(supervisor.problem)
+    }
+
+    @Test
     fun aSpecimenFailureReportedAgainDoesNotReopenADismissedBanner() {
         val supervisor = HotReloadSupervisor()
         supervisor.onSpecimenFailed(SpecimenFailure("demo.card", 1, IllegalStateException("boom")))
