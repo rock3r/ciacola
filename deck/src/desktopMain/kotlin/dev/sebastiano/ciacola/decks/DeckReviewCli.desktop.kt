@@ -183,22 +183,24 @@ internal object DeckReviewCli {
         heartbeatIntervalMillis: Long = ReviewAgentHeartbeat.WRITE_INTERVAL.toMillis(),
     ): Int {
         var lastBeatMillis: Long? = null
-        fun beat(listening: Boolean) {
+        fun beat(listening: Boolean, idle: Boolean = false) {
             if (heartbeatFile == null) return
             val now = nowMillis()
-            ReviewAgentHeartbeat.write(heartbeatFile, Instant.ofEpochMilli(now), listening)
+            ReviewAgentHeartbeat.write(heartbeatFile, Instant.ofEpochMilli(now), listening, idle)
             lastBeatMillis = now
         }
+        var exit: Int? = null
         try {
-            return waitLoop(commentsFile, takenFile, timeoutMillis, pollMillis, out, outputFailed, nowMillis, sleep) {
+            exit = waitLoop(commentsFile, takenFile, timeoutMillis, pollMillis, out, outputFailed, nowMillis, sleep) {
                 val last = lastBeatMillis
                 if (last == null || nowMillis() - last >= heartbeatIntervalMillis) beat(listening = true)
             }
+            return exit
         } finally {
             // However the wait ends (a batch, a timeout, a broken pipe or an error), this agent
             // is no longer waiting. Saying so at once beats letting the deck find out from a stale
-            // beat 45 seconds later.
-            beat(listening = false)
+            // beat 45 seconds later. Without a batch it has no new work either.
+            beat(listening = false, idle = exit != EXIT_OK)
         }
     }
 

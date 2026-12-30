@@ -17,7 +17,7 @@ import kotlinx.coroutines.runBlocking
  */
 class ReviewPushPresenceTest {
 
-    private fun comment(id: String) = SlideReviewComment(
+    private fun comment(id: String, createdAt: String = "2026-12-04T10:00:00Z") = SlideReviewComment(
         id = id,
         sceneIndex = 0,
         frameIndex = 0,
@@ -28,7 +28,7 @@ class ReviewPushPresenceTest {
         stageY = 0f,
         target = ReviewTargetHit(kind = "Text", label = "x"),
         note = "n",
-        createdAt = "2026-12-04T10:00:00Z",
+        createdAt = createdAt,
     )
 
     private fun fakeAgentCommand(dir: Path, exitCode: Int): Path {
@@ -84,6 +84,45 @@ class ReviewPushPresenceTest {
             store.submitComment(comment("rc-1"), dispatchImmediate = true)
 
             assertTrue(assertNotNull(ReviewAgentHeartbeat.read(store.agentHeartbeatFile)).listening)
+        } finally {
+            store.close()
+        }
+    }
+
+    @Test
+    fun aPushThatNobodyClosedDoesNotHideAnAgentThatIsWaiting() = runBlocking {
+        val dir = Files.createTempDirectory("review-push-presence")
+        val store = storeWithAgent(dir, agentExitCode = 0)
+        try {
+            store.submitComment(comment("rc-1", createdAt = Instant.now().toString()), dispatchImmediate = true)
+            assertTrue(store.readAgentStatus(Instant.now()) is ReviewAgentStatus.Working)
+
+            // The next day, an agent runs review-wait. It beats every 15 seconds for as long as it waits.
+            val nextDay = Instant.now().plus(Duration.ofDays(1))
+            ReviewAgentHeartbeat.write(store.agentHeartbeatFile, nextDay, listening = true)
+            val now = nextDay.plusSeconds(5)
+            val status = store.readAgentStatus(now)
+            assertEquals(ReviewAgentStatus.Listening(nextDay), status)
+
+            // The old request still shows in the label.
+            val counts = reviewRequestCounts(store.comments, store.claimedIds, store.deliveringIds)
+            assertEquals("Agent has 1 request", ReviewAgentSnapshot(status, now, counts).label())
+        } finally {
+            store.close()
+        }
+    }
+
+    @Test
+    fun aNewPushShowsTheAgentWorkingWhileItsWaiterRuns() = runBlocking {
+        val dir = Files.createTempDirectory("review-push-presence")
+        val store = storeWithAgent(dir, agentExitCode = 0)
+        try {
+            // The agent runs review-wait in the background and gets a request in its conversation.
+            ReviewAgentHeartbeat.write(store.agentHeartbeatFile, Instant.now().minusSeconds(5), listening = true)
+            store.submitComment(comment("rc-1", createdAt = Instant.now().toString()), dispatchImmediate = true)
+
+            val status = store.readAgentStatus(Instant.now())
+            assertEquals(1, (status as? ReviewAgentStatus.Working)?.requestCount, "status was $status")
         } finally {
             store.close()
         }
