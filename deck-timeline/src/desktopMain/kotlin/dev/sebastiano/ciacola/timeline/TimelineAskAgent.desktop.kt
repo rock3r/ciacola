@@ -11,6 +11,7 @@ import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.TrackKind
 import dev.sebastiano.ciacola.document.TrackPlan
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
@@ -105,6 +106,7 @@ internal fun DocumentTimelineController.askAgentRequestFor(
                 toSlideId = ref.toSlideId,
                 fromSceneIndex = ref.fromSceneIndex,
                 nodeId = ref.nodeId,
+                nodeSlideId = ref.toSlideId.takeIf { ref.trackPlan.kind.namesArrivingElement },
                 elementLabel = elementLabel,
                 summary = from.transition?.let(::transitionSummary).orEmpty(),
                 anchor = anchor,
@@ -130,6 +132,7 @@ internal fun DocumentTimelineController.askAgentRequestForTransition(
         toSlideId = info.toSlideId,
         fromSceneIndex = info.fromSceneIndex,
         nodeId = null,
+        nodeSlideId = null,
         elementLabel = "Slide ${info.fromSceneIndex + 1} → Slide ${info.toSceneIndex + 1}",
         // The pill shows the transition that plays, which can come from the deck's motion defaults.
         summary = transitionSummary(info.transitionSpec),
@@ -137,12 +140,17 @@ internal fun DocumentTimelineController.askAgentRequestForTransition(
     )
 }
 
+/** Whether a transition track of this kind has the id that its element has on the slide the transition leads to. */
+private val TrackKind.namesArrivingElement: Boolean
+    get() = this == TrackKind.TransitionMove || this == TrackKind.TransitionEnter
+
 /** A transition request: it plays after the last Build Step of [from], so the comment sits there. */
 private fun transitionRequest(
     from: SlideSpec,
     toSlideId: String,
     fromSceneIndex: Int,
     nodeId: String?,
+    nodeSlideId: String?,
     elementLabel: String,
     summary: String,
     anchor: TimelineMenuAnchor?,
@@ -154,6 +162,7 @@ private fun transitionRequest(
             slideId = from.id,
             toSlideId = toSlideId,
             nodeId = nodeId,
+            nodeSlideId = nodeSlideId,
             beat = lastBeat,
             elementLabel = elementLabel,
             summary = summary,

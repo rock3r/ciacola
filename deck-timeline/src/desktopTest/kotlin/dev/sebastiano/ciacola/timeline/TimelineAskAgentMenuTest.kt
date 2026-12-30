@@ -1,12 +1,21 @@
 package dev.sebastiano.ciacola.timeline
 
 import androidx.compose.ui.geometry.Rect
+import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.Curve
+import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
+import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.ShapeGeometry
+import dev.sebastiano.ciacola.document.ShapePayload
+import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SyncState
 import dev.sebastiano.ciacola.document.TrackPlan
+import dev.sebastiano.ciacola.document.TransitionSpec
+import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.review.ReviewAgentRequester
 import dev.sebastiano.ciacola.review.ReviewAnimationKind
 import dev.sebastiano.ciacola.review.ReviewAnimationRequest
@@ -135,6 +144,38 @@ class TimelineAskAgentMenuTest {
         assertEquals(1, request.frameIndex, "the transition leaves from the slide's last Build Step")
         assertEquals("dissolve · delay default (0 ms) · duration 400 ms · easing default", request.animation.summary)
         assertEquals("""slides[id="s002"].transition""", request.animation.deckPath)
+    }
+
+    @Test
+    fun `a Magic Move bar tells which slide has its element`() {
+        fun box(id: String, match: String? = null) = NodeSpec(
+            id = id,
+            match = match,
+            frame = FrameSpec(0.0, 0.0, 80.0, 40.0),
+            shape = ShapePayload(geometry = ShapeGeometry.Rect),
+        )
+        val document = DeckDocument(
+            id = "talk",
+            slides = listOf(
+                SlideSpec(
+                    id = "one",
+                    beats = listOf(BeatSpec()),
+                    nodes = listOf(box("old", match = "k"), box("leaves")),
+                    transition = TransitionSpec(type = TransitionType.MagicMove),
+                ),
+                SlideSpec(id = "two", beats = listOf(BeatSpec()), nodes = listOf(box("new", match = "k"), box("arrives"))),
+            ),
+        )
+        val controller = DocumentTimelineController(DeckDocumentStore(document, initialLoad = DeckLoadState.Loaded))
+        val requester = RecordingRequester()
+        val bars = controller.snapshot.trackRefsByTrackId.values.filterIsInstance<DocumentTimelineTrackRef.TransitionTrackBar>()
+        for (bar in bars) trackRowMenuEntries(controller, bar, requester, "Box", anchor).action("Ask Agent…").onClick()
+
+        assertEquals(
+            mapOf<String?, String?>("leaves" to null, "new" to "two", "arrives" to "two"),
+            requester.asked.associate { it.animation.nodeId to it.animation.nodeSlideId },
+        )
+        assertEquals(setOf("one"), requester.asked.map { it.animation.slideId }.toSet())
     }
 
     @Test

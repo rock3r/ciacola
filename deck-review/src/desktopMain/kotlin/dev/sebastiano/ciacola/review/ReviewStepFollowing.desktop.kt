@@ -28,6 +28,12 @@ internal class SlideEdit(val before: SlideSpec, val after: SlideSpec, val extern
 /** What the stage calls the slide, which a new comment keeps: its title, or its id without one. */
 private val SlideSpec.titleInComments: String get() = title?.takeIf { it.isNotBlank() } ?: id
 
+/**
+ * The slide that has the element of this comment. It is not always [SlideReviewComment.slideId]: a comment on a
+ * slide transition is on the slide that it leaves, but its element can be on the slide that it leads to.
+ */
+private val SlideReviewComment.elementSlideId: String? get() = animation?.nodeSlideId ?: slideId
+
 /** The slides that are in both documents and that the change touched. */
 internal fun slideEditsOf(before: DeckDocument, after: DeckDocument, external: Boolean): List<SlideEdit> {
     val old = before.slides.associateBy { it.id }
@@ -63,7 +69,7 @@ internal class CommentStepFollower {
     /** [comments] as they are after [edit]. Doing the same edit again gives the same result. */
     fun follow(edit: SlideEdit, comments: List<SlideReviewComment>): List<SlideReviewComment> {
         val slideId = edit.after.id
-        val here = comments.filter { it.slideId == slideId }
+        val here = comments.filter { it.slideId == slideId || it.elementSlideId == slideId }
         if (here.isEmpty()) return comments
         val back = placesOn(edit.after, edit.external)
         val steps = if (edit.external) null else SlideStepMoves.steps(edit.before, edit.after)
@@ -71,13 +77,19 @@ internal class CommentStepFollower {
         remembered.addLast(Remembered(edit.before, here.associate { it.id to it.place() }))
         while (remembered.size > MAX_REMEMBERED) remembered.removeFirst()
         return comments.map { saved ->
-            if (saved.slideId != slideId) return@map saved
+            val hasElement = saved.elementSlideId == slideId
+            if (saved.slideId != slideId) {
+                if (!hasElement) return@map saved
+                // The comment is on another slide, so only the id of its element can change here.
+                val place = back?.get(saved.id) ?: edit.rename?.let { saved.place().renamed(it) }
+                return@map if (place == null) saved else saved.withElementsOf(place)
+            }
             val comment = edit.retitled(saved)
             val place = back?.get(comment.id)
-                ?: edit.rename?.let { comment.place().renamed(it) }
+                ?: edit.rename?.takeIf { hasElement }?.let { comment.place().renamed(it) }
                 ?: steps?.let { comment.placeAfter(edit, it) }
                 ?: return@map comment
-            comment.copy(
+            val moved = comment.copy(
                 frameIndex = place.step,
                 frameCount = edit.after.beats.size,
                 animation = place.animation,
@@ -85,8 +97,18 @@ internal class CommentStepFollower {
                 nodeId = place.nodeId,
                 additionalTargets = place.additionalTargets,
             )
+            // The ids of an element on another slide change only with that slide.
+            if (hasElement) moved else moved.withElementsOf(comment.place())
         }
     }
+
+    /** This comment, on the step that it is on, with the elements of [place]. */
+    private fun SlideReviewComment.withElementsOf(place: CommentPlace) = copy(
+        animation = animation?.copy(nodeId = place.animation?.nodeId),
+        target = place.target,
+        nodeId = place.nodeId,
+        additionalTargets = place.additionalTargets,
+    )
 
     /**
      * Where the comments were on [slide]. A slide read from the file is a new object, so after an
@@ -156,7 +178,11 @@ internal class CommentStepFollower {
 /** Whether [edit] can move a comment of this store, a discarded one included. */
 internal fun ReviewCommentStore.concernsComments(edit: SlideEdit): Boolean =
     (comments + trashedComments).any {
-        it.slideId == edit.after.id && (edit.changesStepCount || edit.rename != null || it.animation != null || edit.retitled(it) != it)
+        if (it.slideId == edit.after.id) {
+            edit.changesStepCount || edit.rename != null || it.animation != null || edit.retitled(it) != it
+        } else {
+            it.elementSlideId == edit.after.id
+        }
     }
 
 /**
