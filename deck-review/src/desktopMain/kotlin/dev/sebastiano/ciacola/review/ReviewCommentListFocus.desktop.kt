@@ -5,6 +5,10 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -55,6 +59,31 @@ internal fun RevealCurrentComment(roving: RovingFocusState, listState: LazyListS
             item.offset >= info.viewportStartOffset &&
             item.offset + item.size <= info.viewportEndOffset
         if (!fullyVisible) listState.studioScrollToItem(index, motion)
+    }
+}
+
+/** The question on a card that asks whether to discard its comment. */
+internal class DiscardConfirmation {
+    var isOpen by mutableStateOf(false)
+    var hasFocus by mutableStateOf(false)
+}
+
+/**
+ * Closes [confirmation] for good when its comment is applied while it asks: there is no unapplied feedback to
+ * discard then. When it had the keyboard, the list gets it back, as after a click on Keep.
+ */
+@Composable
+internal fun CloseDiscardConfirmationWhenApplied(
+    confirmation: DiscardConfirmation,
+    isApplied: Boolean,
+    onFocusList: () -> Unit,
+) {
+    // Read while composing: the confirmation loses the focus when it leaves the card in this frame.
+    val hadFocus = remember(confirmation, isApplied) { confirmation.isOpen && confirmation.hasFocus }
+    LaunchedEffect(confirmation, isApplied) {
+        if (!isApplied || !confirmation.isOpen) return@LaunchedEffect
+        confirmation.isOpen = false
+        if (hadFocus) onFocusList()
     }
 }
 

@@ -85,7 +85,6 @@ import java.awt.Window as AwtWindow
 import java.nio.file.Path
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.typography
@@ -587,9 +586,9 @@ class ReviewStageCoordinator : ReviewStageBridge {
         val capturedSlide = currentSlideContextProvider()
         val capturedSceneTitle = currentSceneTitle
         val capturedSceneHeader = currentSceneHeader
-        scope.launch {
+        openComposerWhenReady(scope) {
             val bitmap = runCatching { cleanLayer?.toImageBitmap() }.getOrNull()
-            pendingSelection = PendingReviewSelection(
+            PendingReviewSelection(
                 sceneIndex = capturedSlide.sceneIndex,
                 frameIndex = capturedSlide.frameIndex,
                 sceneCount = capturedSlide.sceneCount,

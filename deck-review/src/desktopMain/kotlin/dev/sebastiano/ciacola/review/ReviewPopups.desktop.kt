@@ -678,7 +678,8 @@ internal fun AnchoredSelectedPinPopup(
     val globalColors = JewelTheme.globalColors
     // The popup holds the keyboard when it opens, so Esc reaches it. Not a Tab stop: it draws no ring.
     val pinPopupFocus = remember(comment.id) { FallbackFocusTarget() }
-    var confirmDiscard by remember(comment.id) { mutableStateOf(false) }
+    // An agent can apply the comment while the popup asks: there is nothing to discard then.
+    var confirmDiscard by remember(comment.id, comment.status == ReviewCommentStatus.Applied) { mutableStateOf(false) }
     val escapeLatch = remember(comment.id) { EscapeHoldLatch() }
 
     LaunchedEffect(comment.id) {

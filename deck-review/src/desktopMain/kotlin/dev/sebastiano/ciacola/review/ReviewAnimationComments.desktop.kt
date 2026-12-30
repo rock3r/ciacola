@@ -5,7 +5,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import dev.sebastiano.ciacola.document.DeckDisplayNames
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
 
 /**
  * Whether [this] comment gets a numbered pin on the stage. A comment about an animation gets one
@@ -52,9 +51,9 @@ fun ReviewStageCoordinator.openComposerForAnimation(
     val sceneTitle = if (sameScene) currentSceneTitle else ""
     val sceneHeader = if (sameScene) currentSceneHeader else ""
     val layer = activeGraphicsLayer.takeIf { elementBounds != null }
-    scope.launch {
+    openComposerWhenReady(scope) {
         val bitmap = layer?.let { runCatching { it.toImageBitmap() }.getOrNull() }
-        pendingSelection = PendingReviewSelection(
+        PendingReviewSelection(
             sceneIndex = request.sceneIndex,
             frameIndex = request.frameIndex,
             sceneCount = current.sceneCount,

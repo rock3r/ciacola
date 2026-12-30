@@ -43,6 +43,7 @@ import dev.sebastiano.ciacola.review.clampStagePoint
 import dev.sebastiano.ciacola.review.clampStageRect
 import dev.sebastiano.ciacola.review.encodeAnnotatedStagePng
 import dev.sebastiano.ciacola.review.generateReviewCommentId
+import dev.sebastiano.ciacola.review.openDeckCheck
 import dev.sebastiano.ciacola.theme.DeckThemePreset
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import java.time.Instant
@@ -355,10 +356,13 @@ internal fun handleIssueSendToReview(
 
     if (editBeforeSending) {
         val coordinator = reviewStageCoordinator ?: return
+        val isDeckStillOpen = coordinator.openDeckCheck()
         scope.launch {
             if (!animatic.staysOn(targetIndex) && targetIndex in animatic.storyboard.indices) {
                 animatic.jumpTo(targetIndex)
             }
+            // The selection and the composer below would go to the deck that opened during the jump.
+            if (!isDeckStillOpen()) return@launch
             issue.selectableNodeId(document)?.let { workspace.elementController.selectNode(it) }
             val capturedBitmap = (
                 if (canReuseLiveBitmap) {
@@ -375,6 +379,7 @@ internal fun handleIssueSendToReview(
                 sceneIndex = payload.sceneIndex,
                 beatIndex = payload.frameIndex,
             )
+            if (!isDeckStillOpen()) return@launch
             coordinator.selectedPinCommentId = null
             coordinator.pendingSelection = PendingReviewSelection(
                 sceneIndex = payload.sceneIndex,
