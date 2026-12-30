@@ -966,7 +966,7 @@ class StudioWorkspaceController(
         val open = onAskAgentAboutAnimation ?: return false
         val animation = request.animation
         // Another slide can have an element with the same id, and a typed Id does not rename that one.
-        val onActiveSlide = animation.slideId == elementController.activeSlideId
+        val onActiveSlide = (animation.nodeSlideId ?: animation.slideId) == elementController.activeSlideId
         val savedId = saveTypingAndEndGestures(listOfNotNull(animation.nodeId)).firstOrNull()
         return open(if (onActiveSlide) request.copy(animation = animation.copy(nodeId = savedId)) else request)
     }
