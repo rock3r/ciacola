@@ -365,6 +365,7 @@ class DocumentElementInspectorController(
     }
 
     fun commitGesture() {
+        growOtherBuildsAfterResize()
         val tx = activeTx ?: return
         activeTx = null
         gestureStartDocument = null
@@ -830,12 +831,12 @@ class DocumentElementInspectorController(
     }
 
     fun commitResizeGesture() {
+        commitGesture() // First: it grows other builds of the element that was resized.
         resizePreviewNodeId = null
         resizePreviewFrame = null
         resizeStartFrame = null
         resizeParentOrigin = Offset.Zero
         resizeIsFlowChild = false
-        commitGesture()
     }
 
     fun cancelResizeGesture() {
@@ -870,8 +871,8 @@ class DocumentElementInspectorController(
 
     /** Ends a group resize: [commit] keeps it as one undo step, otherwise it is rolled back. */
     fun endGroupResizeGesture(commit: Boolean) {
-        groupResizeIds = emptySet()
         if (commit) commitGesture() else cancelGesture()
+        groupResizeIds = emptySet()
     }
 
     /**
