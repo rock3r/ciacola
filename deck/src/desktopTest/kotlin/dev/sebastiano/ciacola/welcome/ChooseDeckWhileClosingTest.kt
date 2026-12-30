@@ -51,8 +51,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The user chooses a deck after Close Deck, while Studio still writes a review comment. The commands, the switch,
@@ -113,6 +115,10 @@ class ChooseDeckWhileClosingTest {
         reviews.close()
         lints.forEach { it.close() }
         host.close()
+        // The recent decks can still be written, and that uses the folder.
+        deckDisk.answers = true
+        deckDisk.runAll()
+        runBlocking { withTimeoutOrNull(10_000) { hostScope.coroutineContext.job.join() } }
         root.deleteRecursively()
     }
 

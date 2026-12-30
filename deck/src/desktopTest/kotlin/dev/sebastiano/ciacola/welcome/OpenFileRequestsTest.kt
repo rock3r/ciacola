@@ -37,9 +37,11 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -52,6 +54,8 @@ class OpenFileRequestsTest {
     private val recentStore = RecentDecksStore(root.resolve("config").resolve(RecentDecksStore.FILE_NAME))
     private val requests = OpenFileRequests()
     private val hosts = mutableListOf<StudioAppHost>()
+    private val hostJobs = mutableListOf<Job>()
+    private val stalledDisks = mutableListOf<StalledDispatcher>()
     private val lints = mutableListOf<DocumentDeckLintController>()
 
     /** The decks that Studio was asked to open, the way Open… asks. */
@@ -74,6 +78,12 @@ class OpenFileRequestsTest {
     fun cleanUp() {
         lints.forEach { it.close() }
         hosts.forEach { it.close() }
+        // The recent decks can still be written, and that uses the folder.
+        stalledDisks.forEach {
+            it.answers = true
+            it.runAll()
+        }
+        runBlocking { withTimeoutOrNull(10_000) { hostJobs.joinAll() } }
         root.deleteRecursively()
     }
 
@@ -84,7 +94,9 @@ class OpenFileRequestsTest {
     }
 
     private fun host(io: CoroutineDispatcher = Dispatchers.IO): StudioAppHost {
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
+        if (io is StalledDispatcher) stalledDisks += io
+        val job = SupervisorJob().also { hostJobs += it }
+        val scope = CoroutineScope(job + Dispatchers.Default.limitedParallelism(1))
         return StudioAppHost(
             initialLaunch = null,
             recentDecks = RecentDecks(recentStore, scope),
