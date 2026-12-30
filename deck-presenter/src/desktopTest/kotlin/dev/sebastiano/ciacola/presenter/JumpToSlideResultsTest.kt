@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performKeyInput
@@ -32,100 +33,142 @@ import dev.sebastiano.ciacola.ui.shortcut.StudioPopupShortcutRoot
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/** Enter in the Jump to Slide dialog opens the slide that the speaker picked. */
 @OptIn(ExperimentalTestApi::class)
 class JumpToSlideResultsTest {
+
     private val noScreens = object : DisplayRoutingAdapter {
         override fun screens(): List<DisplayScreenInfo> = emptyList()
         override fun presentStoryOn(screen: DisplayScreenInfo): Boolean = false
         override fun swapAudienceAndPresenter(): Boolean = false
     }
 
-    private var document by mutableStateOf(DeckDocument(id = "deck"))
-    private lateinit var window: PresenterWindow
-    private lateinit var animatic: Animatic
+    private fun deckOf(titles: List<String>): DeckDocument = DeckDocument(
+        id = "jump-results",
+        title = "Jump Results",
+        slides = titles.map { title ->
+            SlideSpec(
+                id = title.lowercase(),
+                title = title,
+                beats = listOf(BeatSpec()),
+            )
+        },
+    )
 
-    private fun deckOf(vararg titles: String) =
-        DeckDocument(id = "deck", slides = titles.map { SlideSpec(id = it, title = it, beats = listOf(BeatSpec())) })
+    private fun storyboardFor(doc: DeckDocument): Storyboard = Storyboard.build(title = doc.title) {
+        for (slide in doc.slides.filterNot { it.skipped }) {
+            scene(frames = slide.beats.indices.toList()) {
+                Box(Modifier.fillMaxSize())
+            }
+        }
+    }
 
-    private fun ComposeUiTest.openDialog(deck: DeckDocument) {
-        document = deck
-        setContent {
-            val current = document
-            val storyboard = remember(current) {
-                Storyboard.build(title = "Deck") {
-                    repeat(current.slides.size) { scene(frames = listOf(0)) { Box(Modifier.fillMaxSize()) } }
+    private fun speakerNotesFor(doc: DeckDocument): DeckSpeakerNotes = buildDeckSpeakerNotes {
+        doc.slides.filterNot { it.skipped }.forEachIndexed { index, slide ->
+            scene(index, slide.title.orEmpty()) {
+                slide.beats.forEachIndexed { beatIndex, beat ->
+                    beat.notes?.let { beat(beatIndex, it) }
                 }
             }
-            animatic = rememberDocumentAnimatic(storyboard, current)
-            window = rememberPresenterWindow(
-                animatic = animatic,
-                speakerNotesProvider = {
-                    buildDeckSpeakerNotes {
-                        current.slides.forEachIndexed { index, slide -> scene(index, slide.title.orEmpty()) { beat(0, "") } }
-                    }
-                },
-                documentProvider = { current },
-                displayRouter = noScreens,
-            )
+        }
+    }
+
+    private class Harness(initialDoc: DeckDocument) {
+        var document by mutableStateOf(initialDoc)
+        lateinit var animatic: Animatic
+        lateinit var window: PresenterWindow
+        lateinit var controller: PresenterController
+    }
+
+    private fun ComposeUiTest.showPresenter(initialTitles: List<String>): Harness {
+        val harness = Harness(deckOf(initialTitles))
+        setContent {
             CompositionLocalProvider(LocalQuickSlideJumpDrawsInline provides true) {
                 CiacolaJewelTheme(isDark = true) {
+                    val current = harness.document
+                    val storyboard = remember(current) { storyboardFor(current) }
+                    val animatic = rememberDocumentAnimatic(storyboard, current)
+                    harness.animatic = animatic
+                    val window = rememberPresenterWindow(
+                        animatic = animatic,
+                        speakerNotesProvider = { speakerNotesFor(current) },
+                        documentProvider = { current },
+                        displayRouter = noScreens,
+                    )
+                    harness.window = window
+                    harness.controller = window.controller
                     Column {
-                        Box(Modifier.size(320.dp, 180.dp)) { window.decorator.decorate { Easel(animatic) } }
+                        Box(Modifier.size(320.dp, 180.dp)) {
+                            window.decorator.decorate {
+                                Easel(animatic)
+                            }
+                        }
                         Box(Modifier.size(1_000.dp, 560.dp)) {
-                            StudioPopupShortcutRoot { if (window.visible) window.Content() }
+                            StudioPopupShortcutRoot {
+                                if (window.visible) window.Content()
+                            }
                         }
                     }
                 }
             }
         }
-        settle()
-        runOnIdle { window.visible = true }
-        settle()
-        runOnIdle { window.controller.openJumpDialog(JumpDialogHost.Presenter) }
-        settle()
-    }
-
-    private fun ComposeUiTest.settle() {
-        mainClock.advanceTimeBy(1_500)
         waitForIdle()
+        runOnIdle { harness.window.visible = true }
+        waitForIdle()
+        return harness
     }
-
-    private fun ComposeUiTest.input() = onNodeWithTag("ciacola-presenter-jump-input")
 
     @Test
     fun aPickedSlideStaysPickedWhenAnotherProgramInsertsASlideBeforeIt() = runComposeUiTest {
-        openDialog(deckOf("Apple", "Banana", "Cherry", "Date"))
-        input().performKeyInput { repeat(2) { pressKey(Key.DirectionDown) } }
-        settle()
-        runOnIdle { document = deckOf("Apple", "New", "Banana", "Cherry", "Date") }
-        settle()
-        input().performKeyInput { pressKey(Key.Enter) }
-        settle()
-        assertEquals(Storyboard.Index(3, 0), animatic.currentIndex, "Cherry, which is slide 4 now")
+        val harness = showPresenter(listOf("Apple", "Banana", "Cherry", "Date"))
+
+        runOnIdle { harness.controller.openJumpDialog(JumpDialogHost.Presenter) }
+        waitForIdle()
+        onNodeWithTag("ciacola-presenter-jump-dialog").assertIsDisplayed()
+
+        onNodeWithTag("ciacola-presenter-jump-input").performKeyInput {
+            pressKey(Key.DirectionDown)
+            pressKey(Key.DirectionDown)
+        }
+        waitForIdle()
+
+        runOnIdle {
+            harness.document = deckOf(listOf("Apple", "New", "Banana", "Cherry", "Date"))
+        }
+        waitForIdle()
+
+        onNodeWithTag("ciacola-presenter-jump-input").performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals(Storyboard.Index(3, 0), harness.animatic.currentIndex)
     }
 
-    /** Both keys arrive in one frame, so the dialog still shows the results of the longer text. */
     @Test
     fun enterRightAfterAChangeOfTheTextUsesTheNewText() = runComposeUiTest {
-        openDialog(deckOf("Start", "Cedar", "Cherry"))
-        input().performTextReplacement("ch")
-        settle()
-        input().performKeyInput {
-            keyDown(Key.Backspace)
-            keyUp(Key.Backspace)
-            keyDown(Key.Enter)
-            keyUp(Key.Enter)
+        val harness = showPresenter(listOf("Start", "Cedar", "Cherry"))
+
+        runOnIdle { harness.controller.openJumpDialog(JumpDialogHost.Presenter) }
+        waitForIdle()
+
+        onNodeWithTag("ciacola-presenter-jump-input").performTextReplacement("ch")
+        waitForIdle()
+
+        // Send Backspace and Enter in the same frame so Enter reads the updated field text immediately.
+        onNodeWithTag("ciacola-presenter-jump-input").performKeyInput {
+            pressKey(Key.Backspace)
+            pressKey(Key.Enter)
         }
-        settle()
-        assertEquals(Storyboard.Index(1, 0), animatic.currentIndex, "Cedar is the first result of \"c\"")
+        waitForIdle()
+        assertEquals(Storyboard.Index(1, 0), harness.animatic.currentIndex)
     }
 
     @Test
     fun tabGoesFromTheFieldToTheButtons() = runComposeUiTest {
-        openDialog(deckOf("Apple", "Banana", "Cherry"))
-        input().performKeyInput { pressKey(Key.Tab) }
-        settle()
+        val harness = showPresenter(listOf("Apple", "Banana", "Cherry"))
+
+        runOnIdle { harness.controller.openJumpDialog(JumpDialogHost.Presenter) }
+        waitForIdle()
+
+        onNodeWithTag("ciacola-presenter-jump-input").performKeyInput { pressKey(Key.Tab) }
+        waitForIdle()
         onNodeWithTag("ciacola-presenter-jump-cancel").assertIsFocused()
     }
 }

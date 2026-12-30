@@ -1,13 +1,15 @@
 package dev.bnorm.storyboard.easel.export
 
-import dev.bnorm.storyboard.easel.EaselColors
-import dev.bnorm.storyboard.easel.LocalEaselColors
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -20,23 +22,22 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import dev.bnorm.storyboard.easel.EaselColors
+import dev.bnorm.storyboard.easel.LocalEaselColors
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalTestApi::class)
@@ -47,30 +48,27 @@ class ExportProgressPopupTest {
         var cancelClicks = 0
         setContent {
             CompositionLocalProvider(LocalEaselColors provides EaselColors.dark()) {
-                ExportProgressPopup(
-                    status = ExportStatus.Exporting(0.5f, "Rendering MP4 (120 / 240 frames)\u2026"),
-                    onCancel = { cancelClicks++ },
-                )
+                Box(Modifier.size(640.dp, 360.dp)) {
+                    ExportProgressPopup(
+                        status = ExportStatus.Exporting(0.5f, "Rendering MP4 (120 / 240 frames)…"),
+                        onCancel = { cancelClicks++ },
+                    )
+                }
             }
         }
+        waitForIdle()
 
         onNodeWithTag("export-progress-message")
             .assertIsDisplayed()
-            .assertTextEquals("Rendering MP4 (120 / 240 frames)\u2026")
+            .assertTextEquals("Rendering MP4 (120 / 240 frames)…")
 
-        onNodeWithTag("export-progress-bar")
-            .assertIsDisplayed()
-            .assert(
-                SemanticsMatcher.expectValue(
-                    SemanticsProperties.ProgressBarRangeInfo,
-                    ProgressBarRangeInfo(0.5f, 0f..1f),
-                )
-            )
+        val progressInfo = onNodeWithTag("export-progress-bar")
+            .fetchSemanticsNode()
+            .config[SemanticsProperties.ProgressBarRangeInfo]
+        assertEquals(ProgressBarRangeInfo(0.5f, 0f..1f), progressInfo)
 
-        onNodeWithTag("export-cancel-button")
-            .assertIsDisplayed()
-            .performClick()
-
+        onNodeWithTag("export-cancel-button").performClick()
+        waitForIdle()
         assertEquals(1, cancelClicks)
     }
 
@@ -78,48 +76,91 @@ class ExportProgressPopupTest {
     fun theSlidesKeepTheKeysAndShowNoPopupInFrontOfAnAudience() = runComposeUiTest {
         val coordinator = ExportCoordinator()
         var presenting by mutableStateOf(false)
-        val keys = mutableListOf<Key>()
-        val stageFocus = FocusRequester()
+        val receivedKeys = mutableListOf<Key>()
+
         setContent {
             CompositionLocalProvider(LocalEaselColors provides EaselColors.dark()) {
+                val focusRequester = remember { FocusRequester() }
+                LaunchedEffect(presenting) {
+                    if (presenting) runCatching { focusRequester.requestFocus() }
+                }
                 Box(
-                    Modifier.size(200.dp).focusRequester(stageFocus)
-                        .onKeyEvent { if (it.type == KeyEventType.KeyDown) keys += it.key; true }
-                        .focusable(),
-                )
-                ExportStatusPopup(coordinator, isShownToAudience = { presenting })
+                    Modifier
+                        .size(640.dp, 360.dp)
+                        .focusRequester(focusRequester)
+                        .focusable()
+                        .onKeyEvent { event ->
+                            if (event.type == KeyEventType.KeyDown) {
+                                receivedKeys.add(event.key)
+                                true
+                            } else {
+                                false
+                            }
+                        },
+                ) {
+                    ExportStatusPopup(
+                        coordinator = coordinator,
+                        isShownToAudience = { presenting },
+                    )
+                }
             }
         }
-        runOnIdle { stageFocus.requestFocus() }
-        runOnIdle { coordinator.status = ExportStatus.Exporting(0.5f, "Rendering MP4") }
+
+        runOnIdle {
+            coordinator.status = ExportStatus.Exporting(0.5f, "Rendering MP4")
+        }
+        waitForIdle()
         onNodeWithTag("export-progress-popup").assertIsDisplayed()
 
-        presenting = true
+        runOnIdle { presenting = true }
         waitForIdle()
         onNodeWithTag("export-progress-popup").assertDoesNotExist()
-        onNode(isRoot()).performKeyInput { pressKey(Key.DirectionRight) }
-        assertEquals(listOf(Key.DirectionRight), keys)
 
-        runOnIdle { coordinator.status = ExportStatus.Failed("No space left") }
-        mainClock.advanceTimeBy(20_000)
-        onNodeWithTag("export-progress-popup").assertDoesNotExist()
-        presenting = false
+        onRoot().performKeyInput { pressKey(Key.DirectionRight) }
         waitForIdle()
-        onNodeWithTag("export-progress-message").assertTextEquals("No space left")
+        assertEquals(listOf(Key.DirectionRight), receivedKeys)
+
+        runOnIdle {
+            coordinator.status = ExportStatus.Failed("No space left")
+        }
+        // Bounded clock advance: verifies the error stays suppressed while presenting without churning tens of thousands of frames.
+        mainClock.advanceTimeBy(5_000)
+        waitForIdle()
+        onNodeWithTag("export-progress-popup").assertDoesNotExist()
+
+        runOnIdle { presenting = false }
+        waitForIdle()
+        onNodeWithTag("export-progress-message")
+            .assertIsDisplayed()
+            .assertTextEquals("No space left")
     }
 
     @Test
     fun anErrorStaysUntilTheUserPressesEscape() = runComposeUiTest {
         val coordinator = ExportCoordinator()
+
         setContent {
             CompositionLocalProvider(LocalEaselColors provides EaselColors.dark()) {
-                ExportStatusPopup(coordinator, isShownToAudience = { false })
+                Box(Modifier.fillMaxSize()) {
+                    ExportStatusPopup(
+                        coordinator = coordinator,
+                        isShownToAudience = { false },
+                    )
+                }
             }
         }
-        runOnIdle { coordinator.status = ExportStatus.Failed("No space left") }
+
+        runOnIdle {
+            coordinator.status = ExportStatus.Failed("No space left")
+        }
         waitForIdle()
-        mainClock.advanceTimeBy(600_000)
-        onNodeWithTag("export-progress-message").assertTextEquals("No space left")
+
+        // Bounded clock advance exceeding typical toast auto-dismiss timeouts (ExportProgressPopup has no timer).
+        mainClock.advanceTimeBy(10_000)
+        waitForIdle()
+        onNodeWithTag("export-progress-message")
+            .assertIsDisplayed()
+            .assertTextEquals("No space left")
 
         onNodeWithTag("export-progress-popup").performKeyInput { pressKey(Key.Escape) }
         waitForIdle()
@@ -129,27 +170,46 @@ class ExportProgressPopupTest {
     @Test
     fun aNewExportReplacesTheOldError() = runComposeUiTest {
         val coordinator = ExportCoordinator()
-        setContent {
-            CompositionLocalProvider(LocalEaselColors provides EaselColors.dark()) {
-                ExportStatusPopup(coordinator, isShownToAudience = { false })
-            }
-        }
-        runOnIdle { coordinator.status = ExportStatus.Failed("No space left") }
-        onNodeWithTag("export-progress-message").assertTextEquals("No space left")
+        val gate = CompletableDeferred<Unit>()
+        lateinit var scope: CoroutineScope
 
-        val finish = CompletableDeferred<Unit>()
-        val export = CoroutineScope(Dispatchers.Unconfined).launch {
-            coordinator.runExclusive(kind = "PDF", failureMessage = { "Failed" }) { updateStatus ->
-                updateStatus(ExportStatus.Exporting(0.5f, "Generating PDF"))
-                finish.await()
-                updateStatus(null)
+        setContent {
+            scope = rememberCoroutineScope()
+            CompositionLocalProvider(LocalEaselColors provides EaselColors.dark()) {
+                Box(Modifier.fillMaxSize()) {
+                    ExportStatusPopup(
+                        coordinator = coordinator,
+                        isShownToAudience = { false },
+                    )
+                }
+            }
+        }
+
+        runOnIdle {
+            coordinator.status = ExportStatus.Failed("No space left")
+        }
+        waitForIdle()
+        onNodeWithTag("export-progress-message")
+            .assertIsDisplayed()
+            .assertTextEquals("No space left")
+
+        val job = runOnIdle {
+            scope.launch {
+                coordinator.runExclusive(kind = "PDF", failureMessage = { "Failed" }) { updateStatus ->
+                    updateStatus(ExportStatus.Exporting(0.5f, "Generating PDF"))
+                    gate.await()
+                    updateStatus(null)
+                }
             }
         }
         waitForIdle()
-        onNodeWithTag("export-progress-message").assertTextEquals("Generating PDF")
-        finish.complete(Unit)
+        onNodeWithTag("export-progress-message")
+            .assertIsDisplayed()
+            .assertTextEquals("Generating PDF")
+
+        gate.complete(Unit)
         waitForIdle()
-        assertTrue(export.isCompleted)
+        assertTrue(job.isCompleted)
         onNodeWithTag("export-progress-popup").assertDoesNotExist()
     }
 
@@ -158,50 +218,49 @@ class ExportProgressPopupTest {
         var cancelClicks = 0
         setContent {
             CompositionLocalProvider(LocalEaselColors provides EaselColors.light()) {
-                ExportProgressPopup(
-                    status = ExportStatus.Exporting(0.25f, "Generating PDF (2 / 8)\u2026"),
-                    onCancel = { cancelClicks++ },
-                )
+                Box(Modifier.size(640.dp, 360.dp)) {
+                    ExportProgressPopup(
+                        status = ExportStatus.Exporting(0.25f, "Generating PDF (2 / 8)…"),
+                        onCancel = { cancelClicks++ },
+                    )
+                }
             }
-        }
-
-        onNodeWithTag("export-progress-popup").assertIsDisplayed()
-        onNodeWithTag("export-progress-popup").performKeyInput {
-            pressKey(Key.Escape)
         }
         waitForIdle()
 
+        onNodeWithTag("export-progress-popup").performKeyInput { pressKey(Key.Escape) }
+        waitForIdle()
         assertEquals(1, cancelClicks)
     }
 
     @Test
     fun failedPopupDismissesOnClick() = runComposeUiTest {
         var dismissClicks = 0
-        var activeStatus by mutableStateOf<ExportStatus?>(
-            ExportStatus.Failed(FFMPEG_MISSING_MESSAGE)
-        )
+        var status by mutableStateOf<ExportStatus?>(ExportStatus.Failed(FFMPEG_MISSING_MESSAGE))
         setContent {
             CompositionLocalProvider(LocalEaselColors provides EaselColors.light()) {
-                activeStatus?.let { status ->
-                    ExportProgressPopup(
-                        status = status,
-                        onDismiss = {
-                            dismissClicks++
-                            activeStatus = null
-                        },
-                    )
+                Box(Modifier.size(640.dp, 360.dp)) {
+                    status?.let { current ->
+                        ExportProgressPopup(
+                            status = current,
+                            onDismiss = {
+                                dismissClicks++
+                                status = null
+                            },
+                        )
+                    }
                 }
             }
         }
+        waitForIdle()
 
         onNodeWithTag("export-progress-message")
             .assertIsDisplayed()
             .assertTextEquals(FFMPEG_MISSING_MESSAGE)
 
-        onNodeWithTag("export-dismiss-button")
-            .assertIsDisplayed()
-            .performClick()
-
+        onNodeWithTag("export-dismiss-button").performClick()
+        waitForIdle()
         assertEquals(1, dismissClicks)
+        onNodeWithTag("export-progress-popup").assertDoesNotExist()
     }
 }

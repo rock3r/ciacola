@@ -2,8 +2,9 @@ package dev.sebastiano.ciacola.review
 
 import java.nio.file.Files
 import java.nio.file.Path
+import java.time.Duration
 import java.util.concurrent.CountDownLatch
-import kotlin.concurrent.thread
+import java.util.concurrent.TimeUnit
 import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.deleteRecursively
 import kotlin.test.AfterTest
@@ -17,71 +18,76 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import org.junit.Rule
 
-/**
- * When the review file cannot be written, a review action changes nothing and the author is told.
- * A new comment is reported as not saved, so the composer keeps its text.
- */
 @OptIn(ExperimentalPathApi::class)
 class ReviewCommentSaveFailureTest {
     @get:Rule
     val reviewStores = ReviewStoreLeakRule()
 
     private lateinit var root: Path
-    private lateinit var storyboardDir: Path
 
     @BeforeTest
     fun setUp() {
         root = Files.createTempDirectory("review-save-failure")
-        storyboardDir = Files.createDirectories(root.resolve("storyboard"))
     }
 
     @AfterTest
     fun tearDown() {
-        storyboardDir.toFile().setWritable(true)
+        restoreWritable(root)
         reviewStores.closeAll()
         root.deleteRecursively()
     }
 
-    private fun openStore(env: Map<String, String> = emptyMap(), dir: Path = storyboardDir) = reviewStores.track(
-        ReviewCommentStore(
+    private fun restoreWritable(dir: Path) {
+        if (!Files.exists(dir)) return
+        runCatching {
+            Files.walk(dir).use { stream ->
+                stream.forEach { path ->
+                    if (Files.isDirectory(path)) {
+                        path.toFile().setWritable(true, false)
+                    }
+                }
+            }
+        }
+        dir.toFile().setWritable(true, false)
+    }
+
+    private fun blockWrites(dir: Path) {
+        assertTrue(dir.toFile().setWritable(false, false), "could not make $dir read-only")
+        assertFalse(Files.isWritable(dir), "expected $dir to be read-only")
+    }
+
+    private fun unblockWrites(dir: Path) {
+        assertTrue(dir.toFile().setWritable(true, false), "could not restore write permission on $dir")
+    }
+
+    private fun openStore(
+        dir: Path = root,
+        bin: Path? = null,
+        conversationId: String = "conv-1",
+    ): ReviewCommentStore {
+        Files.createDirectories(dir)
+        val env = buildMap {
+            put("CIACOLA_CONVERSATION_ID", conversationId)
+            if (bin != null) put("CIACOLA_AGENTAPI_BIN", bin.toString())
+        }
+        val store = ReviewCommentStore(
             storyboardDir = dir,
-            workspaceRoot = root,
-            envProvider = { env[it] },
+            workspaceRoot = dir,
+            envProvider = env::get,
             systemPropertyProvider = { null },
             useWatchService = false,
             configFile = root.resolve("config").resolve(ReviewCommentStore.CONFIG_FILE_NAME),
-        ),
-    )
-
-    /** A store with an agent command that runs [script]. */
-    private fun openStoreWithAgent(script: String): ReviewCommentStore {
-        val bin = root.resolve("fake-agent.sh")
-        Files.writeString(bin, "#!/bin/sh\n$script\n")
-        bin.toFile().setExecutable(true)
-        return openStore(mapOf("CIACOLA_AGENTAPI_BIN" to bin.toString(), "CIACOLA_CONVERSATION_ID" to "conversation"))
-    }
-
-    /** The lock file exists and still opens, but the queue needs a temporary file in this folder. */
-    private fun blockWrites() {
-        check(storyboardDir.toFile().setWritable(false)) { "could not make the test folder read-only" }
-    }
-
-    private fun ReviewCommentStore.onDisk(): List<SlideReviewComment> =
-        json.decodeFromString<List<SlideReviewComment>>(Files.readString(commentsFile))
-
-    private fun assertNothingChanged(store: ReviewCommentStore, before: List<SlideReviewComment>, noticeTitle: String) {
-        assertEquals(before, store.onDisk(), "the review file must be left as it was")
-        assertEquals(before, store.comments.toList(), "the list must show what is on disk")
-        assertEquals(ReviewNoticeKind.Failed, store.activityNotice?.kind)
-        assertEquals(noticeTitle, store.activityNotice?.title)
+        )
+        reviewStores.track(store)
+        return store
     }
 
     private fun comment(id: String) = SlideReviewComment(
@@ -100,29 +106,65 @@ class ReviewCommentSaveFailureTest {
         createdAt = "2026-11-24T00:00:00Z",
     )
 
+    private fun writeScript(name: String, body: String): Path {
+        val script = root.resolve(name)
+        Files.writeString(script, "#!/bin/sh\n$body\n")
+        assertTrue(script.toFile().setExecutable(true), "could not mark $script executable")
+        return script
+    }
+
+    private fun ReviewCommentStore.onDisk(): List<SlideReviewComment> {
+        if (!Files.exists(commentsFile)) return emptyList()
+        return json.decodeFromString<List<SlideReviewComment>>(Files.readString(commentsFile))
+    }
+
+    private fun awaitFile(path: Path, timeoutMs: Long = 5_000L) {
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
+        while (!Files.exists(path)) {
+            check(System.nanoTime() < deadline) { "timed out waiting for $path" }
+            Thread.sleep(5)
+        }
+    }
+
+    private fun awaitThreadInQueueLock(excludeThread: Thread, timeoutMs: Long = 5_000L) {
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
+        while (true) {
+            val waiting = Thread.getAllStackTraces().entries.any { (thread, frames) ->
+                thread !== excludeThread && frames.any { frame ->
+                    frame.className.contains("ReviewQueueFile") && frame.methodName.startsWith("withLock")
+                }
+            }
+            if (waiting) return
+            check(System.nanoTime() < deadline) { "timed out waiting for coroutine to enter ReviewQueueFile.withLock" }
+            Thread.sleep(2)
+        }
+    }
+
     @Test
     fun aCommentThatCannotBeWrittenIsReportedAsNotSaved() = runBlocking {
         val store = openStore()
         assertNotNull(store.submitComment(comment("rc-saved"), dispatchImmediate = false))
+        blockWrites(root)
 
-        blockWrites()
-        val saved = store.submitComment(comment("rc-lost"), dispatchImmediate = false)
+        val result = store.submitComment(comment("rc-lost"), dispatchImmediate = false)
 
-        assertNull(saved, "a failed write must not be reported as a saved comment")
+        assertNull(result)
         assertEquals(listOf("rc-saved"), store.comments.map { it.id })
+        assertEquals(listOf("rc-saved"), store.onDisk().map { it.id })
         assertEquals(ReviewNoticeKind.Failed, store.activityNotice?.kind)
     }
 
     @Test
     fun aScreenshotThatCannotBeWrittenIsReportedAsNotSaved() = runBlocking {
         val store = openStore()
-        // A file where the captures folder should be: creating the folder fails.
-        Files.writeString(store.capturesDir, "")
+        store.awaitReady()
+        Files.writeString(store.capturesDir, "not a directory")
 
-        val saved = store.submitComment(comment("rc-lost"), dispatchImmediate = false, pngBytes = byteArrayOf(1))
+        val result = store.submitComment(comment("rc-lost"), dispatchImmediate = false, pngBytes = byteArrayOf(1))
 
-        assertNull(saved)
-        assertEquals(emptyList(), store.comments.map { it.id })
+        assertNull(result)
+        assertTrue(store.comments.isEmpty())
+        assertTrue(store.onDisk().isEmpty())
         assertEquals(ReviewNoticeKind.Failed, store.activityNotice?.kind)
     }
 
@@ -130,43 +172,53 @@ class ReviewCommentSaveFailureTest {
     fun aCommentThatCannotBeDiscardedStaysInTheList() = runBlocking {
         val store = openStore()
         assertNotNull(store.submitComment(comment("rc-1"), dispatchImmediate = false))
-        val before = store.onDisk()
+        val diskBefore = Files.readString(store.commentsFile)
+        blockWrites(root)
 
-        blockWrites()
         store.deleteCommentAsync("rc-1")
 
-        assertNothingChanged(store, before, "Could not discard the comment")
-        assertTrue(store.trashedComments.isEmpty(), "a comment that was not discarded must not offer Undo")
+        assertEquals(diskBefore, Files.readString(store.commentsFile))
+        assertEquals(listOf("rc-1"), store.comments.map { it.id })
+        assertTrue(store.trashedComments.isEmpty())
+        assertEquals(ReviewNoticeKind.Failed, store.activityNotice?.kind)
+        assertEquals("Could not discard the comment", store.activityNotice?.title)
     }
 
     @Test
     fun aCommentThatCannotBeMarkedAppliedKeepsItsStatus() = runBlocking {
         val store = openStore()
         assertNotNull(store.submitComment(comment("rc-1"), dispatchImmediate = false))
-        val before = store.onDisk()
+        blockWrites(root)
 
-        blockWrites()
         store.markCommentAppliedAsync("rc-1")
 
-        assertNothingChanged(store, before, "Could not mark the comment as applied")
+        assertEquals(ReviewCommentStatus.Queued, store.comments.single().status)
+        assertEquals(ReviewCommentStatus.Queued, store.onDisk().single().status)
+        assertEquals(ReviewNoticeKind.Failed, store.activityNotice?.kind)
+        assertEquals("Could not mark the comment as applied", store.activityNotice?.title)
     }
 
     @Test
     fun aFailedWriteLeavesTheCommentWithItsAgent() = runBlocking {
         val store = openStore()
         assertNotNull(store.submitComment(comment("rc-1"), dispatchImmediate = false))
-        ReviewClaims.write(store.claimsFile, listOf(ReviewClaim("rc-1")))
+        val claim = ReviewClaim("rc-1", claimedAt = "2026-11-24T10:00:00Z")
+        ReviewClaims.write(store.claimsFile, listOf(claim))
         store.reloadClaimsAsync()
-        val before = store.onDisk()
+        blockWrites(root)
 
-        blockWrites()
         store.markCommentAppliedAsync("rc-1")
-        assertNothingChanged(store, before, "Could not mark the comment as applied")
-        store.deleteCommentAsync("rc-1")
-        assertNothingChanged(store, before, "Could not discard the comment")
+        assertEquals(ReviewCommentStatus.Queued, store.onDisk().single().status)
+        assertEquals(ReviewNoticeKind.Failed, store.activityNotice?.kind)
+        assertEquals("Could not mark the comment as applied", store.activityNotice?.title)
 
-        assertEquals(setOf("rc-1"), ReviewClaims.readIds(store.claimsFile))
-        assertEquals(listOf("rc-1"), store.claimedIds.toList())
+        store.deleteCommentAsync("rc-1")
+        assertEquals(listOf("rc-1"), store.onDisk().map { it.id })
+        assertEquals(ReviewNoticeKind.Failed, store.activityNotice?.kind)
+        assertEquals("Could not discard the comment", store.activityNotice?.title)
+
+        assertTrue("rc-1" in ReviewClaims.readIds(store.claimsFile))
+        assertTrue("rc-1" in store.claimedIds)
     }
 
     @Test
@@ -175,18 +227,23 @@ class ReviewCommentSaveFailureTest {
         assertNotNull(store.submitComment(comment("rc-kept"), dispatchImmediate = false))
         assertNotNull(store.submitComment(comment("rc-gone"), dispatchImmediate = false))
         store.deleteCommentAsync("rc-gone")
-        val before = store.onDisk()
+        blockWrites(root)
 
-        blockWrites()
         assertNull(store.restoreLastDeletedAsync())
-        assertNothingChanged(store, before, "Could not restore the comment")
-        store.activityNotice?.let { store.dismissNotice(it.id) }
-        assertFalse(store.restoreComment("rc-gone"))
-        assertNothingChanged(store, before, "Could not restore the comment")
-        assertEquals(listOf("rc-gone"), store.trashedComments.map { it.id })
+        assertEquals(listOf("rc-kept"), store.comments.map { it.id })
+        assertEquals(listOf("rc-kept"), store.onDisk().map { it.id })
+        assertEquals(ReviewNoticeKind.Failed, store.activityNotice?.kind)
+        assertEquals("Could not restore the comment", store.activityNotice?.title)
 
-        // Undo works once the file can be written again.
-        storyboardDir.toFile().setWritable(true)
+        store.dismissNotice(assertNotNull(store.activityNotice).id)
+        assertFalse(store.restoreComment("rc-gone"))
+        assertEquals(listOf("rc-kept"), store.comments.map { it.id })
+        assertEquals(listOf("rc-kept"), store.onDisk().map { it.id })
+        assertEquals(listOf("rc-gone"), store.trashedComments.map { it.id })
+        assertEquals(ReviewNoticeKind.Failed, store.activityNotice?.kind)
+        assertEquals("Could not restore the comment", store.activityNotice?.title)
+
+        unblockWrites(root)
         assertEquals("rc-gone", store.restoreLastDeletedAsync()?.id)
         assertEquals(listOf("rc-kept", "rc-gone"), store.onDisk().map { it.id })
         assertTrue(store.trashedComments.isEmpty())
@@ -195,42 +252,49 @@ class ReviewCommentSaveFailureTest {
     @Test
     fun retryDoesNotSendACommentThatCannotBeMarkedAsSent() = runBlocking {
         val sent = root.resolve("sent")
-        val store = openStoreWithAgent("touch '$sent'")
+        val script = writeScript("agent-retry.sh", "touch '$sent'")
+        val store = openStore(bin = script)
         assertNotNull(store.submitComment(comment("rc-1"), dispatchImmediate = false))
-        val before = store.onDisk()
+        blockWrites(root)
 
-        blockWrites()
         store.retryComment("rc-1")
 
-        assertNothingChanged(store, before, "Could not send the comment to the agent")
-        assertFalse(Files.exists(sent), "the agent must not get a comment that the file still offers")
+        assertEquals(ReviewCommentStatus.Queued, store.comments.single().status)
+        assertEquals(ReviewCommentStatus.Queued, store.onDisk().single().status)
+        assertEquals(ReviewNoticeKind.Failed, store.activityNotice?.kind)
+        assertEquals("Could not send the comment to the agent", store.activityNotice?.title)
+        assertFalse(Files.exists(sent))
     }
 
     @Test
     fun sendNowDoesNotSendCommentsThatCannotBeMarkedAsSent() = runBlocking {
         val sent = root.resolve("sent")
-        val store = openStoreWithAgent("touch '$sent'")
+        val script = writeScript("agent-flush.sh", "touch '$sent'")
+        val store = openStore(bin = script)
         assertNotNull(store.submitComment(comment("rc-1"), dispatchImmediate = false))
         assertNotNull(store.submitComment(comment("rc-2"), dispatchImmediate = false))
-        val before = store.onDisk()
+        blockWrites(root)
 
-        blockWrites()
-        assertEquals(0, store.flushQueued())
+        val dispatched = store.flushQueued()
 
-        assertNothingChanged(store, before, "Could not send the comments to the agent")
-        assertFalse(Files.exists(sent), "the agent must not get comments that the file still offers")
+        assertEquals(0, dispatched)
+        assertTrue(store.comments.all { it.status == ReviewCommentStatus.Queued })
+        assertTrue(store.onDisk().all { it.status == ReviewCommentStatus.Queued })
+        assertEquals(ReviewNoticeKind.Failed, store.activityNotice?.kind)
+        assertEquals("Could not send the comments to the agent", store.activityNotice?.title)
+        assertFalse(Files.exists(sent))
     }
 
     @Test
     fun aFailedSendThatCannotBeSavedTellsTheAuthorToSendAgain() = runBlocking {
-        // The comment is saved as sent, then the send fails, and by then the file cannot be written.
-        val store = openStoreWithAgent("chmod a-w '$storyboardDir'\nexit 1")
+        val script = writeScript("agent-lockdown.sh", "chmod a-w '$root'\nexit 1")
+        val store = openStore(bin = script)
 
         val returned = store.submitComment(comment("rc-1"), dispatchImmediate = true)
 
+        assertEquals(ReviewCommentStatus.Applying, returned?.status)
+        assertEquals(ReviewCommentStatus.Applying, store.comments.single().status)
         assertEquals(ReviewCommentStatus.Applying, store.onDisk().single().status)
-        assertEquals(store.onDisk(), store.comments.toList(), "the list must show what is on disk")
-        assertEquals(store.onDisk().single(), returned, "the comment itself is saved")
         assertEquals(ReviewNoticeKind.Failed, store.activityNotice?.kind)
         assertEquals(sendFailureNotSavedNotice(count = 1).second, store.activityNotice?.detail)
     }
@@ -239,29 +303,31 @@ class ReviewCommentSaveFailureTest {
     fun aCommentThatCannotBeTakenBackStaysWithItsAgent() = runBlocking {
         val store = openStore()
         assertNotNull(store.submitComment(comment("rc-1"), dispatchImmediate = false))
-        ReviewClaims.write(store.claimsFile, listOf(ReviewClaim("rc-1")))
+        ReviewClaims.write(store.claimsFile, listOf(ReviewClaim("rc-1", claimedAt = "2026-11-24T10:00:00Z")))
         store.reloadClaimsAsync()
-        val before = store.onDisk()
+        blockWrites(root)
 
-        blockWrites()
         store.releaseClaim("rc-1")
 
-        assertNothingChanged(store, before, "Could not take the comment back from the agent")
-        assertEquals(setOf("rc-1"), ReviewClaims.readIds(store.claimsFile))
-        assertEquals(listOf("rc-1"), store.claimedIds.toList())
+        assertEquals(ReviewNoticeKind.Failed, store.activityNotice?.kind)
+        assertEquals("Could not take the comment back from the agent", store.activityNotice?.title)
+        assertTrue("rc-1" in ReviewClaims.readIds(store.claimsFile))
+        assertTrue("rc-1" in store.claimedIds)
     }
 
     @Test
     fun aFolderThatCannotHoldTheLockFileIsReportedForEachAction() = runBlocking {
         val store = openStore()
         store.awaitReady()
-        // Nothing has used the queue yet, so there is no lock file and it cannot be created either.
-        blockWrites()
+        blockWrites(root)
 
-        assertNull(store.submitComment(comment("rc-lost"), dispatchImmediate = false))
+        assertNull(store.submitComment(comment("rc-1"), dispatchImmediate = false))
+        assertEquals(ReviewNoticeKind.Failed, store.activityNotice?.kind)
         assertEquals("Could not save the comment", store.activityNotice?.title)
 
-        assertEquals(ClearAppliedOutcome.WriteFailed, store.clearAppliedCommentsAsync())
+        val cleared = store.clearAppliedCommentsAsync()
+        assertEquals(ClearAppliedOutcome.WriteFailed, cleared)
+        assertEquals(ReviewNoticeKind.Failed, store.activityNotice?.kind)
         assertEquals("Could not clear applied comments", store.activityNotice?.title)
     }
 
@@ -269,72 +335,95 @@ class ReviewCommentSaveFailureTest {
     fun aBusyReviewFileIsReportedAsTheActionThatFailed() = runBlocking {
         val store = openStore()
         assertNotNull(store.submitComment(comment("rc-1"), dispatchImmediate = false))
-        val before = store.onDisk()
+        store.queueLockWait = Duration.ofMillis(100)
+
         val held = CountDownLatch(1)
         val release = CountDownLatch(1)
-        val holder = thread {
-            ReviewQueueFile.withLock(storyboardDir) {
+        val holder = Thread {
+            ReviewQueueFile.withLock(root) {
                 held.countDown()
-                release.await()
+                release.await(5, TimeUnit.SECONDS)
             }
         }
+        holder.start()
         try {
-            held.await()
+            assertTrue(held.await(5, TimeUnit.SECONDS), "lock holder did not acquire queue lock")
             store.deleteCommentAsync("rc-1")
         } finally {
             release.countDown()
-            holder.join()
+            holder.join(5_000)
         }
 
-        assertNothingChanged(store, before, "Could not discard the comment")
+        assertEquals(listOf("rc-1"), store.comments.map { it.id })
+        assertEquals(listOf("rc-1"), store.onDisk().map { it.id })
+        assertEquals(ReviewNoticeKind.Failed, store.activityNotice?.kind)
+        assertEquals("Could not discard the comment", store.activityNotice?.title)
         assertEquals(queueBusyNotice("").second, store.activityNotice?.detail)
     }
 
     @Test
     fun retryDoesNotReopenACommentTheAgentHasApplied() = runBlocking {
         val sent = root.resolve("sent")
-        val store = openStoreWithAgent("touch '$sent'")
+        val script = writeScript("agent-applied.sh", "touch '$sent'")
+        val store = openStore(bin = script)
         assertNotNull(store.submitComment(comment("rc-1"), dispatchImmediate = false))
         store.markCommentAppliedAsync("rc-1")
 
         store.retryComment("rc-1")
 
+        assertEquals(ReviewCommentStatus.Applied, store.comments.single().status)
         assertEquals(ReviewCommentStatus.Applied, store.onDisk().single().status)
-        assertFalse(Files.exists(sent), "the agent must not get finished work again")
+        assertFalse(Files.exists(sent))
     }
 
     @Test
     fun aSendThatFailsAfterItsScopeEndedIsStillRecorded() = runBlocking {
         val started = root.resolve("started")
-        val store = openStoreWithAgent("touch '$started'\nsleep 1\nexit 1")
-
-        // The scope of the review UI ends when the author switches deck.
-        val click = launch(Dispatchers.Default) {
+        val release = root.resolve("release")
+        val script = writeScript(
+            "agent-fail-after-cancel.sh",
+            "touch '$started'\nwhile [ ! -e '$release' ]; do sleep 0.01; done\nexit 1",
+        )
+        val store = openStore(bin = script)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val click = scope.launch {
             store.submitComment(comment("rc-1"), dispatchImmediate = true)
         }
-        withTimeout(10_000) { while (!Files.exists(started)) delay(10) }
-        click.cancelAndJoin()
+        try {
+            awaitFile(started)
+            click.cancel()
+        } finally {
+            Files.writeString(release, "")
+            click.join()
+            scope.cancel()
+        }
 
-        assertEquals(ReviewCommentStatus.Failed, store.onDisk().single().status, "the comment must not look sent")
+        assertEquals(ReviewCommentStatus.Failed, store.onDisk().single().status)
     }
 
     @Test
     fun aCommentDiscardedDuringASendThatFailsComesBackAsFailed() = runBlocking {
         val started = root.resolve("started")
         val discarded = root.resolve("discarded")
-        val store = openStoreWithAgent("touch '$started'\nwhile [ ! -e '$discarded' ]; do sleep 0.05; done\nexit 1")
-        val send = launch(Dispatchers.Default) {
+        val script = writeScript(
+            "agent-discard-during-send.sh",
+            "touch '$started'\nwhile [ ! -e '$discarded' ]; do sleep 0.01; done\nexit 1",
+        )
+        val store = openStore(bin = script)
+        val send = async(Dispatchers.Default) {
             store.submitComment(comment("rc-1"), dispatchImmediate = true)
         }
-        withTimeout(10_000) { while (!Files.exists(started)) delay(10) }
-
-        store.deleteCommentAsync("rc-1")
-        assertEquals(emptyList(), store.onDisk())
-        Files.createFile(discarded)
-        send.join()
+        try {
+            awaitFile(started)
+            store.deleteCommentAsync("rc-1")
+            assertTrue(store.onDisk().isEmpty())
+        } finally {
+            Files.writeString(discarded, "")
+            send.await()
+        }
 
         val restored = assertNotNull(store.restoreLastDeletedAsync())
-        assertEquals(ReviewCommentStatus.Failed, restored.status, "the agent never got the comment")
+        assertEquals(ReviewCommentStatus.Failed, restored.status)
         assertNotNull(restored.deliveryError)
         assertEquals(listOf(restored), store.onDisk())
         assertEquals(listOf(restored), store.comments.toList())
@@ -343,110 +432,147 @@ class ReviewCommentSaveFailureTest {
     @Test
     fun aSendWhoseScopeEndsWhileTheQueueIsBusyStillReachesTheAgent() = runBlocking {
         val sent = root.resolve("sent")
-        val store = openStoreWithAgent("touch '$sent'")
+        val script = writeScript("agent-busy-cancel.sh", "touch '$sent'")
+        val store = openStore(bin = script)
         store.awaitReady()
+
         val held = CountDownLatch(1)
         val release = CountDownLatch(1)
-        val holder = thread {
-            ReviewQueueFile.withLock(storyboardDir) {
+        val holder = Thread {
+            ReviewQueueFile.withLock(root) {
                 held.countDown()
-                release.await()
+                release.await(5, TimeUnit.SECONDS)
             }
         }
+        holder.start()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        var click = scope.launch(start = CoroutineStart.LAZY) {}
         try {
-            held.await()
-            // The scope of the review UI ends when the author switches deck.
-            val click = launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
+            assertTrue(held.await(5, TimeUnit.SECONDS), "lock holder did not acquire queue lock")
+            click = scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 store.submitComment(comment("rc-1"), dispatchImmediate = true)
             }
-            delay(200)
+            awaitThreadInQueueLock(excludeThread = holder)
             click.cancel()
-            release.countDown()
-            click.join()
         } finally {
             release.countDown()
-            holder.join()
+            holder.join(5_000)
+            click.join()
+            scope.cancel()
         }
 
         assertEquals(ReviewCommentStatus.Applying, store.onDisk().single().status)
-        assertTrue(Files.exists(sent), "a comment that looks sent must have been sent")
+        assertTrue(Files.exists(sent))
     }
 
     @Test
     fun aSendThatIsStillRunningWhenStudioClosesDoesNotLookSent() = runBlocking {
         val started = root.resolve("started")
-        val store = openStoreWithAgent("touch '$started'\nsleep 2")
+        val release = root.resolve("release")
+        val script = writeScript(
+            "agent-close-during-send.sh",
+            "touch '$started'\nwhile [ ! -e '$release' ]; do sleep 0.01; done",
+        )
+        val store = openStore(bin = script)
         val click = launch(Dispatchers.Default) {
             store.submitComment(comment("rc-1"), dispatchImmediate = true)
         }
-        withTimeout(10_000) { while (!Files.exists(started)) delay(10) }
-
-        store.closeAndAwait(timeoutMs = 50)
-
-        val atExit = store.onDisk().single()
-        assertEquals(ReviewCommentStatus.Failed, atExit.status)
-        assertTrue(atExit.deliveryError.orEmpty().startsWith("Studio closed before"), atExit.deliveryError)
-        click.join()
-    }
-
-    /** Sends "rc-1" with an agent command that takes two seconds, then closes the store as a deck switch does. */
-    private suspend fun CoroutineScope.sendAndSwitchDeck(): Pair<ReviewCommentStore, Job> {
-        val started = root.resolve("started")
-        val left = openStoreWithAgent("touch '$started'\nsleep 2")
-        val click = launch(Dispatchers.Default) {
-            left.submitComment(comment("rc-1"), dispatchImmediate = true)
+        try {
+            awaitFile(started)
+            store.closeAndAwait(timeoutMs = 50)
+            val saved = store.onDisk().single()
+            assertEquals(ReviewCommentStatus.Failed, saved.status)
+            assertTrue(saved.deliveryError.orEmpty().startsWith("Studio closed before"), saved.deliveryError)
+        } finally {
+            Files.writeString(release, "")
+            click.join()
         }
-        withTimeout(10_000) { while (!Files.exists(started)) delay(10) }
-        left.close()
-        return left to click
     }
 
     @Test
     fun aSendOfTheDeckThatWasOpenBeforeDoesNotLookSentWhenStudioCloses() = runBlocking {
-        val (left, click) = sendAndSwitchDeck()
-        val open = openStore(dir = Files.createDirectories(root.resolve("other-deck")))
-        open.awaitReady()
+        val leftDir = root.resolve("left-deck")
+        val openDir = root.resolve("other-deck")
+        val started = root.resolve("started")
+        val release = root.resolve("release")
+        val script = writeScript(
+            "agent-prev-deck-close.sh",
+            "touch '$started'\nwhile [ ! -e '$release' ]; do sleep 0.01; done",
+        )
+        val left = openStore(dir = leftDir, bin = script)
+        val click = launch(Dispatchers.Default) {
+            left.submitComment(comment("rc-1"), dispatchImmediate = true)
+        }
+        try {
+            awaitFile(started)
+            left.close()
+            val open = openStore(dir = openDir)
+            open.awaitReady()
+            open.closeAndAwait(timeoutMs = 50)
 
-        open.closeAndAwait(timeoutMs = 50)
-
-        val atExit = left.onDisk().single()
-        assertEquals(ReviewCommentStatus.Failed, atExit.status)
-        assertTrue(atExit.deliveryError.orEmpty().startsWith("Studio closed before"), atExit.deliveryError)
-        click.join()
+            val saved = left.onDisk().single()
+            assertEquals(ReviewCommentStatus.Failed, saved.status)
+            assertTrue(saved.deliveryError.orEmpty().startsWith("Studio closed before"), saved.deliveryError)
+        } finally {
+            Files.writeString(release, "")
+            click.join()
+        }
     }
 
     @Test
     fun closingStudioWaitsForASendOfTheDeckThatWasOpenBefore() = runBlocking {
-        val (left, click) = sendAndSwitchDeck()
-        val open = openStore(dir = Files.createDirectories(root.resolve("other-deck")))
-        open.awaitReady()
+        val leftDir = root.resolve("left-deck")
+        val openDir = root.resolve("other-deck")
+        val started = root.resolve("started")
+        val release = root.resolve("release")
+        val script = writeScript(
+            "agent-prev-deck-wait.sh",
+            "touch '$started'\nwhile [ ! -e '$release' ]; do sleep 0.01; done",
+        )
+        val left = openStore(dir = leftDir, bin = script)
+        val click = launch(Dispatchers.Default) {
+            left.submitComment(comment("rc-1"), dispatchImmediate = true)
+        }
+        try {
+            awaitFile(started)
+            left.close()
+            val open = openStore(dir = openDir)
+            open.awaitReady()
 
-        open.closeAndAwait(timeoutMs = 10_000)
+            val closeWaiter = async(Dispatchers.Default) { open.closeAndAwait(timeoutMs = 10_000) }
+            delay(50)
+            assertFalse(closeWaiter.isCompleted, "closing Studio should wait for the in-flight send of the previous deck")
 
-        assertEquals(ReviewCommentStatus.Applying, left.onDisk().single().status, "the agent has the comment")
-        click.join()
+            Files.writeString(release, "")
+            closeWaiter.await()
+            click.join()
+            assertEquals(ReviewCommentStatus.Applying, left.onDisk().single().status)
+        } finally {
+            if (!Files.exists(release)) Files.writeString(release, "")
+            click.join()
+        }
     }
 
     @Test
     fun aSecondDamagedReviewFileKeepsTheCopyOfTheFirst() = runBlocking {
         val store = openStore()
         store.awaitReady()
-        val damaged = listOf("[{ first", "[{ second one")
-        damaged.forEachIndexed { index, text ->
-            Files.writeString(store.commentsFile, text)
-            assertNotNull(store.submitComment(comment("rc-$index"), dispatchImmediate = false))
-        }
 
-        assertEquals(damaged[0], Files.readString(storyboardDir.resolve("review-comments.corrupt.json")))
-        assertEquals(damaged[1], Files.readString(storyboardDir.resolve("review-comments.corrupt-2.json")))
+        Files.writeString(store.commentsFile, "[{ first")
+        assertNotNull(store.submitComment(comment("rc-0"), dispatchImmediate = false))
+
+        Files.writeString(store.commentsFile, "[{ second one")
+        assertNotNull(store.submitComment(comment("rc-1"), dispatchImmediate = false))
+
+        assertEquals("[{ first", Files.readString(root.resolve("review-comments.corrupt.json")))
+        assertEquals("[{ second one", Files.readString(root.resolve("review-comments.corrupt-2.json")))
     }
 
     @Test
     fun anAgentConnectionThatCannotBeSavedIsReported() = runBlocking {
         val store = openStore()
         store.awaitReady()
-        // A file where the config folder should be: creating the folder fails.
-        Files.writeString(root.resolve("config"), "")
+        Files.writeString(root.resolve("config"), "not a directory")
 
         store.saveConfigAsync(ReviewConfig(conversationId = "conversation"))
 

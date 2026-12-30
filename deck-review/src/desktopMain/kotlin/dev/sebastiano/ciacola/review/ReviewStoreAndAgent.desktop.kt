@@ -631,8 +631,10 @@ class ReviewCommentStore(
      * The wait is bounded. The other holder is a separate process, and a stuck one must not be
      * able to freeze the deck for ever; [ReviewQueueFile.Busy] surfaces as a notice instead.
      */
+    internal var queueLockWait: java.time.Duration = QUEUE_LOCK_WAIT
+
     private suspend fun <T> inQueueTransaction(block: () -> T): T = withContext(queueLockDispatcher) {
-        ReviewQueueFile.withLock(storyboardDir, QUEUE_LOCK_WAIT) {
+        ReviewQueueFile.withLock(storyboardDir, queueLockWait) {
             synchronized(this@ReviewCommentStore) {
                 // Every mutation starts from what disk says, not from a potentially stale in-memory
                 // snapshot. The stat guard makes this free when nothing has changed.
