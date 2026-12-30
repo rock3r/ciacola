@@ -27,6 +27,7 @@ import java.util.Collections
 import java.util.Optional
 import org.jetbrains.skia.Codec
 import org.jetbrains.skia.Data
+import org.jetbrains.skia.Image
 import org.jetbrains.skia.Paint as SkiaPaint
 import org.jetbrains.skia.Rect as SkiaRect
 import org.jetbrains.skia.svg.SVGDOM
@@ -53,12 +54,26 @@ fun preloadDocumentClip(deckId: String, src: String, assetsRootDir: String?, max
     DocumentAssetLoader.loadAnimation(deckId, src, assetsRootDir, maxPixels)
 }
 
+/** The width of an image file divided by its height, as a slide draws it, or `null` when it cannot be read. */
+fun documentImageAspect(src: String, bytes: ByteArray): Double? = DocumentAssetLoader.imageAspect(src, bytes)
+
 /**
  * Loads and caches raster (PNG/JPG/WebP) and vector (`.svg`) image assets for `<deckId>.assets/`
  * from an explicit [assetsRootDir], `-Dciacola.decks.dir`, or JVM classpath resources, plus the
  * decoded frames of animated GIF/WebP assets.
  */
 internal object DocumentAssetLoader {
+    /** See [documentImageAspect]. */
+    fun imageAspect(src: String, bytes: ByteArray): Double? {
+        val (width, height) = if (src.endsWith(".svg", ignoreCase = true)) {
+            val size = createSvgPainter(bytes)?.intrinsicSize ?: return null
+            size.width to size.height
+        } else {
+            runCatching { Image.makeFromEncoded(bytes).use { it.width.toFloat() to it.height.toFloat() } }.getOrNull() ?: return null
+        }
+        return if (width > 0f && height > 0f) width.toDouble() / height else null
+    }
+
     private const val MAX_CACHE_ENTRIES = 128
 
     private val painterCache: MutableMap<String, Painter> = Collections.synchronizedMap(

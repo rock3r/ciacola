@@ -434,6 +434,7 @@ class StudioWorkspaceController(
     }
 
     internal var ioScope: CoroutineScope? = null
+    internal val media: StudioMediaImport = StudioMediaImport(this)
 
     /**
      * Counts pointer presses and Tab key presses anywhere in the Studio window. Studio stops putting

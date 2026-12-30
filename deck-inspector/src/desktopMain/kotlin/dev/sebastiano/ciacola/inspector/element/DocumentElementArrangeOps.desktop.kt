@@ -42,6 +42,8 @@ data class StageHostCallbacks(
     val onSaveTypedValues: (() -> Unit)? = null,
     /** The ids on a slide that a new element must not take, because something outside the deck names them. */
     val reservedElementIds: ((slideId: String) -> Set<String>)? = null,
+    /** The files and pictures that other apps put on the clipboard; null pastes only copied elements. */
+    val media: StageMediaHost? = null,
 )
 
 /**
@@ -871,8 +873,12 @@ object DocumentElementArrangeOps {
     fun idsAfterSave(controller: DocumentElementInspectorController, targetIds: List<String>, save: () -> Unit): List<String> =
         DocumentElementAuthoringOps.idsAfterSave(controller, targetIds, save)
 
-    fun canPasteNodes(controller: DocumentElementInspectorController? = null): Boolean =
-        DocumentElementAuthoringOps.canPasteNodes(controller)
+    /**
+     * Whether Paste has elements or media for the active slide. [mediaCopied] says whether media was copied
+     * last. Without it, this asks the clipboard, so do not call it so on every recomposition.
+     */
+    fun canPasteNodes(controller: DocumentElementInspectorController? = null, mediaCopied: Boolean? = null): Boolean =
+        DocumentElementAuthoringOps.canPasteNodes(controller, mediaCopied)
 
     fun clearNodeClipboardForTests() = DocumentElementAuthoringOps.clearNodeClipboardForTests()
 

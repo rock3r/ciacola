@@ -415,6 +415,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
             it.isPresenterVisibleProvider = isPresenterVisibleProvider
             dev.sebastiano.ciacola.studio.bindInspectorLayoutPersistence(it, rootStoryboardDir)
             dev.sebastiano.ciacola.studio.bindWarmUpNoticePersistence(it, rootStoryboardDir)
+            it.media.clipboard = dev.sebastiano.ciacola.ui.StudioClipboard.System
         }
     }.also {
         it.swapControllers(store, timelineController, elementController, themeController, lintController, syncController, keyboardController)

@@ -23,6 +23,12 @@ internal object DeckStructureAuthoringEdits {
     /** About the height of a new text box, which stores none: it is centered as if it had this one. */
     private const val NEW_TEXT_HEIGHT = 80.0
 
+    /** The longer side of a new image. */
+    private const val NEW_IMAGE_SIDE = 480.0
+
+    /** The proportions of a new image when nobody knows those of its picture: 3 to 2. */
+    private const val DEFAULT_IMAGE_ASPECT = 1.5
+
     fun findNodeReferences(slide: SlideSpec, nodeId: String): NodeReferenceReport {
         val connectors = mutableListOf<String>()
         val loupes = mutableListOf<String>()
@@ -268,6 +274,7 @@ internal object DeckStructureAuthoringEdits {
         centerY: Double?,
         imageSrc: String?,
         reservedIds: Set<String>,
+        imageAspect: Double?,
     ): Pair<DeckDocument, String> {
         val resolvedImageSrc = if (kind == InsertElementKind.Image) {
             requireNotNull(imageSrc?.trim()?.takeIf { it.isNotEmpty() }) {
@@ -276,6 +283,7 @@ internal object DeckStructureAuthoringEdits {
         } else {
             null
         }
+        val (imageWidth, imageHeight) = newImageSize(imageAspect, document.stage)
         var createdId = ""
         val updated = DeckStructureEdits.updateSlide(document, slideId) { slide ->
             val usedIds = allNodeIds(document) + reservedIds
@@ -301,7 +309,7 @@ internal object DeckStructureAuthoringEdits {
                 )
                 InsertElementKind.Image -> NodeSpec(
                     id = id,
-                    frame = FrameSpec(x = snapToHalf(cx - 240.0), y = snapToHalf(cy - 160.0), w = 480.0, h = 320.0),
+                    frame = FrameSpec(snapToHalf(cx - imageWidth / 2), snapToHalf(cy - imageHeight / 2), imageWidth, imageHeight),
                     image = ImagePayload(src = resolvedImageSrc!!, fit = "contain"),
                 )
             }
@@ -315,6 +323,20 @@ internal object DeckStructureAuthoringEdits {
             slide.copy(nodes = slide.nodes + node)
         }
         return updated to createdId
+    }
+
+    /**
+     * The width and height of a new image with these proportions ([aspect] is the width divided by the height).
+     * The longer side is [NEW_IMAGE_SIDE], or less on a small [stage]. An extreme picture keeps a side that can
+     * still be grabbed.
+     */
+    private fun newImageSize(aspect: Double?, stage: StageSize): Pair<Double, Double> {
+        val ratio = aspect?.takeIf { it.isFinite() && it > 0.0 } ?: DEFAULT_IMAGE_ASPECT
+        val maxWidth = minOf(NEW_IMAGE_SIDE, stage.width.toDouble())
+        val maxHeight = minOf(NEW_IMAGE_SIDE, stage.height.toDouble())
+        val width = minOf(maxWidth, maxHeight * ratio).coerceAtLeast(INSERT_SHIFT)
+        val height = minOf(maxHeight, maxWidth / ratio).coerceAtLeast(INSERT_SHIFT)
+        return snapToHalf(width) to snapToHalf(height)
     }
 
     /**

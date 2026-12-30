@@ -18,8 +18,11 @@ import dev.sebastiano.ciacola.core.diskErrorReason
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.InsertElementKind
+import dev.sebastiano.ciacola.document.render.documentImageAspect
 import dev.sebastiano.ciacola.inspector.element.DocumentElementArrangeOps
+import dev.sebastiano.ciacola.inspector.element.NewImage
 import dev.sebastiano.ciacola.inspector.element.StageHostCallbacks
+import dev.sebastiano.ciacola.inspector.element.insertImages
 import dev.sebastiano.ciacola.inspector.element.isDragOpen
 import dev.sebastiano.ciacola.inspector.element.pruneMissingSelection
 import dev.sebastiano.ciacola.inspector.element.saveInlineTextEdit
@@ -129,8 +132,8 @@ internal fun StudioWorkspaceController.insertImageFromPickerImpl(
             if (store !== targetStore) return@launch
             if (outcome.errorMessage != null) {
                 imageImportError = outcome.errorMessage
-            } else if (outcome.relativeSrc != null) {
-                insertImportedImage(outcome.relativeSrc, targetStore, targetSlideId, targetStagePoint)
+            } else if (outcome.image != null) {
+                insertImportedImages(listOf(outcome.image), targetStore, targetSlideId, targetStagePoint)
             }
         }
         return null
@@ -146,13 +149,8 @@ internal fun StudioWorkspaceController.insertImageFromPickerImpl(
         imageImportError = outcome.errorMessage
         return null
     }
-    val relSrc = outcome.relativeSrc ?: return null
-    val id = DocumentElementArrangeOps.insertNode(
-        controller = elementController,
-        kind = InsertElementKind.Image,
-        targetStagePoint = targetStagePoint,
-        imageSrc = relSrc,
-    )
+    val image = outcome.image ?: return null
+    val id = insertImages(elementController, listOf(image), targetSlideId, targetStagePoint).firstOrNull()
     if (id != null) {
         timelineController.refreshSnapshot()
         onRestoreStageFocus?.invoke()
@@ -161,25 +159,18 @@ internal fun StudioWorkspaceController.insertImageFromPickerImpl(
 }
 
 /**
- * Puts the imported image [src] on [targetSlideId]. The copy can end while the user drags or scrubs,
- * and the store takes no other edit during a gesture, so the image then waits for the gesture to end.
+ * Puts the imported [images] on [targetSlideId], as one undo step. The copy can end while the user drags or scrubs,
+ * and the store takes no other edit during a gesture, so the images then wait for the gesture to end.
  * Does nothing when the deck was switched or the slide was deleted meanwhile.
  */
-private suspend fun StudioWorkspaceController.insertImportedImage(
-    src: String,
+internal suspend fun StudioWorkspaceController.insertImportedImages(
+    images: List<NewImage>,
     targetStore: DeckDocumentStore,
     targetSlideId: String,
     targetStagePoint: Offset?,
 ) {
     while (store === targetStore && targetStore.document.slides.any { it.id == targetSlideId }) {
-        val id = DocumentElementArrangeOps.insertNode(
-            controller = elementController,
-            kind = InsertElementKind.Image,
-            targetStagePoint = targetStagePoint,
-            imageSrc = src,
-            targetSlideId = targetSlideId,
-        )
-        if (id != null) {
+        if (insertImages(elementController, images, targetSlideId, targetStagePoint).isNotEmpty()) {
             timelineController.refreshSnapshot()
             if (elementController.activeSlide()?.id == targetSlideId) {
                 onRestoreStageFocus?.invoke()
@@ -187,7 +178,8 @@ private suspend fun StudioWorkspaceController.insertImportedImage(
             return
         }
         if (!targetStore.hasOpenTransaction) {
-            imageImportError = "Could not add image '$src': the deck cannot be edited right now."
+            val what = images.singleOrNull()?.let { "image '${it.src}'" } ?: "${images.size} images"
+            imageImportError = "Could not add $what: the deck cannot be edited right now."
             return
         }
         snapshotFlow { targetStore.hasOpenTransaction }.first { open -> !open }
@@ -424,6 +416,7 @@ fun StudioWorkspaceSyncEffects(
                 onRequestStageFocus = { workspace.onRestoreStageFocus?.invoke() },
                 onSaveTypedValues = { workspace.pendingTextEdits.flushAll() },
                 reservedElementIds = { slideId -> workspace.elementIdsInUseOutsideDeck(slideId) },
+                media = workspace.media,
             ),
         )
         onDispose {
@@ -565,7 +558,7 @@ internal fun shouldSkipWorkspacePresentedLocationSync(
     return matchesPlayhead && matchesSlideId
 }
 
-private val SUPPORTED_IMAGE_EXTENSIONS = setOf("png", "jpg", "jpeg", "webp", "gif", "bmp", "svg")
+internal val SUPPORTED_IMAGE_EXTENSIONS = setOf("png", "jpg", "jpeg", "webp", "gif", "bmp", "svg")
 
 /** Opens the native OS file picker for image assets (returns `null` when headless or cancelled). */
 internal fun pickImageFile(title: String = "Choose Image"): Path? {
@@ -584,7 +577,11 @@ internal fun pickImageFile(title: String = "Choose Image"): Path? {
 internal data class ImageImportOutcome(
     val relativeSrc: String? = null,
     val errorMessage: String? = null,
-)
+    /** The width of the picture divided by its height. */
+    val aspect: Double? = null,
+) {
+    val image: NewImage? = relativeSrc?.let { NewImage(it, aspect) }
+}
 
 /**
  * Resolves [sourceFile] relative to the deck's asset root (copying it into [assetsDir] or
@@ -648,6 +645,7 @@ internal fun importImageAssetWithResult(
     }
 
     val playableExtension = playableExtensionFor(extLower, bytes)
+    val aspect = documentImageAspect(rawName, bytes)
 
     // Only treat this deck's own asset roots as already-imported (never sibling `<other>.assets/` dirs).
     val deckRoot = deckDir?.toAbsolutePath()?.normalize()
@@ -663,7 +661,7 @@ internal fun importImageAssetWithResult(
             // A folder searched earlier can hold another file with this name. Then this one needs a copy.
             val loaded = searchRoots.map { it.resolve(rel.trim()) }.firstOrNull { Files.isRegularFile(it) }
             if (rel.isNotEmpty() && !rel.startsWith("..") && loaded == srcAbs && playableExtension == null) {
-                return ImageImportOutcome(relativeSrc = rel)
+                return ImageImportOutcome(relativeSrc = rel, aspect = aspect)
             }
         }
     }
@@ -700,12 +698,12 @@ internal fun importImageAssetWithResult(
         var name = "$stem$ext"
         var suffix = 2
         while (true) {
-            existingCopy(name)?.let { return ImageImportOutcome(relativeSrc = it) }
+            existingCopy(name)?.let { return ImageImportOutcome(relativeSrc = it, aspect = aspect) }
             if (!wouldHideAnotherFile(name) && !differsOnlyByCase(name) && copyToNewFile(srcAbs, targetRoot.resolve(name))) break
             name = "$stem-$suffix$ext"
             suffix++
         }
-        ImageImportOutcome(relativeSrc = name)
+        ImageImportOutcome(relativeSrc = name, aspect = aspect)
     } catch (e: IOException) {
         ImageImportOutcome(
             errorMessage = "Could not import image '${rawName.ifBlank { "file" }}'. ${diskErrorReason(e)}",

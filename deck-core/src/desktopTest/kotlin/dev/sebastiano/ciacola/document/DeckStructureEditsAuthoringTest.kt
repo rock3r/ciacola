@@ -206,6 +206,26 @@ class DeckStructureEditsAuthoringTest {
     }
 
     @Test
+    fun aNewImageHasTheProportionsOfItsPictureAndFitsTheStage() {
+        fun frame(aspect: Double?, stage: StageSize = StageSize()): FrameSpec? {
+            val (document, id) = DeckStructureEdits.insertNode(
+                sampleDocument().copy(stage = stage),
+                "s1",
+                InsertElementKind.Image,
+                imageSrc = "hero.png",
+                imageAspect = aspect,
+            )
+            return document.slides.first { it.id == "s1" }.nodes.first { it.id == id }.frame
+        }
+
+        assertEquals(FrameSpec(720.0, 405.0, 480.0, 270.0), frame(16.0 / 9.0))
+        assertEquals(FrameSpec(840.0, 300.0, 240.0, 480.0), frame(0.5))
+        assertEquals(FrameSpec(720.0, 380.0, 480.0, 320.0), frame(null), "the proportions are not known")
+        assertEquals(FrameSpec(720.0, 380.0, 480.0, 320.0), frame(Double.NaN))
+        assertEquals(FrameSpec(200.0, 0.0, 80.0, 160.0), frame(0.5, StageSize(480, 160)))
+    }
+
+    @Test
     fun insertNodeCreatesValidTextShapeAndImageWithUniqueIds() {
         val store = DeckDocumentStore(sampleDocument(), initialLoad = DeckLoadState.Loaded)
         // Image insertion requires an explicit non-blank asset path (never hardcoded missing image.png).
