@@ -568,21 +568,33 @@ fun LoopSubCompPlaybackEffect(controller: DocumentTimelineController) {
     val ref = controller.activeSubCompLoopRef() ?: return
     val periodMs = ref.effectivePeriodMs.coerceAtLeast(100L)
     val pauseMs = ref.effectivePauseMs.coerceIn(0L, periodMs - 1L)
-    val iterations = ref.effectiveIterations
-    LaunchedEffect(controller, controller.isPlaying, ref.loopId, periodMs, pauseMs, iterations) {
-        if (controller.isPlaying) playLoopSubComp(controller, periodMs, activeMs = periodMs - pauseMs, iterations)
+    // Not a key of the effect: an edit of the loop must not start its count of repeats again.
+    val timing by rememberUpdatedState(LoopPlayTiming(periodMs, activeMs = periodMs - pauseMs, ref.effectiveIterations))
+    LaunchedEffect(controller, controller.isPlaying, ref.loopId) {
+        if (controller.isPlaying) playLoopSubComp(controller) { timing }
     }
+}
+
+/** What [playLoopSubComp] plays: the length of a cycle, the part of it that moves, and the repeat count (`null` = no end). */
+internal data class LoopPlayTiming(val periodMs: Long, val activeMs: Long, val iterations: Int?)
+
+/** Plays the open loop with a timing that does not change. */
+internal suspend fun playLoopSubComp(controller: DocumentTimelineController, periodMs: Long, activeMs: Long, iterations: Int?) {
+    val timing = LoopPlayTiming(periodMs, activeMs, iterations)
+    playLoopSubComp(controller) { timing }
 }
 
 /**
  * Plays the open loop at real speed while [DocumentTimelineController.isPlaying], from where it was
- * scrubbed to. A loop with a repeat count stops at the end of its last cycle.
+ * scrubbed to. A loop with a repeat count stops at the end of its last cycle. Each frame reads [timing],
+ * so an edit of the loop applies while it plays, and the cycles that it played already still count.
  */
-internal suspend fun playLoopSubComp(controller: DocumentTimelineController, periodMs: Long, activeMs: Long, iterations: Int?) {
+internal suspend fun playLoopSubComp(controller: DocumentTimelineController, timing: () -> LoopPlayTiming) {
     var prevNanos = -1L
     var completedCycles = 0
-    var curMs = (controller.subCompositionScrubMillis ?: 0L).coerceIn(0L, periodMs)
-    if (iterations != null && curMs >= activeMs) {
+    val start = timing()
+    var curMs = (controller.subCompositionScrubMillis ?: 0L).coerceIn(0L, start.periodMs)
+    if (start.iterations != null && curMs >= start.activeMs) {
         curMs = 0L
         controller.scrubLoopSubComp(0L)
     }
@@ -590,6 +602,7 @@ internal suspend fun playLoopSubComp(controller: DocumentTimelineController, per
         withFrameNanos { nanos ->
             // Stopped since the last frame, maybe with a jump: the playhead stays where that put it.
             if (!controller.isPlaying) return@withFrameNanos
+            val (periodMs, activeMs, iterations) = timing()
             if (prevNanos < 0L) {
                 prevNanos = nanos
                 return@withFrameNanos

@@ -222,6 +222,9 @@ private fun BuildChangeInspectorSection(
 
 /** Edits and names for a Change build's options. */
 internal object BuildChangeEdits {
+    /** The duration of a new Change build. */
+    const val NEW_CHANGE_DURATION_MS = 500
+
     /**
      * [doc] with the Change build of [ref] replaced by a [kind] build of [decl]. The element no longer makes
      * that change, so later builds can start in another place. They keep the place where they end, and
@@ -271,12 +274,17 @@ internal object BuildChangeEdits {
     /**
      * [node] with build [buildIndex] turned into a Change that keeps its step, id, start, timing and
      * curve. It sets the element's opacity before the build, so it moves nothing until the author
-     * edits or adds a property, as a Change added from the add menu does.
+     * edits or adds a property, as a Change added from the add menu does. The 0 ms of an instant effect,
+     * such as Appear, and the one keystroke of Keyboard are not a choice of the author, and would hide the
+     * move, so the Change then takes the duration of a new one ([BuildEffectEdits.withEffect] does the same).
      */
     fun withBuildAsChange(node: NodeSpec, buildIndex: Int): NodeSpec {
         val build = node.builds.getOrNull(buildIndex) ?: return node
         if (build is Build.Change) return node
         val before = JsonMergePatch.resolveNodeBeforeBuild(node, buildIndex)
+        val effect = DocumentTimelineAxisEdits.effectOf(build)?.let { BuildEffectRegistry.Standard.find(it) }
+        val takesNewDuration = effect != null && build.durationMs == effect.defaultDurationMs &&
+            (effect.defaultDurationMs == 0 || effect.id == KeyboardTyping.EFFECT_ID)
         val change = Build.Change(
             beat = build.beat,
             id = build.id,
@@ -284,7 +292,11 @@ internal object BuildChangeEdits {
             after = build.after,
             delayMs = build.delayMs,
             // Only the typing of a whole text has a duration next to a spring, and a Change types nothing.
-            durationMs = build.durationMs.takeUnless { build.curve is Curve.Spring },
+            durationMs = when {
+                build.curve is Curve.Spring -> null
+                takesNewDuration -> NEW_CHANGE_DURATION_MS
+                else -> build.durationMs
+            },
             curve = build.curve,
             fps = build.fps,
         )

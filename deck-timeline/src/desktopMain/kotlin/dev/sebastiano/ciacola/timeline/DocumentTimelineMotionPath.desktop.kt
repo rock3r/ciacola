@@ -2,6 +2,9 @@ package dev.sebastiano.ciacola.timeline
 
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import dev.sebastiano.ciacola.document.Build
@@ -203,6 +206,15 @@ internal fun DocumentTimelineController.bendStraightMove(
 /** The undo label of every drag on the motion path handles. */
 internal const val MOTION_PATH_EDIT_LABEL = "Edit motion path"
 
+/**
+ * Whether the stage shows the path points of [ref]'s build while its bar is selected. It shows none for an
+ * element in a container or without a place of its own, and none for a build on step 0 ([motionPathEditTarget]).
+ */
+internal fun stageShowsPathPoints(doc: DeckDocument, ref: DocumentTimelineTrackRef.SlideBuildTrack): Boolean {
+    val target = motionPathEditTarget(doc, ref.slideId, ref, setOf(ref.nodeId), readOnly = false) ?: return false
+    return target.ref == MotionPathBuildRef(ref.slideId, ref.nodeId, ref.buildIndex)
+}
+
 /** `Path` section of the Animate inspector for a `change` build with a motion path. */
 @Composable
 internal fun BuildPathInspectorSection(
@@ -214,6 +226,7 @@ internal fun BuildPathInspectorSection(
     val (build, _) = DocumentTimelineMotionPathEdits.pathBuild(node, ref.buildIndex) ?: return
     val readOnly = controller.store.isReadOnly
     val edited = controller.editedTimings.of(ref)
+    val pointsOnStage by remember(controller, ref) { derivedStateOf { stageShowsPathPoints(controller.store.document, ref) } }
     InspectorSection(title = "Path", testTag = "ciacola-animate-section-track-path") {
         CheckboxRow(
             text = "Align to path",
@@ -251,10 +264,12 @@ internal fun BuildPathInspectorSection(
                 )
             }
         }
-        Text(
-            text = "Drag the points on stage to reshape the path; the last one is where the move ends.",
-            style = studioCaptionStyle(),
-            color = JewelTheme.globalColors.text.normal.copy(alpha = 0.78f),
-        )
+        if (pointsOnStage) {
+            Text(
+                text = "Drag the points on stage to reshape the path; the last one is where the move ends.",
+                style = studioCaptionStyle(),
+                color = JewelTheme.globalColors.text.normal.copy(alpha = 0.78f),
+            )
+        }
     }
 }
