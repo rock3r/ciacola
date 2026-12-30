@@ -252,9 +252,10 @@ internal fun DocumentTrackRowItem(
         Divider(Orientation.Vertical, Modifier.fillMaxHeight().padding(horizontal = 2.dp))
 
         // Draggable Track Bar area (clipped cleanly without clamping scrolled-off bars to x=0).
-        // Pointer drag is attached to this STATIONARY lane Box (keyed ONLY on stable `row.trackId`,
-        // NEVER `pxPerMs` or `totalDurationMs`) so moving/resizing a bar past `segmentMs` never
-        // self-cancels or suffers layout-shift coordinate feedback.
+        // Pointer drag is attached to this STATIONARY lane Box (keyed ONLY on the controller and the
+        // stable `row.trackId`, NEVER `pxPerMs` or `totalDurationMs`) so moving/resizing a bar past
+        // `segmentMs` never self-cancels or suffers layout-shift coordinate feedback. The controller is a
+        // key because another deck can have a track with the same ID, and its row then stays composed.
         val resizeHandleDp = 8.dp
         val resizeHandlePx = with(density) { resizeHandleDp.toPx() }
         val dragSlopPx = with(density) { 3.dp.toPx() }
@@ -286,7 +287,7 @@ internal fun DocumentTrackRowItem(
                         menuAnchors.onSecondaryPress(hit?.second, hit?.third)
                     }
                 }
-                .pointerInput(rowId, surface) {
+                .pointerInput(controller, rowId, surface) {
                     var gestureOpen = false
                     try {
                         awaitEachGesture {
@@ -627,8 +628,8 @@ internal fun TextFragmentSubRows(
                         .fillMaxHeight()
                         .clipToBounds()
                         .padding(vertical = 4.dp)
-                        // Stationary lane drag keyed ONLY on stable (trackId, address, surface).
-                        .pointerInput(trackId, slot.address, surface) {
+                        // Stationary lane drag keyed ONLY on stable (controller, trackId, address, surface).
+                        .pointerInput(controller, trackId, slot.address, surface) {
                             var gestureOpen = false
                             try {
                                 awaitEachGesture {

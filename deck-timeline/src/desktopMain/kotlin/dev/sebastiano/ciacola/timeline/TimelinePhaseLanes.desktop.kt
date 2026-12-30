@@ -157,7 +157,8 @@ internal fun TextMorphPhaseLanes(
                     .fillMaxWidth()
                     .height(PHASE_LANE_HEIGHT_DP)
                     .onPlaced { lane.coordinates = it }
-                    .pointerInput(trackId, phase, surface) {
+                    // The controller too: another deck can have a track with the same ID, and its row stays composed.
+                    .pointerInput(controller, trackId, phase, surface) {
                         /** The time under the pointer, on the scale of the whole row. */
                         fun timeAt(position: Offset): Float? {
                             val from = lane.coordinates?.takeIf { it.isAttached } ?: return null
