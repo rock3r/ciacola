@@ -47,12 +47,12 @@ data class SlideDeleteReport(
      * into the name the author knows, such as its title.
      */
     fun describe(slideName: (String) -> String = { "'$it'" }): List<String> = buildList {
-        if (materializedReprises.isNotEmpty()) {
-            add("${materializedReprises.size} reprise slide(s) now keep the hub's content as their own")
+        materializedReprises.size.let {
+            if (it > 0) add(if (it == 1) "1 return slide keeps its content as an ordinary slide" else "$it return slides keep their content as ordinary slides")
         }
-        if (retargetedZooms.isNotEmpty()) add("${retargetedZooms.size} zoom(s) now show a later slide")
-        if (orphanedZooms.isNotEmpty()) add("${orphanedZooms.size} zoom(s) have no slide to show")
-        if (removedLoopKeys.isNotEmpty()) add("${removedLoopKeys.size} loop setting(s) removed")
+        retargetedZooms.size.let { if (it > 0) add(if (it == 1) "1 zoom now shows a later slide" else "$it zooms now show a later slide") }
+        orphanedZooms.size.let { if (it > 0) add(if (it == 1) "1 zoom has no slide to show" else "$it zooms have no slide to show") }
+        removedLoopKeys.size.let { if (it > 0) add(if (it == 1) "1 loop setting was removed" else "$it loop settings were removed") }
         relinkedMagicMove?.let { (from, to) ->
             add(if (to != null) "Magic Move from ${slideName(from)} now morphs into ${slideName(to)}" else "Magic Move from ${slideName(from)} has no next slide")
         }

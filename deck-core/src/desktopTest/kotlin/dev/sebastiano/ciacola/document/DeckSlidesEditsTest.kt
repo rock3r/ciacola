@@ -49,6 +49,33 @@ class DeckSlidesEditsTest {
     }
 
     @Test
+    fun theReportCountsInPlainWords() {
+        fun words(count: Int): List<String> {
+            val ids = List(count) { "s/$it" }
+            return SlideDeleteReport("s", materializedReprises = ids, retargetedZooms = ids, orphanedZooms = ids, removedLoopKeys = ids).describe()
+        }
+        assertEquals(emptyList(), words(0))
+        assertEquals(
+            listOf(
+                "1 return slide keeps its content as an ordinary slide",
+                "1 zoom now shows a later slide",
+                "1 zoom has no slide to show",
+                "1 loop setting was removed",
+            ),
+            words(1),
+        )
+        assertEquals(
+            listOf(
+                "2 return slides keep their content as ordinary slides",
+                "2 zooms now show a later slide",
+                "2 zooms have no slide to show",
+                "2 loop settings were removed",
+            ),
+            words(2),
+        )
+    }
+
+    @Test
     fun theReportSumsUpSeveralMagicMoves() {
         val magic = TransitionSpec(type = TransitionType.MagicMove)
         val doc = deck(
