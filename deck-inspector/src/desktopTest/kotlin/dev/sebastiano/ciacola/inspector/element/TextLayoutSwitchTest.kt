@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.inspector.element
 import androidx.compose.ui.geometry.Rect
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.ContainerPayload
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
@@ -96,6 +97,34 @@ class TextLayoutSwitchTest {
         assertNull(back.frame?.h)
         assertTrue(back.text!!.isTextBox)
         assertNull(back.text?.autofit)
+    }
+
+    /** The area that a text box without a width becomes in a group at [scale], when the stage draws it [drawn]. */
+    private fun areaInGroup(scale: Double, drawn: Rect): NodeSpec {
+        val group = NodeSpec(
+            id = "group",
+            frame = FrameSpec(x = 200.0, y = 100.0, w = 800.0, h = 400.0),
+            scale = ScaleValue.Uniform(scale),
+            origin = Vec2(0.0, 0.0),
+            stack = ContainerPayload(children = listOf(box.copy(frame = FrameSpec(x = 100.0, y = 50.0)))),
+        )
+        val (store, controller) = builtController(group)
+        controller.stageBoundsProvider = { id -> drawn.takeIf { id == "t" } }
+        assertTrue(controller.switchTextLayout(toBox = false))
+        return store.document.slides.single().nodes.single().children.single()
+    }
+
+    @Test
+    fun `a text box without a width in a scaled group keeps its own width`() {
+        // 300 units wide in the group, which draws it at twice that size.
+        val area = areaInGroup(scale = 2.0, drawn = Rect(400f, 200f, 1000f, 328f))
+        assertEquals(FrameSpec(x = 100.0, y = 50.0, w = 300.0, h = 64.0), area.frame)
+    }
+
+    @Test
+    fun `a text box without a width in a group without a scale takes the width that the stage draws`() {
+        val area = areaInGroup(scale = 1.0, drawn = Rect(300f, 150f, 600f, 214f))
+        assertEquals(FrameSpec(x = 100.0, y = 50.0, w = 300.0, h = 64.0), area.frame)
     }
 
     private fun builtController(node: NodeSpec): Pair<DeckDocumentStore, DocumentElementInspectorController> {
