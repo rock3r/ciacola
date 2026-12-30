@@ -122,7 +122,7 @@ class StudioInsightsController(
 
     /**
      * What changed since the previous comparable full-deck check of this deck, from its trend
-     * snapshot; `null` before a second check (or after switching decks).
+     * snapshot; `null` before a second check, after switching decks, and after a check that recorded none.
      */
     var lastTrendDelta: InsightsTrendDelta? by mutableStateOf(null)
         private set
@@ -450,12 +450,14 @@ class StudioInsightsController(
     ) {
         val runId = ++trendRunId
         val runLevel = level
-        // An `All` snapshot needs its copy check: without a usable model it would read as resolved copy findings.
-        if (runLevel == InsightsLevel.All && (!expectsCopy || copy == null)) return
         val controller = lintController
         val (doc, revision) = controller.store.committedSnapshot()
         scope.launch {
             auditJob.join()
+            // The audit has listed new findings, so the old delta no longer describes the list. A cancelled audit lists none.
+            if (runId == trendRunId && !auditJob.isCancelled) lastTrendDelta = null
+            // An `All` snapshot needs its copy check: without a usable model it would read as resolved copy findings.
+            if (runLevel == InsightsLevel.All && (!expectsCopy || copy == null)) return@launch
             copy?.join()
             val clean = runId == trendRunId && !closed && !isPaused && !controller.isPaused &&
                 !auditJob.isCancelled && copy?.isCancelled != true &&

@@ -16,7 +16,9 @@ import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.deleteRecursively
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -101,6 +103,55 @@ class StudioInsightsTrendTest {
 
                 controller.close()
                 lint.close()
+            }
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `a check that records no trend does not leave the summary of an older check, and a cancelled check does`() {
+        val root = Files.createTempDirectory("studio-insights-old-trend")
+        try {
+            runBlocking {
+                val paths = CiacolaAppPaths(
+                    configDir = root.resolve("config"),
+                    cacheDir = root.resolve("cache"),
+                    logDir = root.resolve("logs"),
+                    dataDir = root.resolve("data"),
+                )
+                val store = DeckDocumentStore(deck("🚀 Ship cleanly"), initialLoad = DeckLoadState.Loaded)
+                val lint = DocumentDeckLintController(store)
+                var now = 1_000L
+                val controller = StudioInsightsController(lintController = lint, appPaths = paths, clockMillis = { now })
+                try {
+                    /** Checks the deck and waits for all that the check starts, the trend too. */
+                    suspend fun check(cancel: Boolean = false) = coroutineScope {
+                        now += 1_000L
+                        controller.checkDeck(this)
+                        if (cancel) controller.cancelActiveChecks()
+                    }
+                    controller.selectLevel(InsightsLevel.Structure)
+                    check()
+                    store.edit { it.copy(slides = deck("Ship cleanly").slides) }
+                    check()
+                    val resolved = assertNotNull(controller.lastTrendDelta)
+                    assertEquals("1 resolved since last check", InsightsTrend.summary(resolved))
+
+                    // A cancelled check leaves the findings of the last one, and so its summary.
+                    check(cancel = true)
+                    assertEquals(resolved, controller.lastTrendDelta)
+
+                    // The emoji is back. At All without a model, the check finds it but records no trend.
+                    store.edit { it.copy(slides = deck("🚀 Ship cleanly").slides) }
+                    controller.selectLevel(InsightsLevel.All)
+                    check()
+                    assertEquals(listOf("EMOJI_AS_ICON"), lint.issues.map { it.code })
+                    assertNull(controller.lastTrendDelta, "nothing was resolved since the last check")
+                } finally {
+                    controller.close()
+                    lint.close()
+                }
             }
         } finally {
             root.deleteRecursively()
