@@ -13,14 +13,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { wm: metacity1, run: metacity }
-          - { wm: metacity2, run: metacity }
-          - { wm: metacity3, run: metacity }
-          - { wm: metacity4, run: metacity }
-          - { wm: metacity5, run: metacity }
-          - { wm: metacity6, run: metacity }
-          - { wm: mutter1, run: 'mutter --x11' }
-          - { wm: mutter2, run: 'mutter --x11' }
+          - { wm: metacity, run: 'metacity' }
+          - { wm: mutter, run: 'mutter --x11' }
+          - { wm: xfwm4, run: 'xfwm4 --compositor=off' }
+          - { wm: openbox, run: 'openbox' }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
