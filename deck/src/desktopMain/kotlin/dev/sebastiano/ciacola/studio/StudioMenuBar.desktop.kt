@@ -140,6 +140,10 @@ private fun MenuBarScope.StudioMenusContent(
                 onClick = actions.onExportSlideImage,
             )
         }
+        actions.deckFiles.onExit?.let { exit ->
+            Separator()
+            CommandItem(workspace, StudioActions.Exit, onClick = exit)
+        }
     }
     Menu("Edit") { EditItems(workspace) }
     Menu("View") { ViewItems(workspace, actions, sections) }

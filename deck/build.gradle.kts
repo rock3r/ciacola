@@ -36,6 +36,8 @@ kotlin {
             implementation(libs.compose.hotReload.runtimeApi)
             implementation(libs.kotlinx.serialization.json)
         }
+        // The icons of the windows are those of the Linux package.
+        getByName("desktopMain").resources.srcDir("packaging/linux/icons")
         getByName("desktopMain").dependencies {
             // Gives the app Dispatchers.Main. Compose Desktop does not bring it.
             runtimeOnly(libs.kotlinx.coroutines.swing)
@@ -1019,6 +1021,8 @@ construo {
             explicitGcConcurrentJvmArg,
             "--enable-native-access=ALL-UNNAMED",
             "-Dapple.awt.application.name=Ciacola",
+            // As `:deck:run` does. Without it, the menu bar has the old look of Java on Windows and Linux.
+            "-Dcompose.application.configure.swing.globals=true",
         )
     }
 

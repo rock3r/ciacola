@@ -138,6 +138,7 @@ import kotlinx.coroutines.launch
 import kotlin.system.exitProcess
 import dev.sebastiano.ciacola.decks.DeckCli
 import dev.sebastiano.ciacola.cli.AppCommandServerEffect
+import dev.sebastiano.ciacola.welcome.exitCommand
 
 @OptIn(ExperimentalJewelApi::class)
 fun main(args: Array<String>) {
@@ -183,6 +184,7 @@ fun main(args: Array<String>) {
     } else {
         null
     }
+    WindowIcons.install()
     ciacolaApplication(smokeDirectory, host)
     host?.close()
     host?.restart?.let(StudioHotReload::relaunchIfRequested)
@@ -579,6 +581,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
     val deckFiles = studioDeckFileCommands(
         host, studioWorkspace, appScope, deckSwitch.choices, openFile = { (sessions.active.source as? DeckSource.File)?.place },
         openDeck = ::openChosenDeck, closeDeck = { requestLeaveDeck(host::closeDeck) { deckSwitch.chooseToClose(ReviewsAtLeave(latestReviewStore), host::closeDeck) } },
+        exitApp = exitCommand(exit = ::requestExitApplication),
     )
     fun requestOpenDeckFile() {
         pickDeckJsonFile()?.let(deckFiles.onOpenFile)

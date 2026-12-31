@@ -78,4 +78,24 @@ class OpenRecentMenuTest {
         assertEquals(listOf("new", "open", "recent A", "recent B", "clear"), events)
         assertTrue(bar.menuCount == 2)
     }
+
+    @Test
+    fun onlyWindowsAndLinuxHaveExitInTheFileMenu() = runComposeUiTest {
+        fun commandsOn(osName: String) = DeckFileCommands(onExit = exitCommand(osName) { events += "exit on $osName" })
+        var commands by mutableStateOf(commandsOn("Windows 11"))
+        val file = menuBar { WelcomeMenus(commands, onOpenDeck = {}) }.getMenu(0)
+        for (osName in listOf("Windows 11", "Linux")) {
+            commands = commandsOn(osName)
+            waitForIdle()
+            file.items().last().run {
+                assertEquals("Exit", text)
+                doClick()
+            }
+        }
+        assertEquals(listOf("exit on Windows 11", "exit on Linux"), events)
+
+        commands = commandsOn("Mac OS X")
+        waitForIdle()
+        assertEquals("Open Recent", file.items().last().text)
+    }
 }

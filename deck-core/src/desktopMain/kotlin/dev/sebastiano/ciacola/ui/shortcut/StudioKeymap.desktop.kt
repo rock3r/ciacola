@@ -48,6 +48,9 @@ object StudioActions {
     /** Saves the open deck and goes back to the welcome window. */
     val CloseDeck: JewelAction = command("file.close", "Close Deck", "File")
 
+    /** Saves the open deck and closes the app. macOS has Quit in the menu of the app. */
+    val Exit: JewelAction = command("file.exit", "Exit", "File")
+
     /** Lists the recovery copies of the open deck. */
     val OpenRecoveryCopy: JewelAction = command("file.openRecoveryCopy", "Open Recovery Copy…", "File")
     val ExportPdf: JewelAction = command("file.exportPdf", "Export PDF…", "File")
@@ -557,6 +560,8 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
                 define(StudioActions.OpenDeck, stroke(Key.O, primary = true)),
                 define(StudioActions.ClearRecentDecks),
                 define(StudioActions.CloseDeck, stroke(Key.W, primary = true)),
+                // No default chord: Windows and most Linux desktops close a window with Alt+F4.
+                define(StudioActions.Exit),
                 define(StudioActions.OpenRecoveryCopy),
                 define(StudioActions.ExportPdf),
                 define(StudioActions.ExportVideo),

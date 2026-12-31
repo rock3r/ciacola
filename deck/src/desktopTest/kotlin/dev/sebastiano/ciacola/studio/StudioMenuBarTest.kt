@@ -13,6 +13,7 @@ import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
+import dev.sebastiano.ciacola.welcome.DeckFileCommands
 import javax.swing.JMenu
 import javax.swing.JMenuBar
 import kotlin.test.Test
@@ -28,6 +29,7 @@ class StudioMenuBarTest {
         val store = createLoadedTestDeckStore()
         val bar = JMenuBar()
         var slideImageExports = 0
+        var exits = 0
         setContent {
             val workspace = remember {
                 StudioWorkspaceController(
@@ -51,6 +53,7 @@ class StudioMenuBarTest {
                 onToggleReducedMotion = {},
                 ambientLoopsPaused = false,
                 onToggleAmbientLoopsPaused = {},
+                deckFiles = DeckFileCommands(onExit = { exits++ }),
             )
             val sections = StudioMenuSections(
                 stageWindowItems = { Marker("stage") },
@@ -80,10 +83,13 @@ class StudioMenuBarTest {
         assertEquals(
             listOf(
                 "New Deck…", "Open…", "Open Recent", "Clear Recent Decks", "Close Deck", "Open Recovery Copy…",
-                "Export", "PDF…", "Video (MP4)…", "Current Slide as Image…",
+                "Export", "PDF…", "Video (MP4)…", "Current Slide as Image…", "Exit",
             ),
             labels("File"),
         )
+        menus.single { it.text == "File" }.let { file -> file.getItem(file.itemCount - 1) }.doClick()
+        waitForIdle()
+        assertEquals(1, exits, "File ▸ Exit closes the app")
         val exportMenu = menus.single { it.text == "File" }.let { file ->
             (0 until file.itemCount).mapNotNull { file.getItem(it) }.filterIsInstance<JMenu>().single { it.text == "Export" }
         }

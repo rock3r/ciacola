@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.FrameWindowScope
+import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowState
 import androidx.compose.ui.window.rememberWindowState
 import dev.bnorm.storyboard.ContentDecorator
@@ -70,6 +71,7 @@ fun CiacolaJewelWindow(
         visible = visible,
         title = title,
     ) {
+        HideWindowFrameInFullscreen(window, isFullscreen = state.placement == WindowPlacement.Fullscreen)
         CompositionLocalProvider(
             LocalInCiacolaJewelWindow provides true,
             // Read here, before any scene sets its own density: this is the window's real density,
