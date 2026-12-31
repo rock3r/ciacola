@@ -28,6 +28,12 @@ jobs:
           Get-ChildItem app -Recurse -Depth 2 | Select-Object -First 20 FullName
           $exe = (Get-ChildItem app -Recurse -Filter Ciacola.exe | Select-Object -First 1).FullName
           echo "exe $exe"
+          winget --version
+          winget install ffmpeg --accept-source-agreements --accept-package-agreements --disable-interactivity | Select-Object -Last 6
+          $env:Path = [Environment]::GetEnvironmentVariable("Path","User") + ";" + $env:Path
+          $found = Get-Command ffmpeg -ErrorAction SilentlyContinue
+          echo "ffmpeg after winget: $($found.Source)"
+          if (-not $found) { choco install ffmpeg -y | Select-Object -Last 3 }
           java Drive.java script.txt $exe
           if (Test-Path app.log) { Get-Content app.log -Tail 60 }
       - uses: actions/upload-artifact@v4

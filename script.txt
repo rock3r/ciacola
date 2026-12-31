@@ -7,18 +7,18 @@ type C:\talks\Windows talk
 wait 1
 key enter
 wait 12
-click 684 120
-wait 4
-shot review
-click 500 400
-wait 3
-shot review-click
-type Make this title shorter
+click 71 90
 wait 1
-shot review-typed
-key ctrl+enter
+click 122 256
+wait 2
+click 340 282
+wait 5
+shot video-dialog
+type C:\talks\Windows talk.mp4
+wait 1
+key enter
 wait 3
-shot review-sent
-click 620 120
-wait 3
-shot back-in-edit
+shot video-running
+wait 40
+shot video-exported
+files C:\talks
