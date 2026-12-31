@@ -13,26 +13,26 @@ copy-picture
 wait 1
 click 500 80
 wait 2
-shot back-in-ciacola
+click 114 90
+wait 2
+shot edit-menu-picture
+key esc
+wait 1
+click 340 454
+wait 2
+shot title-chosen
+key ctrl+c
+wait 1
 key ctrl+v
-wait 5
-shot pasted-picture
-key ctrl+z
-wait 3
-shot after-undo
+wait 4
+shot pasted-element
 run explorer C:\talks
 wait 5
 copy-file C:\talks\picture.png
 wait 1
 click 500 80
 wait 2
-key ctrl+v
-wait 5
-shot pasted-file
-wait 3
-entries C:\talks\Windows talk.ciacola
-click 1180 328
+click 114 90
 wait 2
-shot combo-box
+shot edit-menu-file
 key esc
-wait 1
