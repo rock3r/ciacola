@@ -7,28 +7,20 @@ type C:\talks\Windows talk
 wait 1
 key enter
 wait 12
-click 71 90
+click 1500 800
 wait 1
-click 122 256
+click 500 160
+wait 1
+key f2
+wait 5
+shot f2-no-tooltip
+key f2
 wait 2
-shot export-menu
-click 330 256
-wait 4
-shot export-dialog
-type C:\talks\Windows talk.pdf
-wait 1
-key enter
-wait 12
-shot exported
-files C:\talks
+shot f2-closed
 click 1225 119
-wait 7
-shot presenter
-key esc
-wait 3
-shot after-presenter
-click 71 90
+wait 0
+shot click-now
 wait 1
-click 114 292
-exited
-shot end
+shot click-1s
+wait 2
+shot click-3s

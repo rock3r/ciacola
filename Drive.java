@@ -17,7 +17,7 @@ public class Drive {
             int code = switch (k) {
                 case "ctrl" -> KeyEvent.VK_CONTROL; case "alt" -> KeyEvent.VK_ALT; case "shift" -> KeyEvent.VK_SHIFT;
                 case "enter" -> KeyEvent.VK_ENTER; case "esc" -> KeyEvent.VK_ESCAPE; case "tab" -> KeyEvent.VK_TAB;
-                case "f4" -> KeyEvent.VK_F4; case "end" -> KeyEvent.VK_END; case "right" -> KeyEvent.VK_RIGHT; case "left" -> KeyEvent.VK_LEFT;
+                case "f4" -> KeyEvent.VK_F4; case "f2" -> KeyEvent.VK_F2; case "end" -> KeyEvent.VK_END; case "right" -> KeyEvent.VK_RIGHT; case "left" -> KeyEvent.VK_LEFT;
                 default -> KeyEvent.getExtendedKeyCodeForChar(k.charAt(0));
             };
             keys.add(code);
