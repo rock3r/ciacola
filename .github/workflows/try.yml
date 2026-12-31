@@ -14,7 +14,7 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           distribution: zulu
-          java-version: 21
+          java-version: 25
       - uses: actions/download-artifact@v5
         with:
           name: ciacola-linux-x64-unsigned
@@ -27,10 +27,15 @@ jobs:
         run: |
           mkdir app && unzip -q zip/*.zip -d app
           find app -maxdepth 3 | head -20
-          exe=$(realpath "$(find app -type f \( -iname ciacola -o -iname Ciacola \) -perm -u+x | head -1)")
+          cat app/app/*.json; d=$(realpath app)
+          jar=$(ls $d/*.jar); unzip -p $jar META-INF/MANIFEST.MF
+          main=$(python3 -c "import json,glob; print(json.load(open(glob.glob('app/app/*.json')[0]))['mainClass'])")
+          mkdir probe; javac -d probe Probe.java
+          printf '#!/bin/bash\nexec java -Dcompose.application.configure.swing.globals=true --enable-native-access=ALL-UNNAMED -Dprobe.main=%s -cp %s:%s Probe "$@"\n' "$main" "$PWD/probe" "$jar" > probe.sh; chmod +x probe.sh
+          exe=$PWD/probe.sh
           echo "exe $exe"
           xvfb-run -s "-screen 0 1920x1080x24" dbus-run-session -- bash -c "xsetroot -solid '#4a6a8a'; metacity & sleep 3; java Drive.java script.txt '$exe'"
-          tail -60 app.log || true
+          grep -A2 PROBE app.log | cut -c1-600 | tail -90 || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
