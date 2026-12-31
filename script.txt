@@ -7,27 +7,26 @@ type C:\talks\Windows talk
 wait 1
 key enter
 wait 12
-click 684 120
-wait 5
-shot review-panel
-click 620 120
-wait 2
-click 71 90
-wait 1
-click 122 256
-wait 2
-click 340 282
+shot new-deck
+count
+run C:\talks
 wait 4
-shot no-ffmpeg
-key esc
-wait 1
-click 71 90
-wait 1
-click 114 292
-exited
-start C:\talks\Windows talk.ciacola
-wait 25
-shot opened-by-file
-start C:\talks\Windows talk.ciacola
-wait 12
+shot folder-in-front
+run APP "C:\talks\Windows talk.ciacola"
+wait 6
 shot opened-again
+count
+key win+d
+wait 3
+shot minimized
+run APP "C:\talks\Windows talk.ciacola"
+wait 6
+shot opened-again-from-minimized
+count
+key f5
+wait 5
+run APP "C:\talks\Windows talk.ciacola"
+wait 6
+shot opened-again-in-a-show
+count
+socket ~\.local\share\ciacola\cli

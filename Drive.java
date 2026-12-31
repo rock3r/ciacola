@@ -16,7 +16,7 @@ public class Drive {
         for (String k : combo.split("\\+")) {
             int code = switch (k) {
                 case "ctrl" -> KeyEvent.VK_CONTROL; case "alt" -> KeyEvent.VK_ALT; case "shift" -> KeyEvent.VK_SHIFT;
-                case "enter" -> KeyEvent.VK_ENTER; case "esc" -> KeyEvent.VK_ESCAPE; case "tab" -> KeyEvent.VK_TAB;
+                case "win" -> KeyEvent.VK_WINDOWS; case "enter" -> KeyEvent.VK_ENTER; case "esc" -> KeyEvent.VK_ESCAPE; case "tab" -> KeyEvent.VK_TAB;
                 case "f4" -> KeyEvent.VK_F4; case "f2" -> KeyEvent.VK_F2; case "end" -> KeyEvent.VK_END; case "right" -> KeyEvent.VK_RIGHT; case "left" -> KeyEvent.VK_LEFT;
                 default -> KeyEvent.getExtendedKeyCodeForChar(k.charAt(0));
             };
@@ -54,10 +54,16 @@ public class Drive {
                 case "double" -> click(p, 2, InputEvent.BUTTON1_DOWN_MASK);
                 case "type" -> { Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(rest.replace("~", System.getProperty("user.home"))), null); robot.delay(200); press("ctrl+v"); }
                 case "key" -> press(p[1]);
+                // As a double click: Explorer starts the program, so the program may take the foreground.
+                case "run" -> { press("win+r"); robot.delay(1500);
+                    String c = rest.replace("APP", "\"" + args[1] + "\"");
+                    Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(c), null); robot.delay(300); press("ctrl+v"); robot.delay(300); press("enter"); }
+                case "count" -> System.out.println("  running: " + ProcessHandle.allProcesses().filter(h -> h.info().command().orElse("").toLowerCase().endsWith("ciacola.exe")).count());
                 case "files" -> Files.walkFileTree(Path.of(rest.replace("~", System.getProperty("user.home"))), new SimpleFileVisitor<Path>() {
                     public FileVisitResult visitFile(Path f, java.nio.file.attribute.BasicFileAttributes at) { System.out.println("  " + f + " " + at.size() + " " + at.lastModifiedTime()); return FileVisitResult.CONTINUE; }
                     public FileVisitResult visitFileFailed(Path f, java.io.IOException e) { System.out.println("  cannot read " + f); return FileVisitResult.CONTINUE; }
                 });
+                case "socket" -> { File[] all = new File(rest.replace("~", System.getProperty("user.home"))).listFiles(); for (File f : all) System.out.println("  " + f.getName() + " File.exists=" + f.exists() + " noFollow=" + Files.exists(f.toPath(), LinkOption.NOFOLLOW_LINKS)); }
                 case "mkdir" -> Files.createDirectories(Path.of(rest));
                 case "has" -> { String[] h = rest.split("\\|"); try (var z = new java.util.zip.ZipFile(h[0])) { boolean ok = false; for (var x : z.stream().toList()) if (x.getName().endsWith(".json")) ok |= new String(z.getInputStream(x).readAllBytes(), "UTF-8").contains(h[1]); System.out.println("  document has '" + h[1] + "': " + ok); } }
                 default -> throw new IllegalArgumentException(line);
