@@ -7,6 +7,8 @@ name: Package apps (unsigned)
 
 on:
   workflow_dispatch: { }
+  push:
+    branches: ["ci/linux-app"]
   pull_request:
     paths:
       - "deck/build.gradle.kts"
@@ -34,21 +36,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - target: macosArm64
-            zip: macos-arm64
-            runner: macos-latest
-          - target: macosX64
-            zip: macos-x64
-            runner: macos-15-intel
-          - target: windowsX64
-            zip: windows-x64
-            runner: windows-latest
           - target: linuxX64
             zip: linux-x64
             runner: ubuntu-latest
-          - target: linuxArm64
-            zip: linux-arm64
-            runner: ubuntu-24.04-arm
 
     steps:
       - name: Check out repository
