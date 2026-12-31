@@ -1,8 +1,19 @@
 start
-wait 30
-shot welcome
+wait 20
 key ctrl+n
 wait 3
-shot after-ctrl-n
-files ~\AppData\Local\Ciacola
+type ~\Documents\Windows talk
+wait 1
+key enter
+wait 15
+shot created
+files ~\Documents
+click 960 540
+wait 2
+shot clicked
+double 960 540
+wait 2
+shot double
+wait 4
+files ~\Documents
 files ~\AppData\Roaming\Ciacola
