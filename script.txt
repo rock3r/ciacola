@@ -1,19 +1,46 @@
+mkdir C:\talks
 start
 wait 20
 key ctrl+n
 wait 3
-type ~\Documents\Windows talk
+type C:\talks\Windows talk
 wait 1
 key enter
-wait 15
-shot created
-files ~\Documents
-click 960 540
+wait 12
+double 180 514
 wait 2
-shot clicked
-double 960 540
-wait 2
-shot double
+key ctrl+a
+type Saved on Windows
+wait 1
+shot typing
+key esc
+wait 5
+shot edited
+files C:\talks
+has C:\talks\Windows talk.ciacola|Saved on Windows
+click 1297 63
 wait 4
-files ~\Documents
+shot closed
+exited
+files C:\talks
+start
+wait 20
+shot recent
+double 880 356
+wait 12
+shot reopened
+double 180 514
+wait 2
+key ctrl+a
+type Killed right after
+key esc
+wait 4
+kill
+files C:\talks
+files ~\AppData\Local\Ciacola
 files ~\AppData\Roaming\Ciacola
+start
+wait 20
+double 880 356
+wait 12
+shot after-kill
