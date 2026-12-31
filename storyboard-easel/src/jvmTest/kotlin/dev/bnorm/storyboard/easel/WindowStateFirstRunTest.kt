@@ -13,6 +13,8 @@ import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowState
 import dev.bnorm.storyboard.easel.internal.WindowStateSerializer
 import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.deleteRecursively
 import kotlin.io.path.exists
@@ -23,8 +25,10 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 
@@ -89,6 +93,53 @@ class WindowStateFirstRunTest {
     }
 
     @Test
+    fun aSizeThatLastsAMomentWhileAWriteWaitsIsNotSaved() {
+        val dir = Files.createTempDirectory("window-short-lived-size")
+        val diskIsFree = CountDownLatch(1)
+        try {
+            runComposeUiTest {
+                var state: WindowState? = null
+                setContent {
+                    CompositionLocalProvider(LocalStoryboardDir provides dir) {
+                        state = rememberWindowState(fileName = "Story", defaultSize = DefaultStoryWindowSize)
+                    }
+                }
+                settle()
+                val file = dir.resolve("story.json")
+                val before = file.readText()
+
+                // Every thread that could write is busy, so the write of the new size has to wait.
+                val busy = CountDownLatch(IO_THREADS)
+                repeat(IO_THREADS) {
+                    CoroutineScope(Dispatchers.IO).launch {
+                        busy.countDown()
+                        diskIsFree.await()
+                    }
+                }
+                assertTrue(busy.await(10, TimeUnit.SECONDS), "All IO threads must be busy")
+                val wanted = DpSize(1000.dp, 700.dp)
+                state!!.size = wanted
+                settle()
+                assertEquals(before, file.readText())
+
+                // The size changes and goes back while the UI thread is busy, and the write runs in between.
+                runOnUiThread {
+                    state!!.size = DpSize(990.dp, 707.dp)
+                    diskIsFree.countDown()
+                    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+                    while (file.readText() == before && System.nanoTime() < deadline) Thread.sleep(5)
+                    state!!.size = wanted
+                }
+                settle()
+                assertEquals(wanted, Json.decodeFromString(WindowStateSerializer, file.readText()).size)
+            }
+        } finally {
+            diskIsFree.countDown()
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun goingFullScreenKeepsTheFloatingBoundsOnDisk() {
         val dir = Files.createTempDirectory("window-fullscreen-persist")
         try {
@@ -145,5 +196,10 @@ class WindowStateFirstRunTest {
         } finally {
             dir.deleteRecursively()
         }
+    }
+
+    private companion object {
+        /** The most threads that [Dispatchers.IO] uses at a time. */
+        val IO_THREADS = maxOf(64, Runtime.getRuntime().availableProcessors())
     }
 }

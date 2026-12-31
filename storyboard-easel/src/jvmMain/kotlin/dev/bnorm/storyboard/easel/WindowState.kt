@@ -118,15 +118,16 @@ private fun LaunchedStateWriter(
     onWritten: () -> Unit,
 ) {
     state ?: return
-    val temporary = placeIsTemporary()
-    LaunchedEffect(state.hash(), path, format, temporary) {
-        if (temporary) return@LaunchedEffect
-        // Full screen bounds are the screen's, not the window's: keep the floating bounds on disk.
-        if (state.placement == WindowPlacement.Fullscreen) return@LaunchedEffect
+    // Full screen bounds are the screen's, not the window's: keep the floating bounds on disk.
+    val keepsFile = placeIsTemporary() || state.placement == WindowPlacement.Fullscreen
+    // Read here, not when the write starts. By then a window that is opening can have another size for a moment. That
+    // size would stay on disk, because nothing starts a new write when the window goes back to this one.
+    val text = if (keepsFile) null else format.encodeToString(WindowStateSerializer, state)
+    LaunchedEffect(text, path) {
+        if (text == null) return@LaunchedEffect
         try {
             runInterruptible(Dispatchers.IO) {
                 path.createParentDirectories()
-                val text = format.encodeToString(WindowStateSerializer, state)
                 // Replaces the file in one step. Emptying it first loses the bounds when the app stops
                 // before the write ends, and lets a save that a newer one cancelled mix with it.
                 writeExportFile(path, text.encodeToByteArray())
@@ -156,12 +157,4 @@ internal fun OpenOnConnectedScreens(
         if (position != state.position) state.position = position
         if (size != state.size) state.size = size
     }
-}
-
-private fun WindowState.hash(): Int {
-    var result = placement.hashCode()
-    result = 31 * result + isMinimized.hashCode()
-    result = 31 * result + position.hashCode()
-    result = 31 * result + size.hashCode()
-    return result
 }
