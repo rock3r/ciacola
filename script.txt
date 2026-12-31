@@ -1,7 +1,6 @@
 mkdir C:\talks
 start
 wait 20
-shot welcome
 key ctrl+n
 wait 3
 type C:\talks\Windows talk
@@ -9,19 +8,27 @@ wait 1
 key enter
 wait 12
 click 71 90
-wait 2
-shot file-menu
-key esc
 wait 1
-double 688 63
-wait 3
-shot maximised
-key ctrl+shift+p
-wait 5
-shot present
-key esc
+click 122 256
+wait 2
+shot export-menu
+click 330 256
 wait 4
-shot back
-click 1840 120
-wait 6
+shot export-dialog
+type C:\talks\Windows talk.pdf
+wait 1
+key enter
+wait 12
+shot exported
+files C:\talks
+click 1225 119
+wait 7
 shot presenter
+key esc
+wait 3
+shot after-presenter
+click 71 90
+wait 1
+click 114 292
+exited
+shot end
