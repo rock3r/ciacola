@@ -80,7 +80,7 @@ fun CiacolaJewelWindow(
         ) {
             // Each window provides its own motion values, so Reduce motion reaches every call site.
             // Tooltips in the window step aside while one of its menus or popovers is open.
-            ProvideStudioMotion { ProvideTooltipsYieldToPopups { content() } }
+            ProvideStudioMotion { ProvideTooltipsYieldToPopups({ mayOpenTooltipsIn(window) }) { content() } }
         }
     }
 }
