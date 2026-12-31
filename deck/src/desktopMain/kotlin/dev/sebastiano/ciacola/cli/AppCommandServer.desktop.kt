@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.cli
 
 import dev.sebastiano.ciacola.core.logging.CiacolaLoggers
 import dev.sebastiano.ciacola.decks.DeckAgentCli
+import java.awt.EventQueue
 import java.io.ByteArrayOutputStream
 import java.io.OutputStream
 import java.io.PrintStream
@@ -15,17 +16,22 @@ import java.nio.file.Path
 import java.nio.file.attribute.PosixFilePermissions
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
-/** What the app shows right now, as the command server needs it. Written from the UI thread. */
+/**
+ * What the app shows right now, as the command server needs it. Written from the UI thread. [openFile] is the file that
+ * the user opened: for a `.ciacola` document, the document and not the unpacked deck file at [deckPath].
+ */
 data class AppCommandAppState(
     val deckPath: String? = null,
     val presenting: Boolean = false,
     val unsavedChanges: Boolean = false,
+    val openFile: String? = null,
 )
 
 /**
@@ -33,7 +39,8 @@ data class AppCommandAppState(
  * the open deck does not start a new JVM. See [AppCommandProtocol] for the protocol and
  * [AppCommandRouting] for which commands qualify.
  *
- * The server never changes what the presenter sees: the commands read the deck file on disk and
+ * It also brings the app's window to the front when the user opens the file of the open deck again (see
+ * [showInRunningApp]). Nothing else changes what the presenter sees: the commands read the deck file on disk and
  * write only their own output, on a background thread of low priority. It runs one command at a
  * time and refuses everything while the app presents. It logs the command's mode and exit code,
  * never its arguments or output, which can hold slide text, notes or comments.
@@ -44,12 +51,13 @@ class AppCommandServer internal constructor(
     private val stamp: String,
     private val runStep: (AppCommandStep) -> Int = ::runStepInProcess,
     private val environment: String = AppEnvironment.current,
+    private val bringToFront: () -> Boolean = ::bringStoryWindowToFront,
 ) : AutoCloseable {
 
     @Volatile
     var state: AppCommandAppState = AppCommandAppState()
         set(value) {
-            val deckChanged = field.deckPath != value.deckPath
+            val deckChanged = field.deckPath != value.deckPath || field.openFile != value.openFile
             field = value
             if (deckChanged && !closed.get()) writeRegistry()
         }
@@ -92,7 +100,7 @@ class AppCommandServer internal constructor(
         runCatching {
             AppCommandRegistry.write(
                 directory,
-                AppCommandRegistryEntry(pid = pid, socket = socketPath.toString(), stamp = stamp, deckPath = state.deckPath),
+                AppCommandRegistryEntry(pid, socketPath.toString(), stamp, state.deckPath, state.openFile),
             )
         }.onFailure { CiacolaLoggers.Deck.warn("Could not write the command line registry entry: {}", it.toString()) }
     }
@@ -130,6 +138,10 @@ class AppCommandServer internal constructor(
             )
             return
         }
+        if (request.type == AppCommandRequest.TYPE_SHOW) {
+            writer.send(show(request, current)?.let { AppCommandEvent(refused = it) } ?: AppCommandEvent(accepted = true))
+            return
+        }
         // Something may have replaced System.out since the server started: route the new streams.
         AppCommandOutput.install()
         val refusal = refusalFor(request, current)
@@ -147,6 +159,19 @@ class AppCommandServer internal constructor(
         } finally {
             busy.set(false)
         }
+    }
+
+    /** Brings the window to the front. Returns why it is not there, or null when it is. */
+    private fun show(request: AppCommandRequest, current: AppCommandAppState): String? {
+        if (request.version != AppCommandProtocol.VERSION) return "it speaks another protocol version"
+        if (current.openFile == null || request.openFile != current.openFile) return "it has another deck open"
+        val task = FutureTask(bringToFront)
+        EventQueue.invokeLater(task)
+        val isInFront = runCatching { task.get(SHOW_TIMEOUT.inWholeMilliseconds, TimeUnit.MILLISECONDS) }.getOrDefault(false)
+        // Too late: the other process opens the file itself then.
+        task.cancel(false)
+        CiacolaLoggers.Deck.info("The open deck was opened again, window in front: {}", isInFront)
+        return if (isInFront) null else "its window did not come to the front"
     }
 
     /** Why the app will not run [request], or null when it will. */
@@ -236,6 +261,9 @@ class AppCommandServer internal constructor(
 
         /** How long one event may take to write before the server drops the connection. */
         private val WRITE_TIMEOUT: Duration = 10.seconds
+
+        /** How long the UI thread may take to bring the window to the front. Shorter than the client waits. */
+        private val SHOW_TIMEOUT: Duration = 1.seconds
 
         /** How often the server tells the client that a silent command still runs. */
         internal val HEARTBEAT: Duration = 1.seconds

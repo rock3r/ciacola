@@ -138,6 +138,8 @@ import kotlinx.coroutines.launch
 import kotlin.system.exitProcess
 import dev.sebastiano.ciacola.decks.DeckCli
 import dev.sebastiano.ciacola.cli.AppCommandServerEffect
+import dev.sebastiano.ciacola.cli.showInRunningApp
+import dev.sebastiano.ciacola.welcome.deckFileArgument
 import dev.sebastiano.ciacola.welcome.exitCommand
 
 @OptIn(ExperimentalJewelApi::class)
@@ -151,6 +153,7 @@ fun main(args: Array<String>) {
         DeckCli.main(args)
         return
     }
+    if (deckFileArgument(args)?.let { showInRunningApp(it) } == true) return
     // Names the macOS application menu "Ciacola" instead of the main class. It must be set before AWT
     // starts; the run configuration and the packaged app also pass it (with -Xdock:name) on launch.
     if (System.getProperty("apple.awt.application.name") == null) {
@@ -743,7 +746,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         if (presentMode) presenterWindow.controller.rememberPresenterScreenWhilePresenting()
     }
     // Lets scripts/ciacola-cli run read-only commands for this deck in this app instead of a new JVM.
-    AppCommandServerEffect(deckFilePath = resolvedDeckFilePath, presenting = presentMode, store = store)
+    AppCommandServerEffect(deckFilePath = resolvedDeckFilePath, source = deckSource, presenting = presentMode, store = store)
 
     val reviewWindowRef = remember { CommittedWindowRef<SlideReviewWindow>() }
     val reviewWindow = rememberSlideReviewWindow(
