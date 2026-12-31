@@ -171,6 +171,21 @@ class SyncProblemWordsTest {
     }
 
     @Test
+    fun aSystemThatCannotSaveIsNotCalledADiskProblem() {
+        val windows = "Atomic file exchange is not supported on OS 'Windows 11'"
+        assertPlain(readOnlyReasonText(windows), windows)
+        assertEquals(
+            "Studio cannot edit decks on this system. Open the deck on macOS or Linux to edit it.",
+            readOnlyReasonText(windows),
+        )
+        val disk = "renameat2(RENAME_EXCHANGE) unsupported on filesystem (errno=22)"
+        assertEquals(
+            "Studio cannot save safely on this disk. Copy the deck to another disk to edit it.",
+            readOnlyReasonText(disk),
+        )
+    }
+
+    @Test
     fun aFailedActionGivesTheReasonWithoutClassNamesOrPaths() {
         val errors = listOf(
             IllegalStateException("No active conflict to resolve."),

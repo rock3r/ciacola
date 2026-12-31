@@ -330,6 +330,31 @@ class InsightsConfigStoreAndCredentialsTest {
     }
 
     @Test
+    fun `Windows forms of a key reference are never sent as the key`() {
+        val files = mutableListOf<String>()
+        val resolver = InsightsCredentialResolver(
+            env = { name -> mapOf("KEYS" to "C:\\keys", "API_KEY" to "variable_secret")[name] },
+            readFile = { "file_secret\n" },
+            isRegularFile = { path -> files.add(path.toString()) && "missing" !in path.toString() },
+            osName = "Windows 11",
+        )
+        fun resolve(reference: String) =
+            resolver.resolve(InsightsConfig(provider = InsightsProviderKind.TypeSafeJev, apiKey = reference))
+        fun token(reference: String) = assertIs<CredentialResolution.BearerToken>(resolve(reference), reference).token
+
+        assertEquals("variable_secret", token("%API_KEY%"))
+        assertEquals("file_secret", token("%KEYS%\\api.key"))
+        assertTrue(files.last().endsWith("C:\\keys\\api.key"), files.last())
+        assertEquals("file_secret", token("\\\\server\\share\\api.key"))
+
+        for (reference in listOf("%UNSET%", "%UNSET%\\api.key", "\\\\server\\missing\\api.key")) {
+            assertIs<CredentialResolution.MissingOrInvalid>(resolve(reference), reference)
+        }
+        // A key can have these characters in it.
+        for (key in listOf("sk-100%ab%cd", "sk-ab\\\\cd")) assertEquals(key, token(key))
+    }
+
+    @Test
     fun `a command that reads its input does not wait for the timeout`() {
         val resolver = InsightsCredentialResolver(env = { null }, osName = "Linux", commandTimeoutMs = 5_000L)
         val result = resolver.resolve(

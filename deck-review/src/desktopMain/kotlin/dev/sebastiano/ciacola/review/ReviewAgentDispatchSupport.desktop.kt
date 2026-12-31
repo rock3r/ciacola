@@ -47,6 +47,29 @@ internal val CONVERSATION_ID_ENV_VARS = listOf(
     "CONVERSATION_ID",
 )
 
+/** The command that sends [message] to the conversation [convId], on a system called [osName]. */
+internal fun agentMessageCommand(
+    bin: String,
+    convId: String,
+    message: String,
+    osName: String = System.getProperty("os.name", ""),
+): List<String> = listOf(
+    bin,
+    "send-message",
+    "--title=Ciacola Slide Review",
+    convId,
+    if (osName.startsWith("Windows", ignoreCase = true)) escapeQuotesForWindows(message) else message,
+)
+
+/**
+ * A Windows program gets one line of text and splits it into arguments itself. Java puts quotes around an
+ * argument with spaces, but does not escape the quotes in it, so each of them would end the argument.
+ */
+private fun escapeQuotesForWindows(argument: String): String =
+    BACKSLASHES_AND_QUOTE.replace(argument) { match -> match.groupValues[1].repeat(2) + "\\\"" }
+
+private val BACKSLASHES_AND_QUOTE = Regex("""(\\*)"""")
+
 /**
  * Pushes [items] to the agent and records the outcome.
  *
@@ -104,13 +127,7 @@ internal suspend fun ReviewCommentStore.dispatchItemsToAgent(
     ReviewQueueLog.sending(sentIds)
     val sendStartNanos = System.nanoTime()
     val result = runCatching {
-        val pb = ProcessBuilder(
-            bin,
-            "send-message",
-            "--title=Ciacola Slide Review",
-            convId,
-            message,
-        )
+        val pb = ProcessBuilder(agentMessageCommand(bin, convId, message))
         pb.environment().remove("ANTIGRAVITY_SOURCE_METADATA")
         pb.directory(workspaceRoot.toFile())
         val proc = pb.start()

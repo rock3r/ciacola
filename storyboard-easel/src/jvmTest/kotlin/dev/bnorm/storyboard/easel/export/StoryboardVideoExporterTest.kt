@@ -145,6 +145,18 @@ class StoryboardVideoExporterTest {
     }
 
     @Test
+    fun onlyMacUsersAreToldToInstallFfmpegWithHomebrew() {
+        assertTrue("brew install ffmpeg" in ffmpegMissingMessage("Mac OS X"))
+        for (osName in listOf("Windows 11", "Linux")) {
+            val message = ffmpegMissingMessage(osName)
+            assertFalse("brew" in message, "$osName: $message")
+            assertTrue("Install ffmpeg" in message, "$osName: $message")
+        }
+        assertTrue("restart the app" in ffmpegMissingMessage("Windows 11"))
+        assertFalse("restart" in ffmpegMissingMessage("Linux"))
+    }
+
+    @Test
     fun deterministicFrameCountAndNonIdenticalTransitionFrames() = runTest {
         val dir = Files.createTempDirectory("video-export-deterministic")
         try {

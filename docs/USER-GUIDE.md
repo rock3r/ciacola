@@ -42,6 +42,8 @@ If a deck is open, Ciacola saves it first, as **`Open…`** does. It opens one d
 
 A file that you open during a presentation does not interrupt it. After the presentation, Studio tells you that the file was not opened. Then choose **File ▸ Open…**.
 
+**Windows can show decks, but not edit them.** Studio opens every deck read-only there, also a new one, because it has no safe way to replace a file on Windows yet. Edit your decks on macOS or Linux.
+
 On Windows and Linux, a double click always starts a second Ciacola, also when one is open. If both have the same document open, the second one shows it read-only.
 
 A `.deck.json` file does not open with a double click, because the system sees only a `.json` file. Use **`Open…`** or the command line.
@@ -92,7 +94,7 @@ While iterating on Kotlin code or specimens, keep the app running and apply edit
 
 Switch to clean audience presentation via the centered **`Present`** mode segment in the App Bar (or **`⇧⌘P`** / **`Ctrl+Shift+P`**, or **`F5`** / **`Shift+F5`**). **`Esc`** returns to `Edit` once no curtain or jump dialog is left to close. Present goes full screen, and `Esc` leaves it too, so a clicker's stop key works.
 
-On macOS, the display does not go to sleep and the screen saver does not start while you are in `Present`, or in full screen (`⌥⌘P`). Normal sleep comes back when the show ends.
+On macOS, the display does not go to sleep and the screen saver does not start while you are in `Present`, or in full screen (`⌥⌘P`). Normal sleep comes back when the show ends. On Windows and Linux, Ciacola does not do this: turn off sleep and the screen saver before a talk.
 
 - **Overview Grid / Quick Jump (`⇧⌘O` / `Ctrl+Shift+O`):** toggles the overview of all non-skipped slides; the grid button beside the App Bar breadcrumb opens it too, and **`Esc`** closes it. With several slides selected, the first `Esc` goes back to one slide. `Esc` opens it only in a full screen outside `Present` (`⌥⌘P` / `Ctrl+Alt+P`). Press **`⌘K`** (`Ctrl+K` on Linux/Windows) inside Overview to filter and jump by slide number, title or text. Accents do not matter: `perche` finds `Perché`. `↓` and `↑` move through the matches and `Enter` jumps. Outside the Overview, `⌘K` and `⌘G` open the same **Jump to Slide** field; every deck gets the same **Strip | Grid** toolbar, and decks of up to 12 slides open in Strip.
 - **Presenter View (`F2`):** opens the companion window with current/next slide previews, speaker notes, talk timer, and stage controls:

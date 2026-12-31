@@ -43,6 +43,19 @@ interface AtomicFileOps {
 }
 
 /**
+ * Writes the entries of [dir] to the disk, on a system called [osName]. Windows has no such step: it refuses
+ * to open a folder as a file, with [java.nio.file.AccessDeniedException], so there this does nothing.
+ */
+internal fun fsyncDirectoryOn(osName: String, dir: Path, openAndForce: (Path) -> Unit = ::openAndForceDirectory) {
+    if (osName.startsWith("Windows", ignoreCase = true) || !Files.isDirectory(dir)) return
+    openAndForce(dir)
+}
+
+private fun openAndForceDirectory(dir: Path) {
+    FileChannel.open(dir, StandardOpenOption.READ).use { channel -> channel.force(true) }
+}
+
+/**
  * JBR 25 Foreign Function & Memory (FFM) implementation of [AtomicFileOps].
  *
  * Uses `Linker.nativeLinker()` directly with zero JNI/JNA dependencies:
@@ -219,12 +232,7 @@ object NativeAtomicFileOps : AtomicFileOps {
         }
     }
 
-    override fun fsyncDirectory(dir: Path) {
-        if (!Files.isDirectory(dir)) return
-        FileChannel.open(dir, StandardOpenOption.READ).use { channel ->
-            channel.force(true)
-        }
-    }
+    override fun fsyncDirectory(dir: Path) = fsyncDirectoryOn(System.getProperty("os.name", ""), dir)
 
     override fun atomicMove(from: Path, to: Path) {
         Files.move(from, to, StandardCopyOption.ATOMIC_MOVE)

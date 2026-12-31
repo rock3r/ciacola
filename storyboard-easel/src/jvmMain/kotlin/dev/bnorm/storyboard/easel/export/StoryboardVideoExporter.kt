@@ -48,8 +48,15 @@ import org.jetbrains.skia.ColorType
 import org.jetbrains.skia.Image
 import org.jetbrains.skia.ImageInfo
 
-internal const val FFMPEG_MISSING_MESSAGE =
-    "MP4 export requires ffmpeg on PATH (e.g. 'brew install ffmpeg')."
+internal val FFMPEG_MISSING_MESSAGE: String = ffmpegMissingMessage(System.getProperty("os.name", ""))
+
+/** Homebrew is not on Windows. A running Windows program does not see a new `PATH`, so it has to start again. */
+internal fun ffmpegMissingMessage(osName: String): String = when {
+    osName.startsWith("Mac", ignoreCase = true) -> "MP4 export requires ffmpeg on PATH (e.g. 'brew install ffmpeg')."
+    osName.startsWith("Windows", ignoreCase = true) ->
+        "MP4 export requires ffmpeg on PATH. Install ffmpeg, then restart the app."
+    else -> "MP4 export requires ffmpeg on PATH. Install ffmpeg, then try again."
+}
 
 private const val FFMPEG_BROKEN_MESSAGE =
     "MP4 export cannot run: ffmpeg is installed but does not work. Run 'ffmpeg -version' in a terminal to see why."

@@ -1020,6 +1020,8 @@ internal fun isExternalCredentialSpec(spec: String): Boolean =
         spec.startsWith("../") ||
         spec.startsWith(".\\") ||
         spec.startsWith("..\\") ||
+        spec.startsWith("\\\\") ||
+        spec.startsWith("%") ||
         WINDOWS_DRIVE_PREFIX_REGEX.containsMatchIn(spec)
 
 private val WINDOWS_DRIVE_PREFIX_REGEX = Regex("^[A-Za-z]:[/\\\\]")
