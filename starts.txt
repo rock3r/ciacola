@@ -2,25 +2,55 @@ mkdir ~/talks
 sh cp sample.ciacola ~/talks/sample.ciacola
 wait 1
 start ~/talks/sample.ciacola
-wait 14
+wait 12
+key alt+f4
+exited
+sh echo; cat ~/.config/ciacola/windows/story.json; echo; rm ~/.config/ciacola/windows/story.json
+wait 1
+start ~/talks/sample.ciacola
+wait 12
+key alt+f4
+exited
+sh echo; cat ~/.config/ciacola/windows/story.json; echo; rm ~/.config/ciacola/windows/story.json
+wait 1
+start ~/talks/sample.ciacola
+wait 12
+key alt+f4
+exited
+sh echo; cat ~/.config/ciacola/windows/story.json; echo; rm ~/.config/ciacola/windows/story.json
+wait 1
+start ~/talks/sample.ciacola
+wait 12
+key alt+f4
+exited
+sh echo; cat ~/.config/ciacola/windows/story.json; echo; rm ~/.config/ciacola/windows/story.json
+wait 1
+start ~/talks/sample.ciacola
+wait 12
+key alt+f4
+exited
+sh echo; cat ~/.config/ciacola/windows/story.json; echo; rm ~/.config/ciacola/windows/story.json
+wait 1
+start ~/talks/sample.ciacola
+wait 12
+key alt+f4
+exited
+sh echo; cat ~/.config/ciacola/windows/story.json; echo; rm ~/.config/ciacola/windows/story.json
+wait 1
+start ~/talks/sample.ciacola
+wait 12
 key alt+f4
 exited
 sh echo; cat ~/.config/ciacola/windows/story.json; echo
 wait 1
 start ~/talks/sample.ciacola
-wait 14
+wait 12
 key alt+f4
 exited
 sh echo; cat ~/.config/ciacola/windows/story.json; echo
 wait 1
 start ~/talks/sample.ciacola
-wait 14
-key alt+f4
-exited
-sh echo; cat ~/.config/ciacola/windows/story.json; echo
-wait 1
-start ~/talks/sample.ciacola
-wait 14
+wait 12
 key alt+f4
 exited
 sh echo; cat ~/.config/ciacola/windows/story.json; echo
