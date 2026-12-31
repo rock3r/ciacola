@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.inspector.sync
 
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.v2.runComposeUiTest
@@ -92,8 +93,10 @@ class FailedSaveBannerTest {
                     clock.mono.addAndGet(1_000L)
                     store.sync == SyncState.Saved
                 }
-                waitForIdle()
-                onNodeWithTag(SyncUiTestTags.STICKY_BANNER).assertDoesNotExist()
+                // The save runs in the background, so the banner goes away a moment after the state changes.
+                waitUntil(timeoutMillis = 10_000) {
+                    onAllNodesWithTag(SyncUiTestTags.STICKY_BANNER).fetchSemanticsNodes().isEmpty()
+                }
                 assertTrue("Local" in Files.readString(deckFile))
             }
         } finally {

@@ -648,7 +648,7 @@ internal fun RenderTravellingChildEntry(
                     )
                 }
                 NodeKind.Particles -> DocumentParticlesPayloadView(
-                    rawNode = entry.toNode,
+                    rawNode = entry.rawToNode,
                     resolvedNode = settledNode,
                     payload = settledNode.particles!!,
                     ctx = ctx,

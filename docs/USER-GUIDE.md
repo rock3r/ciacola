@@ -767,6 +767,51 @@ number gives a longer blur.
 - It needs less work than `--motion-blur`, because Ciacola draws the slide only once. It is also less exact:
   use `--motion-blur` for the best video.
 
+#### Insights settings in environment variables
+
+`lint --insights=all`, `lint --visual-critique` and `verify-rewrite` ask a model. They read its settings
+from `insights.json` in the app config folder. An environment variable replaces the saved setting for that
+command only. It never changes the file. An empty variable counts as not set. A value that is not valid
+stops the command with an error.
+
+| Setting | Variable | Used when the first one is not set | Values |
+|---|---|---|---|
+| Provider | `CIACOLA_INSIGHTS_PROVIDER` | `SYSTEMONE_PROVIDER` | `local`, `typesafe`, `cloudflare` or `custom` |
+| Endpoint | `CIACOLA_INSIGHTS_ENDPOINT` | `SYSTEMONE_ENDPOINT` | An `http` or `https` URL |
+| Model | `CIACOLA_INSIGHTS_MODEL` | `SYSTEMONE_MODEL` | The name of the model |
+| API key | `CIACOLA_INSIGHTS_API_KEY` | `SYSTEMONE_API_KEY`, see below | The key itself, not a reference to it |
+| Requests for each check, averaged | `CIACOLA_INSIGHTS_SAMPLES` | `SYSTEMONE_SAMPLES` | 1 to 16 |
+| Time limit of a request, in milliseconds | `CIACOLA_INSIGHTS_TIMEOUT_MS` | `SYSTEMONE_TIMEOUT_MS` | 500 to 120000 |
+| Highest score that passes a check | `CIACOLA_INSIGHTS_ABSTAIN_LOW` | None | 0.0 to 0.49 |
+| Lowest score that fails a check | `CIACOLA_INSIGHTS_ABSTAIN_HIGH` | None | 0.51 to 1.0 |
+| Accuracy the model needs in the calibration | `CIACOLA_INSIGHTS_CALIBRATION_MIN_ACCURACY` | None | 0.5 to 1.0 |
+
+A score between the two limits means that the model is not sure.
+
+If you change the provider and do not set the endpoint or the model, the command uses the defaults of the
+new provider. `cloudflare` and `custom` have no default endpoint, so set the endpoint too. If you set only
+the endpoint and there is no `insights.json`, the command finds the provider from the endpoint. If there is
+an `insights.json`, its provider stays.
+
+The command uses the first API key that applies:
+
+1. `CIACOLA_INSIGHTS_API_KEY`.
+2. `SYSTEMONE_API_KEY`, if a variable changes the provider or the endpoint.
+3. The key reference in `insights.json`, if no variable changes the provider or the endpoint. The saved
+   key is never sent to another provider or endpoint.
+4. No key, if the endpoint is on this computer (`localhost`).
+5. The first variable in this table that is set:
+
+| Provider | Variables, in this order |
+|---|---|
+| `local` | `OLLAMA_API_KEY`, `SYSTEMONE_API_KEY`, `CIACOLA_INSIGHTS_API_KEY` |
+| `typesafe` | `TYPESAFE_API_KEY`, `SYSTEMONE_API_KEY`, `CIACOLA_INSIGHTS_API_KEY` |
+| `cloudflare` | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_AUTH_TOKEN`, `CF_API_TOKEN`, `CIACOLA_INSIGHTS_API_KEY` |
+| `custom` | `SYSTEMONE_API_KEY`, `CIACOLA_INSIGHTS_API_KEY` |
+
+Studio does not read the variables for the other settings. It uses only steps 3 to 5 for the key, with the
+provider and the endpoint from **`Configure…`**.
+
 #### Fonts from the command line
 
 Three commands find, pair and embed Google Fonts families. `font-search` and `font-pair` read the
