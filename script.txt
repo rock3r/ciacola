@@ -1,0 +1,7 @@
+mkdir ~/talks
+start
+wait 20
+shot welcome
+key ctrl+n
+wait 4
+shot new-deck-dialog
