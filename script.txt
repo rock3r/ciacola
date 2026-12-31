@@ -7,26 +7,33 @@ type C:\talks\Windows talk
 wait 1
 key enter
 wait 12
-run C:\talks
+copy-picture
+wait 1
+key ctrl+v
+wait 5
+shot pasted-picture
+key ctrl+z
+wait 2
+copy-file C:\talks\picture.png
+wait 1
+key ctrl+v
+wait 5
+shot pasted-file
+entries C:\talks\Windows talk.ciacola
+click 340 100
+wait 2
+shot title-chosen
+click 640 156
+wait 1
+click 300 250
+wait 2
+key ctrl+o
 wait 4
-run APP "C:\talks\Windows talk.ciacola"
-wait 6
-shot opened-again
-key f5
-wait 5
-shot show
-run APP "C:\talks\Windows talk.ciacola"
-wait 6
-shot opened-again-in-show
-count
+shot open-dialog
 key esc
-wait 3
-shot after-esc
-key win+d
-wait 3
-run APP "C:\talks\Windows talk.ciacola"
-wait 6
-shot restored
-key f5
-wait 5
-shot show-after-restore
+wait 2
+click 1296 312
+wait 2
+shot combo-box
+key esc
+wait 1

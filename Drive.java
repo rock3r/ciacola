@@ -1,5 +1,5 @@
 import java.awt.*;
-import java.awt.datatransfer.StringSelection;
+import java.awt.datatransfer.*;
 import java.awt.event.*;
 import java.io.File;
 import java.nio.file.*;
@@ -64,6 +64,19 @@ public class Drive {
                     public FileVisitResult visitFileFailed(Path f, java.io.IOException e) { System.out.println("  cannot read " + f); return FileVisitResult.CONTINUE; }
                 });
                 case "socket" -> { File[] all = new File(rest.replace("~", System.getProperty("user.home"))).listFiles(); for (File f : all) System.out.println("  " + f.getName() + " File.exists=" + f.exists() + " noFollow=" + Files.exists(f.toPath(), LinkOption.NOFOLLOW_LINKS)); }
+                // A picture as the Snipping Tool copies it.
+                case "copy-picture" -> { var i = new java.awt.image.BufferedImage(600, 400, java.awt.image.BufferedImage.TYPE_INT_RGB); var g = i.createGraphics(); g.setColor(Color.ORANGE); g.fillRect(0, 0, 600, 400); g.setColor(Color.BLUE); g.fillOval(150, 50, 300, 300); g.dispose();
+                    ImageIO.write(i, "png", new File("C:\\talks\\picture.png"));
+                    Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new Transferable() {
+                        public DataFlavor[] getTransferDataFlavors() { return new DataFlavor[] { DataFlavor.imageFlavor }; }
+                        public boolean isDataFlavorSupported(DataFlavor f) { return f.equals(DataFlavor.imageFlavor); }
+                        public Object getTransferData(DataFlavor f) { return i; } }, null); }
+                case "copy-file" -> { var l = java.util.List.of(new File(rest));
+                    Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new Transferable() {
+                        public DataFlavor[] getTransferDataFlavors() { return new DataFlavor[] { DataFlavor.javaFileListFlavor }; }
+                        public boolean isDataFlavorSupported(DataFlavor f) { return f.equals(DataFlavor.javaFileListFlavor); }
+                        public Object getTransferData(DataFlavor f) { return l; } }, null); }
+                case "entries" -> { try (var z = new java.util.zip.ZipFile(rest)) { z.stream().forEach(x -> System.out.println("  " + x.getName() + " " + x.getSize())); } }
                 case "mkdir" -> Files.createDirectories(Path.of(rest));
                 case "has" -> { String[] h = rest.split("\\|"); try (var z = new java.util.zip.ZipFile(h[0])) { boolean ok = false; for (var x : z.stream().toList()) if (x.getName().endsWith(".json")) ok |= new String(z.getInputStream(x).readAllBytes(), "UTF-8").contains(h[1]); System.out.println("  document has '" + h[1] + "': " + ok); } }
                 default -> throw new IllegalArgumentException(line);
