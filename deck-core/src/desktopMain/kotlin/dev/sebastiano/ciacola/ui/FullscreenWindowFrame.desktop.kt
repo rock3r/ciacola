@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.awt.ComposeWindow
 import dev.sebastiano.ciacola.core.logging.CiacolaLoggers
+import java.awt.Container
 import java.awt.Dimension
 import java.lang.foreign.Arena
 import java.lang.foreign.FunctionDescriptor
@@ -28,11 +29,11 @@ internal fun HideWindowFrameInFullscreen(window: ComposeWindow, isFullscreen: Bo
         val menuBar = window.jMenuBar
         menuBar?.collapse()
         val frame = if (osName.startsWith("Windows")) WindowsFrame.hide(window.windowHandle) else null
-        window.layOutAgain()
+        window.layOutAgain(menuBar)
         onDispose {
             menuBar?.expand()
             frame?.restore()
-            if (window.isDisplayable) window.layOutAgain()
+            if (window.isDisplayable) window.layOutAgain(menuBar)
         }
     }
 }
@@ -46,7 +47,13 @@ internal fun JMenuBar.expand() {
     preferredSize = null
 }
 
-private fun ComposeWindow.layOutAgain() {
+/**
+ * Gives [menuBar] its new height. The root pane between the window and the menu bar does its own layout, and skips it
+ * unless the menu bar asks for it. A window that also changes its size does not need this, but on Linux the size
+ * changes before the height of the menu bar.
+ */
+internal fun Container.layOutAgain(menuBar: JMenuBar?) {
+    menuBar?.invalidate()
     invalidate()
     validate()
 }

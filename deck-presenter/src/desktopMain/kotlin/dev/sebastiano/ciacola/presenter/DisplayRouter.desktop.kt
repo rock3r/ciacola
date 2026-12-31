@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.presenter
 import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.window.WindowPlacement
 import dev.sebastiano.ciacola.core.logging.CiacolaLoggers
+import java.awt.Component
 import java.awt.Dimension
 import java.awt.EventQueue
 import java.awt.GraphicsDevice
@@ -10,6 +11,7 @@ import java.awt.GraphicsEnvironment
 import java.awt.HeadlessException
 import java.awt.Rectangle
 import java.awt.Window as AwtWindow
+import java.awt.event.ComponentEvent
 import javax.swing.Timer
 
 /** Connected physical/logical display metadata from AWT [GraphicsEnvironment]. */
@@ -102,7 +104,7 @@ private class ComposeDisplayWindowTarget(
     override var placement: WindowPlacement
         get() = window.placement
         set(value) {
-            window.placement = value
+            changePlacement(window, isMacOsPlatform(), window::placement) { window.placement = value }
         }
     override val bounds: Rectangle get() = window.bounds
     override val minimumSize: Dimension? get() = window.minimumSize
@@ -110,6 +112,26 @@ private class ComposeDisplayWindowTarget(
 
     override fun setBounds(x: Int, y: Int, width: Int, height: Int) {
         window.setBounds(x, y, width, height)
+    }
+}
+
+/**
+ * Runs [change], and tells the listeners of [window] when it changed the placement.
+ *
+ * Compose reads the placement again only when the window changes its size. A window that is already as large as the
+ * screen keeps its size when it goes full screen, and Compose would then still show it as a normal window. macOS
+ * needs no help: it animates the change, and the window has other sizes on the way.
+ */
+internal fun changePlacement(
+    window: Component,
+    isMacOs: Boolean,
+    placement: () -> WindowPlacement,
+    change: () -> Unit,
+) {
+    val before = placement()
+    change()
+    if (!isMacOs && placement() != before) {
+        window.dispatchEvent(ComponentEvent(window, ComponentEvent.COMPONENT_RESIZED))
     }
 }
 
