@@ -111,6 +111,34 @@ class TooltipsYieldToPopupsTest {
         }
     }
 
+    @Test
+    fun aTooltipDoesNotOpenWhileAnotherWindowIsActive() = withCustomPopupRenderer {
+        runComposeUiTest {
+            var isActive = true
+            setContent {
+                CiacolaJewelTheme(isDark = false) {
+                    CompositionLocalProvider(LocalPopupRenderer provides InPlacePopupRenderer) {
+                        ProvideTooltipsYieldToPopups({ isActive }) {
+                            Tooltip(tooltip = { Text("Control tip") }) {
+                                Box(Modifier.size(120.dp, 32.dp).testTag("control"))
+                            }
+                        }
+                    }
+                }
+            }
+            // A click on the control opens another window, and the pointer stays there.
+            isActive = false
+            onNodeWithTag("control").performMouseInput { moveTo(center) }
+            mainClock.advanceTimeBy(TOOLTIP_WAIT_MS)
+            onNodeWithText("Control tip").assertDoesNotExist()
+
+            isActive = true
+            onNodeWithTag("control").performMouseInput { moveBy(Offset(2f, 0f)) }
+            mainClock.advanceTimeBy(TOOLTIP_WAIT_MS)
+            onNodeWithText("Control tip").assertIsDisplayed()
+        }
+    }
+
     private fun withCustomPopupRenderer(block: () -> Unit) {
         val previous = JewelFlags.useCustomPopupRenderer
         JewelFlags.useCustomPopupRenderer = true
