@@ -119,7 +119,8 @@ internal fun buildOverviewSlideSearchTexts(
         val shown = ZoomNavigation.resolveReprise(slide, byId)
         OverviewSlideSearchText(
             body = shown.nodes.flatMap(::textNodePlainTexts).joinToString(separator = " "),
-            notes = slide.beats.mapNotNull { it.notes?.takeIf(String::isNotBlank) }.joinToString(separator = " "),
+            // The steps that play: a reprise has one, also when its list in the file has more.
+            notes = shown.beats.mapNotNull { it.notes?.takeIf(String::isNotBlank) }.joinToString(separator = " "),
         )
     }
 }

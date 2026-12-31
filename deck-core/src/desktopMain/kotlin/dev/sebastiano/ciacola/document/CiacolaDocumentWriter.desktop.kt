@@ -93,6 +93,7 @@ class CiacolaDocumentWriter(
         var keepsTemporary = false
         try {
             val sha256 = writeZip(temporary, destination.fileName.toString(), manifest, entries)
+            keepExtendedAttributes(destination, temporary)
             keepPermissions(destination, temporary)
             replace(temporary, destination, sha256)
             // The document is complete here. Some systems cannot sync a folder.
