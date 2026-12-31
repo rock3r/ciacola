@@ -7,20 +7,34 @@ type C:\talks\Windows talk
 wait 1
 key enter
 wait 12
-click 1500 800
+click 71 90
 wait 1
-click 500 160
-wait 1
-key f2
-wait 5
-shot f2-no-tooltip
-key f2
+click 122 256
 wait 2
-shot f2-closed
-click 1225 119
-wait 0
-shot click-now
+click 340 310
+wait 4
+shot image-dialog
+type C:\talks\Slide.png
 wait 1
-shot click-1s
+key enter
+wait 8
+shot image-exported
+click 71 90
+wait 1
+click 122 256
 wait 2
-shot click-3s
+click 340 282
+wait 4
+shot video-dialog
+type C:\talks\Windows talk.mp4
+wait 1
+key enter
+wait 40
+shot video-exported
+files C:\talks
+click 684 120
+wait 3
+shot review
+click 500 400
+wait 3
+shot review-click
