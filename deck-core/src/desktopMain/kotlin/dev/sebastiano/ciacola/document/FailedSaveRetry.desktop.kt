@@ -91,6 +91,11 @@ internal data class InFlightSave(val txid: String, val revision: Long, val newHa
 internal fun displacedFileOf(txid: String, syncDir: Path, quarantineDir: Path): Path {
     val tmpPath = syncDir.resolve("$txid.tmp")
     if (Files.exists(tmpPath)) return tmpPath
+    // Windows can refuse the last step of a save, and then this version still has the name of that step.
+    val halfWay = runCatching {
+        Files.newDirectoryStream(syncDir, "$txid.tmp.*${WindowsAtomicFileOps.DISPLACED_SUFFIX}").use { it.firstOrNull() }
+    }.getOrNull()
+    if (halfWay != null) return halfWay
     val entries = runCatching { SyncFilesHelper.scanQuarantineEntries(quarantineDir, emptySet()) }.getOrDefault(emptyList())
     return entries.firstOrNull { it.txid == txid }?.path ?: tmpPath
 }

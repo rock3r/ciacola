@@ -172,16 +172,39 @@ class SyncProblemWordsTest {
 
     @Test
     fun aSystemThatCannotSaveIsNotCalledADiskProblem() {
-        val windows = "Atomic file exchange is not supported on OS 'Windows 11'"
-        assertPlain(readOnlyReasonText(windows), windows)
+        val system = "Atomic file exchange is not supported on OS 'FreeBSD'"
+        assertPlain(readOnlyReasonText(system), system)
         assertEquals(
-            "Studio cannot edit decks on this system. Open the deck on macOS or Linux to edit it.",
-            readOnlyReasonText(windows),
+            "Studio cannot edit decks on this system. Open the deck on macOS, Windows or Linux to edit it.",
+            readOnlyReasonText(system),
         )
         val disk = "renameat2(RENAME_EXCHANGE) unsupported on filesystem (errno=22)"
         assertEquals(
             "Studio cannot save safely on this disk. Copy the deck to another disk to edit it.",
             readOnlyReasonText(disk),
+        )
+        assertEquals(
+            readOnlyReasonText(disk),
+            readOnlyReasonText("ReplaceFileW unsupported on filesystem (errno=50)"),
+        )
+    }
+
+    @Test
+    fun aFileThatAnotherProgramUsesOnWindowsIsNamedAsTheCause() {
+        val texts = listOf(
+            "Another program is using the file.",
+            "Another program is using the file, or Ciacola has no permission to change it.",
+            "The file is set to read-only.",
+            "Windows could not replace the file.",
+            "Another program is using the last saved version, so Studio could not put it back in its place yet.",
+        )
+        for (text in texts) {
+            assertEquals(text, saveFailureReason(WriteFailure.BeforeExchange(text)))
+            assertPlain(failedSaveBannerText(WriteFailure.BeforeExchange(text)), text)
+        }
+        assertEquals(
+            "The disk is full. Free some space.",
+            saveFailureReason(WriteFailure.BeforeExchange("There is not enough space on the disk.")),
         )
     }
 

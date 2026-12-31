@@ -28,6 +28,7 @@ internal class MissingDeckFile(
      */
     fun failureOrNull(): WriteFailure? {
         if (!Files.notExists(targetFile)) return null
+        if (hasDisplacedVersion()) return restoreDisplacedVersion()
         val journalFile = syncDir.resolve("journal")
         if (!Files.exists(journalFile)) return WriteFailure.FileMissing(folderMissing = !Files.isDirectory(deckDir))
         val txid = SyncFilesHelper.readJournalOrNull(journalFile)?.txid
@@ -37,6 +38,38 @@ internal class MissingDeckFile(
             message = "The deck file was moved or deleted before its last save was finished.",
             isFileMissing = true,
         )
+    }
+
+    /** Whether the last saved version is only out of its place, because Windows stopped a save halfway. */
+    private fun hasDisplacedVersion(): Boolean = fileOps.interruptedExchanges(syncDir, targetFile).isNotEmpty()
+
+    private fun restoreDisplacedVersion(): WriteFailure? {
+        var cause: IOException? = null
+        try {
+            // Without the lock, another Studio can be in the middle of a save.
+            if (dirLock.isHeld()) finishInterruptedSave()
+        } catch (e: IOException) {
+            cause = e
+        }
+        if (!Files.notExists(targetFile)) return null
+        return WriteFailure.BeforeExchange(NOT_BACK_YET_TEXT, technicalCause = cause?.let(::technicalCauseOf))
+    }
+
+    /**
+     * Finishes or undoes a save that stopped between its steps on Windows. Call it with the lock held, before
+     * anything looks at the temporary files. Throws when a file cannot be moved yet.
+     */
+    fun finishInterruptedSave() = fileOps.finishInterruptedExchanges(syncDir, targetFile) { newSyncTmpFile(syncDir) }
+
+    /**
+     * For a deck file that could not be read: its hash when it was only out of its place and is back now. Else `null`,
+     * and [store] has the failure when the file is missing.
+     */
+    fun restoredHashOrNull(store: DeckDocumentStore): String? {
+        val wasDisplaced = hasDisplacedVersion()
+        val failure = failureOrNull()
+        if (failure != null) store.setWriteFailed(failure)
+        return if (wasDisplaced && failure == null) SyncFilesHelper.readTargetHashOrNull(targetFile) else null
     }
 
     /**

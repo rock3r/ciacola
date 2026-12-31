@@ -16,8 +16,8 @@ import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
 
 /**
- * Outcome of an atomic file exchange (`renamex_np(..., RENAME_SWAP)` on macOS,
- * `renameat2(..., RENAME_EXCHANGE)` on Linux).
+ * Outcome of a file exchange (`renamex_np(..., RENAME_SWAP)` on macOS, `renameat2(..., RENAME_EXCHANGE)` on Linux,
+ * and the steps of [WindowsAtomicFileOps] on Windows).
  */
 sealed interface AtomicExchangeResult {
     data object Success : AtomicExchangeResult
@@ -32,7 +32,26 @@ sealed interface AtomicExchangeResult {
  */
 interface AtomicFileOps {
     fun probeExchangeSupport(syncDir: Path): AtomicExchangeResult
+
+    /** Swaps two files on one disk. What comes out at [pathA] is really the file that was at [pathB] in that moment. */
     fun exchange(pathA: Path, pathB: Path): AtomicExchangeResult
+
+    /**
+     * The files that an [exchange] with [pathB] left in [folder], the folder of `pathA`, because it did not end. Each
+     * one is a version that was at [pathB]. Always empty where the exchange is one step.
+     */
+    fun interruptedExchanges(folder: Path, pathB: Path): List<Path> = emptyList()
+
+    /**
+     * Finishes or undoes every one of the [interruptedExchanges], so that [pathB] is there again. It never replaces a
+     * file. A version that has no place any more gets the name from [keepAs], which is asked again when that name is
+     * taken. Call it only while nothing else can save [pathB]. Throws when a file cannot be moved: it stays, and a
+     * later call can finish.
+     */
+    fun finishInterruptedExchanges(folder: Path, pathB: Path, keepAs: (attempt: Int) -> Path) = Unit
+
+    /** Runs [block], and again for a short time while another program has the file open, on a system where that stops it. */
+    fun <T> retryWhileBusy(block: () -> T): T = block()
     fun writeFileAndFsync(path: Path, bytes: ByteArray)
     fun fsyncDirectory(dir: Path)
     fun atomicMove(from: Path, to: Path)
@@ -55,6 +74,22 @@ private fun openAndForceDirectory(dir: Path) {
     FileChannel.open(dir, StandardOpenOption.READ).use { channel -> channel.force(true) }
 }
 
+/** Writes [bytes] to [path] and returns when they are on the disk. */
+internal fun writeAndForceFile(path: Path, bytes: ByteArray) {
+    FileChannel.open(
+        path,
+        StandardOpenOption.CREATE,
+        StandardOpenOption.TRUNCATE_EXISTING,
+        StandardOpenOption.WRITE,
+    ).use { channel ->
+        val buf = ByteBuffer.wrap(bytes)
+        while (buf.hasRemaining()) {
+            channel.write(buf)
+        }
+        channel.force(true)
+    }
+}
+
 /**
  * JBR 25 Foreign Function & Memory (FFM) implementation of [AtomicFileOps].
  *
@@ -62,6 +97,7 @@ private fun openAndForceDirectory(dir: Path) {
  * - macOS: `renamex_np(from, to, RENAME_SWAP = 0x2)`
  * - Linux: `renameat2(AT_FDCWD = -100, oldpath, AT_FDCWD = -100, newpath, RENAME_EXCHANGE = 2)`
  * - [moveToNewFile]: the same calls with `RENAME_EXCL = 0x4` (macOS) or `RENAME_NOREPLACE = 1` (Linux)
+ * - Windows: [WindowsAtomicFileOps], with `ReplaceFileW` and `MoveFileExW`
  * - Other platforms: returns [AtomicExchangeResult.Unsupported] so the deck opens read-only and
  *   never overwrites.
  */
@@ -86,6 +122,11 @@ object NativeAtomicFileOps : AtomicFileOps {
     private val osNameLower: String = System.getProperty("os.name", "").lowercase()
     private val isMac: Boolean = "mac" in osNameLower || "darwin" in osNameLower
     private val isLinux: Boolean = "linux" in osNameLower
+
+    /** Does the work on Windows, and is `null` on any other system. */
+    private val windows: WindowsAtomicFileOps? by lazy {
+        if (osNameLower.startsWith("windows")) Kernel32FileCalls.createOrNull()?.let { WindowsAtomicFileOps(it) } else null
+    }
 
     private val errnoCapture = Linker.Option.captureCallState("errno")
     private val errnoLayout = Linker.Option.captureStateLayout()
@@ -130,6 +171,7 @@ object NativeAtomicFileOps : AtomicFileOps {
     }
 
     override fun probeExchangeSupport(syncDir: Path): AtomicExchangeResult {
+        windows?.let { return it.probeExchangeSupport(syncDir) }
         if (!isMac && !isLinux) {
             return AtomicExchangeResult.Unsupported(
                 "Atomic file exchange is not supported on OS '${System.getProperty("os.name")}'",
@@ -156,7 +198,20 @@ object NativeAtomicFileOps : AtomicFileOps {
         }
     }
 
+    override fun interruptedExchanges(folder: Path, pathB: Path): List<Path> =
+        windows?.interruptedExchanges(folder, pathB).orEmpty()
+
+    override fun finishInterruptedExchanges(folder: Path, pathB: Path, keepAs: (attempt: Int) -> Path) {
+        windows?.finishInterruptedExchanges(folder, pathB, keepAs)
+    }
+
+    override fun <T> retryWhileBusy(block: () -> T): T {
+        val ops = windows ?: return block()
+        return ops.retryWhileBusy(block)
+    }
+
     override fun exchange(pathA: Path, pathB: Path): AtomicExchangeResult {
+        windows?.let { return it.exchange(pathA, pathB) }
         val absA = pathA.toAbsolutePath().normalize().toString()
         val absB = pathB.toAbsolutePath().normalize().toString()
 
@@ -217,28 +272,17 @@ object NativeAtomicFileOps : AtomicFileOps {
         )
     }
 
-    override fun writeFileAndFsync(path: Path, bytes: ByteArray) {
-        FileChannel.open(
-            path,
-            StandardOpenOption.CREATE,
-            StandardOpenOption.TRUNCATE_EXISTING,
-            StandardOpenOption.WRITE,
-        ).use { channel ->
-            val buf = ByteBuffer.wrap(bytes)
-            while (buf.hasRemaining()) {
-                channel.write(buf)
-            }
-            channel.force(true)
-        }
-    }
+    override fun writeFileAndFsync(path: Path, bytes: ByteArray) = writeAndForceFile(path, bytes)
 
     override fun fsyncDirectory(dir: Path) = fsyncDirectoryOn(System.getProperty("os.name", ""), dir)
 
     override fun atomicMove(from: Path, to: Path) {
+        windows?.let { return it.atomicMove(from, to) }
         Files.move(from, to, StandardCopyOption.ATOMIC_MOVE)
     }
 
     override fun moveToNewFile(from: Path, to: Path) {
+        windows?.let { return it.moveToNewFile(from, to) }
         val absFrom = from.toAbsolutePath().normalize().toString()
         val absTo = to.toAbsolutePath().normalize().toString()
         val errno = try {
@@ -266,6 +310,7 @@ object NativeAtomicFileOps : AtomicFileOps {
     }
 
     override fun deleteIfExists(path: Path) {
+        windows?.let { return it.deleteIfExists(path) }
         Files.deleteIfExists(path)
     }
 }

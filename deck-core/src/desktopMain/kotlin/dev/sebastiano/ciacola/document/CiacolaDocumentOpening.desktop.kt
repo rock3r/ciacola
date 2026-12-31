@@ -78,6 +78,8 @@ fun openCiacolaDocument(
         if (!lockWithin(copy, options.lockWaitMs)) {
             return openForViewing(shown, real, options, "Another Studio has ${shown.fileName} open, so you can only view it here.")
         }
+        // Before anything looks for the document: a save that did not end can have left it under another name.
+        options.fileOps.finishDocumentSaves(real)
         val start = prepare(copy, real)
         val hasEdits = start != SyncState.Saved
         if (!hasEdits && !isWritable(real)) {
@@ -210,6 +212,8 @@ private fun openForViewing(
     var isOpen = false
     try {
         val copy = CiacolaWorkingCopy(real, folder, options.fileOps)
+        // The Studio that has the document open can be in the middle of a save.
+        options.fileOps.awaitDocument(real)
         copy.readDocument().use { copy.install(it, expectedFingerprint = null) }
         isOpen = true
         return CiacolaDocumentOpening.ReadOnly(CiacolaDocumentView(shown, folder, copy.deckFile), reason)

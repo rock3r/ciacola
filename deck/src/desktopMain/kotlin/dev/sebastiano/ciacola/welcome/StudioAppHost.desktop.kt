@@ -14,6 +14,11 @@ import dev.sebastiano.ciacola.StudioLaunch
 import dev.sebastiano.ciacola.cachedEntries
 import dev.sebastiano.ciacola.decks.DeckSource
 import dev.sebastiano.ciacola.decks.resolveDeckSource
+import dev.sebastiano.ciacola.document.AtomicFileOps
+import dev.sebastiano.ciacola.document.NativeAtomicFileOps
+import dev.sebastiano.ciacola.document.isCiacolaDocument
+import dev.sebastiano.ciacola.document.isDeckFileThere
+import dev.sebastiano.ciacola.document.restoreDeckFile
 import dev.sebastiano.ciacola.inspector.design.revealInFileManager
 import dev.sebastiano.ciacola.inspector.lint.closeSharedDeckCheckScenes
 import dev.sebastiano.ciacola.listFirstDeck
@@ -250,8 +255,14 @@ private fun fileOfCatalogDeck(id: String): Path? =
     DeckCatalog.byIdOrNull(id)?.let { (resolveDeckSource(it) as? DeckSource.File)?.file }
 
 /** The entry for the deck in [file]. Throws [DeckFileException] when it is gone or is no deck file. */
-internal fun deckEntryToOpen(file: Path, rememberedId: String? = null): DeckEntry {
-    if (!Files.isRegularFile(file)) throw DeckFileException(FILE_IS_GONE)
+internal fun deckEntryToOpen(
+    file: Path,
+    rememberedId: String? = null,
+    fileOps: AtomicFileOps = NativeAtomicFileOps,
+): DeckEntry {
+    // On Windows, a save that did not end can have left the file under another name. Its id is in the file.
+    if (!Files.isRegularFile(file) && !isCiacolaDocument(file)) restoreDeckFile(file, fileOps)
+    if (!isDeckFileThere(file, fileOps)) throw DeckFileException(FILE_IS_GONE)
     return externalDeckEntryFor(file, rememberedId = rememberedId?.takeIf { it.isNotBlank() })
         ?: throw DeckFileException(DECK_FILE_ENDINGS_TEXT)
 }

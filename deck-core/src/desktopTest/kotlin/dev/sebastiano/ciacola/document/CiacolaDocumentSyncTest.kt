@@ -460,7 +460,7 @@ class CiacolaDocumentSyncTest {
         val hasEdit = AtomicBoolean(false)
         val editsWhileUnpacking = object : AtomicFileOps by NativeAtomicFileOps {
             override fun moveToNewFile(from: Path, to: Path) {
-                if (isWatching.get() && "/incoming-" in to.toString()) hasEdit.set(true)
+                if (isWatching.get() && to.any { it.toString().startsWith("incoming-") }) hasEdit.set(true)
                 NativeAtomicFileOps.moveToNewFile(from, to)
             }
         }

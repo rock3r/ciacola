@@ -90,14 +90,18 @@ sealed interface CloseFlushResult {
 }
 
 @Serializable
-internal data class SyncJournal(val txid: String)
+internal data class SyncJournal(val txid: String) {
+    fun toBytes(): ByteArray = SyncFilesHelper.syncJson.encodeToString(serializer(), this).toByteArray(StandardCharsets.UTF_8)
+}
 
 @Serializable
 internal data class SyncMeta(
     val txid: String,
     val baseHash: String,
     val newHash: String,
-)
+) {
+    fun toBytes(): ByteArray = SyncFilesHelper.syncJson.encodeToString(serializer(), this).toByteArray(StandardCharsets.UTF_8)
+}
 
 /**
  * Whether [copy], from [DeckFileSync.listRecoveryCopies], is in the folder that older versions shared
@@ -619,7 +623,7 @@ internal class SyncDirectoryLock(
     private val quarantineDir: Path,
     private val lockFile: Path,
     private val fileOps: AtomicFileOps,
-) {
+) : AutoCloseable {
     private val guard = Any()
     private var lockChannel: FileChannel? = null
     private var fileLock: FileLock? = null
@@ -667,6 +671,8 @@ internal class SyncDirectoryLock(
         }
     }
 
+    override fun close() = release()
+
     fun release() {
         synchronized(guard) {
             runCatching { fileLock?.release() }
@@ -680,7 +686,8 @@ internal class SyncDirectoryLock(
 /**
  * Cheap change fingerprint for the watched deck file. Size and modification time alone miss a
  * same-size rewrite within one timestamp tick (coarse filesystem clocks make that likely), so the
- * file key is included too: an editor's atomic save replaces the file and changes its key.
+ * file key is included too: an editor's atomic save replaces the file and changes its key. Java has
+ * no key on Windows, so there it is a [WindowsFileId].
  */
 internal data class TargetStat(
     val size: Long,
@@ -688,9 +695,10 @@ internal data class TargetStat(
     val fileKey: Any?,
 ) {
     companion object {
-        fun readOrNull(file: Path): TargetStat? = try {
+        /** [withKey] is `false` for a caller that looks at many files and does not use the key. */
+        fun readOrNull(file: Path, withKey: Boolean = true): TargetStat? = try {
             val attrs = Files.readAttributes(file, BasicFileAttributes::class.java)
-            TargetStat(attrs.size(), attrs.lastModifiedTime(), attrs.fileKey())
+            TargetStat(attrs.size(), attrs.lastModifiedTime(), if (withKey) attrs.fileKey() ?: WindowsFileIds.of(file) else null)
         } catch (_: IOException) {
             null
         }
