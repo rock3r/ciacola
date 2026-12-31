@@ -1,6 +1,9 @@
 mkdir C:\talks
 start
 wait 20
+click 580 210
+wait 1
+shot welcome
 key ctrl+n
 wait 3
 type C:\talks\Windows talk
@@ -12,26 +15,15 @@ wait 2
 shot file-menu
 key esc
 wait 1
-click 181 90
-wait 2
-shot deck-menu
-key esc
-wait 1
-click 224 90
-wait 2
-shot show-menu
-key esc
-wait 1
-click 953 120
-wait 2
-shot insert-menu
-key esc
-wait 1
-click 1300 120
-wait 2
-shot more-menu
-key esc
-wait 1
-click 753 120
+double 688 63
+wait 3
+shot maximised
+key ctrl+shift+p
 wait 5
 shot present
+key esc
+wait 4
+shot back
+click 1840 120
+wait 6
+shot presenter
