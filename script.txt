@@ -7,18 +7,27 @@ type C:\talks\Windows talk
 wait 1
 key enter
 wait 12
+click 684 120
+wait 5
+shot review-panel
+click 620 120
+wait 2
 click 71 90
 wait 1
 click 122 256
 wait 2
 click 340 282
-wait 5
-shot video-dialog
-type C:\talks\Windows talk.mp4
+wait 4
+shot no-ffmpeg
+key esc
 wait 1
-key enter
-wait 3
-shot video-running
-wait 40
-shot video-exported
-files C:\talks
+click 71 90
+wait 1
+click 114 292
+exited
+start C:\talks\Windows talk.ciacola
+wait 25
+shot opened-by-file
+start C:\talks\Windows talk.ciacola
+wait 12
+shot opened-again
