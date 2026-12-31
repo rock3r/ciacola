@@ -145,12 +145,13 @@ class StoryboardVideoExporterTest {
     }
 
     @Test
-    fun onlyMacUsersAreToldToInstallFfmpegWithHomebrew() {
-        assertTrue("brew install ffmpeg" in ffmpegMissingMessage("Mac OS X"))
-        for (osName in listOf("Windows 11", "Linux")) {
+    fun eachSystemNamesItsOwnWayToInstallFfmpeg() {
+        val commands = mapOf("Mac OS X" to "brew install ffmpeg", "Windows 11" to "winget install ffmpeg", "Linux" to null)
+        for ((osName, command) in commands) {
             val message = ffmpegMissingMessage(osName)
-            assertFalse("brew" in message, "$osName: $message")
-            assertTrue("Install ffmpeg" in message, "$osName: $message")
+            for (known in commands.values.filterNotNull()) {
+                assertEquals(known == command, " '$known' " in message, "$osName: $message")
+            }
         }
         assertTrue("restart the app" in ffmpegMissingMessage("Windows 11"))
         assertFalse("restart" in ffmpegMissingMessage("Linux"))
