@@ -1,7 +1,29 @@
 mkdir ~/talks
 start
-wait 20
-shot welcome
+wait 15
 key ctrl+n
 wait 4
-shot new-deck-dialog
+type ~/talks/Linux talk.ciacola
+wait 1
+key enter
+wait 12
+shot opened
+copy-picture
+wait 1
+key ctrl+v
+wait 5
+shot pasted-picture
+key f5
+wait 6
+shot show
+key esc
+wait 4
+shot after-show
+entries ~/talks/Linux talk.ciacola
+files ~/.local/share/ciacola
+files ~/.config/ciacola
+key ctrl+q
+exited
+start ~/talks/Linux talk.ciacola
+wait 15
+shot reopened
