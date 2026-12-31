@@ -1,0 +1,8 @@
+start
+wait 30
+shot welcome
+key ctrl+n
+wait 3
+shot after-ctrl-n
+files ~\AppData\Local\Ciacola
+files ~\AppData\Roaming\Ciacola

@@ -1,0 +1,38 @@
+name: Try the Windows app
+on:
+  push:
+    branches: ["ci/try-windows-app"]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  try:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: zulu
+          java-version: 21
+      - uses: actions/download-artifact@v5
+        with:
+          name: ciacola-windows-x64-unsigned
+          path: zip
+          run-id: 52989645894
+          github-token: ${{ github.token }}
+      - shell: pwsh
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          Expand-Archive zip/Ciacola-windows-x64.zip -DestinationPath app
+          Get-ChildItem app -Recurse -Depth 2 | Select-Object -First 20 FullName
+          $exe = (Get-ChildItem app -Recurse -Filter Ciacola.exe | Select-Object -First 1).FullName
+          echo "exe $exe"
+          java Drive.java script.txt $exe
+          if (Test-Path app.log) { Get-Content app.log -Tail 60 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: "*.png"
+          retention-days: 1
