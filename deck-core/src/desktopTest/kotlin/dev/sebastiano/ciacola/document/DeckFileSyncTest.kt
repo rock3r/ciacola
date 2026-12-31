@@ -8,7 +8,6 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
-import java.nio.file.attribute.BasicFileAttributes
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.deleteRecursively
@@ -68,15 +67,15 @@ class DeckFileSyncTest {
         Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
     }
 
-    private fun fileKeyOf(path: Path): Any? =
-        Files.readAttributes(path, BasicFileAttributes::class.java).fileKey()
+    /** On Windows this is the file id of `kernel32`, because Java has none there. */
+    private fun fileKeyOf(path: Path): Any? = TargetStat.readOrNull(path)?.fileKey
 
     @Test
     fun nativeAtomicFileOpsSwapsInodesAndRetainedChannelFollowsDisplacedFile() {
         val dir = Files.createTempDirectory("sync-native-ffm")
         try {
             val probe = NativeAtomicFileOps.probeExchangeSupport(dir)
-            assertIs<AtomicExchangeResult.Success>(probe, "macOS/APFS or Linux must support atomic exchange")
+            assertIs<AtomicExchangeResult.Success>(probe, "macOS/APFS, Linux and Windows must support the exchange")
 
             val fileA = dir.resolve("a.deck.json")
             val fileB = dir.resolve("b.deck.json")
@@ -89,8 +88,8 @@ class DeckFileSyncTest {
             assertNotNull(inodeB)
             assertNotEquals(inodeA, inodeB)
 
-            // Open a FileChannel to fileA BEFORE the atomic exchange
-            FileChannel.open(fileA, StandardOpenOption.READ, StandardOpenOption.WRITE).use { ch ->
+            // Another program has fileB, the file in use, open BEFORE the exchange. On Windows, fileA must be closed.
+            FileChannel.open(fileB, StandardOpenOption.READ, StandardOpenOption.WRITE).use { ch ->
                 val result = NativeAtomicFileOps.exchange(fileA, fileB)
                 assertIs<AtomicExchangeResult.Success>(result)
 
@@ -100,14 +99,14 @@ class DeckFileSyncTest {
                 assertEquals("VERSION_B", Files.readString(fileA))
                 assertEquals("VERSION_A", Files.readString(fileB))
 
-                // Writing through the retained channel writes into fileB (the displaced inode), NOT fileA!
+                // Writing through the retained channel writes into fileA (the displaced inode), NOT fileB!
                 ch.position(0)
                 ch.truncate(0)
                 ch.write(ByteBuffer.wrap("LATE_WRITE_FROM_TOOL".toByteArray(StandardCharsets.UTF_8)))
                 ch.force(true)
 
-                assertEquals("VERSION_B", Files.readString(fileA), "Target must remain untouched by retained FD")
-                assertEquals("LATE_WRITE_FROM_TOOL", Files.readString(fileB), "Retained FD must write into displaced file")
+                assertEquals("VERSION_A", Files.readString(fileB), "Target must remain untouched by retained FD")
+                assertEquals("LATE_WRITE_FROM_TOOL", Files.readString(fileA), "Retained FD must write into displaced file")
             }
 
             NativeAtomicFileOps.fsyncDirectory(dir)

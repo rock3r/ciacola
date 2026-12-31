@@ -4,8 +4,29 @@ import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 
-/** Reads [targetFile] for [DeckFileSync.open]. When it cannot be read, marks [store] invalid and returns `null`. */
-internal fun readDeckFileOrMarkInvalid(targetFile: Path, store: DeckDocumentStore): ByteArray? {
+/**
+ * Reads [targetFile] for [DeckFileSync.open]. When it cannot be read, marks [store] invalid and returns `null`. With
+ * [mayRestore], it first puts back a file that is only missing because a save did not end.
+ */
+internal fun readDeckFileOrMarkInvalid(
+    targetFile: Path,
+    store: DeckDocumentStore,
+    fileOps: AtomicFileOps,
+    mayRestore: Boolean,
+): ByteArray? {
+    if (mayRestore && !restoreDeckFile(targetFile, fileOps) && hasInterruptedSave(targetFile, fileOps)) {
+        store.markLoadInvalid(
+            listOf(
+                DocumentIssue(
+                    severity = IssueSeverity.LoadError,
+                    code = "FILE_IN_USE",
+                    address = targetFile.toString(),
+                    message = NOT_BACK_YET_TEXT,
+                ),
+            ),
+        )
+        return null
+    }
     if (!Files.exists(targetFile)) {
         store.markLoadInvalid(
             listOf(
@@ -21,7 +42,7 @@ internal fun readDeckFileOrMarkInvalid(targetFile: Path, store: DeckDocumentStor
     }
 
     return try {
-        Files.readAllBytes(targetFile)
+        fileOps.retryWhileBusy { Files.readAllBytes(targetFile) }
     } catch (e: IOException) {
         store.markLoadInvalid(
             listOf(

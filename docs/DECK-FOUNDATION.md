@@ -241,10 +241,18 @@ app to open. A request waits there until the welcome window or Studio takes it.
   directory containing `<deckId>.deck.json` (`:deck:run` configures
   `-Dciacola.decks.dir=${project.file("src/desktopMain/resources/decks").absolutePath}` by default),
   `Main.kt` opens the file via `DeckFileSync` (advisory lock, native atomic file exchange
-  `renamex_np(RENAME_SWAP)` / `renameat2(RENAME_EXCHANGE)`, write-ahead journal, 10-minute dual-clock
-  quarantine retention, external-edit hot reload, conflict banner, and close-hold guard). It tries a
+  `renamex_np(RENAME_SWAP)` / `renameat2(RENAME_EXCHANGE)`, `ReplaceFileW` on Windows,
+  write-ahead journal, 10-minute dual-clock quarantine retention, external-edit hot reload, conflict banner, and close-hold guard). It tries a
   failed save again by itself, but never creates a deck file that was moved or deleted. Otherwise it
   opens `DeckSource.Resource` from the classpath in read-only mode.
+- **Saving on Windows.** Windows cannot swap two files in one step. `WindowsAtomicFileOps` calls
+  `ReplaceFileW` with a third name that ends in `.displaced`, and then moves that file to the place of the
+  temporary file. A crash between these steps can leave the deck file or the `.ciacola` document missing,
+  with the last saved version under the `.displaced` name. The next open puts it back before it
+  looks for the file. It does this only while it holds the lock, so it never touches a save that runs in
+  another Studio on the same computer. When another program has the file open, each step is tried again for
+  about 0.6 s. After that the save fails, and Studio tries it again later. All of this is tested on every
+  system with fake Windows calls. `WindowsSaveTest` uses the real calls and runs only on Windows.
 - **Canonical formatting gates:** `:deck:formatDecks` formats tracked `*.deck.json` files through
   `CanonicalJson.print` (80-column inline packing, 2-space indent, trailing LF); `:deck:verifyDecksCanonical`
   (wired into `:deck:check`) verifies byte-for-byte canonical formatting and zero validation errors.

@@ -6,6 +6,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.sebastiano.ciacola.decks.AllDocumentDecks
+import dev.sebastiano.ciacola.document.AtomicFileOps
+import dev.sebastiano.ciacola.document.NativeAtomicFileOps
+import dev.sebastiano.ciacola.document.isDeckFileThere
 import dev.sebastiano.ciacola.humanizeDeckTitle
 import dev.sebastiano.ciacola.readDeckIdAndTitle
 import dev.sebastiano.ciacola.studio.deckFileStem
@@ -44,7 +47,7 @@ internal class RecentDecks(
     private val scope: CoroutineScope,
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val clock: () -> Long = System::currentTimeMillis,
-    private val check: (RecentDeck) -> RecentDeckCheck = ::checkRecentDeck,
+    private val check: (RecentDeck) -> RecentDeckCheck = { checkRecentDeck(it) },
 ) {
     var items: List<RecentDeckItem> by mutableStateOf(emptyList())
         private set
@@ -111,9 +114,12 @@ private fun RecentDeck.keepingTimeOf(store: RecentDecksStore, path: String): Rec
     copy(openedAtMillis = store.load().firstOrNull { it.path == path }?.openedAtMillis ?: openedAtMillis)
 
 /** Looks at the file of [deck]: is it there, and what are its title and real path now. Reads the file. */
-internal fun checkRecentDeck(deck: RecentDeck): RecentDeckCheck {
+internal fun checkRecentDeck(deck: RecentDeck, fileOps: AtomicFileOps = NativeAtomicFileOps): RecentDeckCheck {
     val file = pathOrNull(deck.path)
-    if (file == null || !Files.isRegularFile(file)) return RecentDeckCheck(exists = false, deck)
+    if (file == null || !Files.isRegularFile(file)) {
+        // A save that did not end can hide the file for a moment. Opening the deck puts it back.
+        return RecentDeckCheck(exists = file != null && isDeckFileThere(file, fileOps), deck)
+    }
     val (readId, readTitle) = readDeckIdAndTitle(file)
     val id = readId ?: deck.id
     val title = AllDocumentDecks.byId(id)?.title ?: readTitle ?: deck.title

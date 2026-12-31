@@ -111,8 +111,9 @@ class CiacolaDocumentWriter(
      * Replaces [destination] only while it is the file with [expectedSha256].
      *
      * Something else can replace it after any check. So the two files change places in one step, and then the file
-     * that came out is checked. When it is not the expected one, it goes back. A disk that cannot do this step, as on
-     * Windows, has a short time between the check and the replace.
+     * that came out is checked. When it is not the expected one, it goes back. Windows does this in a few steps, and
+     * [finishDocumentSaves] finishes them after a crash. A disk that cannot do it at all has a short time between the
+     * check and the replace.
      */
     private fun replaceExpected(temporary: Path, sha256: String, destination: Path, expectedSha256: String) {
         if (!Files.exists(destination) || sha256OfFile(destination) != expectedSha256) throw changedOutside(destination)
@@ -121,38 +122,57 @@ class CiacolaDocumentWriter(
             AtomicExchangeResult.Success -> Unit
             is AtomicExchangeResult.Unsupported -> return fileOps.installFile(temporary, destination, overwrite = true)
             is AtomicExchangeResult.Failed ->
-                throw if (Files.exists(destination)) IOException(result.message) else changedOutside(destination)
+                throw if (Files.exists(destination)) failedExchange(result) else changedOutside(destination)
         }
         var displaced = displacedVersion(temporary, destination)
-        if (displaced.sha256 == expectedSha256) return
+        if (displaced.sha256 == expectedSha256) {
+            // Nobody needs the older version now. [temporary] itself goes away after this.
+            halfWayFile(temporary, destination)?.let { runCatching { fileOps.deleteIfExists(it) } }
+            return
+        }
         // It can change again while it goes back. Then the newest one goes back, until the file that comes out is the
         // one that was put there last: only that one is not needed any more.
         repeat(MAX_PUT_BACKS) {
-            if (fileOps.exchange(temporary, destination) != AtomicExchangeResult.Success) throw DisplacedDocumentException(temporary, destination)
+            if (fileOps.exchange(temporary, destination) != AtomicExchangeResult.Success) throw displacedDocument(temporary, destination)
             val cameOut = displacedVersion(temporary, destination)
-            if (cameOut == putThere) throw changedOutside(destination)
+            if (cameOut.isSameAs(putThere)) throw changedOutside(destination)
             putThere = displaced
             displaced = cameOut
         }
-        throw DisplacedDocumentException(temporary, destination)
+        throw displacedDocument(temporary, destination)
     }
 
     private fun displacedVersion(temporary: Path, destination: Path): FileVersion = try {
-        versionOf(temporary, sha256OfFile(temporary))
+        val file = halfWayFile(temporary, destination) ?: temporary
+        versionOf(file, sha256OfFile(file))
     } catch (e: IOException) {
-        throw DisplacedDocumentException(temporary, destination, e)
+        throw displacedDocument(temporary, destination, e)
     }
 
-    /** Another program can write the same content again, so the content alone does not tell two versions apart. */
-    private data class FileVersion(val sha256: String, val fileKey: Any?, val modified: FileTime)
+    /** The number goes to the log through the cause, when the message for the user does not have it. */
+    private fun failedExchange(result: AtomicExchangeResult.Failed): IOException {
+        val number = "errno=${result.errno}"
+        return if (number in result.message) IOException(result.message) else IOException(result.message, IOException(number))
+    }
 
     private fun versionOf(file: Path, sha256: String): FileVersion {
         val attributes = Files.readAttributes(file, BasicFileAttributes::class.java)
-        return FileVersion(sha256, attributes.fileKey(), attributes.lastModifiedTime())
+        return FileVersion(sha256, attributes.fileKey() ?: WindowsFileIds.of(file), attributes.lastModifiedTime())
+    }
+
+    private fun displacedDocument(temporary: Path, document: Path, cause: IOException? = null): DisplacedDocumentException {
+        return DisplacedDocumentException(document, halfWayFile(temporary, document) ?: temporary, cause)
+    }
+
+    /** Windows can refuse the last step of an exchange. Then the version that came out still has the name of that step. */
+    private fun halfWayFile(temporary: Path, document: Path): Path? {
+        val folder = temporary.parent
+        if (folder == null || Files.exists(temporary)) return null
+        return fileOps.interruptedExchanges(folder, document).firstOrNull { it.fileName.toString().startsWith("${temporary.fileName}.") }
     }
 
     /** The version of something else is in [keptIn] and could not go back, so that file must stay. */
-    private class DisplacedDocumentException(keptIn: Path, document: Path, cause: IOException? = null) :
+    private class DisplacedDocumentException(document: Path, keptIn: Path, cause: IOException?) :
         IOException("${document.fileName} was changed by something else at the same time. That version is now in $keptIn.", cause)
 
     private fun changedOutside(destination: Path) = CiacolaDocumentException(
@@ -294,6 +314,19 @@ class CiacolaDocumentWriter(
     }
 }
 
+/** One version of a document. */
+internal data class FileVersion(val sha256: String, val fileKey: Any?, val modified: FileTime) {
+    /**
+     * Another program can write the same content again, so the content alone does not tell two versions apart. The
+     * replace of Windows can change the time of a file, but not its [WindowsFileId]. Some disks have no key at all, and
+     * there only the content is left.
+     */
+    fun isSameAs(other: FileVersion): Boolean = when (fileKey) {
+        null, is WindowsFileId -> fileKey == other.fileKey && sha256 == other.sha256
+        else -> this == other
+    }
+}
+
 /** The SHA-256 of [file] as lower-case hex. Reads the whole file: never call it on the UI thread. */
 internal fun sha256OfFile(file: Path): String {
     val digest = MessageDigest.getInstance("SHA-256")
@@ -324,7 +357,7 @@ internal fun AtomicFileOps.installFile(from: Path, to: Path, overwrite: Boolean)
     } catch (_: FileAlreadyExistsException) {
         throw alreadyExists(to)
     } catch (e: IOException) {
-        // Windows and some disks have no such move. The check and the move are then two steps.
+        // Some disks have no such move. The check and the move are then two steps.
         if (Files.exists(to, LinkOption.NOFOLLOW_LINKS)) throw alreadyExists(to)
         try {
             atomicMove(from, to)

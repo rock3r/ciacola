@@ -26,7 +26,7 @@ import kotlinx.coroutines.withContext
  * Crash-safe, conflict-preserving single-writer sync engine for `<deckId>.deck.json`.
  *
  * All disk I/O runs on [ioDispatcher] (a dedicated single-lane IO dispatcher by default) and is
- * serialized through [ioMutex], never overwrites the target without atomic exchange, preserves
+ * serialized through [ioMutex], never overwrites the target without [AtomicFileOps.exchange], preserves
  * displaced files in `.<name>.sync/quarantine/` under conservative dual-clock 10-minute retention,
  * and holds close on unresolved conflict, write failure, or unsaved edits. A failed save is tried
  * again by itself ([FailedSaveRetry]), except when the deck file is missing.
@@ -57,7 +57,7 @@ class DeckFileSync(
     // `this.`: in an initializer, the plain name is the constructor parameter, which can be the link.
     val deckDir: Path = this.targetFile.toAbsolutePath().normalize().parent
         ?: error("Deck file must have a parent directory: $targetFile")
-    val syncDir: Path = deckDir.resolve(".${this.targetFile.fileName}.sync")
+    val syncDir: Path = syncFolderOf(deckDir.resolve(this.targetFile.fileName))
     val quarantineDir: Path = syncDir.resolve("quarantine")
     val journalFile: Path = syncDir.resolve("journal")
     val lockFile: Path = syncDir.resolve("lock")
@@ -150,7 +150,8 @@ class DeckFileSync(
             store.markLoading()
             clearNotices()
 
-            val initialBytes = readDeckFileOrMarkInvalid(targetFile, store) ?: return@withLock store.load
+            val initialBytes = readDeckFileOrMarkInvalid(targetFile, store, fileOps, mayRestore = readOnlyReason == null)
+                ?: return@withLock store.load
             val initialHash = SyncFilesHelper.sha256Hex(initialBytes)
 
             val decoded = decodeBytes(initialBytes)
@@ -320,12 +321,8 @@ class DeckFileSync(
      * [SyncState.WriteFailed] during the write, so the banner does not flicker when it fails again.
      */
     private suspend fun retryFailedSaveLocked() {
-        val targetHash = SyncFilesHelper.readTargetHashOrNull(targetFile)
-        if (targetHash == null) {
-            // This is not an attempt, so the next poll looks again. An unfinished save waits for its file.
-            missingFile.failureOrNull()?.let { store.setWriteFailed(it) }
-            return
-        }
+        // Without a file this is not an attempt, so the next poll looks again. An unfinished save waits for its file.
+        val targetHash = SyncFilesHelper.readTargetHashOrNull(targetFile) ?: missingFile.restoredHashOrNull(store) ?: return
         failedSave.noteAttempt()
         if (!restoreSyncFolderLocked()) return
         if (Files.exists(journalFile) || targetHash != diskHash) {
@@ -730,14 +727,8 @@ class DeckFileSync(
         val txid = UUID.randomUUID().toString()
         val tmpPath = syncDir.resolve("$txid.tmp")
         val metaPath = quarantineDir.resolve("$txid.meta")
-        val metaBytes = SyncFilesHelper.syncJson.encodeToString(
-            SyncMeta.serializer(),
-            SyncMeta(txid = txid, baseHash = baseHash, newHash = newHash),
-        ).toByteArray(StandardCharsets.UTF_8)
-        val journalBytes = SyncFilesHelper.syncJson.encodeToString(
-            SyncJournal.serializer(),
-            SyncJournal(txid = txid),
-        ).toByteArray(StandardCharsets.UTF_8)
+        val metaBytes = SyncMeta(txid = txid, baseHash = baseHash, newHash = newHash).toBytes()
+        val journalBytes = SyncJournal(txid = txid).toBytes()
 
         inFlight = InFlightSave(txid, capturedRev, newHash)
 
@@ -860,6 +851,7 @@ class DeckFileSync(
     }
 
     private suspend fun recoverLocked(targetHash: String, isOnOpen: Boolean) {
+        missingFile.finishInterruptedSave()
         val journalExists = Files.exists(journalFile)
         val journalTxid = if (journalExists) {
             SyncFilesHelper.readJournalOrNull(journalFile)?.txid
@@ -973,9 +965,13 @@ class DeckFileSync(
         // Only the failure of a missing file ends here: when the file is back.
         val failure = (store.sync as? SyncState.WriteFailed)?.failure
         val wasMissing = failure is WriteFailure.FileMissing
-        if (store.sync is SyncState.Conflict || (!wasMissing && (failure != null || Files.exists(journalFile)))) return
+        // A deck that never opened has no save that runs. Loading it finishes the one that the journal is about.
+        val hasUnfinishedSave = store.load !is DeckLoadState.Invalid && Files.exists(journalFile)
+        if (store.sync is SyncState.Conflict || (!wasMissing && (failure != null || hasUnfinishedSave))) return
         if (store.load is DeckLoadState.Loading) return
         if (!Files.exists(targetFile)) {
+            // The next poll loads it.
+            if (store.load is DeckLoadState.Invalid && readOnlyReason == null) restoreDeckFile(targetFile, fileOps, waitMs = 0L)
             // An invalid file that is gone cannot be overwritten, only made again. For a missing one, the folder can go or be back.
             val isInvalidGone = store.sync is SyncState.ExternalInvalid && !missingFile.isMissingOnlyForAMoment()
             if (store.load == DeckLoadState.Loaded && (wasMissing || isInvalidGone)) {
@@ -984,7 +980,7 @@ class DeckFileSync(
             return
         }
         missingFile.markPresent()
-        if (Files.exists(journalFile)) return retryFailedSaveLocked() // The folder is back with an unfinished save.
+        if (hasUnfinishedSave) return retryFailedSaveLocked() // The folder is back with an unfinished save.
         val stat = TargetStat.readOrNull(targetFile) ?: return
 
         val isUnusable = store.sync is SyncState.ExternalInvalid || store.load is DeckLoadState.Invalid

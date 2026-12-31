@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.document
 
 import java.io.IOException
+import java.nio.file.FileSystemException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
@@ -18,6 +19,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.junit.Assume.assumeTrue
 
 /** The deck file is renamed, moved or deleted while the deck is open. */
 @OptIn(ExperimentalPathApi::class)
@@ -56,6 +58,17 @@ class DeckFileSyncMissingFileTest {
     private fun deckText(title: String): String = CanonicalJson.print(makeDoc(title))
 
     private val syncDir: Path get() = folder.resolve(".talk.deck.json.sync")
+
+    /**
+     * Windows does not rename a folder that has an open file in it, and Studio keeps its lock file open. So nobody can
+     * put another folder at the path of an open deck there, and the rest of such a test does not apply.
+     */
+    private fun moveFolder(from: Path, to: Path): Path = try {
+        Files.move(from, to)
+    } catch (e: FileSystemException) {
+        assumeTrue("Windows does not move the folder of an open deck", !System.getProperty("os.name").startsWith("Windows"))
+        throw e
+    }
 
     private fun temporaryFiles(): List<Path> =
         Files.list(syncDir).use { files -> files.filter { it.fileName.toString().endsWith(".tmp") }.toList() }
@@ -146,7 +159,7 @@ class DeckFileSyncMissingFileTest {
 
     @Test
     fun retryDoesNotCreateAFolderThatIsGoneAndWorksWhenItIsBack() = withOpenDeck { sync ->
-        Files.move(folder, root.resolve("moved"))
+        moveFolder(folder, root.resolve("moved"))
         sync.editAndFailToSave()
 
         val failed = assertIs<SyncState.WriteFailed>(sync.retryUnresolvedTransaction())
@@ -171,7 +184,7 @@ class DeckFileSyncMissingFileTest {
         sync.editAndFailToSave()
         assertFalse(folderIsMissing())
 
-        Files.move(folder, root.resolve("moved"))
+        moveFolder(folder, root.resolve("moved"))
         sync.pollExternalChangesNow()
         assertTrue(folderIsMissing(), "a new file cannot be made")
 
@@ -194,12 +207,12 @@ class DeckFileSyncMissingFileTest {
         val ops = KeepsJournal()
         withOpenDeck(fileOps = ops) { sync ->
             sync.editAndFailToSave()
-            val moved = Files.move(folder, root.resolve("moved"))
+            val moved = moveFolder(folder, root.resolve("moved"))
             sync.flushNow()
             assertTrue(folderIsMissing())
             ops.failing = false
 
-            Files.move(moved, folder)
+            moveFolder(moved, folder)
             assertEquals(SyncState.Saved, sync.pollExternalChangesNow())
             assertFalse(Files.exists(sync.journalFile))
             assertEquals(deckText("Mine"), Files.readString(target))
@@ -211,13 +224,13 @@ class DeckFileSyncMissingFileTest {
         val ops = KeepsJournal()
         withOpenDeck(fileOps = ops) { sync ->
             sync.editAndFailToSave()
-            val moved = Files.move(folder, root.resolve("moved"))
+            val moved = moveFolder(folder, root.resolve("moved"))
             sync.flushNow()
             assertTrue(folderIsMissing())
             ops.failing = false
             val deckFile = Files.move(moved.resolve(target.fileName), root.resolve("elsewhere.deck.json"))
 
-            Files.move(moved, folder)
+            moveFolder(moved, folder)
             val waiting = assertIs<SyncState.WriteFailed>(sync.pollExternalChangesNow()).failure
             assertTrue(assertIs<WriteFailure.AfterExchange>(waiting).isFileMissing)
             sync.retryUnresolvedTransaction()
@@ -243,7 +256,7 @@ class DeckFileSyncMissingFileTest {
 
     @Test
     fun aFileThatComesBackWithoutItsSyncFolderIsSavedAgain() = withOpenDeck { sync ->
-        Files.move(folder, root.resolve("moved"))
+        moveFolder(folder, root.resolve("moved"))
         sync.editAndFailToSave()
 
         Files.createDirectory(folder)
@@ -271,7 +284,7 @@ class DeckFileSyncMissingFileTest {
 
     @Test
     fun aFileThatComesBackInAFolderOfAnotherStudioWaitsForThatStudio() = withOpenDeck { sync ->
-        Files.move(folder, root.resolve("moved"))
+        moveFolder(folder, root.resolve("moved"))
         sync.editAndFailToSave()
 
         val (other, _) = openInANewFolderAsAnotherStudio()
@@ -288,7 +301,7 @@ class DeckFileSyncMissingFileTest {
 
     @Test
     fun aSaveDoesNotWriteInAFolderOfAnotherStudio() = withOpenDeck { sync ->
-        Files.move(folder, root.resolve("moved"))
+        moveFolder(folder, root.resolve("moved"))
         val (other, otherStore) = openInANewFolderAsAnotherStudio()
         try {
             assertTrue(store.edit { makeDoc("Mine") })
@@ -304,7 +317,7 @@ class DeckFileSyncMissingFileTest {
 
     @Test
     fun aSaveInANewFolderWithTheSameDeckMakesTheSyncFolderAgain() = withOpenDeck { sync ->
-        Files.move(folder, root.resolve("moved"))
+        moveFolder(folder, root.resolve("moved"))
         Files.createDirectory(folder)
         Files.writeString(target, deckText("Base"))
         assertTrue(store.edit { makeDoc("Mine") })

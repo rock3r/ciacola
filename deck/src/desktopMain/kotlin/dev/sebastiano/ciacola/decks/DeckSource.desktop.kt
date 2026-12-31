@@ -6,15 +6,18 @@ import dev.sebastiano.ciacola.core.fonts.google.GoogleFontsDeckLocation
 import dev.sebastiano.ciacola.core.paths.CiacolaAppPaths
 import dev.sebastiano.ciacola.core.paths.effectiveRecoveryDir
 import dev.sebastiano.ciacola.core.paths.existingDeckAssetsFolder
+import dev.sebastiano.ciacola.document.AtomicFileOps
 import dev.sebastiano.ciacola.document.DeckDecodeResult
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentCodec
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.DeckMigrations
+import dev.sebastiano.ciacola.document.NativeAtomicFileOps
 import dev.sebastiano.ciacola.document.SyncState
 import dev.sebastiano.ciacola.document.decodeDeckBytes
 import dev.sebastiano.ciacola.document.isCiacolaDocument
+import dev.sebastiano.ciacola.document.restoreDeckFile
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
@@ -63,6 +66,7 @@ sealed interface DeckSource {
 fun resolveDeckSource(
     entry: DeckEntry,
     decksDirProperty: String? = System.getProperty(DECKS_DIR_SYSTEM_PROPERTY),
+    fileOps: AtomicFileOps = NativeAtomicFileOps,
 ): DeckSource {
     val externalPathRaw = entry.externalFilePath?.trim()?.takeIf { it.isNotEmpty() }
     if (externalPathRaw != null) {
@@ -74,6 +78,8 @@ fun resolveDeckSource(
     val rawDir = decksDirProperty?.trim()?.takeIf { it.isNotEmpty() }
     if (rawDir != null) {
         val candidate = runCatching { Path.of(rawDir).resolve("${entry.id}.deck.json") }.getOrNull()
+        // Without this, a save that did not end would open the deck that comes with the app instead.
+        if (candidate != null && !Files.isRegularFile(candidate)) restoreDeckFile(candidate, fileOps, waitMs = 200L)
         if (candidate != null && Files.isRegularFile(candidate) && Files.isWritable(candidate)) {
             val normalized = candidate.toAbsolutePath().normalize()
             return DeckSource.File(file = normalized, assetsDir = existingDeckAssetsFolder(normalized, entry.id))

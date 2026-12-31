@@ -42,8 +42,6 @@ If a deck is open, Ciacola saves it first, as **`Open…`** does. It opens one d
 
 A file that you open during a presentation does not interrupt it. After the presentation, Studio tells you that the file was not opened. Then choose **File ▸ Open…**.
 
-**Windows can show decks, but not edit them.** Studio opens every deck read-only there, also a new one, because it has no safe way to replace a file on Windows yet. Edit your decks on macOS or Linux.
-
 On Windows and Linux, a double click always starts a second Ciacola, also when one is open. If both have the same document open, the second one shows it read-only.
 
 A `.deck.json` file does not open with a double click, because the system sees only a `.json` file. Use **`Open…`** or the command line.

@@ -39,6 +39,7 @@ private const val DECK_FILE_SUFFIX = ".deck.json"
 private const val ASSETS_FOLDER_SUFFIX = ".assets"
 private const val EXTRAS_FOLDER_SUFFIX = ".extras"
 private const val BRIEF_FILE_SUFFIX = ".brief.md"
+private const val EXCHANGE_NOTE_FILE = "exchange.json"
 private const val MAX_NAME_LENGTH = 60
 private const val NAME_HASH_LENGTH = 12
 
@@ -66,10 +67,23 @@ internal data class WorkingCopyState(
     val fingerprint: String? = null,
 )
 
+/**
+ * Written in the folder of an [IncomingDeck] before its deck file changes places with the unpacked one. After a stop,
+ * [deckFile] can be the older one, with a change that nothing else has. These hashes are of the files that are known.
+ */
+@Serializable
+private data class ExchangeNote(val deckFile: String, val newSha256: String, val oldSha256: String?)
+
 /** A document that was unpacked, but is not the working copy yet. [sha256] is the hash of what was unpacked. */
 internal class IncomingDeck(val root: Path, val deckFile: Path, val sha256: String) : AutoCloseable {
+    /** The folder has the only copy of an older deck file, so [close] leaves it. See [CiacolaWorkingCopy.handOverOlderDecks]. */
+    var isKept = false
+
     @OptIn(ExperimentalPathApi::class)
     override fun close() {
+        if (isKept) return
+        // First, so that a file that cannot be deleted now does not look like an older deck file after a restart.
+        runCatching { Files.deleteIfExists(root.resolve(EXCHANGE_NOTE_FILE)) }
         runCatching { root.deleteRecursively() }
     }
 }
@@ -93,6 +107,11 @@ internal class CiacolaWorkingCopy(
     private val stateFile: Path = folder.resolve(STATE_FILE)
     private var channel: FileChannel? = null
     private var lock: FileLock? = null
+
+    /** A deck file in the folder [root] that is older than the unpacked one. With one of [knownHashes], it has no change. */
+    private class OlderDeck(val root: Path, val file: Path, val knownHashes: Set<String>)
+
+    private val olderDecks = mutableListOf<OlderDeck>()
 
     /** The stored state, once [loadState], [saveState] or [install] has run. */
     var state: WorkingCopyState? = null
@@ -124,8 +143,28 @@ internal class CiacolaWorkingCopy(
         }
         channel = opened
         lock = acquired
+        putDeckFileBack()
         deleteOldIncoming()
         return true
+    }
+
+    /**
+     * Puts the unpacked deck file back when Windows stopped a save of it halfway, see [WindowsAtomicFileOps]. Without
+     * it, the edits in it would look as if they never were. So this throws when it cannot go back yet.
+     */
+    private fun putDeckFileBack() {
+        val name = runCatching { readStateFile(stateFile).deckFile }.getOrNull() ?: return
+        val deck = deckFolder.resolve(name)
+        if (Files.exists(deck)) return
+        // The save of an edit, by [DeckFileSync].
+        if (restoreDeckFile(deck, fileOps)) return
+        if (hasInterruptedSave(deck, fileOps)) throw IOException(NOT_BACK_YET_TEXT)
+        // The replace by a changed document, by [install].
+        val incoming = Files.newDirectoryStream(folder, "$INCOMING_PREFIX*").use { it.toList() }
+        for (root in incoming) {
+            if (Files.exists(deck)) return
+            fileOps.finishInterruptedExchanges(root.resolve(DECK_FOLDER), deck) { root.resolve("older-$it$DECK_FILE_SUFFIX") }
+        }
     }
 
     /** Releases the lock. The files stay. */
@@ -164,7 +203,9 @@ internal class CiacolaWorkingCopy(
     fun saveState(next: WorkingCopyState) {
         val temporary = folder.resolve("$STATE_FILE.tmp")
         fileOps.writeFileAndFsync(temporary, stateJson.encodeToString(WorkingCopyState.serializer(), next).toByteArray())
-        Files.move(temporary, stateFile, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        fileOps.retryWhileBusy {
+            Files.move(temporary, stateFile, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        }
         runCatching { fileOps.fsyncDirectory(folder) }
         state = next
     }
@@ -234,7 +275,9 @@ internal class CiacolaWorkingCopy(
             val temporary = folder.resolve("link-${UUID.randomUUID()}.tmp")
             try {
                 Files.copy(link, temporary)
-                Files.move(temporary, link, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                fileOps.retryWhileBusy {
+                    Files.move(temporary, link, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                }
             } finally {
                 Files.deleteIfExists(temporary)
             }
@@ -251,10 +294,10 @@ internal class CiacolaWorkingCopy(
         try {
             // It keeps its name, because the messages for the user have it.
             val source = Files.createDirectory(root.resolve("source")).resolve(document.fileName.toString())
-            Files.copy(document, source)
+            fileOps.retryWhileBusy { Files.copy(document, source, StandardCopyOption.REPLACE_EXISTING) }
             val sha256 = sha256OfFile(source)
             val unpacked = unpackDeck(source, root.resolve(DECK_FOLDER), fileOps = fileOps)
-            Files.delete(source)
+            fileOps.retryWhileBusy { Files.delete(source) }
             return IncomingDeck(root, unpacked.deckFile, sha256)
         } catch (e: Throwable) {
             IncomingDeck(root, root, "").close()
@@ -296,7 +339,7 @@ internal class CiacolaWorkingCopy(
         Files.createDirectories(deckFolder)
         for ((name, file) in old) {
             if (name !in next) {
-                Files.deleteIfExists(file)
+                fileOps.retryWhileBusy { Files.deleteIfExists(file) }
                 deleteEmptyFolders(file.parent)
             }
         }
@@ -307,7 +350,7 @@ internal class CiacolaWorkingCopy(
             fileOps.atomicMove(file, target)
         }
         try {
-            installDeckFile(next.getValue(deckName), deck, deckHashBefore, onDisplacedDeck)
+            installDeckFile(incoming, next.getValue(deckName), deck, deckHashBefore, onDisplacedDeck)
         } catch (e: Exception) {
             // While the state says "replacing", the next start would replace this change without a question.
             val wasChanged = runCatching { sha256OfFile(deck) }.getOrNull() != deckHashBefore
@@ -318,19 +361,61 @@ internal class CiacolaWorkingCopy(
         return true
     }
 
-    private fun installDeckFile(from: Path, deck: Path, hashBefore: String?, onDisplacedDeck: (ByteArray) -> Unit) {
-        if (Files.exists(deck) && fileOps.exchange(from, deck) == AtomicExchangeResult.Success) {
-            // Now [from] is the older deck file, and it is deleted after this.
-            try {
-                if (sha256OfFile(from) != hashBefore) onDisplacedDeck(Files.readAllBytes(from))
-            } catch (e: Exception) {
-                if (fileOps.exchange(from, deck) != AtomicExchangeResult.Success) fileOps.atomicMove(from, deck)
-                throw e
-            }
-            return
+    private fun installDeckFile(
+        incoming: IncomingDeck, from: Path, deck: Path, hashBefore: String?, onDisplacedDeck: (ByteArray) -> Unit,
+    ) {
+        val canExchange = Files.exists(deck)
+        if (canExchange) {
+            val note = ExchangeNote(from.fileName.toString(), sha256OfFile(from), hashBefore)
+            val text = stateJson.encodeToString(ExchangeNote.serializer(), note)
+            fileOps.writeFileAndFsync(incoming.root.resolve(EXCHANGE_NOTE_FILE), text.toByteArray())
         }
-        if (Files.exists(deck) && sha256OfFile(deck) != hashBefore) onDisplacedDeck(Files.readAllBytes(deck))
-        fileOps.atomicMove(from, deck)
+        val isInstalled = canExchange && fileOps.exchange(from, deck) == AtomicExchangeResult.Success
+        if (!isInstalled) {
+            // Windows can stop halfway, and then the older deck file is not at its place.
+            runCatching { fileOps.finishInterruptedExchanges(from.parent, deck) { attempt -> from.resolveSibling("older-$attempt") } }
+        }
+        val older = when {
+            isInstalled && Files.exists(from) -> from
+            !isInstalled && Files.exists(deck) -> deck
+            // Windows can also refuse the last step of an exchange that worked.
+            else -> fileOps.interruptedExchanges(from.parent, deck).firstOrNull()
+        }
+        if (older != null) keepLastChange(incoming, older, deck, hashBefore, onDisplacedDeck)
+        if (!isInstalled) fileOps.atomicMove(from, deck)
+    }
+
+    /** Gives [older] to [onDisplacedDeck] when it is not the file with [hashBefore]. It is deleted with [incoming] after this. */
+    private fun keepLastChange(
+        incoming: IncomingDeck, older: Path, deck: Path, hashBefore: String?, onDisplacedDeck: (ByteArray) -> Unit,
+    ) {
+        fun keepForLater() {
+            incoming.isKept = true
+            olderDecks += OlderDeck(incoming.root, older, setOfNotNull(hashBefore))
+        }
+        val bytes = try {
+            fileOps.retryWhileBusy { Files.readAllBytes(older) }
+        } catch (e: IOException) {
+            if (older == deck) throw e
+            return keepForLater()
+        }
+        if (SyncFilesHelper.sha256Hex(bytes) == hashBefore) return
+        try {
+            onDisplacedDeck(bytes)
+        } catch (e: Exception) {
+            if (older != deck && !putBack(older, bytes, deck)) keepForLater()
+            throw e
+        }
+    }
+
+    private fun putBack(older: Path, bytes: ByteArray, deck: Path): Boolean {
+        if (runCatching { fileOps.atomicMove(older, deck) }.isSuccess) return true
+        // Another program has the file open, but a copy of it can go back.
+        val copy = older.resolveSibling("put-back$DECK_FILE_SUFFIX")
+        return runCatching {
+            fileOps.writeFileAndFsync(copy, bytes)
+            fileOps.atomicMove(copy, deck)
+        }.isSuccess
     }
 
     private fun deleteEmptyFolders(start: Path) {
@@ -344,8 +429,35 @@ internal class CiacolaWorkingCopy(
 
     private fun deleteOldIncoming() {
         runCatching {
-            Files.newDirectoryStream(folder, "$INCOMING_PREFIX*").use { found -> found.forEach { IncomingDeck(it, it, "").close() } }
+            val name = runCatching { readStateFile(stateFile).deckFile }.getOrNull()
+            for (root in Files.newDirectoryStream(folder, "$INCOMING_PREFIX*").use { it.toList() }) {
+                // Studio stopped before it looked whether an older version has a change that nothing else has.
+                val note = runCatching {
+                    stateJson.decodeFromString(ExchangeNote.serializer(), Files.readString(root.resolve(EXCHANGE_NOTE_FILE)))
+                }.getOrNull()
+                val incoming = root.resolve(DECK_FOLDER)
+                val displaced = name?.let { fileOps.interruptedExchanges(incoming, deckFolder.resolve(it)) }.orEmpty()
+                val older = displaced + listOfNotNull(note?.let { incoming.resolve(it.deckFile) }?.takeIf { Files.exists(it) })
+                olderDecks += older.map { OlderDeck(root, it, setOfNotNull(note?.newSha256, note?.oldSha256)) }
+                if (older.isEmpty()) IncomingDeck(root, root, "").close()
+            }
         }
+    }
+
+    /**
+     * Gives [onDisplacedDeck] each older deck file that another program had open when [install] needed it, and then
+     * deletes it. One that cannot be read or saved yet stays for the next call, also after a restart.
+     */
+    fun handOverOlderDecks(onDisplacedDeck: (ByteArray) -> Unit) {
+        val done = olderDecks.filter { older ->
+            runCatching {
+                val bytes = Files.readAllBytes(older.file)
+                if (SyncFilesHelper.sha256Hex(bytes) !in older.knownHashes) onDisplacedDeck(bytes)
+            }.isSuccess || Files.notExists(older.file)
+        }
+        olderDecks -= done.toSet()
+        // A folder can have two of them, and it stays while one of them is still needed.
+        for (root in done.map { it.root }.toSet() - olderDecks.map { it.root }.toSet()) IncomingDeck(root, root, "").close()
     }
 }
 
@@ -417,7 +529,7 @@ private val IMAGE_AND_FONT_EXTENSIONS =
 private fun fingerprintOf(files: Map<String, Path>): String {
     val text = StringBuilder()
     for (name in files.keys.sorted()) {
-        val stat = TargetStat.readOrNull(files.getValue(name)) ?: continue
+        val stat = TargetStat.readOrNull(files.getValue(name), withKey = false) ?: continue
         text.append(name).append('\u0000').append(stat.size).append('\u0000')
             .append(stat.modified.to(TimeUnit.NANOSECONDS)).append('\n')
     }
