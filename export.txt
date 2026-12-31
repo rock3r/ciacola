@@ -39,6 +39,6 @@ shot open-dialog
 key esc
 wait 2
 files ~/talks
-sh file ~/talks/*; ls -la ~ ; ffprobe -v error -show_entries stream=codec_name,width,height,nb_frames -of csv ~/talks/*.mp4
+sh pwd; file *.pdf *.mp4 *.png | grep -v '^0'; ffprobe -v error -show_entries stream=codec_name,width,height,nb_frames -of csv *.mp4
 wait 3
 kill
