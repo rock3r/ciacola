@@ -7,15 +7,14 @@ type C:\talks\Windows talk
 wait 1
 key enter
 wait 12
+run C:\talks
+wait 4
+run APP "C:\talks\Windows talk.ciacola"
+wait 6
+shot opened-again
 key f5
 wait 5
 shot show
-key win+r
-wait 2
-shot run-box-over-show
-key esc
-wait 2
-shot show-after-run-box
 run APP "C:\talks\Windows talk.ciacola"
 wait 6
 shot opened-again-in-show
@@ -27,6 +26,7 @@ key win+d
 wait 3
 run APP "C:\talks\Windows talk.ciacola"
 wait 6
+shot restored
 key f5
 wait 5
-shot f5-after-restore
+shot show-after-restore
