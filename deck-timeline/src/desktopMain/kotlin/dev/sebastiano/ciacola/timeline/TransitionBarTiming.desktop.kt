@@ -1,7 +1,9 @@
 package dev.sebastiano.ciacola.timeline
 
+import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.MagicMoveUnmatchedTiming
+import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.TrackKind
 
 /**
@@ -35,6 +37,34 @@ internal fun DocumentTimelineTrackRef.isCarriedByContainer(doc: DeckDocument): B
     if (this !is DocumentTimelineTrackRef.TransitionTrackBar || !isUnmatchedObject) return false
     val slide = drawnSlide(doc, unmatchedSlideId) ?: return false
     return !MagicMoveUnmatchedTiming.playsOwnMotion(slide, nodeId)
+}
+
+/**
+ * Whether the length of this Magic Move bar is set on its element, so it does not follow the duration of
+ * the transition or of its phase. A spring of the element's own counts, because it settles in its own
+ * time. A bar that a container carries has the length of that container. On a transition that cuts
+ * unmatched objects, a length of their own never plays.
+ */
+internal fun DocumentTimelineTrackRef.TransitionTrackBar.hasOwnLength(doc: DeckDocument, themeName: String?): Boolean {
+    val spec = MagicMoveElementEdits.effectiveTransition(doc, themeName, fromSlideId)
+    val (durationMs, curve) = if (isUnmatchedObject) {
+        if (spec?.fadeUnmatched == false) return false
+        val motion = unmatchedRoot(doc)?.magicMove?.let { if (isUnmatchedExit) it.exit else it.enter }
+        motion?.durationMs to motion?.curve
+    } else {
+        val morph = if (isTextMorph) spec?.text?.get(nodeId) ?: pairedTextMorph(doc, this) else null
+        if (morph?.phases?.move?.durationMs != null) return true
+        val element = spec?.elements?.get(nodeId)
+        element?.durationMs to element?.curve
+    }
+    // A bar on a shared spring ignores a duration.
+    return curve is Curve.Spring || (durationMs != null && trackPlan.curve !is Curve.Spring)
+}
+
+/** The top-level element that is this unmatched object or contains it. */
+private fun DocumentTimelineTrackRef.TransitionTrackBar.unmatchedRoot(doc: DeckDocument): NodeSpec? {
+    fun holds(node: NodeSpec): Boolean = node.id == nodeId || node.children.any(::holds)
+    return drawnSlide(doc, unmatchedSlideId)?.nodes?.firstOrNull(::holds)
 }
 
 private val DocumentTimelineTrackRef.TransitionTrackBar.isUnmatchedObject: Boolean

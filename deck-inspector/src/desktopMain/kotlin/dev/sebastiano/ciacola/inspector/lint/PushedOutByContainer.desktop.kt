@@ -52,10 +52,12 @@ internal class PushedOutByContainer(
     }
 
     /** Whether a container pushed all of [entry] off the slide on [step], so that nobody sees it there. */
-    fun isOutOfSight(entry: LaidOutNode, step: Int): Boolean {
+    fun isOutOfSight(entry: LaidOutNode, step: Int): Boolean = isOffSlide(entry) && isPushedOut(entry, step)
+
+    /** Whether all of [entry] is off the slide, for any reason. There is nothing behind it to compare its text with. */
+    fun isOffSlide(entry: LaidOutNode): Boolean {
         val drawn = entry.drawnBounds()
-        val isOff = drawn.right <= 0f || drawn.bottom <= 0f || drawn.left >= stageW || drawn.top >= stageH
-        return isOff && isPushedOut(entry, step)
+        return drawn.right <= 0f || drawn.bottom <= 0f || drawn.left >= stageW || drawn.top >= stageH
     }
 
     /**

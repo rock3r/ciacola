@@ -277,6 +277,7 @@ Common layout/transform properties on `NodeSpec`:
    - `style`: optional route, `"arrow"` (default), `"line"`, `"curvedArrow"`, `"orthogonal"` or `"treeEdge"`. Also read: the older `"straight"` (line), `"elbow"` (orthogonal) and `"curved"` (curvedArrow). An orthogonal line between two equal sides, such as `"top"` and `"top"`, bends outside both elements.
    - Names are case-insensitive. Any other side or style is drawn as its default, and the deck lint reports it (`CONNECTOR_UNKNOWN_NAME`).
    - The line stays when an element at one of its ends leaves. Lint warning `CONNECTOR_END_LEFT`, once for each end: on a beat that shows the connector, that element, or a `stack`, `row` or `column` around it, has left the slide. An element that has yet to enter gives no warning, so a line can be drawn before its target.
+   - Lint warning `CONNECTOR_JOINS_ITSELF`, once for each connector: on a beat that shows it, `from` and `to` are the same element and both sides are `"auto"`, so the line crosses that element.
    - `stroke` (default: the `accent` colour, 4 px), `heads`, `gap` (space between each end and its element, default `0`)
 6. **`specimen` (`SpecimenPayload`)**:
    - `ref`: registered specimen ID (see [Specimen Catalog](#6-registered-specimens-alldocumentdecks))
@@ -989,6 +990,8 @@ piece with a hue that turns across the text (`spread`) and over the build (`spee
 `axisWave`, `axisRise` and `weightPulse` only move text whose every face is a variable font with the
 driven axis. Studio lists them disabled, with the line "only for variable fonts", for other text,
 and lint warns (`AXIS_EFFECT_NEEDS_VARIABLE_FONT`) about such builds in existing decks.
+The axis never leaves the range of the font. So a `weightPulse` does not move text that is already at the
+maximum of its axis, or at the minimum with a negative `amount` (lint warning `AXIS_EFFECT_AT_FONT_LIMIT`).
 `sheen` is the `shimmer` light band played as an emphasis: it passes over the glyphs in the
 `direction` given (default top left to bottom right) and leaves them exactly as they were.
 

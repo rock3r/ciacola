@@ -440,6 +440,7 @@ object DeckDocumentCodec {
         )
         HiddenContainerBuildValidation.validate(slide, isFirstNonSkipped, effects, issues)
         ConnectorEndLeftValidation.validate(slide, issues)
+        ConnectorSelfValidation.validate(slide, issues)
         LoupeTargetPresenceValidation.validate(slide, issues)
         return hasImageRefs
     }

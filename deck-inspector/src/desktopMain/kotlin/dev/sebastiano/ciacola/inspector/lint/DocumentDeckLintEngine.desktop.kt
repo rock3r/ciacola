@@ -846,7 +846,7 @@ class DocumentDeckLintEngine(
                         onAfterPixelRender()
                         picture?.let { tableText.over(it, backdrop.reason) } ?: run {
                             val reason = missing ?: "Real 480x270 slide render failed (${backdrop.reason})"
-                            issues += contrastUnknownIssue(slide, slideIndex, beat, entry, themeName, reason)
+                            if (!pushed.isOffSlide(entry)) issues += contrastUnknownIssue(slide, slideIndex, beat, entry, themeName, reason)
                             null
                         }
                     }
@@ -972,7 +972,7 @@ class DocumentDeckLintEngine(
                         }
                     } else {
                         unknownCount++
-                        issues += contrastUnknownIssue(
+                        if (!pushed.isOffSlide(entry)) issues += contrastUnknownIssue(
                             slide = slide,
                             slideIndex = slideIndex,
                             beat = beat,
@@ -995,7 +995,7 @@ class DocumentDeckLintEngine(
                     )
                     if (rendered == null || fg == null || missingBackdropReason != null) {
                         unknownCount++
-                        issues += contrastUnknownIssue(
+                        if (!pushed.isOffSlide(entry)) issues += contrastUnknownIssue(
                             slide = slide,
                             slideIndex = slideIndex,
                             beat = beat,
