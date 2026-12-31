@@ -170,19 +170,21 @@ fun dumpAndKillWorkerProcesses(marker: String, toolchainHome: File?) {
 // kotlinUpgradeYarnLock and kotlinWasmUpgradeYarnLock.
 //
 // The JS lockfile holds mocha 11.7.5 and its dependencies. diff, glob, minimatch, and
-// serialize-javascript move to a newer major version than mocha requests. glob 14 no longer
-// depends on foreground-child, so cross-spawn leaves the lockfile.
+// serialize-javascript move to a newer major version than mocha requests. glob 15 does not
+// depend on foreground-child, so cross-spawn is not in the lockfile. glob 15.0.14 needs minimatch
+// 11.0.26, and that needs nonrecursive-glob-match 1.1.13.
 val jsYarnResolutions = mapOf(
+    "@isaacs/nonrecursive-glob-match" to "1.1.13",
     "diff" to "8.0.3",
-    "glob" to "14.0.6",
-    "js-yaml" to "4.3.2",
-    "minimatch" to "11.0.10",
+    "glob" to "15.0.14",
+    "js-yaml" to "4.3.3",
+    "minimatch" to "11.0.26",
     "serialize-javascript" to "7.1.3",
 )
 
 // The Wasm lockfile holds only ws, which the Kotlin/Wasm Node.js runner uses.
 val wasmYarnResolutions = mapOf(
-    "ws" to "8.23.0",
+    "ws" to "8.23.4",
 )
 
 plugins.withType<YarnPlugin> {
