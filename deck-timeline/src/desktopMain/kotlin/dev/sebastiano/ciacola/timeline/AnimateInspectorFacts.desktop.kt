@@ -221,11 +221,15 @@ internal fun selectedTrackFacts(controller: DocumentTimelineController, ref: Doc
     )
     val sharedPhaseNote = (ref as? DocumentTimelineTrackRef.TransitionTrackBar)?.let { transition ->
         val sharedPhase = DocumentTimelineMutationSupport.phaseForTransitionKind(transition.trackPlan.kind) ?: return@let null
+        // A bar with a length of its own does not follow the shared one.
+        fun shares(bar: DocumentTimelineTrackRef.TransitionTrackBar) = !bar.hasOwnLength(doc, controller.activeThemeName)
+        if (!shares(transition)) return@let null
         val sharedCount = controller.snapshot.trackRefsByTrackId.values
             .filterIsInstance<DocumentTimelineTrackRef.TransitionTrackBar>()
             .count { other ->
                 other.fromSlideId == transition.fromSlideId && other.toSlideId == transition.toSlideId &&
-                    DocumentTimelineMutationSupport.phaseForTransitionKind(other.trackPlan.kind) == sharedPhase
+                    DocumentTimelineMutationSupport.phaseForTransitionKind(other.trackPlan.kind) == sharedPhase &&
+                    shares(other)
             }
         // "Shared by 1 element" is not sharing: the note appears only with others (#174).
         if (sharedCount > 1) "${sharedPhase.name} duration is shared by $sharedCount elements" else null

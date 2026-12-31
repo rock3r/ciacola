@@ -38,7 +38,8 @@ object DeckFontAxisLint {
      * Warns about builds that play an axis effect ([AxisEffects]) on text whose face, under any
      * theme, has no variable axis of that tag. Such a build still plays, but its axis changes nothing,
      * so Studio keeps it and only flags it. The text then does not move, unless the build also moves
-     * something else ([movesWithoutAxis]). [resolver] is the same as for [validate].
+     * something else ([movesWithoutAxis]). It also warns when the text is already at the end of the axis
+     * that the effect moves to ([AxisEffectLimitLint]). [resolver] is the same as for [validate].
      */
     fun validateAxisEffects(document: DeckDocument, resolver: DeckFontResolver?): List<DocumentIssue> {
         val catalog = FontAxisCatalog { family, italic ->
@@ -57,8 +58,14 @@ object DeckFontAxisLint {
                     val blocked = themes.any { theme ->
                         AxisEffects.unavailableReason(effect, AxisEffects.textFaces(atBuild, theme), catalog, args) != null
                     }
-                    if (!blocked) return@forEachIndexed
                     val axis = AxisEffects.requiredAxis(effect, args)
+                    // A channel of the author on the same axis replaces the motion of the effect.
+                    val limit = if (blocked || resolver == null || channelsOf(build).any { MotionChannelNames.axisTagOrNull(it) == axis }) {
+                        null
+                    } else {
+                        AxisEffectLimitLint.limitOf(effect, args, atBuild, themes, resolver)
+                    }
+                    if (!blocked && limit == null) return@forEachIndexed
                     val address = "${slide.id}/${node.id}"
                     val faces = themes.flatMap { theme -> AxisEffects.textFaces(atBuild, theme) }
                     val hasAxis = { tag: String -> faces.any { (family, italic) -> catalog.axesFor(family, italic).any { it.tag == tag } } }
@@ -67,15 +74,25 @@ object DeckFontAxisLint {
                     } else {
                         "so the text does not move"
                     }
-                    issues.putIfAbsent(
-                        "$address|$index",
+                    val start = "Build ${index + 1} of '${node.id}' plays '$effect', which drives font axis '$axis', but the "
+                    val issue = if (limit != null) {
+                        val (end, other, sign) = when (limit) {
+                            AxisEffectLimitLint.Limit.Maximum -> Triple("maximum", "lower", "negative")
+                            AxisEffectLimitLint.Limit.Minimum -> Triple("minimum", "higher", "positive")
+                        }
+                        warning(
+                            AxisEffectLimitLint.CODE,
+                            address,
+                            start + "text is already at the font's $end for it, $result. Give the text a $other value, or set a $sign 'amount'.",
+                        )
+                    } else {
                         warning(
                             CODE_AXIS_EFFECT_STATIC_FONT,
                             address,
-                            "Build ${index + 1} of '${node.id}' plays '$effect', which drives font axis '$axis', but the " +
-                                "text's font has no such variable axis, $result. Use a variable font.",
-                        ),
-                    )
+                            start + "text's font has no such variable axis, $result. Use a variable font.",
+                        )
+                    }
+                    issues.putIfAbsent("$address|$index", issue)
                 }
             }
         }
