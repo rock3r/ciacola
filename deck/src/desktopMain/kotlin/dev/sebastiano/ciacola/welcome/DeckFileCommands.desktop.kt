@@ -35,7 +35,13 @@ class DeckFileCommands(
     val onOpenRecent: (RecentDeckItem) -> Unit = {},
     val onClearRecentDecks: () -> Unit = {},
     val onCloseDeck: () -> Unit = {},
+    /** Closes the app. `null` hides the command, see [exitCommand]. */
+    val onExit: (() -> Unit)? = null,
 )
+
+/** [exit] for File ▸ Exit, or `null` on macOS, which has Quit in the menu of the app. */
+internal fun exitCommand(osName: String = System.getProperty("os.name").orEmpty(), exit: () -> Unit): (() -> Unit)? =
+    exit.takeUnless { osName.startsWith("Mac") }
 
 /**
  * The File commands of Studio. A new, recent or chosen deck is first created or read off the UI thread. Then
@@ -53,6 +59,7 @@ internal fun studioDeckFileCommands(
     openFile: () -> Path?,
     openDeck: (DeckEntry) -> Unit,
     closeDeck: () -> Unit,
+    exitApp: (() -> Unit)? = null,
 ): DeckFileCommands {
     LaunchedEffect(host) { host.recentDecks.refresh() }
     // Reading the file can take a while. The deck then opens with what Studio has open by that time.
@@ -95,6 +102,7 @@ internal fun studioDeckFileCommands(
         },
         onClearRecentDecks = { host.recentDecks.clear() },
         onCloseDeck = closeDeck,
+        onExit = exitApp,
     )
 }
 
@@ -126,6 +134,10 @@ internal fun MenuBarScope.WelcomeMenus(commands: DeckFileCommands, onOpenDeck: (
         Item(StudioActions.NewDeck.title, shortcut = keymap.keyShortcut(StudioActions.NewDeck), onClick = commands.onNewDeck)
         Item(StudioActions.OpenDeck.title, shortcut = keymap.keyShortcut(StudioActions.OpenDeck), onClick = onOpenDeck)
         OpenRecentMenu(commands) { _, run -> run() }
+        commands.onExit?.let { exit ->
+            Separator()
+            Item(StudioActions.Exit.title, onClick = exit)
+        }
     }
     Menu("Help") {
         Item(StudioActions.ShowLogFile.title, onClick = { CiacolaLogging.revealLogFile() })

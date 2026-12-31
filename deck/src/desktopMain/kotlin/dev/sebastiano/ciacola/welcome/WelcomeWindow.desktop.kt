@@ -52,6 +52,7 @@ internal fun WelcomeWindow(host: StudioAppHost, onExitApplication: () -> Unit) {
             recentDecks = { host.recentDecks.items },
             onOpenRecent = actions.onOpenRecent,
             onClearRecentDecks = { host.recentDecks.clear() },
+            onExit = exitCommand { latestOnExit() },
         )
     }
     val examples = remember { exampleDecks() }
