@@ -82,14 +82,6 @@ class InsightsModelCatalog(
         }
     }
 
-    /** Cancels the pending request. */
-    fun cancel() {
-        synchronized(lock) {
-            job?.cancel()
-            job = null
-        }
-    }
-
     /** Waits for the pending request, for tests. */
     suspend fun awaitForTest() {
         synchronized(lock) { job }?.join()

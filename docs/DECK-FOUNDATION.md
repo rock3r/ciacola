@@ -196,7 +196,7 @@ folder, because it can hold the only copy of an edit.
   edits, it unpacks the new document. With local edits, the user keeps one version. The other one goes to the
   recovery folder of the document as a complete `.ciacola` file.
 - **Second Studio.** It cannot get the lock, so it unpacks the document into a temporary folder and shows it
-  read-only.
+  read-only. Studio deletes that folder when the document closes, or when an export that still reads it ends.
 - **Paths.** `ActiveDeckSession.source.place` is the path for the user: the document, or the loose deck file. Use
   it for the recent decks, messages and stored state. `source.file` is the file to edit. Only the code that edits
   the deck and the prompts for coding agents may use it. `documentOfWorkingFile` goes from an unpacked file back

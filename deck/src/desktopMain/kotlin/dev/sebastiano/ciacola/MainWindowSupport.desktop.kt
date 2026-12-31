@@ -62,6 +62,7 @@ import dev.sebastiano.ciacola.presenter.rememberPresenterWindow
 import dev.sebastiano.ciacola.review.ReviewStageCoordinator
 import dev.sebastiano.ciacola.studio.DebugFrameTimeRecorder
 import dev.sebastiano.ciacola.studio.DocumentSpeakerNotesMemo
+import dev.sebastiano.ciacola.studio.ExportedDocumentFiles
 import dev.sebastiano.ciacola.studio.OverviewSlideProviders
 import dev.sebastiano.ciacola.studio.PlaybackAnimaticBox
 import dev.sebastiano.ciacola.studio.StudioBottomDockTabs
@@ -552,17 +553,22 @@ internal fun ApplicationScope.MainDesktopEaselHost(
         deckErrorAgentHandoff = deckErrorAgentHandoff,
     ) {
         val windowMinimizedHolder = renderPipelines.windowMinimizedHolder
+        val exportedFiles = remember(studioWorkspace) {
+            ExportedDocumentFiles(StudioExportObserver(studioWorkspace)) { studioWorkspace.syncController?.documentCopy }
+        }
+        val pdfProvider = renderPipelines.pdfExportStoryboardProvider
+        val videoProvider = renderPipelines.videoExportStoryboardProvider
         DesktopEasel(
             animatic = animatic,
             windows = decoratedWindows,
             onCloseRequest = onCloseRequest,
             overviewStoryboard = renderPipelines.overviewStoryboard,
             overview = studioWorkspace.overview,
-            pdfExportStoryboardProvider = renderPipelines.pdfExportStoryboardProvider,
-            videoExportStoryboardProvider = renderPipelines.videoExportStoryboardProvider,
+            pdfExportStoryboardProvider = remember(exportedFiles, pdfProvider) { exportedFiles.keptFor(pdfProvider) },
+            videoExportStoryboardProvider = remember(exportedFiles, videoProvider) { exportedFiles.keptFor(videoProvider) },
             holdDurationForState = renderPipelines.videoHoldDurationForState,
             onRegisterExportActions = onRegisterExportActions,
-            exportObserver = remember(studioWorkspace) { StudioExportObserver(studioWorkspace) },
+            exportObserver = exportedFiles,
             isShownToAudience = studioWorkspace.stageShownToAudienceProvider,
             menuBar = { easel ->
                 val sections = remember(menuWindows, easel) { menuWindows.sections(easel) }

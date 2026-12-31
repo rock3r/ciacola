@@ -535,6 +535,10 @@ class DeckFileSync(
             } catch (e: IOException) {
                 return@withLock Result.failure(e)
             }
+            if (decodeBytes(invalidBytes) !is DeckDecodeResult.Failure) { // Corrected since the last poll: load it as the poll does.
+                applyDecodedExternalTargetLocked(invalidBytes, SyncFilesHelper.sha256Hex(invalidBytes))
+                return@withLock Result.failure(IllegalStateException("Not in ExternalInvalid state."))
+            }
             val recoveryCopy = SyncFilesHelper.writeRecoveryCopy(
                 recoveryRootDir = recoveryRootDir,
                 targetFile = targetFile,
