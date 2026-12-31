@@ -36,11 +36,12 @@ object AppCommandProtocol {
 }
 
 /**
- * One request. [type] is `run` or `status`. For `run`, [steps] are the commands to run, one after
+ * One request. [type] is `run`, `status` or `show`. For `run`, [steps] are the commands to run, one after
  * the other: each is the tool and the arguments DeckCli would pass to it, with every path made
  * absolute. [deckPath] is the canonical path of the deck they read. The app runs them only when
  * [deckPath] is the deck it has open, [stamp] is its own build stamp and [environment] is its own
- * [AppEnvironment] fingerprint.
+ * [AppEnvironment] fingerprint. For `show`, the app brings its window to the front if it has [openFile] open. This
+ * needs no [stamp], because it runs no command.
  */
 @Serializable
 data class AppCommandRequest(
@@ -50,10 +51,12 @@ data class AppCommandRequest(
     val deckPath: String? = null,
     val steps: List<AppCommandStep> = emptyList(),
     val environment: String? = null,
+    val openFile: String? = null,
 ) {
     companion object {
         const val TYPE_RUN: String = "run"
         const val TYPE_STATUS: String = "status"
+        const val TYPE_SHOW: String = "show"
     }
 }
 
@@ -90,13 +93,17 @@ data class AppCommandStatus(
     val unsavedChanges: Boolean = false,
 )
 
-/** A registry entry: one running app, its socket and the deck it has open. */
+/**
+ * A registry entry: one running app, its socket and the deck it has open. [openFile] is the file that the user opened.
+ * For a `.ciacola` document, [deckPath] is the unpacked deck file.
+ */
 @Serializable
 data class AppCommandRegistryEntry(
     val pid: Long,
     val socket: String,
     val stamp: String,
     val deckPath: String? = null,
+    val openFile: String? = null,
 )
 
 /**
