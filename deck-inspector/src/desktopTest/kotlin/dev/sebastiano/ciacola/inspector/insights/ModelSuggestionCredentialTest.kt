@@ -12,11 +12,20 @@ import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.deleteRecursively
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 
 @OptIn(ExperimentalPathApi::class)
 class ModelSuggestionCredentialTest {
+
+    @Test
+    fun `Windows forms of a key reference are not the key itself`() {
+        for (reference in listOf("%API_KEY%", "%USERPROFILE%\\api.key", "\\\\server\\share\\api.key")) {
+            assertTrue(isExternalCredentialSpec(reference), reference)
+        }
+        for (key in listOf("sk-100%ab%cd", "sk-ab\\\\cd")) assertFalse(isExternalCredentialSpec(key), key)
+    }
 
     @Test
     fun `typing an op or command key never resolves it until the value is committed`() = runBlocking {

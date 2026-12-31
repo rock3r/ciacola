@@ -184,7 +184,8 @@ object DefaultInsightsCommandRunner : InsightsCommandRunner {
  *
  * Resolution precedence:
  * 1. Explicit `config.apiKey` reference (`op://...`, `!command`, `$ENV` / `env:VAR`, key file path,
- *    or literal token). A key file path can start with a variable, such as `$HOME/key`.
+ *    or literal token). A key file path can start with a variable, such as `$HOME/key`. The Windows
+ *    forms `%NAME%`, `%NAME%\key` and `\\server\share\key` work too.
  * 2. When `config.apiKey` is blank/null and the normalized endpoint is loopback (`127.0.0.1`,
  *    `localhost`, `::1`), returns [CredentialResolution.Keyless].
  * 3. When `config.apiKey` is blank/null on a non-loopback endpoint, checks provider-appropriate
@@ -272,6 +273,7 @@ class InsightsCredentialResolver(
         spec.startsWith("$") && spec.length > 1 && ENV_VAR_NAME_REGEX.matches(spec.substring(1)) ->
             resolveExplicitEnvVar(spec.substring(1))
         VARIABLE_PATH_REGEX.matches(spec) -> resolveVariablePath(spec)
+        PERCENT_VARIABLE_REGEX.matches(spec) -> resolvePercentVariable(spec)
         looksLikeFilePath(spec) -> resolveKeyFile(spec)
         else -> bearerToken(
             token = spec,
@@ -364,7 +366,16 @@ class InsightsCredentialResolver(
     /** The key file at a path such as `$HOME/key` or `${HOME}/key`, as a shell reads it. */
     private fun resolveVariablePath(spec: String): CredentialResolution {
         val (braced, plain, rest) = checkNotNull(VARIABLE_PATH_REGEX.matchEntire(spec)).destructured
-        val varName = braced.ifEmpty { plain }
+        return resolveKeyFileIn(varName = braced.ifEmpty { plain }, rest = rest)
+    }
+
+    /** `%NAME%` or a key file path such as `%USERPROFILE%\key`, as the Windows command line reads it. */
+    private fun resolvePercentVariable(spec: String): CredentialResolution {
+        val (varName, rest) = checkNotNull(PERCENT_VARIABLE_REGEX.matchEntire(spec)).destructured
+        return if (rest.isEmpty()) resolveExplicitEnvVar(varName) else resolveKeyFileIn(varName, rest)
+    }
+
+    private fun resolveKeyFileIn(varName: String, rest: String): CredentialResolution {
         val folder = env(varName)?.trim()?.takeIf { it.isNotEmpty() }
             ?: return CredentialResolution.MissingOrInvalid(
                 "Environment variable '$varName' is unset or blank.",
@@ -405,6 +416,8 @@ class InsightsCredentialResolver(
         if (spec.startsWith("file://", ignoreCase = true)) return true
         if (spec.startsWith("/") || spec.startsWith("./") || spec.startsWith("../")) return true
         if (spec.startsWith(".\\") || spec.startsWith("..\\")) return true
+        // A file on a Windows server. It counts also when the server does not answer.
+        if (spec.startsWith("\\\\")) return true
         if (WINDOWS_DRIVE_PREFIX_REGEX.containsMatchIn(spec)) return true
         return runCatching {
             val candidate = Path.of(spec)
@@ -435,6 +448,9 @@ class InsightsCredentialResolver(
         /** A path that starts with a variable: `${NAME}/rest` (group 1) or `$NAME/rest` (group 2). */
         private val VARIABLE_PATH_REGEX =
             Regex("^\\$(?:\\{([A-Za-z_][A-Za-z0-9_]*)\\}|([A-Za-z_][A-Za-z0-9_]*))([/\\\\].+)$")
+
+        /** `%NAME%` (group 1), alone or at the start of a path (group 2). */
+        private val PERCENT_VARIABLE_REGEX = Regex("^%([A-Za-z_][A-Za-z0-9_]*)%([/\\\\].+)?$")
         private val WINDOWS_DRIVE_PREFIX_REGEX = Regex("^[A-Za-z]:[/\\\\]")
 
         /** `true` for references whose helper can show an authorization prompt (`op://`, `!command`). */
