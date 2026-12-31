@@ -22,12 +22,10 @@ import dev.sebastiano.ciacola.document.render.DocumentImageReloads
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreDecodeResult
 import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreDocument
-import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreEntry
 import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreScope
 import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreStore
 import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreUpdateResult
 import java.nio.file.Path
-import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.CoroutineContext
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
@@ -69,23 +67,21 @@ class DocumentDeckLintController(
     // composition. [close] cancels it.
     internal val ownScope: CoroutineScope = CoroutineScope(SupervisorJob() + ownerContext)
 
-    private var ignoreStoreBacking: InsightsIgnoreStore? by mutableStateOf(ignoreStore)
+    private val deckHideRules = DeckHideRules(store, deckDir = { this.deckDir }, assetsDir = { this.assetsDir }, ignoreStore = ignoreStore)
 
     // Checks run without hide rules: this controller sorts hidden findings into [hiddenIssues].
     private val unfilteredIgnoreStore: InsightsIgnoreStore = InsightsIgnoreStore.readOnly(warn = {})
 
     var ignoreStore: InsightsIgnoreStore?
-        get() = ignoreStoreBacking
+        get() = deckHideRules.ignoreStore
         set(value) {
-            if (ignoreStoreBacking !== value) {
-                ignoreStoreBacking = value
-                ignoreRevision++
-                reloadHideRules()
-            }
+            deckHideRules.ignoreStore = value
         }
 
     var engine: DocumentDeckLintEngine = engine
         private set
+
+    private val issueMerge = LintIssueMerge(store, currentEngine = { this.engine }, assetFingerprints = ::assetFingerprints)
 
     var specimensEpoch: Long by mutableLongStateOf(0L)
         private set
@@ -142,14 +138,10 @@ class DocumentDeckLintController(
      * Hide rules loaded from the deck's `<deckId>.insights-ignores.json` sidecar. An Insight that
      * matches one of them stays in [allIssues] but moves from [issues] to [hiddenIssues].
      */
-    var hideRules: InsightsIgnoreDocument by mutableStateOf(InsightsIgnoreDocument.Empty)
-        private set
-
-    private val hideRuleFollower = HideRuleFollower()
+    val hideRules: InsightsIgnoreDocument get() = deckHideRules.hideRules
 
     /** Why the hide rules of a renamed element are not saved yet, for the Issues list; `null` when they are. */
-    var hideRulesNotice: String? by mutableStateOf(null)
-        private set
+    val hideRulesNotice: String? get() = deckHideRules.hideRulesNotice
 
     private val issuePartition by derivedStateOf {
         val rules = hideRules
@@ -170,8 +162,7 @@ class DocumentDeckLintController(
     var selectedIssueId: String? by mutableStateOf(null)
 
     /** Monotonic counter bumped whenever the bound [ignoreStore] or its entries mutate in Studio. */
-    var ignoreRevision: Long by mutableLongStateOf(0L)
-        private set
+    val ignoreRevision: Long get() = deckHideRules.ignoreRevision
 
     /** What has been checked so far; `None` until the first slide or deck audit completes. */
     var auditScope: LintAuditScope by mutableStateOf(LintAuditScope.None)
@@ -271,29 +262,13 @@ class DocumentDeckLintController(
         get() = issues.count { it.severity == LintSeverity.Insight }
 
     /** Resolves the effective [InsightsIgnoreStore] (explicit override or deck-resolved default). */
-    fun effectiveIgnoreStore(): InsightsIgnoreStore? =
-        ignoreStore ?: DocumentDeckStructuralInsights.resolveDefaultIgnoreStore(
-            deckId = store.document.id,
-            deckDir = deckDir,
-            assetsDir = assetsDir,
-        )
+    fun effectiveIgnoreStore(): InsightsIgnoreStore? = deckHideRules.effectiveIgnoreStore()
 
     /** Loads the canonicalized ignore entries from [effectiveIgnoreStore]. */
-    fun loadSuppressedIgnores(): InsightsIgnoreDecodeResult {
-        val resolved = effectiveIgnoreStore() ?: return InsightsIgnoreDecodeResult.Loaded(InsightsIgnoreDocument.Empty)
-        return resolved.loadWithResult()
-    }
+    fun loadSuppressedIgnores(): InsightsIgnoreDecodeResult = deckHideRules.loadSuppressedIgnores()
 
     /** Re-reads [hideRules] from the sidecar, so edits made outside Studio apply on the next check. */
-    fun reloadHideRules() {
-        val loaded = loadHideRulesDocument()
-        if (loaded != hideRules) hideRules = loaded
-    }
-
-    private fun loadHideRulesDocument(): InsightsIgnoreDocument =
-        hideRuleFollower.withWaiting {
-            (loadSuppressedIgnores() as? InsightsIgnoreDecodeResult.Loaded)?.document ?: InsightsIgnoreDocument.Empty
-        }
+    fun reloadHideRules() = deckHideRules.reloadHideRules()
 
     /**
      * Keeps the hidden Insights of an element that a committed change of the deck renamed
@@ -302,20 +277,13 @@ class DocumentDeckLintController(
      */
     fun followDeckChange(before: DeckDocument, after: DeckDocument) {
         val rename = NodeKeyEdits.renameBetween(before, after) ?: return
-        hideRuleFollower.add(rename)
-        if (closed) return saveFollowedHideRules()
+        deckHideRules.follow(rename)
+        if (closed) return deckHideRules.saveFollowedHideRules()
         ownScope.launch {
             // The last checks named the element by its old id, and the rules no longer do.
             allIssues = allIssues.map { if (it.slideId in rename.slideIds && it.nodeId == rename.from) it.copy(nodeId = rename.to) else it }
-            saveFollowedHideRules()
+            deckHideRules.saveFollowedHideRules()
         }
-    }
-
-    private fun saveFollowedHideRules() {
-        if (!hideRuleFollower.isWaiting) return
-        hideRulesNotice = hideRuleFollower.save(effectiveIgnoreStore())
-        ignoreRevision++
-        reloadHideRules()
     }
 
     /** Returns `true` when [issue] is an Insight that a rule in [hideRules] hides. */
@@ -336,45 +304,13 @@ class DocumentDeckLintController(
         issue: DocumentLintIssue,
         scope: InsightsIgnoreScope,
         note: String? = null,
-    ): InsightsIgnoreUpdateResult {
-        saveFollowedHideRules()
-        val storeTarget = effectiveIgnoreStore()
-            ?: return InsightsIgnoreUpdateResult.ReadOnly(HIDING_UNAVAILABLE)
-        val entry = InsightsIgnoreEntry(
-            rule = issue.code,
-            scope = scope,
-            slideId = issue.slideId,
-            nodeId = issue.nodeId,
-            note = note,
-        ).normalized()
-        if (!entry.isApplicable()) {
-            return InsightsIgnoreUpdateResult.Rejected(cannotHideReason(scope))
-        }
-        val result = storeTarget.update { current ->
-            current.copy(ignores = current.ignores + entry)
-        }
-        if (result is InsightsIgnoreUpdateResult.Updated) {
-            ignoreRevision++
-            hideRules = hideRuleFollower.withWaiting { result.document }
-        }
-        return result
-    }
+    ): InsightsIgnoreUpdateResult = deckHideRules.suppressInsight(issue, scope, note)
 
     /**
      * Unhides [issue] by removing every hide rule that matches it, so it returns to [issues]
      * at once. Returns `false` when the sidecar is read-only or could not be saved.
      */
-    fun unhideInsight(issue: DocumentLintIssue): Boolean {
-        saveFollowedHideRules()
-        val storeTarget = effectiveIgnoreStore() ?: return false
-        val removed = storeTarget.restoreWhere { entry ->
-            entry.normalized().matches(issue.code, issue.slideId, issue.nodeId)
-        }
-        if (!removed) return false
-        ignoreRevision++
-        reloadHideRules()
-        return true
-    }
+    fun unhideInsight(issue: DocumentLintIssue): Boolean = deckHideRules.unhideInsight(issue)
 
     /**
      * Returns filtered issues with non-empty [DocumentLintIssue.stageBounds] matching the active
@@ -566,7 +502,7 @@ class DocumentDeckLintController(
                     } else {
                         emptyMap()
                     }
-                    SingleSlideOutcome(report, hadSummaries, loadHideRulesDocument(), returnSlides)
+                    SingleSlideOutcome(report, hadSummaries, deckHideRules.loadHideRulesDocument(), returnSlides)
                 }.also { afterSingleSlideCheck?.invoke(ticket) }
             }
             val report = outcome.report
@@ -579,7 +515,7 @@ class DocumentDeckLintController(
             if (!claimPublication(ticket)) return report
             // Rules read off the thread replace the current ones only if no Hide or Unhide happened since the
             // read started. Either way the list filters with the newest rules, through [issuePartition].
-            if (ignoreRevision == startIgnoreRevision && outcome.hideRules != hideRules) hideRules = outcome.hideRules
+            if (ignoreRevision == startIgnoreRevision && outcome.hideRules != hideRules) deckHideRules.hideRules = outcome.hideRules
             val currentIncludeStructural = includeStructuralInsights
             val publishedReportIssues = if (currentIncludeStructural) {
                 report.issues
@@ -590,47 +526,19 @@ class DocumentDeckLintController(
             // issues of every slide (a new last slide makes one on the slide before it out of date),
             // adjacent active transition boundaries, and reevaluated deck-wide Structural Insights.
             allIssues = if (isFullDeckRefresh && auditScope == LintAuditScope.Deck) {
-                val refreshedIds = publishedReportIssues.mapTo(HashSet()) { it.id }
-                val invalidatedBoundaryPrefixes = targetEngine.crossSlideRefreshedBoundaryPrefixes(document, slideIndex)
-                val invalidatedNeighborhood = if (hadDeckSummaries) {
-                    null
-                } else {
-                    DocumentDeckStructuralInsights
-                        .deckWideNeighborhoodSlideIndices(document, slideIndex)
-                        .toHashSet()
-                }
-                val listed = allIssues.withoutOutdated(document).withReturnSlideIssues(outcome.returnSlides)
-                val merged = listed.atCurrentPositions(document).withCurrentModelInsights().filterNot { existing ->
-                    (!currentIncludeStructural && existing.severity == LintSeverity.Insight) ||
-                        (
-                            !existing.isModelInsight() &&
-                                existing.source != DocumentLintSource.PlaybackPerformance &&
-                                (
-                                    existing.slideIndex == slideIndex ||
-                                        existing.isStaticOnAnySlide() ||
-                                        existing.id in refreshedIds ||
-                                        existing.isAboutPairIn(invalidatedBoundaryPrefixes) ||
-                                        (
-                                            (existing.code == StructuralInsightRules.TEMPLATE_REPETITION ||
-                                                existing.code == StructuralInsightRules.MARGIN_JITTER) &&
-                                                (invalidatedNeighborhood == null || existing.slideIndex in invalidatedNeighborhood)
-                                            )
-                                    )
-                            )
-                } + publishedReportIssues + report.staticIssuesOnSlides
-                merged.atCurrentPositions(store.document).distinctBy { it.id }.sortedWith(LintIssueOrder)
+                issueMerge.afterSlideCheckOfCheckedDeck(
+                    allIssues = allIssues,
+                    document = document,
+                    slideIndex = slideIndex,
+                    report = report,
+                    publishedReportIssues = publishedReportIssues,
+                    returnSlides = outcome.returnSlides,
+                    targetEngine = targetEngine,
+                    hadDeckSummaries = hadDeckSummaries,
+                    currentIncludeStructural = currentIncludeStructural,
+                )
             } else {
-                val preservedExternalInsights = if (currentIncludeStructural) {
-                    allIssues.withCurrentModelInsights().filter { existing ->
-                        existing.severity == LintSeverity.Insight &&
-                            (
-                                existing.isModelInsight() ||
-                                    (existing.source == DocumentLintSource.PlaybackPerformance && store.document.slides.any { it.id == existing.slideId })
-                                )
-                    }
-                } else {
-                    emptyList()
-                }
+                val preservedExternalInsights = issueMerge.preservedExternalInsights(allIssues, currentIncludeStructural)
                 (publishedReportIssues + preservedExternalInsights).atCurrentPositions(store.document).distinctBy { it.id }.sortedWith(LintIssueOrder)
             }
             // [document] is what was checked, also when an edit came in the meantime.
@@ -736,17 +644,7 @@ class DocumentDeckLintController(
                     } else {
                         report.issues.filterNot { it.severity == LintSeverity.Insight }
                     }
-                    val preservedExternalInsights = if (currentIncludeStructural) {
-                        allIssues.withCurrentModelInsights().filter { existing ->
-                            existing.severity == LintSeverity.Insight &&
-                                (
-                                    existing.isModelInsight() ||
-                                        (existing.source == DocumentLintSource.PlaybackPerformance && store.document.slides.any { it.id == existing.slideId })
-                                    )
-                        }
-                    } else {
-                        emptyList()
-                    }
+                    val preservedExternalInsights = issueMerge.preservedExternalInsights(allIssues, currentIncludeStructural)
                     supersedeSlideChecks()
                     reloadHideRules()
                     allIssues = (structuralAndLintIssues + preservedExternalInsights).atCurrentPositions(checkedDocument)
@@ -875,16 +773,7 @@ class DocumentDeckLintController(
     fun replaceCopyInsights(newCopyInsights: List<DocumentLintIssue>) {
         if (closed || !includeStructuralInsights) return
         reloadHideRules()
-        val kept = allIssues.filterNot { it.severity == LintSeverity.Insight && it.source == DocumentLintSource.CopyInsight }
-        val validIncoming = newCopyInsights.withCurrentModelInsights().atCurrentPositions(store.document)
-        val merged = (kept + validIncoming).distinctBy { it.id }
-        allIssues = merged.sortedWith(
-            compareBy<DocumentLintIssue> { it.severity.ordinal }
-                .thenBy { it.slideIndex }
-                .thenBy { it.beatIndex }
-                .thenBy { it.code }
-                .thenBy { it.id },
-        )
+        allIssues = issueMerge.withCopyInsights(allIssues, newCopyInsights)
     }
 
     /**
@@ -895,13 +784,7 @@ class DocumentDeckLintController(
     fun mergePlaybackPerformanceInsights(newPlaybackInsights: List<DocumentLintIssue>) {
         if (closed || !includeStructuralInsights || newPlaybackInsights.isEmpty()) return
         reloadHideRules()
-        val incoming = newPlaybackInsights.filter {
-            it.severity == LintSeverity.Insight && it.source == DocumentLintSource.PlaybackPerformance
-        }.map { it.copy(evaluatedContentFingerprint = playedContent(it)) }.atCurrentPositions(store.document)
-        if (incoming.isEmpty()) return
-        val incomingIds = incoming.mapTo(HashSet(incoming.size)) { it.id }
-        val kept = allIssues.filterNot { it.id in incomingIds }
-        allIssues = (kept + incoming).sortedWith(LintIssueOrder)
+        allIssues = issueMerge.withPlaybackInsights(allIssues, newPlaybackInsights) ?: return
     }
 
     /**
@@ -910,21 +793,9 @@ class DocumentDeckLintController(
      */
     fun replaceVisualInsights(newVisualInsights: List<DocumentLintIssue>, slideIds: Set<String>? = null) {
         if (closed || !includeStructuralInsights) return
-        val kept = allIssues.filterNot {
-            it.source == DocumentLintSource.VisualInsight && (slideIds == null || it.slideId in slideIds)
-        }
-        val validIncoming = newVisualInsights.filter {
-            it.source == DocumentLintSource.VisualInsight && isVisualInsightStillValid(it)
-        }.atCurrentPositions(store.document)
+        val merged = issueMerge.withVisualInsights(allIssues, newVisualInsights, slideIds)
         reloadHideRules()
-        allIssues = (kept + validIncoming).distinctBy { it.id }
-            .sortedWith(
-                compareBy<DocumentLintIssue> { it.severity.ordinal }
-                    .thenBy { it.slideIndex }
-                    .thenBy { it.beatIndex }
-                    .thenBy { it.code }
-                    .thenBy { it.id },
-            )
+        allIssues = merged
     }
 
     /** Drops all [LintSeverity.Insight] entries when Insights are turned Off or cleared. */
@@ -1016,7 +887,7 @@ class DocumentDeckLintController(
 
     override fun close() {
         closed = true
-        saveFollowedHideRules()
+        deckHideRules.saveFollowedHideRules()
         isPaused = false
         val prevFullDeckJob = activeJob
         cancelAudit()
@@ -1027,46 +898,6 @@ class DocumentDeckLintController(
         ownScope.cancel()
         val cancelledSingleJobs = cancelActiveSingleSlideJobs()
         closeEngineAfterJobs(engine, cancelledSingleJobs + listOfNotNull(prevFullDeckJob))
-    }
-
-    private fun DocumentLintIssue.isModelInsight(): Boolean =
-        source == DocumentLintSource.CopyInsight || source == DocumentLintSource.VisualInsight
-
-    /** These issues without the model findings that no longer match the deck. The others on text follow it to its place. */
-    private fun List<DocumentLintIssue>.withCurrentModelInsights(): List<DocumentLintIssue> = mapNotNull { issue ->
-        when (issue.source) {
-            DocumentLintSource.CopyInsight -> issue.withCurrentCopy(store.document)
-            DocumentLintSource.VisualInsight -> issue.takeIf(::isVisualInsightStillValid)
-            DocumentLintSource.PlaybackPerformance -> issue.takeIf { it.evaluatedContentFingerprint == playedContent(it) }
-            else -> issue
-        }
-    }
-
-    private fun isVisualInsightStillValid(issue: DocumentLintIssue): Boolean {
-        val expected = issue.evaluatedContentFingerprint ?: return false
-        return visualInsightContentFingerprint(store.document, issue, engine.specimens, ::assetFingerprints) == expected
-    }
-
-    private fun playedContent(issue: DocumentLintIssue): String? =
-        playbackInsightContentFingerprint(store.document, issue, engine.specimens, ::assetFingerprints)
-
-    private fun closeEngineAfterJobs(
-        targetEngine: DocumentDeckLintEngine,
-        jobs: List<Job>,
-    ) {
-        val pendingJobs = jobs.filter { !it.isCompleted }
-        if (pendingJobs.isEmpty()) {
-            targetEngine.close()
-            return
-        }
-        val remaining = AtomicInteger(pendingJobs.size)
-        pendingJobs.forEach { job ->
-            job.invokeOnCompletion {
-                if (remaining.decrementAndGet() == 0) {
-                    targetEngine.close()
-                }
-            }
-        }
     }
 
     private fun cancelActiveSingleSlideJobs(): List<CompletableJob> {
@@ -1080,20 +911,3 @@ class DocumentDeckLintController(
 
 /** The pause after the last edit before the automatic slide check runs. */
 const val DEFAULT_AUTO_CHECK_SETTLE_MS: Long = 120L
-
-/** The order the Issues list uses: severity, then slide, beat, rule and ID. */
-internal val LintIssueOrder: Comparator<DocumentLintIssue> =
-    compareBy<DocumentLintIssue> { it.severity.ordinal }
-        .thenBy { it.slideIndex }
-        .thenBy { it.beatIndex }
-        .thenBy { it.code }
-        .thenBy { it.id }
-
-/** The scope one-click Hide uses: the element when the finding has one, otherwise the slide. */
-fun defaultHideScope(issue: DocumentLintIssue): InsightsIgnoreScope =
-    if (issue.nodeId.isNullOrBlank()) InsightsIgnoreScope.Slide else InsightsIgnoreScope.Element
-
-private fun isHiddenBy(issue: DocumentLintIssue, rules: InsightsIgnoreDocument): Boolean =
-    issue.severity == LintSeverity.Insight &&
-        rules.ignores.isNotEmpty() &&
-        rules.isIgnored(rule = issue.code, slideId = issue.slideId, nodeId = issue.nodeId)
