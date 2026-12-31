@@ -113,6 +113,8 @@ class SlideReviewWindow(
         private set
     /** What the author typed as the Conversation ID when the panel closed, if it was not saved. */
     internal var unsavedConversationId: UnsavedConversationId? = null
+    /** What the author typed as the Conversation ID in the comment composer, while it is not saved. */
+    internal var unsavedComposerConversationId: String = ""
     /** The native window of the panel while it is open. */
     internal var panelWindow: Frame? = null
     internal var pollingWasPausedForPresenting: Boolean = false
@@ -553,6 +555,7 @@ private fun ReviewOuterWindowOverlay(
                     outerBoundsInRoot = outerBoundsInRoot,
                     stageBoundsInRoot = coordinator.stageBoundsInRoot,
                     noteState = composerNoteState,
+                    convIdState = rememberComposerConversationIdField(windowController),
                     deckId = windowController.deckIdProvider(),
                     deckFilePath = windowController.deckFilePathProvider(),
                     slideId = pendingSlideId,

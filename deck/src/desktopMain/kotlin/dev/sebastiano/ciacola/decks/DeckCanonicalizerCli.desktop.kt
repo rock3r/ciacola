@@ -88,7 +88,7 @@ object DeckCanonicalizerCli {
                     continue
                 }
                 is DeckDecodeResult.Failure -> {
-                    System.err.println("${file.name}: decode failed with ${decoded.errors.size} error(s):")
+                    System.err.println("${file.name}: decode failed with ${countOf(decoded.errors.size, "error")}:")
                     decoded.errors.forEach { System.err.println("  [${it.severity}] ${it.code} @ ${it.address}: ${it.message}") }
                     failed = true
                     continue
@@ -97,7 +97,7 @@ object DeckCanonicalizerCli {
 
             val lintErrors = success.lintIssues.filter { it.severity == IssueSeverity.LintError }
             if (lintErrors.isNotEmpty()) {
-                System.err.println("${file.name}: ${lintErrors.size} lint error(s):")
+                System.err.println("${file.name}: ${countOf(lintErrors.size, "lint error")}:")
                 lintErrors.forEach { System.err.println("  [${it.severity}] ${it.code} @ ${it.address}: ${it.message}") }
                 failed = true
                 continue

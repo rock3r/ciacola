@@ -146,7 +146,7 @@ internal object DeckDocumentFileCli {
             isBuiltIn = { src, isFont -> isBuiltIn(deck.id, src, isFont) },
         )
         packed.missing.forEach { err.println("Warning: missing $it") }
-        out.println("Packed ${packed.fileCount} file(s) into ${packed.document}")
+        out.println("Packed ${countOf(packed.fileCount, "file")} into ${packed.document}")
         return 0
     }
 
@@ -165,7 +165,7 @@ internal object DeckDocumentFileCli {
         val folder = value(args, "--out")?.let { Path.of(it) }
             ?: document.resolveSibling(if (hasEnding) name.dropLast(CiacolaDocumentFormat.EXTENSION.length) else "$name-deck")
         val unpacked = unpackDeck(document, folder, overwrite = "--overwrite" in args)
-        out.println("Unpacked ${unpacked.fileCount} file(s). The deck is ${unpacked.deckFile}")
+        out.println("Unpacked ${countOf(unpacked.fileCount, "file")}. The deck is ${unpacked.deckFile}")
         if (unpacked.unknownEntries.isNotEmpty()) {
             out.println("This version of Ciacola does not know these files. They are kept in the .extras folder:")
             unpacked.unknownEntries.forEach { out.println("  $it") }

@@ -201,6 +201,8 @@ fun InsightsSettingsPage(
                                 onClick = {
                                     commitTextFields()
                                     controller.selectProvider(kind)
+                                    // At once: text left from the provider before would be used as this one's key.
+                                    apiKeyState.setTextAndPlaceCursorAtEnd(controller.config.apiKey.orEmpty())
                                 },
                             ) {
                                 Text(
