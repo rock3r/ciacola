@@ -618,7 +618,7 @@ class DocumentDeckLintController(
                                     )
                             )
                 } + publishedReportIssues + report.staticIssuesOnSlides
-                merged.distinctBy { it.id }.sortedWith(LintIssueOrder)
+                merged.atCurrentPositions(store.document).distinctBy { it.id }.sortedWith(LintIssueOrder)
             } else {
                 val preservedExternalInsights = if (currentIncludeStructural) {
                     allIssues.withCurrentModelInsights().filter { existing ->
@@ -631,7 +631,7 @@ class DocumentDeckLintController(
                 } else {
                     emptyList()
                 }
-                (publishedReportIssues + preservedExternalInsights).distinctBy { it.id }.sortedWith(LintIssueOrder)
+                (publishedReportIssues + preservedExternalInsights).atCurrentPositions(store.document).distinctBy { it.id }.sortedWith(LintIssueOrder)
             }
             // [document] is what was checked, also when an edit came in the meantime.
             fixBasis = fixBasis.afterSlideCheck(document, slideIndex, keepOthers = isFullDeckRefresh && auditScope == LintAuditScope.Deck)
@@ -749,7 +749,7 @@ class DocumentDeckLintController(
                     }
                     supersedeSlideChecks()
                     reloadHideRules()
-                    allIssues = (structuralAndLintIssues + preservedExternalInsights)
+                    allIssues = (structuralAndLintIssues + preservedExternalInsights).atCurrentPositions(checkedDocument)
                         .distinctBy { it.id }
                         .sortedWith(LintIssueOrder)
                     fixBasis = LintFixBasis.afterDeckCheck(checkedDocument)
@@ -897,7 +897,7 @@ class DocumentDeckLintController(
         reloadHideRules()
         val incoming = newPlaybackInsights.filter {
             it.severity == LintSeverity.Insight && it.source == DocumentLintSource.PlaybackPerformance
-        }.map { it.copy(evaluatedContentFingerprint = playedContent(it)) }
+        }.map { it.copy(evaluatedContentFingerprint = playedContent(it)) }.atCurrentPositions(store.document)
         if (incoming.isEmpty()) return
         val incomingIds = incoming.mapTo(HashSet(incoming.size)) { it.id }
         val kept = allIssues.filterNot { it.id in incomingIds }

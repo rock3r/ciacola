@@ -6,6 +6,7 @@ import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.deleteRecursively
 
@@ -21,15 +22,37 @@ sealed interface CiacolaDocumentOpening {
     class Unusable(val message: String, val isNewerVersion: Boolean) : CiacolaDocumentOpening
 }
 
-/** The unpacked files of a document that opened read-only. They are in a temporary folder, which [close] deletes. */
+/**
+ * The unpacked files of a document that opened read-only. They are in a temporary folder, which [close] deletes.
+ * While something still holds the files, see [keepFiles], the last one to let go deletes them.
+ */
 class CiacolaDocumentView internal constructor(
     override val document: Path,
     private val folder: Path,
     override val deckFile: Path,
 ) : CiacolaDocumentCopy {
+    private val lock = Any()
+    private var holds = 0
+    private var isClosed = false
+
+    /** Keeps the files, also after [close], until the result is closed. For example, a running export still reads them. */
+    fun keepFiles(): AutoCloseable {
+        synchronized(lock) { holds++ }
+        val isReleased = AtomicBoolean()
+        return AutoCloseable {
+            if (isReleased.compareAndSet(false, true)) deleteWhenUnused { holds-- }
+        }
+    }
+
+    override fun close() = deleteWhenUnused { isClosed = true }
+
     @OptIn(ExperimentalPathApi::class)
-    override fun close() {
-        runCatching { folder.deleteRecursively() }
+    private fun deleteWhenUnused(change: () -> Unit) {
+        val isUnused = synchronized(lock) {
+            change()
+            isClosed && holds == 0
+        }
+        if (isUnused) runCatching { folder.deleteRecursively() }
     }
 }
 
