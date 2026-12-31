@@ -4,7 +4,6 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
-import java.nio.file.attribute.BasicFileAttributes
 import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.deleteRecursively
 import kotlin.test.Test
@@ -107,8 +106,8 @@ class DeckFileSyncExternalReloadUndoTest {
         try {
             val target = dir.resolve("deck.deck.json")
             Files.writeString(target, CanonicalJson.print(makeDoc("V1")))
-            // Without file keys (some Windows filesystems) only size and mtime are available.
-            if (Files.readAttributes(target, BasicFileAttributes::class.java).fileKey() == null) return@runBlocking
+            // Without file keys only size and mtime are available.
+            if (TargetStat.readOrNull(target)?.fileKey == null) return@runBlocking
             val store = DeckDocumentStore()
             val sync = DeckFileSync(targetFile = target, recoveryRootDir = dir.resolve("rec"), store = store)
             try {

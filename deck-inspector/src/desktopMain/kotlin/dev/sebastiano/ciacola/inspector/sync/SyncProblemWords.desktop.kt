@@ -41,7 +41,7 @@ private fun diskCauseOrNull(message: String): String? {
 private fun isUnsupportedDisk(message: String): Boolean =
     "unsupported on filesystem" in message || "exchange probe failed" in message || "symbol unavailable" in message
 
-/** The reason on Windows, where no disk can help. */
+/** The reason on a system that is not macOS, Windows or Linux. No other disk can help there. */
 private fun isUnsupportedSystem(message: String): Boolean = "exchange is not supported on OS" in message
 
 /**
@@ -135,7 +135,7 @@ fun readOnlyReasonText(reason: String): String = when {
     reason.startsWith("Opened from packaged") -> "This deck comes with Ciacola, so Studio cannot save changes to it."
     reason.startsWith("Read-only file:") -> "Studio may not write to this deck file, so it does not save changes."
     isNewerFormatMessage(reason) -> "$NEWER_FORMAT_TITLE, so Studio does not save changes."
-    isUnsupportedSystem(reason) -> "Studio cannot edit decks on this system. Open the deck on macOS or Linux to edit it."
+    isUnsupportedSystem(reason) -> "Studio cannot edit decks on this system. Open the deck on macOS, Windows or Linux to edit it."
     isUnsupportedDisk(reason) -> "Studio cannot save safely on this disk. Copy the deck to another disk to edit it."
     else -> plainOrNull(reason) ?: SyncBannerLabels.READ_ONLY_TEXT
 }

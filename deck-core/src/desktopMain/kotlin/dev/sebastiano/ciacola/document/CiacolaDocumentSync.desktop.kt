@@ -136,6 +136,7 @@ class CiacolaDocumentSync internal constructor(
     }
 
     private fun checkOnce() {
+        copy.handOverOlderDecks(::keepDisplacedDeck)
         val hasEdits = noteLocalEdits()
         checkAgainAfterCancelledEdit()
         checkDocument()
@@ -186,7 +187,7 @@ class CiacolaDocumentSync internal constructor(
 
     /** Looks for a change of the document that something else made. [force] reads it also when size and time are the same. */
     private fun checkDocument(force: Boolean = false) {
-        val stat = TargetStat.readOrNull(document)
+        val stat = TargetStat.readOrNull(document) ?: statAfterUnfinishedSave()
         if (stat == null) {
             reportMissing(atOnce = force)
             return
@@ -222,6 +223,17 @@ class CiacolaDocumentSync internal constructor(
         }
     }
 
+    /** Windows can stop a save halfway, also one of another computer. The document is then not gone, so it goes back. */
+    private fun statAfterUnfinishedSave(): TargetStat? {
+        if (!hasInterruptedSave(copy.document, options.fileOps)) return null
+        try {
+            options.fileOps.finishDocumentSaves(copy.document)
+        } catch (e: IOException) {
+            CiacolaLoggers.Deck.warn("Could not put {} back yet: {}", document, technicalCauseOf(e))
+        }
+        return TargetStat.readOrNull(document)
+    }
+
     /** After a crash, or an error late in a write, the document can already be the one that Studio wrote. */
     private fun adoptOwnWrite(hash: String) {
         val state = copy.state ?: return
@@ -234,6 +246,11 @@ class CiacolaDocumentSync internal constructor(
         val now = clock.monotonicTimeMillis()
         val since = missingSinceMs ?: now.also { missingSinceMs = it }
         if (!atOnce && now - since < MISSING_DOCUMENT_GRACE_MS) return
+        if (hasInterruptedSave(copy.document, options.fileOps)) {
+            // Its last version is still there, so nobody should make a new one. The next check tries again.
+            updateSync(SyncState.WriteFailed(WriteFailure.BeforeExchange(NOT_BACK_YET_TEXT)))
+            return
+        }
         updateSync(SyncState.WriteFailed(WriteFailure.FileMissing(folderMissing = document.parent?.let(Files::isDirectory) == false)))
     }
 
@@ -367,6 +384,7 @@ class CiacolaDocumentSync internal constructor(
 
     /** Checks the document now instead of at the next poll. */
     suspend fun checkNow(): SyncState = work {
+        copy.handOverOlderDecks(::keepDisplacedDeck)
         noteLocalEdits()
         checkDocument(force = true)
         sync
