@@ -1,0 +1,19 @@
+mkdir C:\talks
+start
+wait 100
+key ctrl+n
+wait 4
+type C:\talks\Windows talk
+wait 1
+key enter
+wait 15
+click 1225 119
+wait 4
+shot presenter-by-click
+key f2
+wait 2
+click 500 160
+wait 1
+click 1000 119
+wait 3
+shot tooltip-in-active-window

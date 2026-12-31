@@ -1,0 +1,32 @@
+name: Try the app from its source
+on:
+  push:
+    branches: ["ci/try-source"]
+permissions:
+  contents: read
+jobs:
+  try:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: zulu
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+      - run: ./gradlew.bat :deck:desktopJar :deck:desktopMainClasses
+      - shell: pwsh
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          cd .try
+          java Drive.java script.txt "$pwd\app.cmd"
+          if (Test-Path app.log) { Get-Content app.log -Tail 80 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: ".try/*.png"
+          include-hidden-files: true
+          retention-days: 1
