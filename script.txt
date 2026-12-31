@@ -1,28 +1,54 @@
 mkdir ~/talks
 start
-wait 20
+wait 15
 key ctrl+n
 wait 4
-type ~/talks/Linux talk
+click 600 45
+key ctrl+a
+type ~/talks/Linux talk.ciacola
 wait 1
 key enter
 wait 12
+copy-picture
+wait 1
+key ctrl+v
+wait 5
 shot opened
 key f5
 wait 5
 shot show1
 key esc
-wait 5
+wait 4
 shot after1
 key f5
 wait 5
 shot show2
 key esc
-wait 5
+wait 4
 shot after2
 key f5
 wait 5
 shot show3
 key esc
-wait 5
+wait 4
 shot after3
+key f5
+wait 5
+shot show4
+key esc
+wait 4
+shot after4
+key f5
+wait 5
+shot show5
+key esc
+wait 4
+shot after5
+key f5
+wait 5
+shot show6
+key esc
+wait 4
+shot after6
+key ctrl+q
+exited

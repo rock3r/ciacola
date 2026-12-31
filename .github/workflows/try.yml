@@ -35,11 +35,14 @@ jobs:
         run: |
           mkdir app && unzip -q zip/*.zip -d app
           find app -maxdepth 3 | head -20
-          d=$(realpath app); jar=$(ls $d/*.jar)
-          main=$(python3 -c "import json,glob; print(json.load(open(glob.glob('app/app/*.json')[0]))['mainClass'])")
-          mkdir probe; javac -d probe Probe.java
-          printf '#!/bin/bash\nexec java -Dcompose.application.configure.swing.globals=true --enable-native-access=ALL-UNNAMED -Dprobe.main=%s -cp %s:%s Probe "$@"\n' "$main" "$PWD/probe" "$jar" > probe.sh; chmod +x probe.sh
-          exe=$PWD/probe.sh
+          mkdir probe; javac --release 25 -d probe Probe.java
+          python3 - <<'P'
+          import json,glob,os
+          p=glob.glob('app/app/*.json')[0]; c=json.load(open(p)); print(json.dumps(c))
+          c['classPath'].append(os.path.abspath('probe')); c['vmArgs'].append('-Dprobe.main='+c['mainClass']); c['mainClass']='Probe'
+          json.dump(c,open(p,'w'))
+          P
+          exe=$(realpath "$(find app -maxdepth 2 -type f -iname ciacola -perm -u+x | head -1)")
           echo "exe $exe"
           xvfb-run -s "-screen 0 1920x1080x24" dbus-run-session -- bash -c "xsetroot -solid '#4a6a8a'; ${{ matrix.run }} > wm.log 2>&1 & sleep 5; java Drive.java script.txt '$exe'"
           echo TRACE ${{ matrix.wm }}; grep -a 'Story \|Present ' app.log | cut -c1-420; tail -5 wm.log || true
