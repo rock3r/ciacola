@@ -345,12 +345,15 @@ class StudioEscTabFocusRulesTest {
             assertEquals(stage, focusedTags().firstOrNull())
         }
 
-    /** Puts the keyboard on the slide surface around the stage, which shows no focus. */
+    /** The slide surface around the stage takes the keyboard, as it does when it appears. The stage gets it back. */
     private fun ComposeUiTest.focusSlideSurface(studio: Studio) {
-        runOnIdle { studio.slideSurfaceFocus.requestFocus() }
+        runOnIdle {
+            studio.slideSurfaceFocus.requestFocus()
+            assertFalse(studio.workspace.isStageFocusedProvider(), "precondition: the stage lost the keyboard")
+        }
+        mainClock.advanceTimeBy(500)
         waitForIdle()
-        assertFalse(runOnIdle { studio.workspace.isStageFocusedProvider() }, "precondition: the stage lost the keyboard")
-        assertEquals(null, focusedNode(), "precondition: the slide surface shows no focus")
+        assertEquals(stage, focusedTags().firstOrNull(), "the stage gets the keyboard back")
     }
 
     @Test
