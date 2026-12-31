@@ -3,38 +3,37 @@ sh cp sample.ciacola ~/talks/sample.ciacola
 wait 1
 start ~/talks/sample.ciacola
 wait 20
-click 78 95
-wait 2
-shot file-menu
-key esc
-key esc
-wait 1
-click 114 95
-wait 2
-shot edit-menu
-key esc
-key esc
-wait 1
-click 246 95
-wait 2
-shot show-menu
-key esc
-key esc
-wait 1
-click 1180 346
+click 1145 307
 wait 2
 shot combo
 key esc
 wait 1
-click 676 124
-wait 3
-shot review
-click 612 124
-wait 2
-click 1248 124
-wait 5
-shot presenter
 click 78 95
+wait 1
+click 65 212
 wait 2
-shot file-menu-again
+shot export-menu
+key esc
+key esc
+key esc
+wait 1
+click 1193 124
+wait 6
+shot presenter
+key f5
+wait 6
+shot show-with-presenter
+key right
+wait 2
+shot show-next
+key esc
+wait 4
+shot after
+click 78 95
+wait 1
+click 65 235
+exited
+start ~/talks/sample.ciacola
+wait 15
+shot reopened
 kill
