@@ -114,6 +114,7 @@ private val CommandsWithoutADeck: Set<JewelAction> = buildSet {
             StudioActions.OpenDeck,
             StudioActions.ClearRecentDecks,
             StudioActions.CloseDeck,
+            StudioActions.Exit,
             StudioActions.OpenRecoveryCopy,
             StudioActions.EditMode,
             StudioActions.KeyboardShortcuts,

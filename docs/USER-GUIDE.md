@@ -219,7 +219,7 @@ The menu bar shows each command with its shortcut. The menus are, in order:
 
 | Menu | What it holds |
 |---|---|
-| **File** | **New Deck…**, **Open…**, **Open Recent**, **Close Deck**, **Open Recovery Copy…**, and **Export ▸ PDF…** / **Video (MP4)…** / **Current Slide as Image…** |
+| **File** | **New Deck…**, **Open…**, **Open Recent**, **Close Deck**, **Open Recovery Copy…**, and **Export ▸ PDF…** / **Video (MP4)…** / **Current Slide as Image…**. On Windows and Linux also **Exit** |
 | **Edit** | Undo and Redo; Cut, Copy, Paste, Duplicate, Delete and Select All; the **Arrange** submenu; Add Build Step, Add Animation…, Add Transition…, Add Highlight and Add Underline; Ask Agent…; the **Slide** submenu |
 | **View** | Edit, Review and Present modes; the Timeline, detached Timeline, Inspector, Deck Theme, Issues and Overview; Presenter View, Switch Between Review and Edit, and Review Panel; Fullscreen and Scale; Reduced Motion, Pause Ambient Loops and Warm Up Presentation in Background |
 | **Deck** | Switch decks, Insights Settings…, and the **Theme**, **Check for Issues** and **Review Comments** submenus |
