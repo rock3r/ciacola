@@ -7,32 +7,49 @@ type C:\talks\Windows talk
 wait 1
 key enter
 wait 12
+click 114 90
+wait 2
+shot edit-menu
+key esc
+wait 1
 run explorer C:\talks
 wait 5
 copy-picture
 wait 1
 click 500 80
 wait 2
-click 114 90
-wait 2
-shot edit-menu-picture
-key esc
-wait 1
-click 340 454
-wait 2
-shot title-chosen
-key ctrl+c
-wait 1
 key ctrl+v
-wait 4
-shot pasted-element
+wait 5
+shot pasted-picture
+key ctrl+z
+wait 3
 run explorer C:\talks
 wait 5
 copy-file C:\talks\picture.png
 wait 1
 click 500 80
 wait 2
-click 114 90
+key ctrl+v
+wait 5
+shot pasted-file
+wait 3
+entries C:\talks\Windows talk.ciacola
+click 1296 130
 wait 2
-shot edit-menu-file
+shot after-click
 key esc
+wait 1
+click 340 454
+wait 2
+click 160 248
+wait 2
+shot toolbar-list
+key esc
+wait 1
+key esc
+wait 1
+click 1180 328
+wait 2
+shot combo-box
+key esc
+wait 1
