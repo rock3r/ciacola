@@ -7,11 +7,36 @@ type ~/talks/Linux talk
 wait 1
 key enter
 wait 12
-shot opened
+copy-picture
+wait 1
+key ctrl+v
+wait 5
 key f5
 wait 6
 shot show
 key esc
 wait 4
-shot after
-# again
+shot after-show
+key f5
+wait 5
+shot second-show
+key esc
+wait 4
+click 114 106
+wait 2
+shot edit-menu
+key esc
+wait 1
+click 1180 346
+wait 2
+shot combo-box
+key esc
+wait 1
+entries ~/talks/Linux talk.ciacola
+files ~/.local
+files ~/.config
+key ctrl+q
+exited
+start ~/talks/Linux talk.ciacola
+wait 15
+shot reopened

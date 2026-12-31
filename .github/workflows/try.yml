@@ -19,7 +19,7 @@ jobs:
         with:
           name: ciacola-linux-x64-unsigned
           path: zip
-          run-id: 53030585761
+          run-id: 53035174660
           github-token: ${{ github.token }}
       - name: Install a desktop
         run: sudo apt-get update -q && sudo apt-get install -qy xvfb unzip libegl1 libgl1 libgl1-mesa-dri libgtk-3-0t64 metacity dbus-x11 x11-xserver-utils xclip nautilus fonts-dejavu adwaita-icon-theme >/dev/null
@@ -27,15 +27,10 @@ jobs:
         run: |
           mkdir app && unzip -q zip/*.zip -d app
           find app -maxdepth 3 | head -20
-          cat app/app/*.json; d=$(realpath app)
-          jar=$(ls $d/*.jar); unzip -p $jar META-INF/MANIFEST.MF
-          main=$(python3 -c "import json,glob; print(json.load(open(glob.glob('app/app/*.json')[0]))['mainClass'])")
-          mkdir probe; javac -d probe Probe.java
-          printf '#!/bin/bash\nexec java -Dcompose.application.configure.swing.globals=true --enable-native-access=ALL-UNNAMED -Dprobe.main=%s -cp %s:%s Probe "$@"\n' "$main" "$PWD/probe" "$jar" > probe.sh; chmod +x probe.sh
-          exe=$PWD/probe.sh
+          exe=$(realpath "$(find app -maxdepth 2 -type f -iname ciacola -perm -u+x | head -1)")
           echo "exe $exe"
           xvfb-run -s "-screen 0 1920x1080x24" dbus-run-session -- bash -c "xsetroot -solid '#4a6a8a'; metacity & sleep 3; java Drive.java script.txt '$exe'"
-          grep -A2 PROBE app.log | cut -c1-600 | tail -90 || true
+          tail -60 app.log || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
