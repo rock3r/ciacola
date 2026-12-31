@@ -92,9 +92,11 @@ internal fun keepPermissions(from: Path, to: Path) {
  *
  * A new file has the default access rights. Without the rights of [replaced], a private deck would become
  * readable for others after a save, and a deck that a group shares would become read-only for the group.
+ * It has no extended attributes either, so the deck would lose its Finder tags.
  */
 internal fun AtomicFileOps.writeReplacementAndFsync(path: Path, bytes: ByteArray, replaced: Path) {
     writeFileAndFsync(path, bytes)
+    keepExtendedAttributes(from = replaced, to = path)
     try {
         keepPermissions(from = replaced, to = path)
     } catch (_: IOException) {

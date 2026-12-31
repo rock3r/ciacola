@@ -763,12 +763,16 @@ object DocumentElementArrangeOps {
         group: StageGroupResize,
     ): Boolean {
         // The union handles sit on the drawn bounds: resize what each node draws, then map it back.
-        val frames = group.frames(startUnion, nextUnion)
+        val nextFrames = group.frames(startUnion, nextUnion)
         val startRects = group.startLayouts
-        if (frames.isEmpty()) return false
-        val label = "Resize ${frames.size} elements"
+        if (nextFrames.isEmpty()) return false
+        val label = "Resize ${nextFrames.size} elements"
         val baseDocument = controller.activeGestureStartDocument() ?: controller.store.document
         val slide = controller.slideIn(baseDocument) ?: return false
+        // As in a resize of one element: a row or a column keeps taking an unchanged size from its children.
+        val frames = nextFrames.mapValues { (id, f) ->
+            f.withoutHuggedSizes(huggedSizesOf(slide, id, controller.activeBeat), startRects[id]?.toFrameSpec(), group.snapFor(id))
+        }
         val chains = frames.keys.associateWith { findAncestorChain(slide.nodes, it) }
         val flowChildren = frames.keys.filterTo(HashSet()) { id -> chains[id]?.let(::isFlowChild) == true }
         // A text box hugs its text and stores no height, so a group resize only changes its width.
@@ -805,8 +809,8 @@ object DocumentElementArrangeOps {
                     val delta = FrameDelta(
                         dx = if (isFlow) 0.0 else (f.x ?: 0.0) - start.left - ancShift.x,
                         dy = if (isFlow) 0.0 else (f.y ?: 0.0) - start.top - ancShift.y,
-                        dw = if (weightedSides[id] == WeightedSide.Width) 0.0 else (f.w ?: 0.0) - start.width,
-                        dh = if (id in textBoxes || weightedSides[id] == WeightedSide.Height) 0.0 else (f.h ?: 0.0) - start.height,
+                        dw = if (weightedSides[id] == WeightedSide.Width) 0.0 else (f.w ?: start.width.toDouble()) - start.width,
+                        dh = if (id in textBoxes || weightedSides[id] == WeightedSide.Height) 0.0 else (f.h ?: start.height.toDouble()) - start.height,
                     )
                     DocumentThemeResolver.updateNodeInSlide(acc, slide.id, id) {
                         offsetFrameAcrossAllBuilds(it, delta, startLocal, activeBeat = activeBeat, snap = group.snapFor(id))
@@ -823,8 +827,8 @@ object DocumentElementArrangeOps {
             val next = FrameSpec(
                 x = if (isFlow) null else (f.x ?: 0.0) - ancShift.x,
                 y = if (isFlow) null else (f.y ?: 0.0) - ancShift.y,
-                w = if (weightedSides[id] == WeightedSide.Width) null else f.w ?: DEFAULT_W,
-                h = if (id in textBoxes || weightedSides[id] == WeightedSide.Height) null else f.h ?: DEFAULT_H,
+                w = if (weightedSides[id] == WeightedSide.Width) null else f.w,
+                h = if (id in textBoxes || weightedSides[id] == WeightedSide.Height) null else f.h,
             )
             val start = startRects[id]?.toFrameSpec()
             val written = if (controller.activeBeat == 0 || start == null) {
