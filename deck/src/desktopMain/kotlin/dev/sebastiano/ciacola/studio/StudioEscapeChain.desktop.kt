@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -20,7 +21,9 @@ import dev.sebastiano.ciacola.timeline.hasMotionPathPointSelection
 import dev.sebastiano.ciacola.ui.NumberFieldScrubs
 import dev.sebastiano.ciacola.ui.shortcut.ObservedShortcut
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.StudioFocusRegion
 import dev.sebastiano.ciacola.ui.shortcut.observedShortcut
+import kotlinx.coroutines.flow.collectLatest
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
 
@@ -225,9 +228,29 @@ internal fun StudioWorkspaceController.restoreStageFocusSettled() {
     stageFocusRequests++
 }
 
-/** Runs [restoreStageFocusSettled]'s later tries. Put it once in the Story window. */
+/**
+ * Whether the slide surface around the stage holds the keyboard in Edit mode. It takes it by itself each time it
+ * appears, such as when a deck opens. The Story window then shows the stage as focused, but Paste, Select All and the
+ * other stage keys do not work from there.
+ */
+private val StudioWorkspaceController.isKeyboardBesideStage: Boolean
+    get() = isElementPickingEnabled && StudioFocusRegion.Stage in focusRegions.focusedRegions &&
+        !isStageFocusedProvider() && !isControlFocused
+
+/**
+ * Runs [restoreStageFocusSettled]'s later tries, and gives the stage the keyboard when the slide surface around it
+ * took it. Put it once in the Story window.
+ */
 @Composable
 internal fun SettleStageFocus(workspace: StudioWorkspaceController) {
+    LaunchedEffect(workspace) {
+        snapshotFlow { workspace.isKeyboardBesideStage }.collectLatest { beside ->
+            if (!beside) return@collectLatest
+            // The control that a press opens or hits can still take the keyboard in this frame.
+            withFrameNanos {}
+            if (workspace.isKeyboardBesideStage) workspace.restoreStageFocusSettled()
+        }
+    }
     val requests = workspace.stageFocusRequests
     LaunchedEffect(requests) {
         if (requests == 0) return@LaunchedEffect

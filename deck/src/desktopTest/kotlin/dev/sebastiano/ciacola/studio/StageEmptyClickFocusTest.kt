@@ -78,7 +78,10 @@ import dev.sebastiano.ciacola.review.rememberSlideReviewWindow
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.timeline.rememberDocumentTimelineWindow
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import dev.sebastiano.ciacola.ui.shortcut.LocalStudioFocusRegionTracker
+import dev.sebastiano.ciacola.ui.shortcut.StudioFocusRegion
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
+import dev.sebastiano.ciacola.ui.shortcut.studioFocusRegion
 import java.awt.Shape
 import java.nio.file.Files
 import kotlin.test.AfterTest
@@ -233,18 +236,24 @@ class StageEmptyClickFocusTest {
             scene.animatic = animatic
             val overlay = comments?.let { rememberSlideReviewWindow(animatic = animatic, store = it, stageCoordinator = review) }
             CiacolaJewelTheme(isDark = true) {
-                Column(Modifier.size(960.dp, 600.dp).studioKeyTestHost(workspace)) {
-                    Box(Modifier.size(960.dp, 540.dp).onFocusChanged { scene.storyHasFocus = it.hasFocus }) {
-                        // As in the main window: the inline editor reads where its text is drawn from here.
-                        CompositionLocalProvider(LocalStageInspectionRegistry provides inspection) {
-                            CompositionLocalProvider(LocalPopupRenderer provides (popups ?: LocalPopupRenderer.current)) {
-                                (overlay?.decorator ?: ContentDecorator.None).decorate { EaselOverview(animatic) { Easel(animatic) } }
+                SettleStageFocus(workspace)
+                CompositionLocalProvider(LocalStudioFocusRegionTracker provides workspace.focusRegions) {
+                    Column(Modifier.size(960.dp, 600.dp).studioKeyTestHost(workspace)) {
+                        Box(
+                            Modifier.size(960.dp, 540.dp).onFocusChanged { scene.storyHasFocus = it.hasFocus }
+                                .studioFocusRegion(StudioFocusRegion.Stage),
+                        ) {
+                            // As in the main window: the inline editor reads where its text is drawn from here.
+                            CompositionLocalProvider(LocalStageInspectionRegistry provides inspection) {
+                                CompositionLocalProvider(LocalPopupRenderer provides (popups ?: LocalPopupRenderer.current)) {
+                                    (overlay?.decorator ?: ContentDecorator.None).decorate { EaselOverview(animatic) { Easel(animatic) } }
+                                }
                             }
                         }
-                    }
-                    Row {
-                        Box(Modifier.size(800.dp, 40.dp).focusable().testTag(PANEL))
-                        if (withReview) scene.windowField.Show(WINDOW_FIELD)
+                        Row {
+                            Box(Modifier.size(800.dp, 40.dp).focusable().testTag(PANEL))
+                            if (withReview) scene.windowField.Show(WINDOW_FIELD)
+                        }
                     }
                 }
             }
@@ -335,6 +344,21 @@ class StageEmptyClickFocusTest {
         onNodeWithTag(PANEL).requestFocus()
         waitForIdle()
         assertFalse(scene.review.stageHasFocus, "precondition: the panel has the keyboard")
+    }
+
+    @Test
+    fun pasteWorksRightAfterTheDeckOpens() = runComposeUiTest {
+        val scene = showStage()
+        assertTrue(scene.review.stageHasFocus, "the stage has the keyboard")
+        assertTrue(scene.workspace.stageEditKeysLive(), "the Edit menu shows the keys")
+        runOnIdle {
+            scene.element.selectNode("card")
+            DocumentElementArrangeOps.copySelectedNodes(scene.element)
+        }
+
+        onRoot().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.V) } }
+        waitForIdle()
+        assertEquals(3, scene.nodeIds().size, "Paste adds the copied element: ${scene.nodeIds()}")
     }
 
     @Test
