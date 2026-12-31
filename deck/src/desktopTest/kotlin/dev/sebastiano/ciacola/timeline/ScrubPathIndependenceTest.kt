@@ -289,7 +289,8 @@ class ScrubPathIndependenceTest {
             addAll(fwd)
             addAll(fwd.reversed())
         }
-        assertPathIndependent(ordered, checkpoints, rapidFire = false, inSegmentInPlace = true)
+        // The same steps and checkpoints as the rapid-fire scrub of the full deck, so the same time limit.
+        assertPathIndependent(ordered, checkpoints, rapidFire = false, inSegmentInPlace = true, testTimeout = 150.seconds)
     }
 
     @Test

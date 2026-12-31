@@ -17,6 +17,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -378,8 +379,11 @@ class DocumentStudioInspectorTest {
             // Open recovery picker from sticky banner.
             onNodeWithText(SyncBannerLabels.OPEN_RECOVERY).performClick()
             // The picker opens once the recovery copies are listed on the sync's IO dispatcher, which
-            // waitForIdle() does not wait for (#288).
-            waitUntil(timeoutMillis = 10_000) { controller.recoveryPickerOpen }
+            // waitForIdle() does not wait for (#288). The controller opens it on another thread, so wait for
+            // the picker in the UI: the test can see the controller's state before Compose is told about it.
+            waitUntil(timeoutMillis = 10_000) {
+                onAllNodesWithTag(SyncUiTestTags.RECOVERY_PICKER).fetchSemanticsNodes().isNotEmpty()
+            }
             waitForIdle()
             onNodeWithTag(SyncUiTestTags.RECOVERY_PICKER).assertExists()
             onNodeWithText("Open recovery copy", substring = false).assertExists()

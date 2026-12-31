@@ -9,6 +9,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
@@ -112,7 +113,11 @@ class ReviewConversationIdKeysTest {
                 }
             }
         }
-        waitUntil(timeoutMillis = 10_000) { store.agentPushAvailable() }
+        // The store finds the agent on its own thread. The test can see that before Compose is told
+        // about it, so wait for the field that it shows.
+        waitUntil(timeoutMillis = 10_000) {
+            onAllNodesWithTag("ciacola-review-conv-id-input").fetchSemanticsNodes().isNotEmpty()
+        }
         val field = onNodeWithTag("ciacola-review-conv-id-input")
         field.performClick()
         field.performTextReplacement(" typed ")
