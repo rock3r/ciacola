@@ -1,8 +1,6 @@
 mkdir C:\talks
 start
 wait 20
-click 580 210
-wait 1
 shot welcome
 key ctrl+n
 wait 3
