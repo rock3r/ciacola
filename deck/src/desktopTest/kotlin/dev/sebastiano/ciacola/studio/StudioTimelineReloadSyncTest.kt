@@ -23,6 +23,8 @@ import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.timeline.onTimelinePlanForTesting
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -94,18 +96,25 @@ class StudioTimelineReloadSyncTest {
         }
         waitForIdle()
         val ui = checkNotNull(uiThread)
+        val burstIsOver = CountDownLatch(1)
         timelineController.onTimelinePlanForTesting = {
             planThreads += Thread.currentThread()
-            // A slow plan, as on a large deck: off the UI thread, nobody waits for it.
-            if (Thread.currentThread() !== ui) Thread.sleep(PLAN_MILLIS)
+            // A slow plan, as on a large deck: off the UI thread, nobody waits for it. It lasts until the
+            // burst is over, however long the burst takes, so the number of plans does not depend on how
+            // fast the computer is.
+            if (Thread.currentThread() !== ui) burstIsOver.await(PLAN_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         }
 
         val reloads = 30
         val expected = planned(document(reloads))
-        for (version in 1..reloads) {
-            store.applyExternalChange(document(version))
-            mainClock.advanceTimeByFrame()
-            Thread.sleep(10)
+        try {
+            for (version in 1..reloads) {
+                store.applyExternalChange(document(version))
+                mainClock.advanceTimeByFrame()
+                Thread.sleep(10)
+            }
+        } finally {
+            burstIsOver.countDown()
         }
         waitUntil(timeoutMillis = 20_000) { timelineController.snapshot.snapshot == expected }
 
@@ -124,6 +133,6 @@ class StudioTimelineReloadSyncTest {
     }
 
     private companion object {
-        const val PLAN_MILLIS = 200L
+        const val PLAN_TIMEOUT_SECONDS = 60L
     }
 }
