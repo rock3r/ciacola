@@ -33,9 +33,6 @@ import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.timeline.cueReplanSince
 import dev.sebastiano.ciacola.timeline.pruneMissingSelection
 import dev.sebastiano.ciacola.timeline.stopPlayOncePreview
-import java.awt.FileDialog
-import java.awt.Frame
-import java.awt.GraphicsEnvironment
 import java.io.IOException
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
@@ -561,18 +558,7 @@ internal fun shouldSkipWorkspacePresentedLocationSync(
 internal val SUPPORTED_IMAGE_EXTENSIONS = setOf("png", "jpg", "jpeg", "webp", "gif", "bmp", "svg")
 
 /** Opens the native OS file picker for image assets (returns `null` when headless or cancelled). */
-internal fun pickImageFile(title: String = "Choose Image"): Path? {
-    if (GraphicsEnvironment.isHeadless()) return null
-    val dialog = FileDialog(null as Frame?, title, FileDialog.LOAD)
-    dialog.setFilenameFilter { _, name ->
-        val ext = name.substringAfterLast('.', "").lowercase()
-        ext in SUPPORTED_IMAGE_EXTENSIONS
-    }
-    dialog.isVisible = true
-    val dir = dialog.directory ?: return null
-    val file = dialog.file ?: return null
-    return Path.of(dir, file)
-}
+internal fun pickImageFile(title: String = "Choose Image"): Path? = pickFile(title, PickableFiles.Images)
 
 internal data class ImageImportOutcome(
     val relativeSrc: String? = null,

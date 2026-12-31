@@ -27,8 +27,8 @@ import dev.sebastiano.ciacola.readDeckIdAndTitle
 import dev.sebastiano.ciacola.sanitizeDeckId
 import dev.sebastiano.ciacola.studio.DECK_FILE_SUFFIX
 import dev.sebastiano.ciacola.studio.deckFileStem
+import dev.sebastiano.ciacola.studio.systemFileDialog
 import java.awt.FileDialog
-import java.awt.Frame
 import java.io.IOException
 import java.nio.charset.StandardCharsets
 import java.nio.file.AccessDeniedException
@@ -51,7 +51,7 @@ internal data class NewDeckChoice(val folder: Path, val name: String)
 
 /** Asks for the name and the place of a new deck with the system's save dialog. */
 internal fun pickNewDeckFile(): NewDeckChoice? {
-    val dialog = FileDialog(null as Frame?, "New Deck", FileDialog.SAVE)
+    val dialog = systemFileDialog("New Deck", FileDialog.SAVE)
     dialog.file = "Untitled${CiacolaDocumentFormat.EXTENSION}"
     dialog.isVisible = true
     val folder = dialog.directory ?: return null

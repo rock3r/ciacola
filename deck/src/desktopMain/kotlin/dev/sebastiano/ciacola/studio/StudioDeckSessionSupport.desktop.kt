@@ -32,8 +32,6 @@ import dev.sebastiano.ciacola.review.openComposerForElements
 import dev.sebastiano.ciacola.review.openComposerForAnimation
 import dev.bnorm.storyboard.easel.Animatic
 import dev.sebastiano.ciacola.review.SlideReviewWindow
-import java.awt.FileDialog
-import java.awt.Frame
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlinx.coroutines.CoroutineScope
@@ -179,14 +177,7 @@ private const val PROBE_POLL_MS = 50L
 private const val PROBE_TIMEOUT_MS = 120_000L
 
 /** Shows the native file picker filtered to `.ciacola` documents and `*.deck.json` files. */
-fun pickDeckJsonFile(title: String = "Open Deck"): Path? {
-    val dialog = FileDialog(null as Frame?, title, FileDialog.LOAD)
-    dialog.setFilenameFilter { _, name -> deckFileStem(name) != null }
-    dialog.isVisible = true
-    val dir = dialog.directory ?: return null
-    val file = dialog.file ?: return null
-    return Path.of(dir, file)
-}
+fun pickDeckJsonFile(title: String = "Open Deck"): Path? = pickFile(title, PickableFiles.Decks)
 
 /**
  * Builds a [DeckEntry] for a `.ciacola` document or an external `<id>.deck.json` file via [DeckEntry.Companion.forExternalFile],
@@ -278,17 +269,7 @@ internal fun resolveDeckAssetsRootDir(source: DeckSource, fallbackResourceDir: S
 
 internal fun pickDeckFileForCopyThemes(): Path? = pickDeckJsonFile("Copy Themes from Another Deck")
 
-internal fun pickCodeSchemeFile(): Path? {
-    val dialog = FileDialog(null as Frame?, "Import IntelliJ or VS Code color scheme", FileDialog.LOAD)
-    dialog.setFilenameFilter { _, name ->
-        val lower = name.lowercase()
-        lower.endsWith(".icls") || lower.endsWith(".xml") || lower.endsWith(".json") || lower.endsWith(".jsonc")
-    }
-    dialog.isVisible = true
-    val dir = dialog.directory
-    val file = dialog.file
-    return if (dir != null && file != null) Path.of(dir, file) else null
-}
+internal fun pickCodeSchemeFile(): Path? = pickFile("Import IntelliJ or VS Code color scheme", PickableFiles.CodeSchemes)
 
 /**
  * Runs before the outgoing deck is flushed for a deck switch, opening a deck, closing the window or

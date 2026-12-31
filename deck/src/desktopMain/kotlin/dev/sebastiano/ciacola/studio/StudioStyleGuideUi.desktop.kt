@@ -17,8 +17,6 @@ import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.inspector.insights.StudioStyleGuides
 import dev.sebastiano.ciacola.inspector.insights.StyleGuideKind
 import dev.sebastiano.ciacola.inspector.insights.StyleGuideNotice
-import java.awt.FileDialog
-import java.awt.Frame
 import java.nio.file.Path
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.Text
@@ -144,17 +142,7 @@ internal fun HectorStyleGuidePicker(
 }
 
 /** Shows the native file picker filtered to Markdown files. */
-internal fun pickStyleGuideFile(): Path? {
-    val dialog = FileDialog(null as Frame?, "Import style guide (Markdown)", FileDialog.LOAD)
-    dialog.setFilenameFilter { _, name ->
-        val lower = name.lowercase()
-        lower.endsWith(".md") || lower.endsWith(".markdown")
-    }
-    dialog.isVisible = true
-    val dir = dialog.directory
-    val file = dialog.file
-    return if (dir != null && file != null) Path.of(dir, file) else null
-}
+internal fun pickStyleGuideFile(): Path? = pickFile("Import style guide (Markdown)", PickableFiles.Markdown)
 
 /** Builds the picker callbacks for [styleGuides]. */
 internal fun styleGuidePickerActions(
