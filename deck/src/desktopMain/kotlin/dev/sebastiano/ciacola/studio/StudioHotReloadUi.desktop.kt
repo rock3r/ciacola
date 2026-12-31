@@ -352,18 +352,26 @@ internal fun UnsavedDeckNotice(safeExit: StudioSafeExit, reason: String, onSaveC
         modifier = Modifier.fillMaxWidth().testTag(HotReloadUiTestTags.SAVE_FAILURE),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        val unsaved = if (safeExit.isHeldForNotes) "Your speaker notes" else "The deck"
-        Text("$unsaved could not be saved, so Studio did not ${verb.lowercase()}.", color = JewelTheme.globalColors.text.error)
+        val problem = when {
+            safeExit.isHeldForNotes -> "Your speaker notes could not be saved"
+            else -> safeExit.heldSaveTitle ?: "The deck could not be saved"
+        }
+        // After some problems the edits are in the deck file already, and an exit loses nothing.
+        val isSaved = !safeExit.isHeldForNotes && safeExit.isEveryEditInFile
+        Text("$problem, so Studio did not ${verb.lowercase()}.", color = JewelTheme.globalColors.text.error)
         Text(reason, color = JewelTheme.globalColors.text.info)
+        val whatToDo = "Fix the cause and try again, or choose one of these:"
         Text(
-            "Your unsaved edits are still in Studio. Fix the cause and try again, or choose one of these:",
+            if (isSaved) whatToDo else "Your unsaved edits are still in Studio. $whatToDo",
             color = JewelTheme.globalColors.text.info,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             // The copy keeps the edits, so it is the default choice.
             val copy = if (safeExit.isHeldForNotes) "Copy Notes" else "Save a Recovery Copy"
             DefaultButton(onClick = onSaveCopy, enabled = !safeExit.isSaving) { Text("$copy and $verb") }
-            OutlinedButton(onClick = safeExit::exitWithoutSaving, enabled = !safeExit.isSaving) { Text("$verb Without Saving") }
+            OutlinedButton(onClick = safeExit::exitWithoutSaving, enabled = !safeExit.isSaving) {
+                Text(if (isSaved) verb else "$verb Without Saving")
+            }
         }
     }
 }

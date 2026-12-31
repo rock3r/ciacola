@@ -103,10 +103,14 @@ internal class StudioSafeExit(
     private suspend fun saveDeck(): String? {
         var deckReason: String?
         do {
-            val store = sessions.active.store
+            val session = sessions.active
+            val store = session.store
             savedRevision = store.revision
+            heldSave = null
             deckReason = try {
-                describeHeldClose(sessions.active.saveForClose())
+                val result = session.saveForClose()
+                heldSave = heldSaveInFile(session, result, hasRefusedText = refusedNotes?.invoke() != null)
+                describeHeldClose(result)
             } catch (c: CancellationException) {
                 throw c
             } catch (t: Throwable) {
@@ -116,6 +120,16 @@ internal class StudioSafeExit(
         isHeldForNotes = deckReason == null && refusedNotes?.invoke() != null
         return if (isHeldForNotes) REFUSED_NOTES_REASON else deckReason
     }
+
+    /** Set while the last save of the deck wrote the file and still holds the exit back. */
+    private var heldSave: HeldSaveInFile? by mutableStateOf(null)
+
+    /** What [saveFailure] is about when the last save did write the deck file, or `null` when it did not. */
+    val heldSaveTitle: String? get() = heldSave?.title
+
+    /** Whether the deck file has every edit, so that an exit loses nothing. An edit after the save changes that. */
+    val isEveryEditInFile: Boolean
+        get() = heldSave?.let { it.savedRevision != null && it.savedRevision == it.store.revision } == true
 
     /** `true` when the exit that [saveFailure] holds back is a restart, `false` for a quit. */
     var heldExitIsRestart: Boolean by mutableStateOf(false)

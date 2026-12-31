@@ -72,7 +72,7 @@ internal object LegacyOverridesImporterCli {
                     continue
                 }
                 is DeckDecodeResult.Failure -> {
-                    System.err.println("${file.name}: cannot import into invalid deck (${decoded.errors.size} error(s))")
+                    System.err.println("${file.name}: cannot import into invalid deck (${countOf(decoded.errors.size, "error")})")
                     failed = true
                     continue
                 }
@@ -129,7 +129,7 @@ internal object LegacyOverridesImporterCli {
                 effects = BuildEffectRegistry.Standard,
             ).filter { it.severity == IssueSeverity.LoadError }
             if (postLoadErrors.isNotEmpty()) {
-                System.err.println("${file.name}: imported document failed validation (${postLoadErrors.size} load error(s)); not writing:")
+                System.err.println("${file.name}: imported document failed validation (${countOf(postLoadErrors.size, "load error")}); not writing:")
                 postLoadErrors.forEach { System.err.println("  ${it.code} @ ${it.address}: ${it.message}") }
                 failed = true
                 continue

@@ -289,7 +289,13 @@ class StudioInsightsController(
         }
     }
 
-    /** Switches [provider], populating that provider's sensible default endpoint/model. */
+    /** The key of each provider that the author left, so it is back when they choose that provider again. In memory only. */
+    private val keysOfLeftProviders = mutableMapOf<InsightsProviderKind, String?>()
+
+    /**
+     * Switches [provider], populating that provider's sensible default endpoint/model. The API key of the
+     * provider before it stays behind: it must never be sent to another one.
+     */
     fun selectProvider(provider: InsightsProviderKind) {
         if (config.provider == provider && config.backendConfigured && configPersistedOnDisk) return
         val prevProvider = config.provider
@@ -310,10 +316,12 @@ class StudioInsightsController(
             provider == InsightsProviderKind.Custom && config.model.trim() == prevProvider.defaultModel -> ""
             else -> config.model
         }
+        if (provider != prevProvider) keysOfLeftProviders[prevProvider] = config.apiKey
         updateBackendSettings(
             provider = provider,
             endpoint = nextEndpoint,
             model = nextModel,
+            apiKey = if (provider == prevProvider) config.apiKey else keysOfLeftProviders[provider],
         )
     }
 

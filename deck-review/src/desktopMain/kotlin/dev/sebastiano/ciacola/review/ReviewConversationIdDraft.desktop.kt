@@ -6,6 +6,7 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 
@@ -41,5 +42,23 @@ internal fun rememberConversationIdField(window: SlideReviewWindow): TextFieldSt
                 if (isUnsaved) UnsavedConversationId(typed, store.config.conversationId) else null
         }
     }
+    return field
+}
+
+/**
+ * The text of the Conversation ID field in the comment composer. The composer leaves the composition when it closes,
+ * so an ID that is not saved yet waits in [window] until the next composer opens. When an ID is known by then, the
+ * composer hides the field and does not use its text, so the typed one is dropped.
+ */
+@Composable
+internal fun rememberComposerConversationIdField(window: SlideReviewWindow): TextFieldState {
+    val field = rememberTextFieldState(initialText = window.unsavedComposerConversationId)
+    fun keep(typed: String) {
+        window.unsavedComposerConversationId = if (window.store.effectiveConversationId().isBlank()) typed else ""
+    }
+    // While the author types too: after a rebuild of the deck, the new composer can open before the old one is gone.
+    val typed = field.text.toString()
+    SideEffect { keep(typed) }
+    DisposableEffect(window) { onDispose { keep(field.text.toString()) } }
     return field
 }

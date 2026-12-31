@@ -121,6 +121,7 @@ internal fun AnchoredCommentComposerPopup(
     outerBoundsInRoot: Rect?,
     stageBoundsInRoot: Rect?,
     noteState: TextFieldState = rememberTextFieldState(),
+    convIdState: TextFieldState = rememberTextFieldState(),
     deckId: String? = null,
     deckFilePath: String? = null,
     slideId: String? = null,
@@ -189,9 +190,8 @@ internal fun AnchoredCommentComposerPopup(
     val scope = rememberCoroutineScope()
     // Everything about a target conversation is push furniture; with nothing to push to it is a
     // field that cannot change any outcome.
-    // It starts empty: it only shows while no ID is known. The ID can change while the composer is
-    // open (in the Review window, or on disk), so a copy of it here could be an old one.
-    val convIdState = rememberTextFieldState()
+    // [convIdState] never starts with the saved ID: the field only shows while no ID is known. The ID can change
+    // while the composer is open (in the Review window, or on disk), so a copy of it here could be an old one.
     // Copy, Queue and Send use the same ID, so an agent can close the comment from a copied prompt.
     var commentId by remember(pending) { mutableStateOf(generateReviewCommentId()) }
     var submitting by remember(pending) { mutableStateOf(false) }

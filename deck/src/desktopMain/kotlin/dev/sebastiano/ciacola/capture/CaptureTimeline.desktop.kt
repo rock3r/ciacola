@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.capture
 
+import dev.sebastiano.ciacola.decks.countOf
 import dev.sebastiano.ciacola.timeline.DeckTimelineSnapshot
 import dev.sebastiano.ciacola.timeline.StateTimeSpan
 import dev.sebastiano.ciacola.timeline.loopBarOriginMs
@@ -43,7 +44,7 @@ internal class CaptureTimeline(private val snapshot: DeckTimelineSnapshot) {
         val idx = holds.indexOfFirst { it.sceneIndex == sceneIndex && it.frameIndex == beat }
         require(idx >= 0) {
             val beats = holds.count { it.sceneIndex == sceneIndex }
-            "Beat $beat is out of range for slide ${sceneIndex + 1} ($beats beat(s), numbered from 0)"
+            "Beat $beat is out of range for slide ${sceneIndex + 1} (${countOf(beats, "beat")}, numbered from 0)"
         }
         return idx
     }

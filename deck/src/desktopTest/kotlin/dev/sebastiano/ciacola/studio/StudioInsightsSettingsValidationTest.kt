@@ -30,6 +30,7 @@ import dev.sebastiano.ciacola.inspector.insights.InsightsCommandOutput
 import dev.sebastiano.ciacola.inspector.insights.InsightsCredentialResolver
 import dev.sebastiano.ciacola.inspector.insights.InsightsHttpTextResponse
 import dev.sebastiano.ciacola.inspector.insights.InsightsModelLister
+import dev.sebastiano.ciacola.inspector.insights.InsightsProviderKind
 import dev.sebastiano.ciacola.inspector.insights.StudioInsightsController
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
@@ -205,6 +206,48 @@ class StudioInsightsSettingsValidationTest {
             onNodeWithTag("ciacola-insights-samples-field").assertTextEquals("40")
         }
     }
+
+    @Test
+    fun anotherProviderDoesNotGetTheTypedApiKey() = runComposeUiTest {
+        typedApiKeyStaysWithItsProvider(typed = "placeholder-key", saved = "placeholder-key")
+    }
+
+    @Test
+    fun anotherProviderDoesNotGetAnIncompleteApiKeyReference() = runComposeUiTest {
+        typedApiKeyStaysWithItsProvider(typed = "op://", saved = null)
+    }
+
+    /** No key is saved before, so the saved key is the same before and after the choice of the other provider. */
+    private fun ComposeUiTest.typedApiKeyStaysWithItsProvider(typed: String, saved: String?) {
+        withSettingsPage { controller ->
+            chooseProvider("typesafejev")
+            assertNull(controller.config.apiKey)
+            onNodeWithTag("ciacola-insights-apikey-field").performTextReplacement(typed)
+            waitForIdle()
+
+            chooseProvider("custom")
+
+            assertEquals(InsightsProviderKind.Custom, controller.config.provider)
+            assertNull(controller.config.apiKey)
+            onNodeWithTag("ciacola-insights-apikey-field").assert(hasEditableText(""))
+
+            chooseProvider("typesafejev")
+            assertEquals(saved, controller.config.apiKey)
+            onNodeWithTag("ciacola-insights-apikey-field").assert(hasEditableText(saved.orEmpty()))
+        }
+    }
+
+    private fun ComposeUiTest.chooseProvider(name: String) {
+        onNodeWithTag("ciacola-insights-provider-dropdown").performClick()
+        waitForIdle()
+        onNodeWithTag("ciacola-insights-provider-$name", useUnmergedTree = true).performClick()
+        waitForIdle()
+    }
+
+    private fun hasEditableText(text: String): SemanticsMatcher =
+        SemanticsMatcher("has the text '$text'") { node ->
+            node.config.getOrElseNullable(SemanticsProperties.EditableText) { null }?.text == text
+        }
 
     /** Types [text] and presses Enter, then types [dropped] and presses Esc, all without leaving the field. */
     private fun ComposeUiTest.enterSavesAndEscReverts(tag: String, text: String, dropped: String, saved: () -> String) {

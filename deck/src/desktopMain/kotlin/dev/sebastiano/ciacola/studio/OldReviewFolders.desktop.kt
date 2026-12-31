@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.studio
 
 import dev.sebastiano.ciacola.core.logging.CiacolaLoggers
 import dev.sebastiano.ciacola.core.paths.CiacolaAppPaths
+import dev.sebastiano.ciacola.core.paths.copyDamagedStateFile
 import dev.sebastiano.ciacola.core.paths.migrateLegacyStateFile
 import dev.sebastiano.ciacola.core.paths.reviewsDir
 import dev.sebastiano.ciacola.core.paths.storyboardStateDir
@@ -34,6 +35,10 @@ internal const val COPIED_FOLDERS_FILE_NAME = "review-copied-folders.json"
  * An old folder that cannot be read or copied is not recorded, and the next start tries again. The settings are in
  * another folder, so they can fail alone. Then only they are tried again ([copyMissingSettings]).
  *
+ * While the record exists but cannot be read, nothing is copied: a second copy would bring back deleted comments.
+ * A record that is not valid JSON never gets better, so then the folders are copied again, and the damaged record
+ * stays next to the new one.
+ *
  * [deckFile] is null for a built-in deck without a file, and for a deck whose file nobody knows.
  */
 internal class OldReviewFolders(
@@ -57,7 +62,7 @@ internal class OldReviewFolders(
     private fun foldersToCopy(): List<OldFolder> {
         val existing = storyboardDirs.filter { Files.isDirectory(it) }
         if (existing.isEmpty()) return emptyList()
-        val copied = readCopied()
+        val copied = readCopiedOrNull() ?: return emptyList()
         return existing.mapNotNull(::oldFolderIn)
             .distinctBy { it.key }
             .filter { it.key !in copied && (listOf(it.comments) + configFilesOf(it.dir)).any { file -> Files.isRegularFile(file) } }
@@ -104,7 +109,7 @@ internal class OldReviewFolders(
         if (Files.exists(settingsFileOf(target))) return
         val existing = storyboardDirs.filter { Files.isDirectory(it) }
         if (existing.isEmpty()) return
-        val copied = readCopied()
+        val copied = readCopiedOrNull() ?: return
         existing.mapNotNull(::oldFolderIn).filter { copied[it.key] == target.toString() }.any { copySettings(it, target) }
     }
 
@@ -119,6 +124,9 @@ internal class OldReviewFolders(
         appPaths.storyboardStateDir(folder).resolve(ReviewCommentStore.CONFIG_FILE_NAME)
 
     private fun copy(old: OldFolder, target: Path) {
+        // Before anything is written: without the record, this copy could not be recorded.
+        val record = ReviewQueueFile.readTextOrNull(copiedFile)
+        val copied = record?.let(::parseCopiedOrNull)
         copySettings(old, target)
         val oldComments = readComments(old.comments)
         val commentsFile = target.resolve(DeckReviewCli.COMMENTS_FILE_NAME)
@@ -134,7 +142,8 @@ internal class OldReviewFolders(
             ReviewQueueFile.writeAtomically(commentsFile, json.encodeToString(present + moved) + "\n")
         }
         copyOwner(old, target)
-        ReviewQueueFile.writeAtomically(copiedFile, json.encodeToString(readCopied() + (old.key to target.toString())) + "\n")
+        if (record != null && copied == null) copyDamagedStateFile(copiedFile)
+        ReviewQueueFile.writeAtomically(copiedFile, json.encodeToString(copied.orEmpty() + (old.key to target.toString())) + "\n")
     }
 
     private fun SlideReviewComment.withNewPaths(old: OldFolder, captures: Path): SlideReviewComment {
@@ -200,9 +209,17 @@ internal class OldReviewFolders(
         }
     }
 
-    private fun readCopied(): Map<String, String> = runCatching {
-        json.decodeFromString<Map<String, String>>(Files.readString(copiedFile))
-    }.getOrDefault(emptyMap())
+    /** What was copied before, or `null` when the record exists but cannot be read. Then nobody knows. */
+    private fun readCopiedOrNull(): Map<String, String>? = try {
+        ReviewQueueFile.readTextOrNull(copiedFile)?.let(::parseCopiedOrNull).orEmpty()
+    } catch (e: IOException) {
+        CiacolaLoggers.Review.warn("Could not read {}, so no old review folder is copied: {}", copiedFile, e.javaClass.simpleName)
+        null
+    }
+
+    /** `null` when [text] is not a record of copied folders. */
+    private fun parseCopiedOrNull(text: String): Map<String, String>? =
+        runCatching { json.decodeFromString<Map<String, String>>(text) }.getOrNull()
 
     private companion object {
         const val CAPTURES_DIR_NAME = "review-captures"
