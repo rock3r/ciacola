@@ -546,7 +546,7 @@ val ciacolaStaticCheck = tasks.register("ciacolaStaticCheck") {
         val handCursorAllowedFiles = setOf(
             "DocumentTimelineTrackLane.desktop.kt",
             "TimelineHeaderBand.desktop.kt",
-            "ReviewStageCoordinator.desktop.kt",
+            "ReviewStageLayer.desktop.kt",
             "DeckLintStageOverlay.desktop.kt",
             "PresenterDashboardUi.desktop.kt",
         )

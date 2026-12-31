@@ -9,7 +9,6 @@ import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import dev.sebastiano.ciacola.ui.StudioCompositionProbe
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,7 +20,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
@@ -32,7 +30,6 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -40,7 +37,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -49,27 +45,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.MenuScope
-import dev.bnorm.storyboard.easel.EaselWindow
-import dev.sebastiano.ciacola.core.fonts.FontAxes
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.CurveEvaluator
 import dev.sebastiano.ciacola.document.DeckThemeSpec
@@ -77,22 +56,12 @@ import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.document.transitionDisplayName
 import dev.sebastiano.ciacola.inspector.document.DOCUMENT_THEME_COLOR_KEYS
-import dev.sebastiano.ciacola.inspector.document.DOCUMENT_TYPOGRAPHY_ROLES
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.element.ColorSwatch
-import dev.sebastiano.ciacola.inspector.element.FontAxisSliders
 import dev.sebastiano.ciacola.ui.InspectorChoiceControl
 import dev.sebastiano.ciacola.ui.rememberInspectorRowSegmentedStyle
 import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.ModifiedDot
-import dev.sebastiano.ciacola.syntax.SyntaxHighlighter
-import dev.sebastiano.ciacola.syntax.SyntaxLanguage
-import dev.sebastiano.ciacola.syntax.SyntaxTokenKind
-import dev.sebastiano.ciacola.syntax.theme.SyntaxColorScheme
-import dev.sebastiano.ciacola.syntax.theme.SyntaxColorSchemes
-import dev.sebastiano.ciacola.theme.ReducedMotionMode
-import dev.sebastiano.ciacola.ui.ApplyChangedArguments
-import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import dev.sebastiano.ciacola.ui.CompactSliderRow
 import dev.sebastiano.ciacola.ui.InspectorRow
 import dev.sebastiano.ciacola.ui.InspectorTokens
@@ -110,18 +79,15 @@ import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.component.IconActionButton
 import org.jetbrains.jewel.ui.Orientation
 import org.jetbrains.jewel.ui.Outline
-import org.jetbrains.jewel.ui.component.CheckboxRow
 import org.jetbrains.jewel.ui.component.Divider
 import org.jetbrains.jewel.ui.component.OutlinedButton
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.TextField
 import org.jetbrains.jewel.ui.component.VerticalScrollbar
-import org.jetbrains.jewel.ui.component.separator
 import org.jetbrains.jewel.foundation.shortcut.claimShortcut
 import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
 import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
 import org.jetbrains.jewel.foundation.shortcut.shortcut
-import dev.sebastiano.ciacola.ui.shortcut.LocalStudioCommandAvailability
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.StudioTab
 import dev.sebastiano.ciacola.ui.StudioTabStrip
@@ -363,7 +329,7 @@ fun DocumentThemeInspectorUi(
 
 /** The active theme as state that changes only when the theme does, not on every document edit (#229). */
 @Composable
-private fun rememberThemeSpec(controller: DocumentThemeInspectorController): State<DeckThemeSpec> =
+internal fun rememberThemeSpec(controller: DocumentThemeInspectorController): State<DeckThemeSpec> =
     remember(controller) { derivedStateOf(structuralEqualityPolicy()) { controller.currentThemeSpec() } }
 
 /**
@@ -472,188 +438,6 @@ private fun HexField(
             .trackAuthoringTextInputFocus()
             .testTag(tag),
     )
-}
-
-private const val CODE_SCHEME_PREVIEW_SNIPPET =
-    "@Composable\nfun greet(name: String = \"hi\") {\n    // preview\n    val n = 42\n}"
-
-/** The preview snippet never changes, so it is lexed once, not each time the Deck Theme dialog opens. */
-private val CODE_SCHEME_PREVIEW_TOKENS by lazy { SyntaxHighlighter.lex(CODE_SCHEME_PREVIEW_SNIPPET, SyntaxLanguage.Kotlin) }
-
-/**
- * Loads and runs the Kotlin lexer for the code scheme preview ahead of time. Call it off the UI
- * thread; the first Deck Theme dialog frame then only reads the cached tokens.
- */
-fun prewarmThemeInspector() {
-    CODE_SCHEME_PREVIEW_TOKENS
-}
-
-private fun highlightCodeSchemePreview(scheme: SyntaxColorScheme): AnnotatedString {
-    val baseColor = Color(scheme.foreground.argb)
-    val tokens = CODE_SCHEME_PREVIEW_TOKENS
-    return buildAnnotatedString {
-        withStyle(SpanStyle(color = baseColor)) {
-            append(CODE_SCHEME_PREVIEW_SNIPPET)
-        }
-        for (token in tokens) {
-            if (token.length <= 0) continue
-            if (token.kind == SyntaxTokenKind.Plain || token.kind == SyntaxTokenKind.Whitespace) continue
-            val tokenStyle = scheme.styleFor(token.kind)
-            val decoration = when {
-                tokenStyle.underline && tokenStyle.strikethrough ->
-                    TextDecoration.combine(listOf(TextDecoration.Underline, TextDecoration.LineThrough))
-                tokenStyle.underline -> TextDecoration.Underline
-                tokenStyle.strikethrough -> TextDecoration.LineThrough
-                else -> null
-            }
-            addStyle(
-                style = SpanStyle(
-                    color = tokenStyle.foreground?.let { Color(it.argb) } ?: baseColor,
-                    background = tokenStyle.background?.let { Color(it.argb) } ?: Color.Unspecified,
-                    fontWeight = if (tokenStyle.bold) FontWeight.Bold else null,
-                    fontStyle = if (tokenStyle.italic) FontStyle.Italic else null,
-                    textDecoration = decoration,
-                ),
-                start = token.startIndex,
-                end = token.endIndex,
-            )
-        }
-    }
-}
-
-@Composable
-private fun CodeSchemeEditorSection(
-    controller: DocumentThemeInspectorController,
-    onPickCodeSchemeFile: (() -> Path?)?,
-) {
-    val colors = JewelTheme.globalColors
-    val themeSpec by rememberThemeSpec(controller)
-    val activeScheme = remember(themeSpec) { controller.activeCodeScheme() }
-    val isImported = themeSpec.customCodeScheme != null
-    val selectedLabel = if (isImported) "${activeScheme.name} (Imported)" else activeScheme.name
-    val isModified = remember(themeSpec) { controller.isCodeSchemeModified() }
-
-    InspectorSection(title = "Code highlighting", testTag = "ciacola-doc-theme-code-scheme-section") {
-        Row(
-            modifier = Modifier.fillMaxWidth().height(InspectorTokens.RowHeight),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            ModifiedDot(
-                modified = isModified,
-                label = "Code scheme",
-                tag = "ciacola-doc-theme-code-scheme-reset",
-                onReset = if (controller.store.isReadOnly) null else ({ controller.resetCodeScheme() }),
-                resolvedTestTag = "ciacola-doc-theme-code-scheme-reset",
-            )
-            Text("Scheme", style = inspectorBodyStyle(), color = colors.text.info)
-            InspectorMenuComboBox(
-                labelContent = {
-                Text(
-                    text = selectedLabel,
-                    style = inspectorBodyStyle(),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                },
-                enabled = !controller.store.isReadOnly,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(InspectorTokens.RowHeight)
-                    .testTag("ciacola-doc-theme-code-scheme-selector"),
-                content = {
-                    if (isImported) {
-                        selectableItem(selected = true, onClick = {}) {
-                            Text("${activeScheme.name} (Imported)", style = inspectorBodyStyle())
-                        }
-                        separator()
-                    }
-                    passiveItem {
-                        Text(
-                            text = "IntelliJ",
-                            style = inspectorCaptionStyle(),
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.text.info,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-                        )
-                    }
-                    for (scheme in SyntaxColorSchemes.intelliJ) {
-                        selectableItem(
-                            selected = !isImported && activeScheme.id == scheme.id,
-                            onClick = { controller.selectBundledCodeScheme(scheme.id) },
-                        ) {
-                            Text(scheme.name, style = inspectorBodyStyle())
-                        }
-                    }
-                    separator()
-                    passiveItem {
-                        Text(
-                            text = "GitHub",
-                            style = inspectorCaptionStyle(),
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.text.info,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-                        )
-                    }
-                    for (scheme in SyntaxColorSchemes.gitHub) {
-                        selectableItem(
-                            selected = !isImported && activeScheme.id == scheme.id,
-                            onClick = { controller.selectBundledCodeScheme(scheme.id) },
-                        ) {
-                            Text(scheme.name, style = inspectorBodyStyle())
-                        }
-                    }
-                },
-            )
-        }
-
-        if (onPickCodeSchemeFile != null) {
-            OutlinedButton(
-                onClick = { onPickCodeSchemeFile()?.let { controller.importCodeSchemeFromFile(it) } },
-                enabled = !controller.store.isReadOnly,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("ciacola-doc-theme-code-scheme-import"),
-            ) {
-                Text("Import IntelliJ or VS Code Scheme\u2026", style = inspectorBodyStyle())
-            }
-        }
-
-        controller.codeSchemeStatus?.let { status ->
-            Text(
-                text = status.message,
-                style = inspectorCaptionStyle(),
-                color = if (status.isError) colors.text.error else colors.text.info,
-                modifier = Modifier
-                    .semantics { liveRegion = LiveRegionMode.Polite }
-                    .testTag("ciacola-doc-theme-code-scheme-status"),
-            )
-        }
-
-        val previewShape = RoundedCornerShape(6.dp)
-        val schemeBg = Color(activeScheme.background.argb)
-        val schemeFg = Color(activeScheme.foreground.argb)
-        val previewAnnotated = remember(activeScheme) { highlightCodeSchemePreview(activeScheme) }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(previewShape)
-                .background(schemeBg, previewShape)
-                .border(1.dp, schemeFg.copy(alpha = 0.18f), previewShape)
-                .padding(horizontal = 10.dp, vertical = 8.dp)
-                .testTag("ciacola-doc-theme-code-scheme-preview"),
-        ) {
-            Text(
-                text = previewAnnotated,
-                style = TextStyle(
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp,
-                    color = schemeFg,
-                ),
-            )
-        }
-    }
 }
 
 /** Text colours whose picker shows contrast against Background. */
@@ -909,122 +693,6 @@ private fun ThemePalettesEditorSection(
             }
         }
     }
-}
-
-/**
- * Standalone [EaselWindow] hosting [DocumentThemeInspectorUi] (`F7`) and the `Theme` menu bar
- * (document theme selector and the motion setting).
- */
-class DocumentThemeInspectorWindow(
-    controller: DocumentThemeInspectorController,
-    isDarkProvider: () -> Boolean = { true },
-    currentMotionModeProvider: () -> ReducedMotionMode = { ReducedMotionMode.System },
-    systemReducedMotionProvider: () -> Boolean = { false },
-    onSelectMotionMode: (ReducedMotionMode) -> Unit = {},
-    onPickDeckFileToCopyThemes: (() -> Path?)? = null,
-    onPickCodeSchemeFile: (() -> Path?)? = null,
-) : EaselWindow {
-    // Snapshot state, so the menu and the content follow a change that
-    // [rememberDocumentThemeInspectorWindow] makes once the frame is applied (#228). They compare by
-    // identity: a lambda has no other equality.
-    var controller: DocumentThemeInspectorController by mutableStateOf(controller, referentialEqualityPolicy())
-    var isDarkProvider: () -> Boolean by mutableStateOf(isDarkProvider, referentialEqualityPolicy())
-    var currentMotionModeProvider: () -> ReducedMotionMode by
-        mutableStateOf(currentMotionModeProvider, referentialEqualityPolicy())
-    var systemReducedMotionProvider: () -> Boolean by mutableStateOf(systemReducedMotionProvider, referentialEqualityPolicy())
-    var onSelectMotionMode: (ReducedMotionMode) -> Unit by mutableStateOf(onSelectMotionMode, referentialEqualityPolicy())
-    var onPickDeckFileToCopyThemes: (() -> Path?)? by mutableStateOf(onPickDeckFileToCopyThemes, referentialEqualityPolicy())
-    var onPickCodeSchemeFile: (() -> Path?)? by mutableStateOf(onPickCodeSchemeFile, referentialEqualityPolicy())
-
-    override val name: String = "Theme"
-    override val initialSize: DpSize = DpSize(440.dp, 680.dp)
-    override val minimumSize: DpSize = DpSize(360.dp, 460.dp)
-    override var visible: Boolean by mutableStateOf(false)
-
-    @Composable
-    override fun MenuScope.Menu() {
-        val themes = controller.availableThemeNames()
-        val typing = LocalPendingTextEdits.current
-        // The host turns theme changes off while it has no deck to change (LocalStudioCommandAvailability).
-        // Motion is a Studio preference and stays on.
-        val themeAllowed = LocalStudioCommandAvailability.current(StudioActions.DeckTheme)
-        for (themeName in themes) {
-            RadioButtonItem(
-                text = themeName,
-                selected = controller.activeThemeName == themeName,
-                enabled = themeAllowed,
-                onClick = { typing?.flushAll(); controller.selectTheme(themeName) }, // A typed colour belongs to the theme before.
-            )
-        }
-        Separator()
-        Menu("Motion") {
-            val motionMode = currentMotionModeProvider()
-            // The setting behind View ▸ Reduced Motion, which flips between the two "Always" choices.
-            // Pause Ambient Loops is View ▸ Pause Ambient Loops; each command has one menu item.
-            val sysLabel = if (systemReducedMotionProvider()) "Follow System (Reduced)" else "Follow System (Full)"
-            RadioButtonItem(
-                text = sysLabel,
-                selected = motionMode == ReducedMotionMode.System,
-                onClick = { onSelectMotionMode(ReducedMotionMode.System) },
-            )
-            RadioButtonItem(
-                text = "Always Full Motion",
-                selected = motionMode == ReducedMotionMode.Full,
-                onClick = { onSelectMotionMode(ReducedMotionMode.Full) },
-            )
-            RadioButtonItem(
-                text = "Always Reduced Motion",
-                selected = motionMode == ReducedMotionMode.Reduced,
-                onClick = { onSelectMotionMode(ReducedMotionMode.Reduced) },
-            )
-        }
-        // The Theme & Palette inspector is View ▸ Deck Theme, with its keys.
-    }
-
-    @Composable
-    override fun Content() {
-        CiacolaJewelTheme(isDark = isDarkProvider()) {
-            DocumentThemeInspectorUi(
-                controller = controller,
-                onPickDeckFileToCopyThemes = onPickDeckFileToCopyThemes,
-                onPickCodeSchemeFile = onPickCodeSchemeFile,
-            )
-        }
-    }
-}
-
-@Composable
-fun rememberDocumentThemeInspectorWindow(
-    controller: DocumentThemeInspectorController,
-    isDarkProvider: () -> Boolean = { true },
-    currentMotionModeProvider: () -> ReducedMotionMode = { ReducedMotionMode.System },
-    systemReducedMotionProvider: () -> Boolean = { false },
-    onSelectMotionMode: (ReducedMotionMode) -> Unit = {},
-    onPickDeckFileToCopyThemes: (() -> Path?)? = null,
-    onPickCodeSchemeFile: (() -> Path?)? = null,
-): DocumentThemeInspectorWindow {
-    val window = remember {
-        DocumentThemeInspectorWindow(
-            controller = controller,
-            isDarkProvider = isDarkProvider,
-            currentMotionModeProvider = currentMotionModeProvider,
-            systemReducedMotionProvider = systemReducedMotionProvider,
-            onSelectMotionMode = onSelectMotionMode,
-            onPickDeckFileToCopyThemes = onPickDeckFileToCopyThemes,
-            onPickCodeSchemeFile = onPickCodeSchemeFile,
-        )
-    }
-    // The fields change once the frame is applied, never while composing (#228).
-    ApplyChangedArguments {
-        write(controller) { window.controller = it }
-        write(isDarkProvider) { window.isDarkProvider = it }
-        write(currentMotionModeProvider) { window.currentMotionModeProvider = it }
-        write(systemReducedMotionProvider) { window.systemReducedMotionProvider = it }
-        write(onSelectMotionMode) { window.onSelectMotionMode = it }
-        write(onPickDeckFileToCopyThemes) { window.onPickDeckFileToCopyThemes = it }
-        write(onPickCodeSchemeFile) { window.onPickCodeSchemeFile = it }
-    }
-    return window
 }
 
 /** Which header controls the Deck Theme dialog shows for the deck's theme set. */

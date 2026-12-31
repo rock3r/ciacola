@@ -9,9 +9,11 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -106,5 +108,25 @@ internal class EventThreadRenderPacer {
         if (EventQueue.isDispatchThread() || renderStartNs == 0L) return
         lastRenderEndNs = System.nanoTime()
         lastRenderNs = lastRenderEndNs - renderStartNs
+    }
+}
+
+/** Closes [targetEngine] once every job in [jobs] that can still use it has ended. */
+internal fun closeEngineAfterJobs(
+    targetEngine: DocumentDeckLintEngine,
+    jobs: List<Job>,
+) {
+    val pendingJobs = jobs.filter { !it.isCompleted }
+    if (pendingJobs.isEmpty()) {
+        targetEngine.close()
+        return
+    }
+    val remaining = AtomicInteger(pendingJobs.size)
+    pendingJobs.forEach { job ->
+        job.invokeOnCompletion {
+            if (remaining.decrementAndGet() == 0) {
+                targetEngine.close()
+            }
+        }
     }
 }
