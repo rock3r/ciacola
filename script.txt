@@ -7,40 +7,31 @@ type C:\talks\Windows talk
 wait 1
 key enter
 wait 12
-double 180 514
+click 71 90
 wait 2
-key ctrl+a
-type Saved on Windows
+shot file-menu
+key esc
 wait 1
-shot typing
-key esc
-wait 5
-shot edited
-files C:\talks
-has C:\talks\Windows talk.ciacola|Saved on Windows
-click 1297 63
-wait 4
-shot closed
-exited
-files C:\talks
-start
-wait 20
-shot recent
-double 880 356
-wait 12
-shot reopened
-double 180 514
+click 181 90
 wait 2
-key ctrl+a
-type Killed right after
+shot deck-menu
 key esc
-wait 4
-kill
-files C:\talks
-files ~\AppData\Local\Ciacola
-files ~\AppData\Roaming\Ciacola
-start
-wait 20
-double 880 356
-wait 12
-shot after-kill
+wait 1
+click 224 90
+wait 2
+shot show-menu
+key esc
+wait 1
+click 953 120
+wait 2
+shot insert-menu
+key esc
+wait 1
+click 1300 120
+wait 2
+shot more-menu
+key esc
+wait 1
+click 753 120
+wait 5
+shot present
