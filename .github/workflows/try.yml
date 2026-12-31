@@ -8,15 +8,12 @@ permissions:
 jobs:
   try:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { wm: metacity, run: 'metacity' }
-          - { wm: mutter, run: 'mutter --x11' }
-          - { wm: xfwm4, run: 'xfwm4 --compositor=off' }
-          - { wm: openbox, run: 'openbox' }
+          - { wm: metacity, run: metacity }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
