@@ -711,6 +711,7 @@ private fun AppBarOverflowMenuButton(
         if (expanded) {
             // Keeps the `⋯` entries the same while the menu is open.
             HoldAppBarLayout()
+            val submenus = rememberStudioOverflowSubmenus(model, actions, onDone = { expanded = false })
             PopupMenu(
                 onDismissRequest = {
                     expanded = false
@@ -722,7 +723,7 @@ private fun AppBarOverflowMenuButton(
                     .widthIn(min = 210.dp, max = 280.dp)
                     .testTag("ciacola-app-bar-overflow-menu"),
             ) {
-                hiddenSlotItems(hidden, model, actions, onDone = { expanded = false })
+                hiddenSlotItems(hidden, model, actions, submenus, onDone = { expanded = false })
                 // A plain command: the label already says what it does, so the row is never drawn
                 // selected (Jewel's `selected` is a highlight, not a check mark).
                 selectableItem(
@@ -798,9 +799,9 @@ private fun AppBarOverflowMenuButton(
                         modifier = Modifier.testTag("ciacola-overflow-pause-loops"),
                     )
                 }
-                actions.developerActions?.let { developer ->
+                if (actions.developerActions != null) {
                     separator()
-                    developerSubmenu(developer, onDone = { expanded = false })
+                    submenu(submenu = submenus.developer, content = submenus.developerLabel)
                 }
             }
         }
