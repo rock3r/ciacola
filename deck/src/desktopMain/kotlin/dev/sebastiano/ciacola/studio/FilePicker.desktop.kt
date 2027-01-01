@@ -2,9 +2,12 @@ package dev.sebastiano.ciacola.studio
 
 import dev.sebastiano.ciacola.core.paths.CiacolaAppPaths
 import dev.sebastiano.ciacola.document.CiacolaDocumentFormat
+import java.awt.Dialog
 import java.awt.FileDialog
 import java.awt.Frame
 import java.awt.GraphicsEnvironment
+import java.awt.KeyboardFocusManager
+import java.awt.Window
 import java.lang.reflect.Method
 import java.nio.file.Path
 
@@ -35,11 +38,26 @@ internal fun pickFile(title: String, files: PickableFiles): Path? {
     return Path.of(folder, name)
 }
 
-/** A [FileDialog] that looks like the ones of other apps. Without the property, Windows shows a much older dialog. */
+/**
+ * A [FileDialog] that looks like the ones of other apps. Without the property, Windows shows a much older dialog.
+ * Windows also needs an owner: without one, a window of another app can come to the front when the dialog closes.
+ */
 internal fun systemFileDialog(title: String, mode: Int): FileDialog {
-    if (isWindows()) System.setProperty("sun.awt.windows.useCommonItemDialog", "true")
-    return FileDialog(null as Frame?, title, mode)
+    if (!isWindows()) return FileDialog(null as Frame?, title, mode)
+    System.setProperty("sun.awt.windows.useCommonItemDialog", "true")
+    val active = KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow
+    return when (val owner = firstLastingWindow(active, { it.owner }, ::isLasting)) {
+        is Dialog -> FileDialog(owner, title, mode)
+        else -> FileDialog(owner as Frame?, title, mode)
+    }
 }
+
+/** [active] or the nearest of its owners that stays. The menu that opens the dialog is a window too, and it closes. */
+internal fun <T : Any> firstLastingWindow(active: T?, ownerOf: (T) -> T?, isLasting: (T) -> Boolean): T? =
+    generateSequence(active, ownerOf).firstOrNull(isLasting)
+
+/** Popups have no title bar. */
+private fun isLasting(window: Window): Boolean = window is Frame || window is Dialog && !window.isUndecorated
 
 private fun isWindows(): Boolean =
     CiacolaAppPaths.HostOs.fromOsName(System.getProperty("os.name")) == CiacolaAppPaths.HostOs.Windows
