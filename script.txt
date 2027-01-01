@@ -1,32 +1,15 @@
 start C:\talks\sample.ciacola
 wait 18
-click 1054 127
-wait 1
-click 983 183
+shot edit
+key ctrl+enter
+wait 4
+click 510 310
 wait 2
-click 940 305
-wait 1
-shot guide-list
-key up
-wait 1
-key enter
+shot show-after-click
+click 520 320
 wait 2
-shot guide-created
-sh powershell -command "Get-Clipboard | Select-Object -First 6"
-kill
-wait 1
-sh copy /b /y narrow.json "%APPDATA%\Ciacola\windows\story.json"
-start C:\talks\sample.ciacola
-wait 18
-shot narrow
-click 553 173
-wait 1
-shot narrow-menu
-key down
-wait 1
-key right
-wait 3
-shot submenu-1
-wait 8
-shot submenu-1-later
+shot show-after-second-click
+key esc
+wait 4
+shot after-show
 kill
