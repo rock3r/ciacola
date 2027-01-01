@@ -1,26 +1,38 @@
 mkdir ~/talks
-mkdir ~/Documenti
-sh mkdir -p ~/.config; echo 'XDG_DOCUMENTS_DIR="$HOME/Documenti"' > ~/.config/user-dirs.dirs; cat ~/.config/user-dirs.dirs
-sh cp sample.ciacola ~/talks/sample.ciacola
+sh cp sample.ciacola ~/talks/sample.ciacola; cp sample.ciacola ~/talks/other.ciacola
 wait 1
-start
+start ~/talks/other.ciacola
 wait 18
-shot welcome
-key ctrl+n
-wait 3
-shot from-welcome
-key esc
-wait 2
 kill
 wait 2
 start ~/talks/sample.ciacola
 wait 18
-key ctrl+n
-wait 3
-shot from-deck
-key enter
-wait 8
-shot created
-files ~/talks
-files ~/Documenti
+kill
+wait 2
+start ~/talks/other.ciacola
+wait 18
+shot reopened-second-recent
+key ctrl+alt+1
+wait 6
+shot switched
+key ctrl+alt+5
+wait 6
+click 78 84
+wait 1
+key down
+wait 1
+key down
+wait 1
+key down
+wait 1
+key right
+wait 2
+shot recent-menu
+key esc
+key esc
+key esc
+wait 1
+click 1288 113
+wait 2
+shot more-menu
 kill
