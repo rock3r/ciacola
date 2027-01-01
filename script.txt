@@ -34,7 +34,10 @@ type second.mp4
 wait 1
 key enter
 wait 3
-key alt+f4
+shot second-export
+click 71 90
+wait 1
+click 60 229
 wait 1
 shot second-question
 key enter
