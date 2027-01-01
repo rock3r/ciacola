@@ -11,14 +11,22 @@ wait 4
 type C:\talks\my sunset.icls
 wait 1
 key enter
-wait 4
-shot scheme-chosen
+wait 6
 kill
 wait 2
+has C:\talks\sample.ciacola|Test Sunset
 start C:\talks\sample.ciacola
 wait 18
-shot after-scheme
+click 150 90
+wait 2
+click 215 288
+wait 4
+shot scheme-kept
+key esc
+wait 2
 click 1054 127
+wait 2
+click 983 183
 wait 3
-shot issues-menu
+shot insights-all
 kill
