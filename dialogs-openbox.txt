@@ -1,3 +1,6 @@
+mkdir ~/talks
+sh cp sample.ciacola ~/talks/sample.ciacola
+wait 1
 sh xset s 5 5
 start ~/talks/sample.ciacola
 wait 25
