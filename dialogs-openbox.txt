@@ -5,6 +5,13 @@ start ~/talks/sample.ciacola
 wait 18
 click 1030 207
 wait 2
+key shift+f10
+wait 2
+key down
+wait 1
+shot menu-down
+key esc
+wait 1
 key ctrl+shift+a
 wait 3
 key f
@@ -15,7 +22,6 @@ key esc
 wait 1
 key esc
 wait 1
-shot search-closed
 click 686 113
 wait 3
 click 260 56
@@ -27,15 +33,13 @@ key e
 key y
 wait 1
 shot comment-typed
-click 700 589
-wait 2
-shot click-outside
-click 400 439
-wait 2
-shot click-element
-key o
-key k
 key ctrl+enter
 wait 3
-shot saved
+shot comment-saved
+key c
+wait 2
+shot second-comment
+click 850 609
+wait 2
+shot click-outside
 kill
