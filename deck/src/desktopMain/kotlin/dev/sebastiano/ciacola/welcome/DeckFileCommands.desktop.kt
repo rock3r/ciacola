@@ -5,7 +5,6 @@ package dev.sebastiano.ciacola.welcome
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.window.MenuBarScope
 import androidx.compose.ui.window.MenuScope
@@ -111,13 +110,13 @@ internal fun studioDeckFileCommands(
 internal fun MenuScope.OpenRecentMenu(commands: DeckFileCommands, run: (JewelAction, () -> Unit) -> Unit) {
     Menu("Open Recent") {
         val decks = commands.recentDecks()
+        // No key(): Compose then moves the items when the list changes its order, and moving an item inside a Swing
+        // menu throws "No such child". Without it, each item takes the text and the action of its new deck.
         for (item in decks) {
-            key(item.deck.path) {
-                // A recent deck opens as Open… does, so it follows the same rules. A missing one stays enabled:
-                // the file can be back since the last look, and if not, a message says so.
-                Item(recentDeckMenuLabel(item)) {
-                    run(StudioActions.OpenDeck) { commands.onOpenRecent(item) }
-                }
+            // A recent deck opens as Open… does, so it follows the same rules. A missing one stays enabled:
+            // the file can be back since the last look, and if not, a message says so.
+            Item(recentDeckMenuLabel(item)) {
+                run(StudioActions.OpenDeck) { commands.onOpenRecent(item) }
             }
         }
         if (decks.isNotEmpty()) Separator()
