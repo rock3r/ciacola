@@ -1,4 +1,4 @@
-start C:	alks\sample.ciacola
+start C:\talks\sample.ciacola
 wait 16
 click 71 90
 wait 1
