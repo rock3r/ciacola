@@ -1,22 +1,29 @@
 mkdir ~/talks
 sh cp sample.ciacola ~/talks/sample.ciacola
+sh echo "Xft.dpi: 144" | xrdb -merge
+wait 2
+start
+wait 15
+shot welcome-144
+kill
 wait 1
 start ~/talks/sample.ciacola
 wait 18
-sh xdotool mousemove 500 300
+shot deck-144
+key ctrl+shift+r
+wait 4
+shot review-144
+kill
 wait 1
+start ~/talks/sample.ciacola
+wait 18
+shot restarted-144
 key ctrl+enter
 wait 4
-sh xdotool mousemove 510 310
-wait 1
-shot show
-click 510 310
-wait 2
-shot show-after-click
-click 510 310
-wait 2
-shot show-after-second-click
+shot show-144
 key esc
 wait 4
-shot after-show
+shot after-show-144
+sh cat ~/.config/ciacola/windows/story.json
+wait 1
 kill
