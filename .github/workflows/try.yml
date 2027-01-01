@@ -29,6 +29,7 @@ jobs:
           $exe = (Get-ChildItem app -Recurse -Filter Ciacola.exe | Select-Object -First 1).FullName
           echo "exe $exe"
           New-Item -ItemType Directory -Force C:\talks | Out-Null; Copy-Item sample.ciacola C:\talks\
+          choco install ffmpeg -y --no-progress | Select-Object -Last 3
           java Drive.java script.txt $exe
           if (Test-Path app.log) { Get-Content app.log -Tail 60 }
       - uses: actions/upload-artifact@v4
