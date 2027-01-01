@@ -4,9 +4,9 @@ click 71 90
 wait 1
 click 122 256
 wait 2
-click 340 282
+click 340 258
 wait 5
-shot video-dialog-1
+shot pdf-dialog-1
 key right
 wait 1
 key esc
@@ -20,9 +20,9 @@ click 71 90
 wait 1
 click 122 256
 wait 2
-click 340 282
+click 340 258
 wait 5
-shot video-dialog-2
+shot pdf-dialog-2
 key right
 wait 1
 key esc
@@ -36,21 +36,12 @@ click 71 90
 wait 1
 click 122 256
 wait 2
-click 340 282
+click 340 258
 wait 5
-type C:\talks\out.mp4
+type C:\talks\out.pdf
 wait 1
 key enter
-wait 2
-shot running
-click 71 90
-wait 1
-shot menu
-click 71 279
-wait 2
-shot question
-key esc
-wait 30
+wait 10
 shot done
 files C:\talks
 kill
