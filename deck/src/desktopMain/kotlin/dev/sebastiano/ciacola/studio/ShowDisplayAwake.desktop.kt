@@ -8,6 +8,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.withContext
 
+/** Why the display stays awake. The system shows it in its list of such requests. */
+internal const val AWAKE_REASON = "Ciacola is presenting slides"
+
 /** Asks the system to keep the display awake. */
 internal fun interface DisplayAwakeLauncher {
     /** Returns the running request, which ends on `close()`, or null when this system has none. It may block. */
@@ -24,7 +27,7 @@ internal fun interface DisplayAwakeLauncher {
 @Composable
 internal fun KeepDisplayAwakeDuringShow(
     workspace: StudioWorkspaceController,
-    launcher: DisplayAwakeLauncher = CaffeinateLauncher,
+    launcher: DisplayAwakeLauncher = systemDisplayAwakeLauncher,
     dispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     val showRunning = workspace.isStageShownToAudience
@@ -52,15 +55,31 @@ internal suspend fun keepDisplayAwake(launcher: DisplayAwakeLauncher, dispatcher
     }
 }
 
-/** Runs the macOS `caffeinate` tool. It does nothing on other systems. */
-private object CaffeinateLauncher : DisplayAwakeLauncher {
-    override fun start(): AutoCloseable? {
-        val command = displayAwakeCommand(
-            osName = System.getProperty("os.name").orEmpty(),
-            pid = ProcessHandle.current().pid(),
-            setting = System.getenv("CIACOLA_KEEP_DISPLAY_AWAKE"),
-        ) ?: return null
-        val process = ProcessBuilder(command)
+/** The launcher for the system that Studio runs on. */
+private val systemDisplayAwakeLauncher: DisplayAwakeLauncher = displayAwakeLauncher(
+    osName = System.getProperty("os.name").orEmpty(),
+    environment = System.getenv(),
+)
+
+/**
+ * The launcher for [osName]. All of them do the same: they keep the display and the computer awake, and
+ * their request ends with the app, also after a crash.
+ *
+ * The tests that start the real app set `CIACOLA_KEEP_DISPLAY_AWAKE` to `false` in [environment]. Then,
+ * and on an unknown system, the launcher does nothing.
+ */
+internal fun displayAwakeLauncher(osName: String, environment: Map<String, String>): DisplayAwakeLauncher = when {
+    environment["CIACOLA_KEEP_DISPLAY_AWAKE"].equals("false", ignoreCase = true) -> DisplayAwakeLauncher { null }
+    osName.startsWith("Mac", ignoreCase = true) || osName.startsWith("Darwin", ignoreCase = true) -> CaffeinateLauncher
+    osName.startsWith("Windows", ignoreCase = true) -> WindowsDisplayAwakeLauncher
+    osName.startsWith("Linux", ignoreCase = true) -> LinuxDisplayAwakeLauncher(environment)
+    else -> DisplayAwakeLauncher { null }
+}
+
+/** Runs the macOS `caffeinate` tool. */
+internal object CaffeinateLauncher : DisplayAwakeLauncher {
+    override fun start(): AutoCloseable {
+        val process = ProcessBuilder(caffeinateCommand(ProcessHandle.current().pid()))
             .redirectOutput(ProcessBuilder.Redirect.DISCARD)
             .redirectError(ProcessBuilder.Redirect.DISCARD)
             .start()
@@ -69,14 +88,8 @@ private object CaffeinateLauncher : DisplayAwakeLauncher {
 }
 
 /**
- * The command that keeps the display (`-d`) and the system (`-i`) awake, or null when there is none for
- * [osName]. `-w` ends it with the process [pid], so a crash or a killed app cannot leave it running.
- *
- * [setting] is the `CIACOLA_KEEP_DISPLAY_AWAKE` environment variable. The tests that start the real app
- * set it to `false`.
+ * Keeps the display (`-d`) and the system (`-i`) awake. `-w` ends it with the process [pid], so a crash or
+ * a killed app cannot leave it running.
  */
-internal fun displayAwakeCommand(osName: String, pid: Long, setting: String?): List<String>? {
-    val mac = osName.contains("mac", ignoreCase = true) || osName.contains("darwin", ignoreCase = true)
-    if (!mac || setting.equals("false", ignoreCase = true)) return null
-    return listOf("/usr/bin/caffeinate", "-d", "-i", "-w", pid.toString())
-}
+internal fun caffeinateCommand(pid: Long): List<String> =
+    listOf("/usr/bin/caffeinate", "-d", "-i", "-w", pid.toString())
