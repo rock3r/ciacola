@@ -1,46 +1,32 @@
-options -Dsun.java2d.uiScale=1.5
 start C:\talks\sample.ciacola
 wait 18
-rclick 300 330
+click 1054 127
+wait 1
+click 983 183
 wait 2
-shot element-menu
-key esc
+click 940 305
 wait 1
-click 1880 90
+shot guide-list
+key up
+wait 1
+key enter
 wait 2
-shot more-menu
-key esc
-wait 1
-key f7
-wait 3
-shot deck-theme
-key esc
-wait 1
+shot guide-created
+sh powershell -command "Get-Clipboard | Select-Object -First 6"
 kill
 wait 1
+sh copy /b /y narrow.json "%APPDATA%\Ciacola\windows\story.json"
 start C:\talks\sample.ciacola
 wait 18
-key f6
-wait 4
-shot timeline-window
-kill
+shot narrow
+click 553 173
 wait 1
-start C:\talks\sample.ciacola
-wait 18
-key f2
-wait 4
-shot presenter
-kill
+shot narrow-menu
+key down
 wait 1
-start C:\talks\sample.ciacola
-wait 18
-key ctrl+enter
-wait 4
-shot show
 key right
-wait 2
-shot show-next
-key esc
 wait 3
-shot after-show
+shot submenu-1
+wait 8
+shot submenu-1-later
 kill
