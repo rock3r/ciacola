@@ -1,25 +1,16 @@
-sh copy C:\talks\sample.ciacola C:\talks\other.ciacola
 start C:\talks\sample.ciacola
 wait 18
-click 85 119
+click 954 119
 wait 2
-key down
-wait 1
-key enter
-wait 4
-shot list-open
+shot add-menu
 key esc
-wait 2
-shot list-open-cancelled
-click 85 119
-wait 2
-key down
 wait 1
-key enter
+click 150 90
+wait 2
+shot view-menu
+key esc
+wait 1
+key ctrl+alt+t
 wait 4
-type C:\talks\other.ciacola
-wait 1
-key enter
-wait 5
-shot list-open-chosen
+shot deck-theme-maybe
 kill
