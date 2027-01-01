@@ -1,9 +1,19 @@
-start C:\talks\sample.ciacola
-wait 20
-key ctrl+enter
-wait 8
-shot show
-sh powershell -NoProfile -ExecutionPolicy Bypass -File saver.ps1 show
+start
+wait 18
+key ctrl+n
+wait 4
+shot from-welcome
+key esc
+wait 2
 kill
-wait 3
-sh powershell -NoProfile -ExecutionPolicy Bypass -File saver.ps1 killed
+wait 2
+start C:\talks\sample.ciacola
+wait 18
+key ctrl+n
+wait 4
+shot from-deck
+key enter
+wait 8
+shot created
+files C:\talks
+kill
