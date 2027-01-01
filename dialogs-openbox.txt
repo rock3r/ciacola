@@ -7,35 +7,35 @@ click 78 84
 wait 1
 click 65 201
 wait 1
-click 283 204
+click 283 242
 wait 4
-shot first
+shot image-dialog
 key ctrl+a
-type /home/runner/talks/plain
+type /home/runner/talks/one.jpg
 wait 1
 key enter
-wait 10
-shot exported
+wait 8
+shot image-done
 click 78 84
 wait 1
 click 65 201
 wait 1
-click 283 204
+click 283 223
 wait 4
-shot second
-key ctrl+a
-type plain
+shot video-dialog
+key enter
+wait 2
+key ctrl+w
 wait 1
-key enter
-wait 3
-shot asks-again
-key enter
-wait 3
-shot replace
+shot close-question
 key esc
-wait 2
-key esc
-wait 2
-shot cancelled
+wait 1
+shot kept
+wait 30
+shot video-done
+click 1244 150
+wait 6
+shot show-in-files
+sh wmctrl -l; file ~/talks/*
 files ~/talks
 kill
