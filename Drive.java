@@ -49,6 +49,7 @@ public class Drive {
                 case "cat" -> System.out.println("  " + Files.readString(Path.of(rest.replace("~", System.getProperty("user.home")))));
                 case "wait" -> Thread.sleep(Long.parseLong(p[1]) * 1000);
                 case "exited" -> { boolean done = app.waitFor(30, java.util.concurrent.TimeUnit.SECONDS); System.out.println("app ended: " + done + (done ? " code " + app.exitValue() : "")); }
+                case "scroll" -> { robot.mouseMove(Integer.parseInt(p[1]), Integer.parseInt(p[2])); for (int i = 0; i < Integer.parseInt(p[3]); i++) { robot.mouseWheel(1); robot.delay(150); } }
                 case "kill" -> { app.descendants().forEach(ProcessHandle::destroyForcibly); app.destroyForcibly().waitFor(); }
                 case "shot" -> ImageIO.write(robot.createScreenCapture(new Rectangle(Toolkit.getDefaultToolkit().getScreenSize())), "png", new File(String.format("%02d-%s.png", ++n, p[1])));
                 case "click" -> click(p, 1, InputEvent.BUTTON1_DOWN_MASK);
