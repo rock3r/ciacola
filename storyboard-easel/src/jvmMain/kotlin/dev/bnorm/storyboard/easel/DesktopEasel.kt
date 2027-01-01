@@ -279,6 +279,9 @@ fun ApplicationScope.DesktopEasel(
                 persist = easelWindow.visible,
             )
             if (state != null && easelWindow.visible) {
+                if (easelWindow.opensBesideStory) {
+                    OpenBesideStory(state, easelWindow.minimumSize) { storyWindow?.storyPlace() }
+                }
                 OpenOnConnectedScreens(state)
                 windowHost(
                     { easelWindow.visible = false },

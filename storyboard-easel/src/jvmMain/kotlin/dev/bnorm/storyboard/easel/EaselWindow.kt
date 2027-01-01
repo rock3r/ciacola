@@ -31,6 +31,12 @@ interface EaselWindow {
      */
     val minimumSize: DpSize? get() = null
 
+    /**
+     * Whether the window opens next to the Story window the first time, so that it does not cover the
+     * slides. Otherwise the system picks the place. Later the window opens where it was left.
+     */
+    val opensBesideStory: Boolean get() = false
+
     @Composable
     fun MenuScope.Menu()
 
