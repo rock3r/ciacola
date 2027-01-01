@@ -12,18 +12,21 @@ start ~/talks/sample.ciacola
 wait 16
 key ctrl+w
 wait 4
-key menu
+key shift+f10
 wait 1
-shot menu-key
-key enter
-wait 7
-shot revealed
-key alt+f4
+shot shift-f10
+key esc
+wait 1
+sh xdotool key Menu
 wait 2
+shot menu-key
+key esc
+wait 1
+shot closed
 key down
 wait 1
-key menu
-wait 1
+sh xdotool key Menu
+wait 2
 shot missing-menu
 key esc
 wait 1
@@ -31,5 +34,6 @@ key enter
 wait 2
 shot open-missing
 key esc
+wait 1
 key alt+f4
 exited
