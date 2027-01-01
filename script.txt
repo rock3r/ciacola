@@ -1,26 +1,23 @@
+sh powershell -NoProfile -ExecutionPolicy Bypass -File saver.ps1 -setup
 start C:\talks\sample.ciacola
-wait 18
-click 71 90
-wait 1
-click 120 256
-wait 1
-click 340 282
-wait 5
-type stopped.mp4
-wait 1
-key enter
+wait 20
+key ctrl+enter
+wait 40
+shot show
+sh powershell -NoProfile -ExecutionPolicy Bypass -File saver.ps1 show
+key esc
 wait 3
-click 71 90
-wait 1
-click 114 292
-wait 1
-shot question
-click 723 371
-wait 8
-shot after-stop
-exited
-files C:\talks
-start C:\talks\sample.ciacola
-wait 18
-shot opens-again
+sh powershell -NoProfile -ExecutionPolicy Bypass -File saver.ps1 just-ended
+wait 40
+shot ended
+sh powershell -NoProfile -ExecutionPolicy Bypass -File saver.ps1 ended
+key shift
+wait 3
+click 300 300
+wait 2
+key ctrl+enter
+wait 10
+sh powershell -NoProfile -ExecutionPolicy Bypass -File saver.ps1 second-show
 kill
+wait 3
+sh powershell -NoProfile -ExecutionPolicy Bypass -File saver.ps1 killed
