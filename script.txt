@@ -1,32 +1,27 @@
-sh copy /b sunset.icls "C:\talks\my sunset.icls"
 sh copy /b "plain talks.md" "C:\talks\plain talks.md"
 start C:\talks\sample.ciacola
 wait 18
-click 150 90
-wait 2
-click 215 288
-wait 4
-click 682 305
-wait 4
-type C:\talks\my sunset.icls
-wait 1
-key enter
-wait 6
-kill
-wait 2
-has C:\talks\sample.ciacola|Test Sunset
-start C:\talks\sample.ciacola
-wait 18
-click 150 90
-wait 2
-click 215 288
-wait 4
-shot scheme-kept
-key esc
-wait 2
 click 1054 127
 wait 2
 click 983 183
 wait 3
-shot insights-all
+click 940 305
+wait 2
+shot guide-list
+key up
+wait 1
+key up
+wait 1
+shot guide-import-marked
+key enter
+wait 4
+shot guide-dialog
+type C:\talks\plain talks.md
+wait 1
+key enter
+wait 4
+shot guide-imported
+click 1054 127
+wait 2
+shot popup-after
 kill
