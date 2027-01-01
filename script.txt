@@ -1,27 +1,26 @@
-sh copy /b "plain talks.md" "C:\talks\plain talks.md"
+options -Dsun.java2d.uiScale=1.5
+start
+wait 15
+shot welcome
+kill
+wait 1
 start C:\talks\sample.ciacola
 wait 18
-click 1054 127
-wait 2
-click 983 183
-wait 3
-click 940 305
-wait 2
-shot guide-list
-key up
-wait 1
-key up
-wait 1
-shot guide-import-marked
-key enter
+shot deck
+key ctrl+shift+r
 wait 4
-shot guide-dialog
-type C:\talks\plain talks.md
-wait 1
-key enter
-wait 4
-shot guide-imported
-click 1054 127
+shot review
+key esc
 wait 2
-shot popup-after
+key ctrl+g
+wait 2
+shot jump
+key esc
+wait 1
+kill
+wait 1
+options -Dsun.java2d.uiScale=2
+start C:\talks\sample.ciacola
+wait 18
+shot deck-200
 kill

@@ -44,8 +44,11 @@ public class Drive {
                 case "start" -> {
                     java.util.List<String> cmd = new ArrayList<>(java.util.List.of(args[1]));
                     if (!rest.isEmpty()) cmd.add(rest.replace("~", System.getProperty("user.home")));
-                    app = new ProcessBuilder(cmd).directory(new File(args[1]).getParentFile()).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(new File("app.log"))).start();
+                    var builder = new ProcessBuilder(cmd).directory(new File(args[1]).getParentFile()).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(new File("app.log")));
+                    if (System.getProperty("app.options") != null) builder.environment().put("JAVA_TOOL_OPTIONS", System.getProperty("app.options"));
+                    app = builder.start();
                 }
+                case "options" -> System.setProperty("app.options", rest);
                 case "cat" -> System.out.println("  " + Files.readString(Path.of(rest.replace("~", System.getProperty("user.home")))));
                 case "wait" -> Thread.sleep(Long.parseLong(p[1]) * 1000);
                 case "exited" -> { boolean done = app.waitFor(30, java.util.concurrent.TimeUnit.SECONDS); System.out.println("app ended: " + done + (done ? " code " + app.exitValue() : "")); }
