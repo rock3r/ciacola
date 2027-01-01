@@ -74,6 +74,7 @@ fun CiacolaJewelWindow(
     ) {
         KeepOpeningWindowSize(window, state)
         KeepContentPlaceOnScreenChange(window)
+        RepaintMenuBarAfterOpening { window.jMenuBar }
         HideWindowFrameInFullscreen(window, isFullscreen = state.placement == WindowPlacement.Fullscreen)
         CompositionLocalProvider(
             LocalInCiacolaJewelWindow provides true,
