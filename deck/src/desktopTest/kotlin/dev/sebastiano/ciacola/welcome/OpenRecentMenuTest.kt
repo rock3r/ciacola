@@ -79,6 +79,25 @@ class OpenRecentMenuTest {
         assertTrue(bar.menuCount == 2)
     }
 
+    /** Opening a deck puts it at the top of the list. */
+    @Test
+    fun theMenuFollowsANewOrder() = runComposeUiTest {
+        val bar = menuBar { WelcomeMenus(commands, onOpenDeck = {}) }
+        val openRecent = bar.getMenu(0).items().last() as JMenu
+        val decks = listOf("A", "B", "C").map {
+            RecentDeckItem(RecentDeck("/talks/$it.deck.json", title = it), RecentDeckItem.Status.Available)
+        }
+        for (order in listOf(listOf(0, 1, 2), listOf(1, 0, 2), listOf(2, 1, 0), listOf(0, 2), listOf(2, 1, 0))) {
+            recent = order.map { decks[it] }
+            waitForIdle()
+            assertEquals(recent.map(::recentDeckMenuLabel) + "Clear Recent Decks", openRecent.items().map { it.text })
+            events.clear()
+            openRecent.items().dropLast(1).forEach { it.doClick() }
+            waitForIdle()
+            assertEquals(recent.map { "recent ${it.deck.title}" }, events)
+        }
+    }
+
     @Test
     fun onlyWindowsAndLinuxHaveExitInTheFileMenu() = runComposeUiTest {
         fun commandsOn(osName: String) = DeckFileCommands(onExit = exitCommand(osName) { events += "exit on $osName" })
