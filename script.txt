@@ -1,29 +1,17 @@
 start C:\talks\sample.ciacola
 wait 18
-click 150 318
-wait 1
-click 987 341
-wait 3
-shot data
-key ctrl+a
-type Gradle àèü
-wait 1
-key tab
-wait 1
-shot data-edited
-key esc
-wait 2
-shot data-closed
-key ctrl+z
-wait 1
-shot undone
 click 127 118
 wait 3
-shot overview
-key esc
-wait 2
-shot overview-closed
-key f2
-wait 4
-shot presenter
+shot strip
+click 1096 118
+wait 3
+shot grid
+kill
+wait 1
+sh copy /b /y narrow.json "%APPDATA%\Ciacola\windows\story.json"
+start C:\talks\sample.ciacola
+wait 18
+key ctrl+shift+o
+wait 3
+shot narrow
 kill
