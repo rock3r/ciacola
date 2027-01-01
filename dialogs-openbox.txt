@@ -1,30 +1,23 @@
-mkdir ~/talks
-sh cp sample.ciacola ~/talks/sample.ciacola
-wait 1
+sh xset s 5 5
 start ~/talks/sample.ciacola
-wait 18
-key ctrl+shift+r
-wait 5
-shot review-opens
-sh wmctrl -lG
-click 500 400
+wait 25
+sh bash report.sh before
 wait 3
-type Smaller please
-wait 1
-shot comment
+key ctrl+enter
+wait 14
+shot show
+sh bash report.sh show
+wait 3
 key esc
-wait 1
-key esc
-wait 2
+wait 14
+shot ended
+sh bash report.sh ended
+wait 3
+key ctrl+enter
+wait 14
+sh bash report.sh second-show
+wait 3
 kill
-wait 2
-sh cat ~/.config/ciacola/windows/review.json; rm ~/.config/ciacola/windows/review.json
-start ~/talks/sample.ciacola
-wait 18
-sh wmctrl -r Story -b add,maximized_vert,maximized_horz
-wait 4
-key ctrl+shift+r
-wait 5
-shot review-over-maximized
-sh wmctrl -lG
-kill
+wait 12
+sh bash report.sh killed
+wait 3
