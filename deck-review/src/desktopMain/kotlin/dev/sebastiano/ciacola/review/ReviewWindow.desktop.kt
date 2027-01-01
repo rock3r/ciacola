@@ -96,7 +96,11 @@ class SlideReviewWindow(
     private fun onBecameVisible() {
         store.refreshPushAvailability()
     }
+
+    // A narrow column next to the Story window: the author clicks the slide while this window is open.
+    override val initialSize: DpSize get() = DpSize(440.dp, 680.dp)
     override val minimumSize: DpSize get() = DpSize(420.dp, 480.dp)
+    override val opensBesideStory: Boolean get() = true
     private var visibleState: Boolean by mutableStateOf(false)
 
     override var visible: Boolean
