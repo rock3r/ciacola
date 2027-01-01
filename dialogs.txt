@@ -3,44 +3,30 @@ sh cp sample.ciacola ~/talks/sample.ciacola
 wait 1
 start ~/talks/sample.ciacola
 wait 18
-double 150 318
-wait 2
-shot cell-editing
+click 150 318
+wait 1
+click 996 346
+wait 3
+shot data
 key ctrl+a
 type Gradle àèü
 wait 1
-key enter
+key tab
 wait 1
-shot cell-edited
+shot data-edited
+key esc
+wait 2
+shot data-closed
 key ctrl+z
 wait 1
-shot cell-undone
-click 1100 660
-wait 1
-type Say hello to everyone – ciao
-wait 1
-click 500 600
-wait 1
-shot notes
-click 960 124
+shot undone
+click 118 124
+wait 3
+shot overview
+key esc
 wait 2
-shot add-menu
-key down
-wait 1
-key enter
-wait 2
-shot added-first
+shot overview-closed
 key f2
 wait 4
 shot presenter
-kill
-wait 1
-start ~/talks/sample.ciacola
-wait 18
-key esc
-wait 3
-shot overview
-click 500 600
-wait 2
-shot overview-click
 kill
