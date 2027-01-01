@@ -17,7 +17,7 @@ public class Drive {
             int code = switch (k) {
                 case "ctrl" -> KeyEvent.VK_CONTROL; case "alt" -> KeyEvent.VK_ALT; case "shift" -> KeyEvent.VK_SHIFT;
                 case "win" -> KeyEvent.VK_WINDOWS; case "enter" -> KeyEvent.VK_ENTER; case "esc" -> KeyEvent.VK_ESCAPE; case "tab" -> KeyEvent.VK_TAB;
-                case "f5" -> KeyEvent.VK_F5; case "f4" -> KeyEvent.VK_F4; case "f2" -> KeyEvent.VK_F2; case "end" -> KeyEvent.VK_END; case "right" -> KeyEvent.VK_RIGHT; case "left" -> KeyEvent.VK_LEFT;
+                case "up" -> KeyEvent.VK_UP; case "f5" -> KeyEvent.VK_F5; case "f4" -> KeyEvent.VK_F4; case "f2" -> KeyEvent.VK_F2; case "end" -> KeyEvent.VK_END; case "right" -> KeyEvent.VK_RIGHT; case "left" -> KeyEvent.VK_LEFT;
                 default -> { if (k.length() > 1) throw new IllegalArgumentException(k); yield KeyEvent.getExtendedKeyCodeForChar(k.charAt(0)); }
             };
             keys.add(code);
@@ -46,6 +46,7 @@ public class Drive {
                     if (!rest.isEmpty()) cmd.add(rest.replace("~", System.getProperty("user.home")));
                     app = new ProcessBuilder(cmd).directory(new File(args[1]).getParentFile()).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(new File("app.log"))).start();
                 }
+                case "cat" -> System.out.println("  " + Files.readString(Path.of(rest.replace("~", System.getProperty("user.home")))));
                 case "wait" -> Thread.sleep(Long.parseLong(p[1]) * 1000);
                 case "exited" -> { boolean done = app.waitFor(30, java.util.concurrent.TimeUnit.SECONDS); System.out.println("app ended: " + done + (done ? " code " + app.exitValue() : "")); }
                 case "kill" -> { app.descendants().forEach(ProcessHandle::destroyForcibly); app.destroyForcibly().waitFor(); }

@@ -1,55 +1,48 @@
-mkdir C:\talks
-start
+start C:\talks\sample.ciacola
 wait 20
-key ctrl+n
+shot opened
+key f5
+wait 5
+shot show-a
+key right
 wait 3
-type C:\talks\Windows talk
-wait 1
-key enter
-wait 12
-click 114 90
-wait 2
-shot edit-menu
+shot next-a
 key esc
-wait 1
-run explorer C:\talks
+wait 4
+shot after-a
+key f5
 wait 5
-copy-picture
-wait 1
-click 500 80
-wait 2
-key ctrl+v
-wait 5
-shot pasted-picture
-key ctrl+z
+shot show-b
+key right
 wait 3
-run explorer C:\talks
-wait 5
-copy-file C:\talks\picture.png
-wait 1
-click 500 80
-wait 2
-key ctrl+v
-wait 5
-shot pasted-file
+shot next-b
+key esc
+wait 4
+shot after-b
+key win+up
 wait 3
-entries C:\talks\Windows talk.ciacola
-click 1296 130
-wait 2
-shot after-click
+shot maximized
+key f5
+wait 5
+shot show-max
+key right
+wait 3
+shot next-max
 key esc
-wait 1
-click 340 454
-wait 2
-click 160 248
-wait 2
-shot toolbar-list
-key esc
-wait 1
-key esc
-wait 1
-click 1180 328
-wait 2
-shot combo-box
-key esc
-wait 1
+wait 4
+shot after-max
+key alt+f4
+exited
+cat ~\AppData\Roaming\Ciacola\windows\story.json
+start C:\talks\sample.ciacola
+wait 14
+shot start-0
+key alt+f4
+exited
+cat ~\AppData\Roaming\Ciacola\windows\story.json
+start C:\talks\sample.ciacola
+wait 14
+shot start-1
+key alt+f4
+exited
+cat ~\AppData\Roaming\Ciacola\windows\story.json

@@ -19,7 +19,7 @@ jobs:
         with:
           name: ciacola-windows-x64-unsigned
           path: zip
-          run-id: 53024144172
+          run-id: 53057209140
           github-token: ${{ github.token }}
       - shell: pwsh
         run: |
@@ -28,6 +28,7 @@ jobs:
           Get-ChildItem app -Recurse -Depth 2 | Select-Object -First 20 FullName
           $exe = (Get-ChildItem app -Recurse -Filter Ciacola.exe | Select-Object -First 1).FullName
           echo "exe $exe"
+          New-Item -ItemType Directory -Force C:\talks | Out-Null; Copy-Item sample.ciacola C:\talks\
           java Drive.java script.txt $exe
           if (Test-Path app.log) { Get-Content app.log -Tail 60 }
       - uses: actions/upload-artifact@v4
