@@ -44,7 +44,7 @@ jobs:
           P
           exe=$(realpath "$(find app -maxdepth 2 -type f -iname ciacola -perm -u+x | head -1)")
           echo "exe $exe"
-          xvfb-run -s "-screen 0 1920x1080x24 -screen 1 1920x1080x24 +xinerama" dbus-run-session -- bash -c "xsetroot -solid '#4a6a8a'; xdpyinfo -ext XINERAMA | tail -5; xrandr --listmonitors; ${{ matrix.run }} > wm.log 2>&1 & sleep 5; java Drive.java ${{ matrix.script }} '$exe'"
+          xvfb-run -s "-screen 0 3840x1080x24 -noreset" dbus-run-session -- bash -c "xsetroot -solid '#4a6a8a'; xrandr --setmonitor left 1920/508x1080/285+0+0 screen; xrandr --setmonitor right 1920/508x1080/285+1920+0 none; xrandr --listmonitors; ${{ matrix.run }} > wm.log 2>&1 & sleep 5; java Drive.java ${{ matrix.script }} '$exe'"
           echo TRACE ${{ matrix.wm }}; grep -a 'Story \|Present ' app.log | cut -c1-420; tail -5 wm.log || true
       - uses: actions/upload-artifact@v4
         if: always()
