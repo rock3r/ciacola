@@ -7,7 +7,6 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.WindowState
-import java.awt.Toolkit
 import java.awt.Window
 
 /** Where the Story window is, and the part of its screen without the menu bar, the Dock or the taskbar. */
@@ -15,16 +14,9 @@ internal data class StoryPlace(val story: Rect, val usableScreen: Rect)
 
 internal fun Window.storyPlace(): StoryPlace? {
     val config = graphicsConfiguration ?: return null
-    val screen = config.bounds
-    val insets = Toolkit.getDefaultToolkit().getScreenInsets(config)
     return StoryPlace(
         story = Rect(x.toFloat(), y.toFloat(), (x + width).toFloat(), (y + height).toFloat()),
-        usableScreen = Rect(
-            left = (screen.x + insets.left).toFloat(),
-            top = (screen.y + insets.top).toFloat(),
-            right = (screen.x + screen.width - insets.right).toFloat(),
-            bottom = (screen.y + screen.height - insets.bottom).toFloat(),
-        ),
+        usableScreen = config.usableBounds(),
     )
 }
 

@@ -217,6 +217,7 @@ fun ApplicationScope.DesktopEasel(
         return
     }
 
+    OpenInsideScreen(storyWindowState)
     windowHost(
         onCloseRequest,
         storyWindowState,
@@ -282,6 +283,7 @@ fun ApplicationScope.DesktopEasel(
                 if (easelWindow.opensBesideStory) {
                     OpenBesideStory(state, easelWindow.minimumSize) { storyWindow?.storyPlace() }
                 }
+                OpenInsideScreen(state)
                 OpenOnConnectedScreens(state)
                 windowHost(
                     { easelWindow.visible = false },
