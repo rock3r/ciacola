@@ -6,33 +6,50 @@ click 122 256
 wait 2
 click 340 258
 wait 5
-type C:\talks\My talk, 2027.pdf
+type C:\talks\plain.pdf
 wait 1
 key enter
 wait 12
-shot exported
 click 1223 162
-wait 6
-shot show-in-explorer
+wait 4
+shot explorer-4s
+wait 8
+shot explorer-12s
 key alt+f4
 wait 2
-shot back
 click 71 90
 wait 1
 click 122 256
 wait 2
 click 340 258
 wait 5
-type C:\talks\a,b.pdf
+type C:\talks\My talk, 2027.pdf
 wait 1
 key enter
 wait 12
-shot exported
 click 1223 162
-wait 6
-shot show-in-explorer
+wait 4
+shot explorer-4s
+wait 8
+shot explorer-12s
 key alt+f4
 wait 2
-shot back
+click 71 90
+wait 1
+click 122 256
+wait 2
+click 340 258
+wait 5
+type C:\talks\two words.pdf
+wait 1
+key enter
+wait 12
+click 1223 162
+wait 4
+shot explorer-4s
+wait 8
+shot explorer-12s
+key alt+f4
+wait 2
 files C:\talks
 kill
