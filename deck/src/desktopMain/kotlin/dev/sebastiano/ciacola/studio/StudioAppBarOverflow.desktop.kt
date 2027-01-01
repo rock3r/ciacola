@@ -26,8 +26,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
-import dev.sebastiano.ciacola.document.InsertElementKind
-import dev.sebastiano.ciacola.inspector.insights.InsightsLevel
 import dev.sebastiano.ciacola.ui.DesktopClipboard
 import dev.sebastiano.ciacola.ui.clipDisabledFilter
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
@@ -478,6 +476,7 @@ internal fun MenuScope.hiddenSlotItems(
     hidden: Set<AppBarSlot>,
     model: StudioAppBarModel,
     actions: StudioAppBarActions,
+    submenus: StudioOverflowSubmenus,
     onDone: () -> Unit,
 ) {
     if (hidden.isEmpty()) return
@@ -518,52 +517,7 @@ internal fun MenuScope.hiddenSlotItems(
                 onClick = actions.onToggleTheme,
             )
             AppBarSlot.Insert -> {
-                val canInsert = canInsertFromAppBar(model, actions)
-                val canInsertContent = canInsertContentFromAppBar(model, actions)
-                submenu(
-                    enabled = canInsert,
-                    submenu = {
-                        selectableItem(
-                            selected = false,
-                            enabled = canInsertContent,
-                            onClick = {
-                                onDone()
-                                actions.onInsertElement?.invoke(InsertElementKind.Text)
-                            },
-                        ) { Text("Text", style = JewelTheme.typography.regular, modifier = Modifier.testTag("ciacola-overflow-insert-text")) }
-                        selectableItem(
-                            selected = false,
-                            enabled = canInsertContent,
-                            onClick = {
-                                onDone()
-                                actions.onInsertElement?.invoke(InsertElementKind.Shape)
-                            },
-                        ) { Text("Shape", style = JewelTheme.typography.regular, modifier = Modifier.testTag("ciacola-overflow-insert-shape")) }
-                        selectableItem(
-                            selected = false,
-                            enabled = canInsertContent,
-                            onClick = {
-                                onDone()
-                                actions.onInsertElement?.invoke(InsertElementKind.Image)
-                            },
-                        ) { Text("Image\u2026", style = JewelTheme.typography.regular, modifier = Modifier.testTag("ciacola-overflow-insert-image")) }
-                        separator()
-                        selectableItem(
-                            selected = false,
-                            enabled = canInsert && actions.onInsertSlide != null,
-                            onClick = {
-                                onDone()
-                                actions.onInsertSlide?.invoke()
-                            },
-                        ) { Text("Slide", style = JewelTheme.typography.regular, modifier = Modifier.testTag("ciacola-overflow-insert-slide")) }
-                    },
-                ) {
-                    Text(
-                        text = "Insert",
-                        style = JewelTheme.typography.regular,
-                        modifier = Modifier.testTag("ciacola-overflow-insert"),
-                    )
-                }
+                submenu(enabled = canInsertFromAppBar(model, actions), submenu = submenus.insert, content = submenus.insertLabel)
             }
             AppBarSlot.Issues -> {
                 val issuesAvailable = model.noUsableDeck.allows(StudioActions.Issues)
@@ -577,26 +531,9 @@ internal fun MenuScope.hiddenSlotItems(
                 // The Issues entry's Insights options, so they stay reachable when the entry is in `⋯`.
                 submenu(
                     enabled = issuesAvailable && actions.onSelectInsightsLevel != null,
-                    submenu = {
-                        for (level in InsightsLevel.entries) {
-                            selectableItem(
-                                selected = model.insightsLevel == level,
-                                onClick = {
-                                    onDone()
-                                    actions.onSelectInsightsLevel?.invoke(level)
-                                },
-                            ) {
-                                Text(
-                                    insightsLevelLabel(level),
-                                    style = JewelTheme.typography.regular,
-                                    modifier = Modifier.testTag("ciacola-overflow-insights-level-${level.name.lowercase()}"),
-                                )
-                            }
-                        }
-                    },
-                ) {
-                    Text("Insights Level", style = JewelTheme.typography.regular, modifier = Modifier.testTag("ciacola-overflow-insights-level"))
-                }
+                    submenu = submenus.insightsLevel,
+                    content = submenus.insightsLevelLabel,
+                )
                 selectableItem(selected = false, enabled = issuesAvailable && actions.onCheckDeckInsights != null && !model.isCheckingInsights, onClick = {
                     onDone()
                     actions.onCheckDeckInsights?.invoke()
@@ -636,28 +573,3 @@ class StudioDeveloperActions(
     val elementReference: () -> String?,
     val copyText: (String) -> Unit = { DesktopClipboard.copyText(it) },
 )
-
-/** The `Developer` submenu at the end of `⋯`. [onDone] closes the menu before an entry runs. */
-internal fun MenuScope.developerSubmenu(actions: StudioDeveloperActions, onDone: () -> Unit) {
-    val reference = actions.elementReference()
-    submenu(
-        submenu = {
-            selectableItem(
-                selected = false,
-                enabled = reference != null,
-                onClick = {
-                    onDone()
-                    reference?.let(actions.copyText)
-                },
-            ) {
-                Text(
-                    "Copy Element Reference",
-                    style = JewelTheme.typography.regular,
-                    modifier = Modifier.testTag("ciacola-overflow-developer-copy-element-reference"),
-                )
-            }
-        },
-    ) {
-        Text("Developer", style = JewelTheme.typography.regular, modifier = Modifier.testTag("ciacola-overflow-developer"))
-    }
-}
