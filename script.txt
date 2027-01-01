@@ -1,55 +1,21 @@
 start C:\talks\sample.ciacola
-wait 16
-click 71 90
-wait 1
-click 122 256
+wait 18
+click 1050 264
 wait 2
-click 340 258
-wait 5
-type C:\talks\plain.pdf
+shot layer-selected
+key menu
+wait 2
+shot layer-menu
+key esc
 wait 1
-key enter
-wait 12
-click 1223 162
+shot layer-closed
+key ctrl+w
 wait 4
-shot explorer-4s
-wait 8
-shot explorer-12s
-key alt+f4
+shot welcome
+key menu
 wait 2
-click 71 90
-wait 1
-click 122 256
-wait 2
-click 340 258
-wait 5
-type C:\talks\My talk, 2027.pdf
-wait 1
+shot recent-menu
 key enter
-wait 12
-click 1223 162
-wait 4
-shot explorer-4s
-wait 8
-shot explorer-12s
-key alt+f4
-wait 2
-click 71 90
-wait 1
-click 122 256
-wait 2
-click 340 258
-wait 5
-type C:\talks\two words.pdf
-wait 1
-key enter
-wait 12
-click 1223 162
-wait 4
-shot explorer-4s
-wait 8
-shot explorer-12s
-key alt+f4
-wait 2
-files C:\talks
+wait 10
+shot explorer
 kill
