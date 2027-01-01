@@ -1,21 +1,27 @@
 start C:\talks\sample.ciacola
 wait 18
-click 1050 264
+click 1050 215
 wait 2
-shot layer-selected
 key menu
 wait 2
 shot layer-menu
+key down
+wait 1
+shot layer-down
 key esc
 wait 1
 shot layer-closed
 key ctrl+w
 wait 4
-shot welcome
 key menu
 wait 2
-shot recent-menu
+key down
+wait 1
+shot recent-down
 key enter
 wait 10
 shot explorer
+key alt+f4
+wait 2
+shot back
 kill
