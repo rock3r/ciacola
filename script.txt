@@ -10,22 +10,18 @@ key h
 key e
 key y
 wait 1
-shot comment-typed
 key ctrl+enter
 wait 3
-shot comment-saved
-click 400 450
-wait 1
-click 240 180
-wait 3
-shot second-click
-key esc
-wait 2
-shot second-closed
-click 614 97
+click 828 193
 wait 3
 shot pin-popup
 key esc
 wait 2
-shot pin-closed
+shot pin-closed-by-esc
+click 828 193
+wait 3
+shot pin-popup-again
+click 400 640
+wait 2
+shot pin-closed-by-click
 kill
