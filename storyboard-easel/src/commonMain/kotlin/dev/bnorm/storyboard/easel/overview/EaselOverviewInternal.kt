@@ -623,10 +623,10 @@ private const val OverviewStartFrameContentType = "overview-start-frame"
 private const val OverviewEndFrameContentType = "overview-end-frame"
 private const val OverviewBuildFrameContentType = "overview-build-frame"
 
-/** `#03 · Build 1 of 2 · Reprise`: the badge of one build frame in the Overview strip. */
+/** `#03 · Build Step 1 of 2 · Reprise`: the badge of one build frame in the Overview strip. */
 internal fun stripBadgeText(sceneIndex: Int, itemIndex: Int, itemCount: Int, slideBadge: String?): String {
     val number = formatOverviewBadgeNumber(sceneIndex)
-    val base = if (itemCount > 1) "$number · Build ${itemIndex + 1} of $itemCount" else number
+    val base = if (itemCount > 1) "$number · Build Step ${itemIndex + 1} of $itemCount" else number
     return if (slideBadge != null) "$base · $slideBadge" else base
 }
 
@@ -634,10 +634,10 @@ internal fun stripBadgeText(sceneIndex: Int, itemIndex: Int, itemCount: Int, sli
 internal fun stripColumnItemCount(column: OverviewState.SceneColumn<*>): Int =
     column.items.size + (if (column.start) 1 else 0) + (if (column.end) 1 else 0)
 
-/** `Slide 3 of 136 · Build 1 of 2` status text for the Overview chrome bar. */
+/** `Slide 3 of 136 · Build Step 1 of 2` status text for the Overview chrome bar. */
 internal fun formatOverviewStatus(sceneIndex: Int, slideCount: Int, frameIndex: Int, buildCount: Int): String {
     val slides = "Slide ${sceneIndex + 1} of ${slideCount.coerceAtLeast(1)}"
-    return if (buildCount > 1) "$slides · Build ${frameIndex + 1} of $buildCount" else slides
+    return if (buildCount > 1) "$slides · Build Step ${frameIndex + 1} of $buildCount" else slides
 }
 
 @Composable
