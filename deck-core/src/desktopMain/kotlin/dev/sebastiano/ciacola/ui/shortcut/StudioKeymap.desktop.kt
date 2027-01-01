@@ -326,7 +326,8 @@ object StudioActions {
 
     /**
      * Opens the right-click menu of the focused list's highlighted item from the keyboard
-     * (`Shift+F10`), as IntelliJ's Show Context Menu does. The Layers tree binds it.
+     * (`Shift+F10`, or the Menu key on Windows and Linux), as IntelliJ's Show Context Menu does. The
+     * Layers tree, the review comments and the recent decks bind it.
      */
     val ShowContextMenu: JewelAction = command("edit.showContextMenu", "Show Context Menu", "Edit")
 
@@ -664,7 +665,12 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
                 ),
                 define(StudioActions.EditNotes, stroke(Key.N)),
                 define(StudioActions.Cancel, stroke(Key.Escape)),
-                define(StudioActions.ShowContextMenu, stroke(Key.F10, shift = true)),
+                // The Menu key of Windows and Linux keyboards. Macs have none, and IntelliJ binds it in the same way.
+                define(
+                    StudioActions.ShowContextMenu,
+                    *listOfNotNull(stroke(Key.F10, shift = true), stroke(Key(KeyEvent.VK_CONTEXT_MENU)).takeIf { !isMac })
+                        .toTypedArray(),
+                ),
                 define(StudioActions.RenameLayer, stroke(Key.F6, shift = true)),
                 // Stage authoring. Enter, Space, the arrows and Backspace also step slides while
                 // presenting; the stage binds these only in Studio, where presenting keys are off.
