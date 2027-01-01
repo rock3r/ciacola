@@ -1,0 +1,85 @@
+mkdir ~/talks
+sh cp sample.ciacola ~/talks/sample.ciacola
+wait 1
+start ~/talks/sample.ciacola
+wait 18
+click 78 84
+wait 1
+click 65 201
+wait 1
+click 283 204
+wait 4
+shot pdf-dialog-1
+key right
+wait 1
+key esc
+wait 2
+shot pdf-closed-1
+key right
+wait 2
+key left
+wait 2
+click 78 84
+wait 1
+click 65 201
+wait 1
+click 283 204
+wait 4
+shot pdf-dialog-2
+key right
+wait 1
+key esc
+wait 2
+shot pdf-closed-2
+key right
+wait 2
+key left
+wait 2
+click 78 84
+wait 1
+click 65 201
+wait 1
+click 283 204
+wait 4
+shot pdf-dialog-3
+key right
+wait 1
+key esc
+wait 2
+shot pdf-closed-3
+key right
+wait 2
+key left
+wait 2
+key ctrl+o
+wait 4
+shot open-dialog-1
+key esc
+wait 2
+key right
+wait 2
+key ctrl+o
+wait 4
+shot open-dialog-2
+key esc
+wait 2
+key right
+wait 2
+key ctrl+o
+wait 4
+shot open-dialog-3
+key esc
+wait 2
+key right
+wait 2
+click 78 84
+wait 1
+click 65 201
+wait 1
+click 283 204
+wait 4
+key enter
+wait 10
+shot pdf-done
+sh ls -la *.pdf ~/talks
+kill
