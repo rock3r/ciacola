@@ -3,23 +3,31 @@ sh cp sample.ciacola ~/talks/sample.ciacola
 wait 1
 start ~/talks/sample.ciacola
 wait 18
-click 85 124
+click 1206 311
 wait 2
-shot menu
-key l
-wait 2
-shot menu-L
-key end
-wait 2
-shot menu-end
-key k
+shot combo-open
+key down
 wait 1
-shot menu-K
-key esc
+shot combo-down
+key enter
 wait 2
-key home
+shot combo-chosen
+click 960 124
+wait 2
+shot add-menu
+key down
+key down
 wait 1
-key l
+shot add-down
+key enter
+wait 3
+shot added
+key ctrl+g
+wait 3
+shot jump
+key 3
 wait 2
-shot no-menu-L
+key enter
+wait 3
+shot jumped
 kill
