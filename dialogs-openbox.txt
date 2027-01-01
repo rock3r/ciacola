@@ -5,82 +5,34 @@ start ~/talks/sample.ciacola
 wait 18
 click 1316 113
 wait 2
-sh xdotool mousemove 1151 290
-wait 2
-shot hover1
-key esc
-wait 1
-key esc
-wait 1
-click 1316 113
-wait 2
 click 1151 290
-wait 2
-shot click1
-wait 3
-shot click1-later
+shot t01
+shot t02
+shot t03
+shot t04
+shot t05
+shot t06
+shot t07
+shot t08
+shot t09
+shot t10
+shot t11
+shot t12
 key esc
 wait 1
 key esc
 wait 1
 click 1316 113
-wait 2
-sh xdotool mousemove 1151 290
-wait 2
-shot hover2
-key esc
 wait 1
-key esc
+key up
 wait 1
-click 1316 113
-wait 2
-click 1151 290
-wait 2
-shot click2
-wait 3
-shot click2-later
-key esc
-wait 1
-key esc
-wait 1
-click 1316 113
-wait 2
-sh xdotool mousemove 1151 290
-wait 2
-shot hover3
-key esc
-wait 1
-key esc
-wait 1
-click 1316 113
-wait 2
-click 1151 290
-wait 2
-shot click3
-wait 3
-shot click3-later
-key esc
-wait 1
-key esc
-wait 1
-click 1316 113
-wait 2
-sh xdotool mousemove 1151 290
-wait 2
-shot hover4
-key esc
-wait 1
-key esc
-wait 1
-click 1316 113
-wait 2
-click 1151 290
-wait 2
-shot click4
-wait 3
-shot click4-later
-key esc
-wait 1
-key esc
-wait 1
+key right
+shot k01
+shot k02
+shot k03
+shot k04
+shot k05
+shot k06
+shot k07
+shot k08
 kill
