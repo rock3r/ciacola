@@ -348,9 +348,10 @@ internal fun wireReviewAndWorkspaceCallbacks(
     // not: the author keeps it open while editing or reviewing, and still needs Ask Agent, the
     // review composer and pin popups, and the agent's replies read from disk.
     reviewStageCoordinator.isAudiencePresentingProvider = studioWorkspace.stageShownToAudienceProvider
-    // In Edit, Ctrl (or ⌘) click adds to the selection, so holding Ctrl must not arm the comment pin.
+    // In Edit, Ctrl (or ⌘) click adds to the selection, so holding Ctrl must not arm the comment pin. In a show it must
+    // not either: Ctrl+Enter starts one, and the window can miss that Ctrl goes up while it changes to full screen.
     reviewStageCoordinator.holdToInspectAllowedProvider = {
-        !(studioWorkspace.isStudioOpen && studioWorkspace.mode == StudioMode.Edit)
+        !studioWorkspace.isStageShownToAudience && !(studioWorkspace.isStudioOpen && studioWorkspace.mode == StudioMode.Edit)
     }
     // Nodes off stage at the playhead (not entered yet, or exited) take no review hover, click or pin.
     reviewStageCoordinator.offStageNodeIdsProvider = { stageInspectionRegistry.offStageIds }
