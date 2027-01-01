@@ -21,10 +21,15 @@ import org.jetbrains.jewel.foundation.LocalComponent
 
 /**
  * True when Jewel renders popups opened here in their own native windows: inside a
- * [CiacolaJewelWindow] with [JewelFlags.useCustomPopupRenderer] on, as in the app.
+ * [CiacolaJewelWindow] with [JewelFlags.useCustomPopupRenderer] on, as in the app, and on a system
+ * where Jewel can do it. On Linux with X11 it cannot, and draws them inside the window that opens them.
  */
 @Composable
-fun popupsUseNativeWindows(): Boolean = JewelFlags.useCustomPopupRenderer && LocalInCiacolaJewelWindow.current
+fun popupsUseNativeWindows(): Boolean = popupsUseNativeWindows(isSupported = { nativePopupsSupported })
+
+@Composable
+internal fun popupsUseNativeWindows(isSupported: () -> Boolean): Boolean =
+    JewelFlags.useCustomPopupRenderer && LocalInCiacolaJewelWindow.current && isSupported()
 
 /**
  * Closes a native popup when the user clicks in its owner window outside the popup, and only then.

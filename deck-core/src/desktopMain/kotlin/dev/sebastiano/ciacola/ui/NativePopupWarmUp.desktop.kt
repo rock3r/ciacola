@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.ui
 
+import javax.swing.UIManager
 import org.jetbrains.jewel.foundation.JewelFlags
 
 /**
@@ -15,7 +16,18 @@ import org.jetbrains.jewel.foundation.JewelFlags
  */
 fun prewarmNativePopups() {
     if (!JewelFlags.useCustomPopupRenderer) return
-    runCatching { startJbrApi() }
+    nativePopupsSupported
+}
+
+/**
+ * Whether Jewel's popup renderer can show popups in windows of their own on this system: the same rule
+ * as the renderer's. It needs a runtime that can round the corners of a window, or see-through Swing
+ * windows. Without them it draws each popup inside the window that opens it.
+ */
+internal val nativePopupsSupported: Boolean by lazy {
+    runCatching { startJbrApi() }.getOrDefault(false) ||
+        System.getProperty("compose.interop.blending", "false").toBoolean() ||
+        UIManager.getColor("Panel.background")?.alpha == 0
 }
 
 /**

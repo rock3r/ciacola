@@ -3,11 +3,13 @@ package dev.sebastiano.ciacola.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.awt.LocalAwtWindow
@@ -35,8 +37,9 @@ import org.jetbrains.jewel.foundation.LocalComponent
  * hide the caret. [content] gets a `WindowInfo` whose window focus follows the popup window instead.
  *
  * Wrap the content of a focusable popup with this. [onFirstFocus] runs once, when the popup window
- * first gains focus, to put Compose focus where typing should land. With Compose's own in-window
- * popups there is no popup window and this only shows [content].
+ * first gains focus, to put Compose focus where typing should land. A popup that is drawn inside its
+ * owner window, as on Linux with X11, has no window of its own: [onFirstFocus] then runs after the
+ * popup's first frame.
  */
 @OptIn(ExperimentalComposeUiApi::class, ExperimentalJewelApi::class)
 @Composable
@@ -50,6 +53,16 @@ fun FocusPopupWindowOnOpen(onFirstFocus: () -> Unit, content: @Composable () -> 
     val popupPanel = if (LocalInCiacolaJewelWindow.current) LocalComponent.current else null
     val currentOnFirstFocus by rememberUpdatedState(onFirstFocus)
     val popupWindowInfo = remember(ownerWindowInfo) { PopupWindowInfo(ownerWindowInfo) }
+    val hasOwnWindow = remember(popupPanel, ownerWindow) {
+        popupPanel != null && SwingUtilities.getWindowAncestor(popupPanel).let { it != null && it !== ownerWindow }
+    }
+
+    LaunchedEffect(Unit) {
+        if (hasOwnWindow) return@LaunchedEffect
+        // The content can take the focus once it has been laid out.
+        withFrameNanos {}
+        currentOnFirstFocus()
+    }
 
     DisposableEffect(popupPanel, ownerWindow, popupWindowInfo) {
         val popupWindow = popupPanel?.let(SwingUtilities::getWindowAncestor)
