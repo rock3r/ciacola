@@ -65,6 +65,7 @@ fun CiacolaJewelWindow(
     title: String = "Untitled",
     content: @Composable FrameWindowScope.() -> Unit,
 ) {
+    remember { keepFullscreenOfOtherWindows() }
     JewelStandaloneWindow(
         onCloseRequest = onCloseRequest,
         state = state,

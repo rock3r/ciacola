@@ -6,6 +6,9 @@ import androidx.compose.ui.awt.ComposeWindow
 import dev.sebastiano.ciacola.core.logging.CiacolaLoggers
 import java.awt.Container
 import java.awt.Dimension
+import java.awt.EventQueue
+import java.awt.Window
+import java.awt.event.WindowListener
 import java.lang.foreign.Arena
 import java.lang.foreign.FunctionDescriptor
 import java.lang.foreign.Linker
@@ -20,6 +23,10 @@ import javax.swing.JMenuBar
  * On Windows, the full-screen mode of Java only makes the window as large as the screen. Java can only remove the title
  * bar of a window that is closed, so this asks Windows. On Linux, the desktop removes the title bar, but the menu bar
  * is a part of the window. macOS does both by itself.
+ *
+ * On Windows, Java also keeps its full screen window above all others, and minimizes it when it loses the focus. Then
+ * the slides would go away when the presenter clicks in the presenter view, and a presenter view on the same screen
+ * would be behind them. So this makes it an ordinary window without a frame.
  */
 @Composable
 internal fun HideWindowFrameInFullscreen(window: ComposeWindow, isFullscreen: Boolean) {
@@ -28,7 +35,13 @@ internal fun HideWindowFrameInFullscreen(window: ComposeWindow, isFullscreen: Bo
         if (!isFullscreen || osName.startsWith("Mac")) return@DisposableEffect onDispose {}
         val menuBar = window.jMenuBar
         menuBar?.collapse()
-        val frame = if (osName.startsWith("Windows")) WindowsFrame.hide(window.windowHandle) else null
+        val frame = if (osName.startsWith("Windows")) {
+            // Java adds its listener after the events that already wait, so this comes after it.
+            EventQueue.invokeLater { window.keepOpenWithoutFocus { it.javaClass.name == JAVA_MINIMIZING_LISTENER } }
+            WindowsFrame.hide(window.windowHandle)
+        } else {
+            null
+        }
         window.layOutAgain(menuBar)
         onDispose {
             menuBar?.expand()
@@ -36,6 +49,14 @@ internal fun HideWindowFrameInFullscreen(window: ComposeWindow, isFullscreen: Bo
             if (window.isDisplayable) window.layOutAgain(menuBar)
         }
     }
+}
+
+/** The listener with which Java minimizes its full screen window on Windows. It is internal, so only its name is known. */
+internal const val JAVA_MINIMIZING_LISTENER = "sun.awt.Win32GraphicsDevice\$Win32FSWindowAdapter"
+
+/** Takes the listeners away that match [isMinimizing]. Java does not mind: it only removes them itself later. */
+internal fun Window.keepOpenWithoutFocus(isMinimizing: (WindowListener) -> Boolean) {
+    windowListeners.filter(isMinimizing).forEach(::removeWindowListener)
 }
 
 /** Takes the height away. The shortcuts of a menu bar that is not visible do not work, so it stays visible. */
@@ -73,6 +94,12 @@ private class WindowsFrame(private val calls: Calls, private val handle: Long, p
             if (previous == 0L || isDone == 0) CiacolaLoggers.Present.warn("Windows did not change the frame of the window")
         }
 
+        /** Lets other windows come in front of this one. */
+        fun allowOthersInFront(handle: Long) {
+            val isDone = setPosition.invokeExact(handle, HWND_NOTOPMOST, 0, 0, 0, 0, ONLY_THE_ORDER) as Int
+            if (isDone == 0) CiacolaLoggers.Present.warn("Windows did not change the order of the windows")
+        }
+
         fun style(handle: Long): Long = getStyle.invokeExact(handle, GWL_STYLE) as Long
     }
 
@@ -83,6 +110,11 @@ private class WindowsFrame(private val calls: Calls, private val handle: Long, p
 
         /** `SWP_NOSIZE`, `SWP_NOMOVE`, `SWP_NOZORDER`, `SWP_NOACTIVATE` and `SWP_FRAMECHANGED`. */
         private const val ONLY_THE_FRAME = 0x1 or 0x2 or 0x4 or 0x10 or 0x20
+
+        private const val HWND_NOTOPMOST = -2L
+
+        /** `SWP_NOSIZE`, `SWP_NOMOVE` and `SWP_NOACTIVATE`. */
+        private const val ONLY_THE_ORDER = 0x1 or 0x2 or 0x10
 
         private val calls: Calls? by lazy {
             runCatching {
@@ -102,6 +134,7 @@ private class WindowsFrame(private val calls: Calls, private val handle: Long, p
 
         fun hide(handle: Long): WindowsFrame? {
             val calls = calls ?: return null
+            calls.allowOthersInFront(handle)
             val removed = calls.style(handle) and (WS_CAPTION or WS_THICKFRAME)
             if (removed == 0L) return null
             calls.changeStyle(handle) { it and removed.inv() }
