@@ -1,39 +1,39 @@
 mkdir ~/talks
-sh cp sample.ciacola ~/talks/sample.ciacola; cp sample.ciacola ~/talks/gone.ciacola
+sh cp sample.ciacola ~/talks/sample.ciacola
 wait 1
-start ~/talks/gone.ciacola
-wait 16
-key ctrl+w
-wait 3
-key alt+f4
-exited
-sh rm ~/talks/gone.ciacola
 start ~/talks/sample.ciacola
-wait 16
-key ctrl+w
-wait 4
-key shift+f10
-wait 1
-shot shift-f10
-key esc
-wait 1
-sh xdotool key Menu
+wait 18
+click 1030 207
 wait 2
-shot menu-key
-key esc
-wait 1
-shot closed
+key shift+f10
+wait 2
 key down
 wait 1
-sh xdotool key Menu
-wait 2
-shot missing-menu
-key esc
+shot keyboard-down
+key down
 wait 1
+shot keyboard-down2
 key enter
 wait 2
-shot open-missing
+shot keyboard-enter
 key esc
 wait 1
-key alt+f4
-exited
+key esc
+wait 1
+click 1030 207
+wait 1
+rclick 1030 237
+wait 2
+key down
+wait 1
+shot mouse-down
+key esc
+wait 1
+click 85 113
+wait 2
+key down
+wait 1
+shot button-menu-down
+key esc
+wait 1
+kill
