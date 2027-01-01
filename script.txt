@@ -1,26 +1,33 @@
 start C:\talks\sample.ciacola
 wait 18
-shot before
 key ctrl+n
 wait 4
-key esc
-wait 2
-shot new-cancelled
+key enter
+wait 5
+shot new-saved
 click 260 64
 wait 1
 key ctrl+o
 wait 4
-shot open-dialog
-key esc
-wait 2
-shot open-cancelled
+type C:\talks\sample.ciacola
+wait 1
+shot open-typed
+key enter
+wait 5
+shot open-chosen
 click 260 64
 wait 1
-key ctrl+n
-wait 4
-key enter
+click 85 119
+wait 2
+shot switcher
+key down
 wait 1
-shot new-saved-1s
-wait 7
-shot new-saved-8s
+key enter
+wait 5
+shot switched-without-dialog
+click 260 64
+wait 1
+key ctrl+w
+wait 5
+shot closed-deck
 kill
