@@ -9,77 +9,33 @@ click 65 212
 wait 1
 click 283 215
 wait 4
-shot pdf-dialog-1
-key right
+shot first
+key ctrl+a
+type /home/runner/talks/plain
 wait 1
-key esc
-wait 2
-shot pdf-closed-1
-key right
-wait 2
-key left
-wait 2
-click 78 95
-wait 1
-click 65 212
-wait 1
-click 283 215
-wait 4
-shot pdf-dialog-2
-key right
-wait 1
-key esc
-wait 2
-shot pdf-closed-2
-key right
-wait 2
-key left
-wait 2
-click 78 95
-wait 1
-click 65 212
-wait 1
-click 283 215
-wait 4
-shot pdf-dialog-3
-key right
-wait 1
-key esc
-wait 2
-shot pdf-closed-3
-key right
-wait 2
-key left
-wait 2
-key ctrl+o
-wait 4
-shot open-dialog-1
-key esc
-wait 2
-key right
-wait 2
-key ctrl+o
-wait 4
-shot open-dialog-2
-key esc
-wait 2
-key right
-wait 2
-key ctrl+o
-wait 4
-shot open-dialog-3
-key esc
-wait 2
-key right
-wait 2
-click 78 95
-wait 1
-click 65 212
-wait 1
-click 283 215
-wait 4
 key enter
 wait 10
-shot pdf-done
-sh ls -la *.pdf ~/talks
+shot exported
+click 78 95
+wait 1
+click 65 212
+wait 1
+click 283 215
+wait 4
+shot second
+key ctrl+a
+type plain
+wait 1
+key enter
+wait 3
+shot asks-again
+key enter
+wait 3
+shot replace
+key esc
+wait 2
+key esc
+wait 2
+shot cancelled
+files ~/talks
 kill
