@@ -1,0 +1,18 @@
+mkdir ~/talks
+sh cp sample.ciacola ~/talks/sample.ciacola
+wait 1
+start ~/talks/sample.ciacola
+wait 18
+click 1306 117
+wait 2
+shot more-menu
+click 1141 299
+wait 2
+shot developer
+key esc
+wait 1
+shot esc-once
+key esc
+wait 1
+shot esc-twice
+kill

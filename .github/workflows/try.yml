@@ -14,8 +14,8 @@ jobs:
       matrix:
         include:
           - { wm: metacity-dialogs, run: 'metacity', script: dialogs.txt }
-          - { wm: openbox-dialogs, run: 'metacity --replace', script: dialogs-openbox.txt }
-          - { wm: xfwm4-dialogs, run: 'metacity --replace', script: dialogs.txt }
+          - { wm: openbox-dialogs, run: 'openbox', script: dialogs-openbox.txt }
+          - { wm: xfwm4-dialogs, run: 'xfwm4 --compositor=off', script: dialogs-xfwm.txt }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
