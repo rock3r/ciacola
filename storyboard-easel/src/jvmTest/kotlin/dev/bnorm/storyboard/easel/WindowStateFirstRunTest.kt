@@ -10,6 +10,7 @@ import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowPlacement
+import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.WindowState
 import dev.bnorm.storyboard.easel.internal.WindowStateSerializer
 import java.nio.file.Files
@@ -137,6 +138,55 @@ class WindowStateFirstRunTest {
             diskIsFree.countDown()
             dir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun aMaximizedWindowKeepsTheBoundsItGoesBackToOnDisk() {
+        val dir = Files.createTempDirectory("window-maximized-persist")
+        try {
+            runComposeUiTest {
+                var state: WindowState? = null
+                setContent {
+                    CompositionLocalProvider(LocalStoryboardDir provides dir) {
+                        state = rememberWindowState(fileName = "Story", defaultSize = DefaultStoryWindowSize)
+                    }
+                }
+                settle()
+                state!!.position = WindowPosition(60.dp, 50.dp)
+                state!!.size = DpSize(1100.dp, 700.dp)
+                settle()
+                mainClock.advanceTimeBy(1_000)
+
+                // Windows moves the window first, and reports the placement with the new size.
+                state!!.position = WindowPosition((-8).dp, (-8).dp)
+                waitForIdle()
+                state!!.placement = WindowPlacement.Maximized
+                state!!.size = DpSize(1936.dp, 1048.dp)
+                settle()
+                mainClock.advanceTimeBy(1_000)
+                settle()
+
+                val saved = Json.decodeFromString(WindowStateSerializer, dir.resolve("story.json").readText())
+                assertEquals(WindowPlacement.Maximized, saved.placement)
+                assertEquals(DpSize(1100.dp, 700.dp), saved.size)
+                assertEquals(WindowPosition(60.dp, 50.dp), saved.position)
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun aWindowMaximizedOnAnotherScreenOpensThereAgain() {
+        val onTheRight = WindowState(
+            placement = WindowPlacement.Maximized,
+            position = WindowPosition(1920.dp, 0.dp),
+            size = DpSize(1600.dp, 900.dp),
+        )
+        val saved = onTheRight.withBoundsToSave(FloatingBounds(WindowPosition(60.dp, 50.dp), DpSize(1000.dp, 1000.dp)))
+        assertEquals(WindowPlacement.Maximized, saved.placement)
+        assertEquals(DpSize(1000.dp, 900.dp), saved.size)
+        assertEquals(WindowPosition(2220.dp, 0.dp), saved.position)
     }
 
     @Test

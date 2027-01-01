@@ -5,12 +5,14 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowPlacement
+import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.WindowState
 import dev.bnorm.storyboard.easel.export.writeExportFile
 import dev.bnorm.storyboard.easel.internal.WindowStateSerializer
 import dev.bnorm.storyboard.easel.internal.connectedScreenBounds
 import dev.bnorm.storyboard.easel.internal.fitWindowToScreens
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.StringFormat
@@ -119,10 +121,20 @@ private fun LaunchedStateWriter(
 ) {
     state ?: return
     // Full screen bounds are the screen's, not the window's: keep the floating bounds on disk.
-    val keepsFile = placeIsTemporary() || state.placement == WindowPlacement.Fullscreen
+    val temporary = placeIsTemporary()
+    val keepsFile = temporary || state.placement == WindowPlacement.Fullscreen
+    // A maximized window is saved with the bounds it goes back to. This is first composed before the window opens, so
+    // the state still has the bounds from the file.
+    var floating by remember(state) { mutableStateOf(FloatingBounds(state.position, state.size)) }
+    LaunchedEffect(state, state.placement, state.position, state.size, temporary) {
+        if (temporary || state.placement != WindowPlacement.Floating) return@LaunchedEffect
+        // While a window is being maximized, it can have its new place or size before its new placement.
+        delay(FLOATING_BOUNDS_SETTLE_MS)
+        floating = FloatingBounds(state.position, state.size)
+    }
     // Read here, not when the write starts. By then a window that is opening can have another size for a moment. That
     // size would stay on disk, because nothing starts a new write when the window goes back to this one.
-    val text = if (keepsFile) null else format.encodeToString(WindowStateSerializer, state)
+    val text = if (keepsFile) null else format.encodeToString(WindowStateSerializer, state.withBoundsToSave(floating))
     LaunchedEffect(text, path) {
         if (text == null) return@LaunchedEffect
         try {
@@ -158,3 +170,28 @@ internal fun OpenOnConnectedScreens(
         if (size != state.size) state.size = size
     }
 }
+
+/** The place and size of a window that is not maximized and not full screen. */
+internal data class FloatingBounds(val position: WindowPosition, val size: DpSize)
+
+/**
+ * This state as it goes to disk. A maximized window gets the bounds of [floating], so that it can still go back to them
+ * after a restart. If it was maximized on another screen, they move to the middle of that screen, because the window
+ * opens on the screen that has its saved place.
+ */
+internal fun WindowState.withBoundsToSave(floating: FloatingBounds): WindowState {
+    if (placement != WindowPlacement.Maximized) return this
+    val (place, size) = floating
+    val isOnSameScreen = !position.isSpecified || !place.isSpecified ||
+        (place.x + size.width / 2 in position.x..position.x + this.size.width &&
+            place.y + size.height / 2 in position.y..position.y + this.size.height)
+    if (isOnSameScreen) return WindowState(placement, isMinimized, place, size)
+    val fitted = DpSize(minOf(size.width, this.size.width), minOf(size.height, this.size.height))
+    val middle = WindowPosition(
+        x = position.x + (this.size.width - fitted.width) / 2,
+        y = position.y + (this.size.height - fitted.height) / 2,
+    )
+    return WindowState(placement, isMinimized, middle, fitted)
+}
+
+private const val FLOATING_BOUNDS_SETTLE_MS = 500L
