@@ -3,44 +3,28 @@ sh cp sample.ciacola ~/talks/sample.ciacola
 wait 1
 start ~/talks/sample.ciacola
 wait 18
-click 960 113
-wait 2
-key down
-wait 1
-key enter
-wait 3
-key esc
-wait 2
-click 561 363
-wait 3
-shot bar-menu
-key down
-key down
-key down
-key down
-wait 1
-key enter
-wait 3
-shot font-chosen
-key ctrl+z
-wait 2
-shot undone
-key enter
-wait 1
-key shift+left
-key shift+left
-key shift+left
-wait 1
-click 561 363
-wait 2
-key down
-key down
-key down
-key down
-wait 1
-key enter
-wait 3
-shot words
-key esc
+key ctrl+shift+r
 wait 5
+shot review-opens
+sh wmctrl -lG
+click 500 400
+wait 3
+type Smaller please
+wait 1
+shot comment
+key esc
+wait 1
+key esc
+wait 2
+kill
+wait 2
+sh cat ~/.config/ciacola/windows/review.json; rm ~/.config/ciacola/windows/review.json
+start ~/talks/sample.ciacola
+wait 18
+sh wmctrl -r Story -b add,maximized_vert,maximized_horz
+wait 4
+key ctrl+shift+r
+wait 5
+shot review-over-maximized
+sh wmctrl -lG
 kill
