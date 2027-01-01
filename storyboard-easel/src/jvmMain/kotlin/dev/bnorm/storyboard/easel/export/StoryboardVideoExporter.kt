@@ -21,8 +21,6 @@ import dev.bnorm.storyboard.easel.LocalExportEmittedFrameIndex
 import dev.bnorm.storyboard.easel.LocalExportFps
 import dev.bnorm.storyboard.easel.SceneMode
 import dev.bnorm.storyboard.easel.rememberAnimatic
-import io.github.vinceglb.filekit.FileKit
-import io.github.vinceglb.filekit.dialogs.openFileSaver
 import java.io.BufferedOutputStream
 import java.io.IOException
 import java.nio.file.Files
@@ -829,8 +827,4 @@ private fun cleanUpAtShutdown(process: Process, vararg files: Path) {
 }
 
 private suspend fun chooseVideoExportTarget(suggestedName: String): Path? =
-    FileKit.openFileSaver(
-        suggestedName = suggestedName,
-        defaultExtension = "mp4",
-        allowedExtensions = setOf("mp4"),
-    )?.file?.toPath()
+    chooseExportTarget("Export Video", suggestedName, "mp4")
