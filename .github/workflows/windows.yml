@@ -1,7 +1,8 @@
 name: Save tests on Windows
 
 # Windows replaces, locks and names files in its own way. These tests save real decks there. They run
-# only for changes to the code that opens and saves decks, because the main build covers the rest.
+# only for changes to the code that opens and saves decks, because the main build covers the rest. One
+# more test checks that Java still has a class that the full screen code for Windows looks for.
 
 on:
   workflow_dispatch: { }
@@ -12,6 +13,7 @@ on:
     paths:
       - "deck-core/src/desktopMain/kotlin/dev/sebastiano/ciacola/document/**"
       - "deck-core/src/desktopTest/kotlin/dev/sebastiano/ciacola/document/**"
+      - "deck-core/src/*/kotlin/dev/sebastiano/ciacola/ui/Fullscreen*"
       - ".github/workflows/windows.yml"
 
 permissions:
@@ -42,9 +44,9 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
 
-      - name: Open and save decks
+      - name: Open and save decks, and check the full screen listeners
         shell: pwsh
-        run: ./gradlew.bat :deck-core:desktopTest --tests "dev.sebastiano.ciacola.document.*" --continue "-Pkotlin.daemon.jvmargs=-Xmx4g"
+        run: ./gradlew.bat :deck-core:desktopTest --tests "dev.sebastiano.ciacola.document.*" --tests "*.FullscreenOfOtherWindowsTest" --continue "-Pkotlin.daemon.jvmargs=-Xmx4g"
 
       - name: Keep the test results
         if: failure()

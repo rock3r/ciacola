@@ -1023,6 +1023,9 @@ construo {
             "-Dapple.awt.application.name=Ciacola",
             // As `:deck:run` does. Without it, the menu bar has the old look of Java on Windows and Linux.
             "-Dcompose.application.configure.swing.globals=true",
+            // As IntelliJ IDEA does. Otherwise, Java can give the whole screen to the slides on Windows, and no
+            // dialog can show over them. Compose has its own renderer and does not use this one.
+            "-Dsun.java2d.d3d=false",
         )
     }
 
