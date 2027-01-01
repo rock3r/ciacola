@@ -1,23 +1,36 @@
 mkdir ~/talks
-sh cp sample.ciacola ~/talks/sample.ciacola
+sh cp sample.ciacola ~/talks/sample.ciacola; cp sample.ciacola ~/talks/gone.ciacola
 wait 1
+start ~/talks/gone.ciacola
+wait 16
+key ctrl+w
+wait 3
+key alt+f4
+exited
+sh rm ~/talks/gone.ciacola
 start ~/talks/sample.ciacola
-wait 18
-click 78 95
-wait 1
-click 65 212
-wait 1
-click 283 215
+wait 16
+key ctrl+w
 wait 4
-key ctrl+a
-type /home/runner/talks/My talk, 2027.pdf
+shot welcome
+key tab
 wait 1
-key enter
-wait 10
-shot exported
-click 1244 167
-wait 8
-shot show-in-files
-sh wmctrl -l
-files ~/talks
-kill
+shot tab1
+key tab
+wait 1
+shot tab2
+key tab
+wait 1
+key menu
+wait 1
+shot context-menu
+key esc
+wait 1
+key ctrl+n
+wait 4
+shot new-deck
+key esc
+wait 2
+shot after
+key alt+f4
+exited
