@@ -1,8 +1,6 @@
 package dev.bnorm.storyboard.easel.export
 
 import dev.bnorm.storyboard.Storyboard
-import io.github.vinceglb.filekit.FileKit
-import io.github.vinceglb.filekit.dialogs.openFileSaver
 import java.io.IOException
 import java.nio.file.Path
 import kotlin.io.path.extension
@@ -143,8 +141,4 @@ private fun jpegMatte(image: Image): Int {
 }
 
 private suspend fun chooseImageExportTarget(suggestedName: String): Path? =
-    FileKit.openFileSaver(
-        suggestedName = suggestedName,
-        defaultExtension = "png",
-        allowedExtensions = ImageExportFormat.Extensions,
-    )?.file?.toPath()
+    chooseExportTarget("Export Image", suggestedName, "png", ImageExportFormat.Extensions)

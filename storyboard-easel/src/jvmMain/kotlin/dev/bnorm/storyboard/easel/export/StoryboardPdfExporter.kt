@@ -14,8 +14,6 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.TextUnit
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.EaselLog
-import io.github.vinceglb.filekit.FileKit
-import io.github.vinceglb.filekit.dialogs.openFileSaver
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.nio.file.Files
@@ -555,8 +553,4 @@ private fun supportsBasicAscii(font: PDFont): Boolean = font.canEncode("A")
 private fun supportsUnicodeSample(font: PDFont): Boolean = font.canEncode("A\u2192\u2014\u2026")
 
 private suspend fun choosePdfExportTarget(suggestedName: String): Path? =
-    FileKit.openFileSaver(
-        suggestedName = suggestedName,
-        defaultExtension = "pdf",
-        allowedExtensions = setOf("pdf"),
-    )?.file?.toPath()
+    chooseExportTarget("Export PDF", suggestedName, "pdf")
