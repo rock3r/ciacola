@@ -1,25 +1,30 @@
 options -Dsun.java2d.uiScale=1.5
-start
-wait 15
-shot welcome
-kill
-wait 1
 start C:\talks\sample.ciacola
 wait 18
 shot deck
 key ctrl+shift+r
 wait 4
 shot review
-key esc
-wait 2
-key ctrl+g
-wait 2
-shot jump
-key esc
-wait 1
 kill
 wait 1
+sh del "%APPDATA%\Ciacola\windows\*.json"
+start C:\talks\sample.ciacola
+wait 18
+shot again
+kill
+wait 1
+start C:\talks\sample.ciacola
+wait 18
+shot restarted
+kill
+wait 1
+sh del "%APPDATA%\Ciacola\windows\*.json"
 options -Dsun.java2d.uiScale=2
+start
+wait 15
+shot welcome-200
+kill
+wait 1
 start C:\talks\sample.ciacola
 wait 18
 shot deck-200
