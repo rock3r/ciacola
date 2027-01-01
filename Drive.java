@@ -17,7 +17,7 @@ public class Drive {
             int code = switch (k) {
                 case "ctrl" -> KeyEvent.VK_CONTROL; case "alt" -> KeyEvent.VK_ALT; case "shift" -> KeyEvent.VK_SHIFT;
                 case "win" -> KeyEvent.VK_WINDOWS; case "enter" -> KeyEvent.VK_ENTER; case "esc" -> KeyEvent.VK_ESCAPE; case "tab" -> KeyEvent.VK_TAB;
-                case "menu" -> KeyEvent.VK_CONTEXT_MENU; case "up" -> KeyEvent.VK_UP; case "down" -> KeyEvent.VK_DOWN; case "f5" -> KeyEvent.VK_F5; case "f4" -> KeyEvent.VK_F4; case "f2" -> KeyEvent.VK_F2; case "end" -> KeyEvent.VK_END; case "right" -> KeyEvent.VK_RIGHT; case "left" -> KeyEvent.VK_LEFT;
+                case "f10" -> KeyEvent.VK_F10; case "menu" -> KeyEvent.VK_CONTEXT_MENU; case "up" -> KeyEvent.VK_UP; case "down" -> KeyEvent.VK_DOWN; case "f5" -> KeyEvent.VK_F5; case "f4" -> KeyEvent.VK_F4; case "f2" -> KeyEvent.VK_F2; case "end" -> KeyEvent.VK_END; case "right" -> KeyEvent.VK_RIGHT; case "left" -> KeyEvent.VK_LEFT;
                 default -> { if (k.length() > 1) throw new IllegalArgumentException(k); yield KeyEvent.getExtendedKeyCodeForChar(k.charAt(0)); }
             };
             keys.add(code);
@@ -52,6 +52,7 @@ public class Drive {
                 case "kill" -> { app.descendants().forEach(ProcessHandle::destroyForcibly); app.destroyForcibly().waitFor(); }
                 case "shot" -> ImageIO.write(robot.createScreenCapture(new Rectangle(Toolkit.getDefaultToolkit().getScreenSize())), "png", new File(String.format("%02d-%s.png", ++n, p[1])));
                 case "click" -> click(p, 1, InputEvent.BUTTON1_DOWN_MASK);
+                case "rclick" -> click(p, 1, InputEvent.BUTTON3_DOWN_MASK);
                 case "double" -> click(p, 2, InputEvent.BUTTON1_DOWN_MASK);
                 case "type" -> { Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(rest.replace("~", System.getProperty("user.home"))), null); robot.delay(200); press("ctrl+v"); }
                 case "key" -> press(p[1]);
