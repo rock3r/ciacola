@@ -37,7 +37,7 @@ internal fun WelcomeWindow(host: StudioAppHost, onExitApplication: () -> Unit) {
     OpenRequestedFilesFromWelcome(host)
     val actions = remember(host) {
         WelcomeActions(
-            onNewDeck = { pickNewDeckFile()?.let(host::createDeck) },
+            onNewDeck = { pickNewDeckFile(newDeckFolder(openDeck = null))?.let(host::createDeck) },
             onOpenDeck = { pickDeckJsonFile()?.let { host.openFile(it) } },
             onOpenRecent = host::openRecent,
             onRemoveRecent = { host.recentDecks.remove(it) },

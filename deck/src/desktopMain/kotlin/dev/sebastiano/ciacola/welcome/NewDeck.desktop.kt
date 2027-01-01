@@ -49,9 +49,10 @@ internal class DeckFileException(message: String) : IOException(message)
 /** What the user chose in the save dialog: a [folder], and the [name] as the dialog gave it. */
 internal data class NewDeckChoice(val folder: Path, val name: String)
 
-/** Asks for the name and the place of a new deck with the system's save dialog. */
-internal fun pickNewDeckFile(): NewDeckChoice? {
+/** Asks for the name and the place of a new deck with the system's save dialog, which starts in [startFolder]. */
+internal fun pickNewDeckFile(startFolder: Path): NewDeckChoice? {
     val dialog = systemFileDialog("New Deck", FileDialog.SAVE)
+    dialog.directory = startFolder.toString()
     dialog.file = "Untitled${CiacolaDocumentFormat.EXTENSION}"
     dialog.isVisible = true
     val folder = dialog.directory ?: return null

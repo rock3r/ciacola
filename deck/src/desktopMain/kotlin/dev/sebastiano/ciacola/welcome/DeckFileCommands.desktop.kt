@@ -83,7 +83,7 @@ internal fun studioDeckFileCommands(
     }
     return DeckFileCommands(
         onNewDeck = {
-            pickNewDeckFile()?.let { choice ->
+            pickNewDeckFile(newDeckFolder(openFile()))?.let { choice ->
                 if (choices.chooseAfterClose { host.createDeck(choice) }) return@let
                 open({ newDeckFailedMessage(choice, it) }) { host.createDeckFile(choice, openFile()) }
             }
