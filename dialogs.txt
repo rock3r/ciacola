@@ -3,66 +3,19 @@ sh cp sample.ciacola ~/talks/sample.ciacola
 wait 1
 start ~/talks/sample.ciacola
 wait 18
-click 1316 124
+shot deck
+key ctrl+shift+r
+wait 4
+shot review
+kill
 wait 1
-click 1151 306
+start ~/talks/sample.ciacola
+wait 18
+shot restarted
+kill
 wait 1
-shot a01
-wait 1
-shot a02
-wait 1
-shot a03
-wait 1
-shot a04
-wait 1
-shot a05
-wait 1
-shot a06
-wait 1
-shot a07
-wait 1
-shot a08
-wait 1
-shot a09
-wait 1
-shot a10
-wait 1
-shot a11
-wait 1
-shot a12
-key esc
-wait 1
-key esc
-wait 1
-click 1316 124
-wait 1
-click 1151 306
-wait 1
-shot b01
-wait 1
-shot b02
-wait 1
-shot b03
-wait 1
-shot b04
-wait 1
-shot b05
-wait 1
-shot b06
-wait 1
-shot b07
-wait 1
-shot b08
-wait 1
-shot b09
-wait 1
-shot b10
-wait 1
-shot b11
-wait 1
-shot b12
-key esc
-wait 1
-key esc
-wait 1
+start ~/talks/sample.ciacola
+wait 18
+shot restarted-again
+sh cat ~/.config/ciacola/windows/story.json
 kill
