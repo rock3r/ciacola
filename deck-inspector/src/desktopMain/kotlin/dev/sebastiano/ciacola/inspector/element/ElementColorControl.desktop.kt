@@ -387,7 +387,10 @@ internal fun ColorPopoverContent(
         // opens, and Jewel's scrollbar follows the platform rules (on macOS it shows while scrolling).
         val listScroll = rememberScrollState()
         val selectedInView = remember { BringIntoViewRequester() }
-        LaunchedEffect(Unit) { selectedInView.bringIntoView() }
+        // Once the list has a viewport: Jewel 0.43 composes a native popup's content before it lays
+        // the popup window out, and a request made before then scrolls nothing.
+        val hasViewport = listScroll.viewportSize > 0
+        LaunchedEffect(hasViewport) { if (hasViewport) selectedInView.bringIntoView() }
         VerticallyScrollableContainer(
             scrollState = listScroll,
             modifier = Modifier.fillMaxWidth().heightIn(max = 216.dp).testTag("ciacola-$tagPrefix-token-list"),

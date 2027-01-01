@@ -230,9 +230,9 @@ private fun playheadBinding(
             (!needsMaster || source.controller.activeSubCompLoopRef() == null)
     },
 ) { source ->
-    // A native popup does not always take the keyboard as it opens, so its keys can still
-    // arrive here. Then the binding takes the key and does nothing: neither the playhead nor
-    // the stage's own slide stepping moves under an open menu.
+    // A native popup never takes the keyboard, so a key it does not use can still arrive here. Then
+    // the binding takes the key and does nothing: neither the playhead nor the stage's own slide
+    // stepping moves under an open menu.
     val window = currentValueOf(LocalAwtWindow)
     val now = source.focus().copy(popupOpen = window?.showsPopupWindow() == true)
     if (PlayheadKeyScope.allows(action, now)) run(source.controller)

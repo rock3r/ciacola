@@ -329,8 +329,8 @@ internal fun AnchoredCommentComposerPopup(
             onPreviewKeyEvent = ::handleComposerKeyEvent,
         ) {
             if (nativePopup) DismissOnOwnerWindowClick(onDismiss = { onDismiss(false) })
-            // The popup's native window must take the keyboard too, or the focused note field shows a
-            // caret while typing still goes to the Studio window.
+            // Jewel routes the Studio window's keys to the popup: focus the note field as the popup shows,
+            // so typing lands there without a click.
             FocusPopupWindowOnOpen(onFirstFocus = { runCatching { noteFocusRequester.requestFocus() } }) {
                 val globalColors = JewelTheme.globalColors
                 val statusPalette = rememberReviewStatusPalette()
@@ -713,9 +713,9 @@ internal fun AnchoredSelectedPinPopup(
             // content sees it. It closes on the key-up, so a held Esc does not leave Review too.
             onPreviewKeyEvent = { ev -> escapeLatch.closeOnRelease(ev) { onClose(true) } },
         ) {
-            // The popup's native window must take the keyboard too, or Esc and every other key still go to
-            // the Studio window until the popup is clicked.
-            FocusPopupWindowOnOpen(onFirstFocus = { pinPopupFocus.requestFocus() }) {
+            // Jewel routes the Studio window's keys to the popup: focus its content as the popup shows, so
+            // Esc and every other key reach it without a click.
+            FocusPopupWindowOnOpen(onFirstFocus = { runCatching { pinPopupFocus.requestFocus() } }) {
                 Column(
                     modifier = Modifier.padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),

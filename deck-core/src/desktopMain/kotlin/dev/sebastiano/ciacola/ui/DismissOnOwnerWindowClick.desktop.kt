@@ -4,8 +4,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.awt.LocalAwtWindow
 import java.awt.AWTEvent
 import java.awt.Component
 import java.awt.Toolkit
@@ -43,18 +41,18 @@ internal fun popupsUseNativeWindows(isSupported: () -> Boolean): Boolean =
  * return, not to close the popup. With Compose's own in-window popups there is no popup window, and
  * this does nothing.
  */
-@OptIn(ExperimentalComposeUiApi::class, ExperimentalJewelApi::class)
+@OptIn(ExperimentalJewelApi::class)
 @Composable
 fun DismissOnOwnerWindowClick(onDismiss: () -> Unit) {
-    // Jewel hands the popup its owner's composition locals, except LocalComponent: the native renderer
-    // sets that to the popup's own panel. Outside a CiacolaJewelWindow nothing provides it.
-    val ownerWindow = LocalAwtWindow.current
+    // The native renderer sets LocalComponent to the popup's own panel. Since Jewel 0.43, LocalAwtWindow
+    // inside the popup is the popup's own dialog, so the owner comes from the dialog's owner chain.
+    // Outside a CiacolaJewelWindow nothing provides LocalComponent.
     val popupPanel = if (LocalInCiacolaJewelWindow.current) LocalComponent.current else null
     val currentOnDismiss by rememberUpdatedState(onDismiss)
 
-    DisposableEffect(popupPanel, ownerWindow) {
+    DisposableEffect(popupPanel) {
         val popupWindow = popupPanel?.let(SwingUtilities::getWindowAncestor)
-            ?.takeIf { it !== ownerWindow }
+        val ownerWindow = popupWindow?.owner
         if (popupWindow == null || ownerWindow == null) return@DisposableEffect onDispose {}
 
         val tracker = OwnerWindowClickTracker()

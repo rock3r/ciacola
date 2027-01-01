@@ -29,7 +29,7 @@ import org.jetbrains.jewel.foundation.JewelFlags
  *
  * Jewel's native popup renderer passes each key to the popup's own key callbacks, then consumes Esc
  * for a focusable popup, so a handler on the popup content never sees it. This sends a held Esc to the
- * popup's native window and checks the popup asks to close once. It needs a display: it returns early on
+ * owner window, where macOS delivers it, and checks the popup asks to close once. It needs a display: it returns early on
  * headless machines such as CI.
  */
 @OptIn(ExperimentalTestApi::class, ExperimentalJewelApi::class, ExperimentalComposeUiApi::class)
@@ -70,10 +70,14 @@ class SelectedPinPopupEscapeTest {
                 }
             }
             waitUntil(timeoutMillis = 5_000) { popupWindowOf(ownerWindow) != null }
-            val popup = assertNotNull(popupWindowOf(ownerWindow))
+            val popup = popupWindowOf(ownerWindow)
 
+            assertNotNull(popup)
+            // Since Jewel 0.43 the popup's window never takes the keyboard: macOS sends Esc to the
+            // owner window, and Jewel routes it to the popup on top.
+            val owner = assertNotNull(ownerWindow)
             runOnUiThread {
-                val target = popup.mostRecentFocusOwner ?: popup
+                val target = keyListenerIn(owner) ?: owner
                 for (type in listOf(KeyEvent.KEY_PRESSED, KeyEvent.KEY_PRESSED, KeyEvent.KEY_RELEASED)) {
                     target.dispatchEvent(
                         KeyEvent(target, type, System.currentTimeMillis(), 0, KeyEvent.VK_ESCAPE, KeyEvent.CHAR_UNDEFINED),
@@ -87,6 +91,11 @@ class SelectedPinPopupEscapeTest {
             JewelFlags.useCustomPopupRenderer = previousFlag
         }
     }
+}
+
+private fun keyListenerIn(component: java.awt.Component): java.awt.Component? {
+    if (component.isShowing && component.keyListeners.isNotEmpty()) return component
+    return (component as? java.awt.Container)?.components?.firstNotNullOfOrNull(::keyListenerIn)
 }
 
 private fun popupWindowOf(owner: Window?): Window? = owner?.ownedWindows?.firstOrNull { it.isShowing }
