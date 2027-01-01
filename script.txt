@@ -1,21 +1,24 @@
+wait 1
 start C:\talks\sample.ciacola
 wait 16
-key win+up
+key f5
+wait 4
+shot show
+key ctrl+g
 wait 3
-key win+down
+shot jump-open
+key esc
 wait 3
-shot restored-same-run
-key win+up
+shot jump-closed
+key esc
+wait 4
+shot after
+key f5
+wait 4
+key f2
+wait 4
+shot presenter-open
+key f2
 wait 3
-key alt+f4
-exited
-cat ~\AppData\Roaming\Ciacola\windows\story.json
-start C:\talks\sample.ciacola
-wait 16
-shot reopened
-key win+down
-wait 3
-shot restored-after-restart
-key alt+f4
-exited
-cat ~\AppData\Roaming\Ciacola\windows\story.json
+shot presenter-closed
+kill
