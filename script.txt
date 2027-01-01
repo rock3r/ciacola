@@ -1,19 +1,20 @@
 start C:\talks\sample.ciacola
 wait 18
 shot before
-sh copy *before.png C:\talks\p.png
+sh copy /b 01-before.png C:\talks\p.png
 wait 1
 click 954 119
 wait 2
 click 980 207
 wait 4
-shot image-dialog
 type C:\talks\p.png
 wait 1
 key enter
-wait 4
+wait 5
 shot image-chosen
-key f7
+click 150 90
+wait 2
+click 215 288
 wait 4
 shot deck-theme
 files C:\talks
