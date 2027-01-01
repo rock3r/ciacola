@@ -308,11 +308,14 @@ internal object StageTextFormatOps {
         val roles = documentTextRoles(doc, themeName, fonts, axisCatalog)
         val payload = RichTextFormatEdits.resolvedPayload(doc, slideId, nodeId, beat) ?: return doc
         val format = formatFor(payload, roles(payload)) ?: return doc
+        val withFont = withBuiltInFontOf(doc, format)
+        // The axes of a font that the deck gets with this edit decide about the weight too.
+        val newRoles = if (withFont === doc) roles else documentTextRoles(withFont, themeName, fonts, axisCatalog)
         return if (allBuilds) {
-            RichTextFormatEdits.formatBlockOnAllBeats(doc, slideId, nodeId, format, roles)
+            RichTextFormatEdits.formatBlockOnAllBeats(withFont, slideId, nodeId, format, newRoles)
         } else {
             // A whole-block edit, also on empty text: the block keeps the format for text typed later.
-            RichTextFormatEdits.formatBlockAt(doc, slideId, nodeId, beat, format, roles(payload), roles)
+            RichTextFormatEdits.formatBlockAt(withFont, slideId, nodeId, beat, format, newRoles(payload), newRoles)
         }
     }
 }

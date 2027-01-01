@@ -1,9 +1,12 @@
 package dev.sebastiano.ciacola.inspector.element
 
 import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
+import dev.sebastiano.ciacola.core.fonts.DeckFontFamilyChoices
+import dev.sebastiano.ciacola.core.fonts.FontFamilySource
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.TextFontChange
+import dev.sebastiano.ciacola.document.TextFormat
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.inspector.design.FontSheetTarget
 import dev.sebastiano.ciacola.inspector.design.humanizeTokenKey
@@ -12,6 +15,17 @@ import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
+
+/**
+ * [doc] with the faces of the built-in font that [format] names, when the deck does not declare it yet.
+ * The renderer draws only the fonts that a deck declares, so the text toolbar adds them in the same
+ * undo step as the font. Returns [doc] itself for any other format or font.
+ */
+internal fun withBuiltInFontOf(doc: DeckDocument, format: TextFormat?): DeckDocument {
+    val family = (format as? TextFormat.Font)?.value ?: return doc
+    val added = DeckFontFamilyChoices.declarationsFor(family, FontFamilySource.BuiltIn, doc.fonts)
+    return if (added.isEmpty()) doc else doc.copy(fonts = doc.fonts + added)
+}
 
 /**
  * Sets the font family of the selected text at the active build, or clears it back to the theme
