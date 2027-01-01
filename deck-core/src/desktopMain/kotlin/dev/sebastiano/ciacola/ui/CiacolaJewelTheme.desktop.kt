@@ -72,6 +72,7 @@ fun CiacolaJewelWindow(
         title = title,
     ) {
         KeepOpeningWindowSize(window, state)
+        KeepContentPlaceOnScreenChange(window)
         HideWindowFrameInFullscreen(window, isFullscreen = state.placement == WindowPlacement.Fullscreen)
         CompositionLocalProvider(
             LocalInCiacolaJewelWindow provides true,
