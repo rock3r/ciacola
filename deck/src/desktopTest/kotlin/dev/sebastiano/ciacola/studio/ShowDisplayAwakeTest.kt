@@ -20,9 +20,11 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
@@ -194,14 +196,22 @@ class ShowDisplayAwakeTest {
     }
 
     @Test
-    fun theCommandIsForMacOnlyAndEndsWithTheApp() {
-        assertEquals(
-            listOf("/usr/bin/caffeinate", "-d", "-i", "-w", "42"),
-            displayAwakeCommand(osName = "Mac OS X", pid = 42, setting = null),
-        )
-        assertNotNull(displayAwakeCommand(osName = "Mac OS X", pid = 42, setting = "true"))
-        assertNull(displayAwakeCommand(osName = "Mac OS X", pid = 42, setting = "false"))
-        assertNull(displayAwakeCommand(osName = "Windows 11", pid = 42, setting = null))
-        assertNull(displayAwakeCommand(osName = "Linux", pid = 42, setting = null))
+    fun everySystemGetsItsOwnLauncher() {
+        fun launcher(osName: String, setting: String? = null) =
+            displayAwakeLauncher(osName, setting?.let { mapOf("CIACOLA_KEEP_DISPLAY_AWAKE" to it) }.orEmpty())
+
+        assertSame(CaffeinateLauncher, launcher("Mac OS X"))
+        assertSame(CaffeinateLauncher, launcher("Mac OS X", setting = "true"))
+        assertSame(WindowsDisplayAwakeLauncher, launcher("Windows 11"))
+        assertIs<LinuxDisplayAwakeLauncher>(launcher("Linux"))
+        assertNull(launcher("SunOS").start())
+        listOf("Mac OS X", "Windows 11", "Linux").forEach { osName ->
+            assertNull(launcher(osName, setting = "false").start(), osName)
+        }
+    }
+
+    @Test
+    fun theMacCommandEndsWithTheApp() {
+        assertEquals(listOf("/usr/bin/caffeinate", "-d", "-i", "-w", "42"), caffeinateCommand(pid = 42))
     }
 }
