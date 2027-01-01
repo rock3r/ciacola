@@ -1,6 +1,12 @@
 mkdir ~/talks
 sh cp sample.ciacola ~/talks/sample.ciacola
 wait 1
+scale 2
+start
+wait 15
+shot welcome
+kill
+wait 1
 start ~/talks/sample.ciacola
 wait 18
 shot deck
@@ -12,10 +18,19 @@ wait 1
 start ~/talks/sample.ciacola
 wait 18
 shot restarted
+key f2
+wait 4
+shot presenter
 kill
 wait 1
 start ~/talks/sample.ciacola
 wait 18
-shot restarted-again
+key ctrl+enter
+wait 4
+shot show
+key esc
+wait 4
+shot after-show
 sh cat ~/.config/ciacola/windows/story.json
+wait 1
 kill
