@@ -133,4 +133,21 @@ class AgentFeedbackWithPresenterViewTest {
         f.element.selectNode(f.nodeId)
         assertTrue(f.composerOpens { f.workspace.askAgentAbout() })
     }
+
+    @Test
+    fun holdingCtrlOutlinesNothingDuringAShow() {
+        val f = fixture()
+        f.workspace.switchMode(StudioMode.Review)
+        assertTrue(f.review.holdToInspectAllowedProvider())
+
+        f.workspace.switchMode(StudioMode.Present)
+        assertFalse(f.review.holdToInspectAllowedProvider(), "the audience must not see the outline")
+
+        // A full screen show that started from Review, or without Studio.
+        f.workspace.switchMode(StudioMode.Review)
+        f.workspace.syncFullscreenPresenting(true)
+        assertFalse(f.review.holdToInspectAllowedProvider())
+        f.workspace.syncFullscreenPresenting(false)
+        assertTrue(f.review.holdToInspectAllowedProvider())
+    }
 }

@@ -250,7 +250,7 @@ class ReviewStageCoordinator : ReviewStageBridge {
     /**
      * When it answers `false`, holding Ctrl no longer arms inspect and Ctrl+Click no longer opens the
      * comment composer. Hosts answer `false` while the stage is in an editing mode, where Ctrl (or `⌘`
-     * on macOS) click belongs to multi-selection. Review mode and explicit inspect ([inspectModeEnabled])
+     * on macOS) click belongs to multi-selection, and while an audience sees the stage. Review mode and explicit inspect ([inspectModeEnabled])
      * are unaffected.
      */
     var holdToInspectAllowedProvider: () -> Boolean = { true }
