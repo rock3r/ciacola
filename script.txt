@@ -2,35 +2,39 @@ start C:\talks\sample.ciacola
 wait 18
 click 1050 215
 wait 2
-key shift+f10
+key ctrl+shift+a
+wait 3
+key f
+key a
+key d
 wait 2
+shot animation-search
 key down
 wait 1
-shot keyboard-down
-key down
-wait 1
-shot keyboard-down2
-key enter
-wait 2
-shot keyboard-enter
+shot animation-down
 key esc
 wait 1
 key esc
 wait 1
-click 1050 215
+shot animation-closed
+click 682 118
+wait 3
+key c
 wait 1
-rclick 1050 245
-wait 2
-key down
+click 400 450
+wait 3
+key h
+key e
+key y
 wait 1
-shot mouse-down
+shot comment-typed
+key ctrl+enter
+wait 3
+shot comment-saved
+click 400 450
+wait 3
+shot pin-popup
 key esc
-wait 1
-click 85 119
 wait 2
-key down
-wait 1
-shot button-menu-down
-key esc
-wait 1
+shot pin-closed
 kill
