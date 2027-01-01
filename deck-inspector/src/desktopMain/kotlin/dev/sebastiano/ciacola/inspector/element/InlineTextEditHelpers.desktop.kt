@@ -144,6 +144,7 @@ internal fun applyInlineRangeEditsToDocument(
  * on every step's own formatting ([RichTextFormatEdits.formatTextNodeOnAllBeats]), so only the
  * attribute and the characters the user chose spread, and values that one build step sets for itself
  * stay there.
+ * A built-in font that the deck does not declare joins the deck's fonts ([withBuiltInFontOf]).
  * A mark toggle adds or removes `mark` elements ([MarkEdits.setMark]) on the text as it was then.
  */
 internal fun applyInlineSessionToDocument(
@@ -162,8 +163,9 @@ internal fun applyInlineSessionToDocument(
     // Each build step can set its own text style, so each one resolves the role it inherits.
     roleAt: ((TextPayload) -> TextRoleBase)? = null,
 ): Pair<DeckDocument, List<ManualDelayRemapNotice>> {
-    val stepRoles by lazy { roleAt ?: documentTextRoles(doc, themeName, fonts, axisCatalog) }
-    var current = doc
+    val start = formats.fold(doc) { deck, step -> withBuiltInFontOf(deck, step.format) }
+    val stepRoles by lazy { roleAt ?: documentTextRoles(start, themeName, fonts, axisCatalog) }
+    var current = start
     var text = oldText
     var used = 0
     val notices = mutableListOf<ManualDelayRemapNotice>()
@@ -190,12 +192,16 @@ internal fun applyInlineSessionToDocument(
             mark != null -> MarkEdits.setMark(current, slideId, nodeId, mark.style, step.start, step.end, mark.on, beat) ?: current
             format == null -> current
             allBuilds -> RichTextFormatEdits.formatTextNodeOnAllBeats(current, slideId, nodeId, step.text, step.start, step.end, format, stepRoles)
-            else -> RichTextFormatEdits.formatTextNode(current, slideId, nodeId, beat, step.start, step.end, format, step.role) { stepRoles(it) }
+            else -> RichTextFormatEdits.formatTextNode(current, slideId, nodeId, beat, step.start, step.end, format, step.roleIn(start)) { stepRoles(it) }
         }
     }
     textTo(finalText, edits.size)
     return current to notices
 }
+
+/** The role of this step, which also knows the fonts that [doc] got after the step was made. */
+private fun InlineFormatStep.roleIn(doc: DeckDocument): TextRoleBase =
+    role.copy(fontAxes = role.fontAxes?.copy(declarations = doc.fonts))
 
 /** What a text payload inherits from its role in [doc]'s theme [themeName] (default: the deck's own), as the stage editor resolves it. */
 internal fun documentTextRoles(

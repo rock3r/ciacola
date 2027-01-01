@@ -62,6 +62,7 @@ import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.ui.InspectorPickerButton
 import dev.sebastiano.ciacola.ui.LocalStudioMotion
 import dev.sebastiano.ciacola.ui.clipDisabledFilter
+import dev.sebastiano.ciacola.ui.fontFamilyItems
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import dev.sebastiano.ciacola.ui.rememberRovingFocusState
@@ -339,15 +340,15 @@ internal fun StageTextFormatToolbar(
                 val single = values.ownFonts.singleOrNull()
                 val choices = DeckFontFamilyChoices.choices(declared, values.fonts.filterNotNull())
                 ToolbarMenu(state, TextToolbarPicker.Font, ::closePicker, "font") {
-                    selectableItem(selected = values.ownFonts == listOf(null), onClick = { pick(TextFormat.Font(null)) }) {
-                        Text(THEME_FONT, style = inspectorBodyStyle(), modifier = Modifier.testTag("ciacola-text-toolbar-font-choice-default"))
-                    }
-                    if (choices.isNotEmpty()) separator()
-                    for (family in choices) {
-                        selectableItem(selected = single != null && DeckFontFamilyChoices.sameFamily(single, family), onClick = { pick(TextFormat.Font(family)) }) {
-                            Text(family, style = inspectorBodyStyle(), modifier = Modifier.testTag("ciacola-text-toolbar-font-choice-$family"))
-                        }
-                    }
+                    fontFamilyItems(
+                        defaultLabel = THEME_FONT,
+                        current = single?.let { DeckFontFamilyChoices.declaredName(it, choices) ?: it },
+                        mixed = values.ownFonts.size > 1,
+                        declaredFamilies = choices,
+                        // The edit adds a built-in font to the deck: see withBuiltInFontOf.
+                        onPick = { family, _ -> pick(TextFormat.Font(family)) },
+                        tagPrefix = "ciacola-text-toolbar-font-choice",
+                    )
                 }
             },
             TextToolbarPicker.Size to {
