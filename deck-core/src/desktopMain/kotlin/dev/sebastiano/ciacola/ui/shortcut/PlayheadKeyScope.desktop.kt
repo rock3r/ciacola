@@ -137,8 +137,8 @@ data class PlayheadKeyFocus(
  * - in the inspector or another side panel (speaker notes, Issues, the Theme and Insights sheets);
  * - in a popup, menu, dialog or popover ([PlayheadKeyFocus.popupOpen]). Most of them take the
  *   keyboard in their own window or shortcut host, so the window's bindings never see their keys.
- *   A native popup window that has not taken the keyboard yet leaves its keys with the window, and
- *   this rule turns the playhead keys off then too.
+ *   Jewel hands the window's keys to an open popup first. A key the popup does not use comes back to
+ *   the window, and this rule turns the playhead keys off then too.
  *
  * Inside the allowed regions a focused control keeps the keys it uses itself:
  * - the arrows nudge a selected stage element ([PlayheadKeyFocus.stageSelectionNudges]);
@@ -178,10 +178,11 @@ object PlayheadKeyScope {
 
 /**
  * Whether this window shows a popup, menu or popover in a native window of its own: an undecorated
- * dialog it owns that can take the keyboard. Tooltips cannot, so a tooltip does not count.
+ * dialog it owns. Since Jewel 0.43 those dialogs never take the keyboard, and a tooltip is a plain
+ * window, not a dialog, so it does not count.
  */
 fun Window.showsPopupWindow(): Boolean =
-    ownedWindows.any { it.isShowing && it is JDialog && it.isUndecorated && it.focusableWindowState }
+    ownedWindows.any { it.isShowing && it is JDialog && it.isUndecorated }
 
 /**
  * Keeps `←` and `→` for a focused control that moves with them (a segmented control, a slider, a

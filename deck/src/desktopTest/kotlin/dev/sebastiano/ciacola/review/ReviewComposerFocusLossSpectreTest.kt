@@ -131,27 +131,28 @@ class ReviewComposerFocusLossSpectreTest {
                 composerDialog != null
             }
             val popupWindow = checkNotNull(composerDialog)
-            automator.waitUntil(description = "note focused", timeout = 10.seconds) {
-                if (!note(automator).isFocused) automator.focusWindow(note(automator))
-                note(automator).isFocused
+            // Since Jewel 0.43 the composer's window never takes the keyboard: the Studio window keeps
+            // it, and Jewel routes its keys to the composer. That is the window that loses focus when
+            // the user switches away.
+            val studioWindow = checkNotNull(studioWindowRef.get())
+            val studioContent = automator.waitForNode(tag = "studio-content", timeout = 5.seconds)
+            automator.waitUntil(description = "Studio window focused", timeout = 10.seconds) {
+                if (!studioWindow.isFocused) automator.focusWindow(studioContent)
+                studioWindow.isFocused
             }
+            automator.waitUntil(description = "note focused", timeout = 10.seconds) { note(automator).isFocused }
             automator.typeText(DRAFT)
             automator.waitUntil(description = "note typed", timeout = 5.seconds) {
                 note(automator).editableText == DRAFT
             }
-            // The composer's own window must hold the keyboard: that is the window that loses focus
-            // when the user switches away.
-            automator.waitUntil(description = "composer window focused", timeout = 10.seconds) {
-                if (!popupWindow.isFocused) automator.focusWindow(note(automator))
-                popupWindow.isFocused
-            }
+            assertFalse(runOnEdt { popupWindow.isFocused }, "The composer window never takes the keyboard")
 
             // Another window takes the focus, as another application does after ⌘Tab.
             automator.focusWindow(automator.waitForNode(tag = "other-window-content", timeout = 5.seconds))
             automator.waitUntil(description = "other window focused", timeout = 5.seconds) {
                 otherWindowRef.get()?.isFocused == true
             }
-            assertFalse(runOnEdt { popupWindow.isFocused }, "The composer window must have lost the focus")
+            assertFalse(runOnEdt { studioWindow.isFocused }, "The Studio window must have lost the focus")
             delay(500)
             automator.waitForIdle()
 
