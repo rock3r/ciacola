@@ -1,0 +1,44 @@
+mkdir ~/talks
+sh cp sample.ciacola ~/talks/sample.ciacola
+wait 1
+start ~/talks/sample.ciacola
+wait 16
+shot opened
+key f5
+wait 5
+shot show-a
+key right
+wait 3
+shot next-a
+key esc
+wait 4
+shot after-a
+key f5
+wait 5
+shot show-b
+key esc
+wait 4
+shot after-b
+sh wmctrl -l; wmctrl -r Story -e 0,2200,100,1200,700
+wait 3
+sh wmctrl -r Story -b add,maximized_vert,maximized_horz
+wait 3
+shot maximized-right
+key f5
+wait 5
+shot show-c
+key esc
+wait 4
+shot after-c
+key alt+f4
+exited
+sh echo; cat ~/.config/ciacola/windows/story.json; echo
+start ~/talks/sample.ciacola
+wait 16
+shot reopened
+sh wmctrl -r Story -b remove,maximized_vert,maximized_horz
+wait 3
+shot restored
+key alt+f4
+exited
+sh echo; cat ~/.config/ciacola/windows/story.json; echo

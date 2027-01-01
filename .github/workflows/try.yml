@@ -13,11 +13,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { wm: metacity1, run: 'metacity', script: starts.txt }
-          - { wm: metacity2, run: 'metacity', script: starts.txt }
-          - { wm: metacity3, run: 'metacity', script: starts.txt }
-          - { wm: xfwm4, run: 'xfwm4 --compositor=off', script: starts.txt }
-          - { wm: openbox, run: 'openbox', script: starts.txt }
+          - { wm: metacity, run: 'metacity', script: two.txt }
+          - { wm: mutter, run: 'mutter --x11', script: two.txt }
+          - { wm: xfwm4, run: 'xfwm4 --compositor=off', script: two.txt }
+          - { wm: openbox, run: 'openbox', script: two.txt }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -28,10 +27,10 @@ jobs:
         with:
           name: ciacola-linux-x64-unsigned
           path: zip
-          run-id: 53050236362
+          run-id: 53066175092
           github-token: ${{ github.token }}
       - name: Install a desktop
-        run: sudo apt-get update -q && sudo apt-get install -qy xvfb unzip libegl1 libgl1 libgl1-mesa-dri libgtk-3-0t64 metacity mutter xfwm4 openbox dbus-x11 x11-xserver-utils xclip ffmpeg nautilus fonts-dejavu adwaita-icon-theme >/dev/null
+        run: sudo apt-get update -q && sudo apt-get install -qy xvfb unzip libegl1 libgl1 libgl1-mesa-dri libgtk-3-0t64 metacity mutter xfwm4 openbox dbus-x11 x11-xserver-utils xclip ffmpeg wmctrl nautilus fonts-dejavu adwaita-icon-theme >/dev/null
       - name: Drive
         run: |
           mkdir app && unzip -q zip/*.zip -d app
@@ -45,7 +44,7 @@ jobs:
           P
           exe=$(realpath "$(find app -maxdepth 2 -type f -iname ciacola -perm -u+x | head -1)")
           echo "exe $exe"
-          xvfb-run -s "-screen 0 1920x1080x24" dbus-run-session -- bash -c "xsetroot -solid '#4a6a8a'; ${{ matrix.run }} > wm.log 2>&1 & sleep 5; java Drive.java ${{ matrix.script }} '$exe'"
+          xvfb-run -s "-screen 0 3840x1080x24" dbus-run-session -- bash -c "xsetroot -solid '#4a6a8a'; xrandr --setmonitor left 1920/508x1080/285+0+0 screen; xrandr --setmonitor right 1920/508x1080/285+1920+0 none; xrandr --listmonitors; ${{ matrix.run }} > wm.log 2>&1 & sleep 5; java Drive.java ${{ matrix.script }} '$exe'"
           echo TRACE ${{ matrix.wm }}; grep -a 'Story \|Present ' app.log | cut -c1-420; tail -5 wm.log || true
       - uses: actions/upload-artifact@v4
         if: always()

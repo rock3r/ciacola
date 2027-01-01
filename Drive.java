@@ -50,7 +50,7 @@ public class Drive {
                 case "wait" -> Thread.sleep(Long.parseLong(p[1]) * 1000);
                 case "exited" -> { boolean done = app.waitFor(30, java.util.concurrent.TimeUnit.SECONDS); System.out.println("app ended: " + done + (done ? " code " + app.exitValue() : "")); }
                 case "kill" -> { app.descendants().forEach(ProcessHandle::destroyForcibly); app.destroyForcibly().waitFor(); }
-                case "shot" -> ImageIO.write(robot.createScreenCapture(new Rectangle(Toolkit.getDefaultToolkit().getScreenSize())), "png", new File(String.format("%02d-%s.png", ++n, p[1])));
+                case "shot" -> ImageIO.write(robot.createScreenCapture(allScreens()), "png", new File(String.format("%02d-%s.png", ++n, p[1])));
                 case "click" -> click(p, 1, InputEvent.BUTTON1_DOWN_MASK);
                 case "double" -> click(p, 2, InputEvent.BUTTON1_DOWN_MASK);
                 case "type" -> { Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(rest.replace("~", System.getProperty("user.home"))), null); robot.delay(200); press("ctrl+v"); }
@@ -84,4 +84,5 @@ public class Drive {
             }
         }
     }
+    static Rectangle allScreens() { Rectangle all = new Rectangle(); for (var d : GraphicsEnvironment.getLocalGraphicsEnvironment().getScreenDevices()) all = all.union(d.getDefaultConfiguration().getBounds()); return all; }
 }
