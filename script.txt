@@ -5,7 +5,7 @@ wait 4
 key enter
 wait 5
 shot new-saved
-click 260 64
+click 1130 77
 wait 1
 key ctrl+o
 wait 4
@@ -15,7 +15,7 @@ shot open-typed
 key enter
 wait 5
 shot open-chosen
-click 260 64
+click 1130 77
 wait 1
 click 85 119
 wait 2
@@ -25,7 +25,7 @@ wait 1
 key enter
 wait 5
 shot switched-without-dialog
-click 260 64
+click 1130 77
 wait 1
 key ctrl+w
 wait 5
