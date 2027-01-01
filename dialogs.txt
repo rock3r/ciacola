@@ -1,26 +1,25 @@
 mkdir ~/talks
+mkdir ~/Documents
 sh cp sample.ciacola ~/talks/sample.ciacola
 wait 1
-sh xset s 5 5
-start ~/talks/sample.ciacola
-wait 25
-sh bash report.sh before
+start
+wait 18
+shot welcome
+key ctrl+n
 wait 3
-key ctrl+enter
-wait 14
-shot show
-sh bash report.sh show
-wait 3
+shot from-welcome
 key esc
-wait 14
-shot ended
-sh bash report.sh ended
-wait 3
-key ctrl+enter
-wait 14
-sh bash report.sh second-show
-wait 3
+wait 2
 kill
-wait 12
-sh bash report.sh killed
+wait 2
+start ~/talks/sample.ciacola
+wait 18
+key ctrl+n
 wait 3
+shot from-deck
+key enter
+wait 8
+shot created
+files ~/talks
+files ~/Documents
+kill
