@@ -1,65 +1,24 @@
+sh copy /b sunset.icls "C:\talks\my sunset.icls"
+sh copy /b "plain talks.md" "C:\talks\plain talks.md"
 start C:\talks\sample.ciacola
 wait 18
-click 1305 125
+click 150 90
+wait 2
+click 215 288
+wait 4
+click 682 305
+wait 4
+type C:\talks\my sunset.icls
 wait 1
-click 1140 307
-wait 1
-shot a01
-wait 1
-shot a02
-wait 1
-shot a03
-wait 1
-shot a04
-wait 1
-shot a05
-wait 1
-shot a06
-wait 1
-shot a07
-wait 1
-shot a08
-wait 1
-shot a09
-wait 1
-shot a10
-wait 1
-shot a11
-wait 1
-shot a12
-key esc
-wait 1
-key esc
-wait 1
-click 1305 125
-wait 1
-click 1140 307
-wait 1
-shot b01
-wait 1
-shot b02
-wait 1
-shot b03
-wait 1
-shot b04
-wait 1
-shot b05
-wait 1
-shot b06
-wait 1
-shot b07
-wait 1
-shot b08
-wait 1
-shot b09
-wait 1
-shot b10
-wait 1
-shot b11
-wait 1
-shot b12
-key esc
-wait 1
-key esc
-wait 1
+key enter
+wait 4
+shot scheme-chosen
+kill
+wait 2
+start C:\talks\sample.ciacola
+wait 18
+shot after-scheme
+click 1054 127
+wait 3
+shot issues-menu
 kill
