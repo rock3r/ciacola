@@ -1,22 +1,15 @@
-sh copy /b C:\talks\sample.ciacola C:\talks\other.ciacola
 start C:\talks\sample.ciacola
 wait 18
-click 150 90
+click 1305 125
 wait 2
-click 215 288
-wait 4
-click 682 305
-wait 4
-shot scheme-dialog
+shot more-menu
+click 1140 307
+wait 2
+shot developer
 key esc
-wait 2
-shot scheme-cancelled
-click 599 175
-wait 4
-shot themes-dialog
-type C:\talks\other.ciacola
 wait 1
-key enter
-wait 4
-shot themes-chosen
+shot esc-once
+key esc
+wait 1
+shot esc-twice
 kill
