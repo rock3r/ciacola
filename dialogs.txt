@@ -15,20 +15,20 @@ sh xdotool mousemove 1200 500 click --repeat 14 --delay 150 5
 wait 2
 click 1172 246
 wait 3
-shot font-open
-sh xdotool type --delay 120 lob
-wait 4
-shot font-typed
 key down
 wait 1
-shot font-down
 key enter
 wait 6
-shot font-chosen
-click 561 374
-wait 3
-shot bar-font-open
+sh xdotool type --delay 120 lobster
+wait 5
+shot font-typed
+click 903 234
+wait 12
+shot font-added
 key esc
-wait 2
-shot bar-font-esc
+wait 3
+shot browser-closed
+key ctrl+z
+wait 3
+shot undone
 kill
