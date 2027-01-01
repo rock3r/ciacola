@@ -39,4 +39,17 @@ class FilePickerTest {
         assertEquals(listOf(FileDialog::class.java), WindowsFileFilter.dialogOf.parameterTypes.toList())
         assertTrue(WindowsFileFilter.setExtensions.parameterTypes.contentEquals(arrayOf(String::class.java, Array<String>::class.java)))
     }
+
+    /** The deck list and the menus are windows that close when the file dialog opens. */
+    @Test
+    fun aFileDialogBelongsToAWindowThatStays() {
+        val owners = mapOf("submenu" to "menu", "menu" to "sheet", "sheet" to "story")
+        fun ownerFor(active: String?) = firstLastingWindow(active, owners::get) { it == "sheet" || it == "story" }
+
+        assertEquals("sheet", ownerFor("submenu"))
+        assertEquals("sheet", ownerFor("sheet"))
+        assertEquals("story", ownerFor("story"))
+        assertEquals(null, ownerFor("menu of another app"))
+        assertEquals(null, ownerFor(null))
+    }
 }
