@@ -64,6 +64,15 @@ class StudioKeymapTest {
     }
 
     @Test
+    fun theMenuKeyOpensContextMenusOnWindowsAndLinux() {
+        val menuKey = JewelKeySequence(JewelKeyStroke(Key(KeyEvent.VK_CONTEXT_MENU)))
+
+        assertEquals(listOf(StudioActions.ShowContextMenu.id), linux.keymap.actionIdsFor(menuKey))
+        assertEquals(emptyList(), mac.keymap.actionIdsFor(menuKey))
+        assertEquals(KeyShortcut(Key.F10, shift = true), linux.keyShortcut(StudioActions.ShowContextMenu))
+    }
+
+    @Test
     fun f5AndShiftF5StartPresentingWhileTheMenuKeepsItsChord() {
         for (keymap in listOf(linux, mac)) {
             for (shift in listOf(false, true)) {

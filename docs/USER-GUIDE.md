@@ -23,7 +23,7 @@ Ciacola starts with the welcome window. There you can create a deck, open a deck
 - **Recent** lists the last 20 deck files that you opened, with the latest one first. Each row shows the title, the folder, and when you opened the deck. The latest deck is selected, so `Enter` opens it. Use the arrow keys to move, and `Enter` or a double click to open.
 - **Examples** lists the decks that come with the app. An example opens read-only and does not go on the recent list, unless its file is in the decks folder on your disk.
 
-A recent deck whose file is gone stays in the list and says `File not found`. Right-click a recent deck, or press `⇧F10`, to show its file in the file manager or to choose **`Remove from Recent`**. This does not delete the file.
+A recent deck whose file is gone stays in the list and says `File not found`. Right-click a recent deck, or press `⇧F10` (`Shift+F10` or the Menu key on Windows and Linux), to show its file in the file manager or to choose **`Remove from Recent`**. This does not delete the file.
 
 ### Creating, opening and closing decks in Studio
 
@@ -241,7 +241,7 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Edit | Add Transition | `⇧⌘T` | `Ctrl+Shift+T` |
 | Edit | Ask Agent | `⌥⌘M` | `Ctrl+Alt+M` |
 | Edit | Insert a Tab Character | `⌥⇥` | `Ctrl+Tab` |
-| Edit | Show Context Menu | `⇧F10` | `Shift+F10` |
+| Edit | Show Context Menu | `⇧F10` | `Shift+F10` / `Context Menu` |
 | Slide | Insert Slide | `⇧⌘N` | `Ctrl+Shift+N` |
 | Slide | Duplicate Slide | `⇧⌘D` | `Ctrl+Shift+D` |
 | Slide | Delete Slide | `⇧⌘⌫` / `⇧⌘⌦` | `Ctrl+Shift+Backspace` / `Ctrl+Shift+Delete` |
@@ -333,7 +333,7 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Layers | Find a layer by name | `Type` | `Type` |
 | Layers | Go to the next / previous match | `↓` / `↑` | `Down` / `Up` |
 | Layers | Clear the search | `⎋` | `Escape` |
-| Layers | Open the layer's menu | `⇧F10` | `Shift+F10` |
+| Layers | Open the layer's menu | `⇧F10` | `Shift+F10` / `Context Menu` |
 | Pickers | Open the picker | `⏎` / `Space` | `Enter` / `Space` |
 | Pickers | Search the choices | `Type` | `Type` |
 | Pickers | Move between choices | `↑` / `↓` | `Up` / `Down` |
@@ -384,7 +384,7 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Review comments | Go to the comment's slide | `⏎` / `Space` | `Enter` / `Space` |
 | Review comments | Find a comment by its text | `Type` | `Type` |
 | Review comments | Clear the search | `⎋` | `Escape` |
-| Review comments | Open the comment's menu | `⇧F10` | `Shift+F10` |
+| Review comments | Open the comment's menu | `⇧F10` | `Shift+F10` / `Context Menu` |
 <!-- shortcuts:end -->
 
 Studio's splitters never take focus, as in IntelliJ. To resize a panel from the keyboard, put the focus anywhere in it and use the Resize Panel keys. Left and Right resize the inspector, or the Timeline layer column when the focus is in the Timeline. Up and Down resize the Timeline dock, the Issues dock, or the Speaker Notes pane. Make Panel Smallest and Make Panel Largest move the splitter to its limit. The splitter lights while it moves. Screen readers report each splitter as a slider with a name, such as "Inspector width", and its current value.

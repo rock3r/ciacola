@@ -28,9 +28,11 @@ import dev.sebastiano.ciacola.inspector.design.revealInFileManagerLabel
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import dev.sebastiano.ciacola.ui.shortcut.StudioShortcutRoot
 import dev.sebastiano.ciacola.ui.shortcut.rememberStudioShortcutHost
+import java.awt.event.KeyEvent
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
+import org.jetbrains.skiko.hostOs
 
 /** The welcome window with the keyboard and the mouse. */
 @OptIn(ExperimentalTestApi::class, ExperimentalJewelApi::class)
@@ -169,6 +171,15 @@ class WelcomeScreenTest {
         onNodeWithTag(WelcomeTestTags.MENU_REVEAL, useUnmergedTree = true).performClick()
         waitForIdle()
         assertEquals(listOf("reveal Latest"), events)
+    }
+
+    @Test
+    fun theMenuKeyOpensTheMenuOfTheSelectedDeckOnWindowsAndLinux() = runComposeUiTest {
+        if (hostOs.isMacOS) return@runComposeUiTest
+        show()
+        onNodeWithTag(WelcomeTestTags.LIST).performKeyInput { pressKey(Key(KeyEvent.VK_CONTEXT_MENU)) }
+        waitForIdle()
+        onNodeWithTag(WelcomeTestTags.MENU_REVEAL, useUnmergedTree = true).assertExists()
     }
 
     @Test
