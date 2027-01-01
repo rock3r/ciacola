@@ -1,0 +1,50 @@
+mkdir ~/talks
+sh cp sample.ciacola ~/talks/sample.ciacola
+wait 1
+start ~/talks/sample.ciacola
+wait 18
+click 78 95
+wait 1
+click 65 212
+wait 1
+click 283 234
+wait 4
+key enter
+wait 2
+shot exporting
+key alt+f4
+wait 1
+shot window-close
+key esc
+wait 1
+shot kept
+click 78 95
+wait 1
+shot file-menu
+click 65 235
+wait 1
+shot exit
+key esc
+wait 40
+shot export-done
+sh ls -la *.mp4; ffprobe -v error -show_entries stream=codec_name,nb_frames -of csv *.mp4
+click 78 95
+wait 1
+click 65 212
+wait 1
+click 283 234
+wait 4
+key enter
+wait 3
+shot second-dialog
+key enter
+wait 3
+key alt+f4
+wait 1
+shot second-question
+key enter
+wait 6
+shot after-enter
+exited
+sh ls -la . | grep -v png
+kill
