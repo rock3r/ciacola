@@ -1,36 +1,22 @@
 mkdir ~/talks
 sh cp sample.ciacola ~/talks/sample.ciacola
 wait 1
-scale 2
-start
-wait 15
-shot welcome
-kill
-wait 1
 start ~/talks/sample.ciacola
 wait 18
-shot deck
-key ctrl+shift+r
-wait 4
-shot review
-kill
+sh xdotool mousemove 500 300
 wait 1
-start ~/talks/sample.ciacola
-wait 18
-shot restarted
-key f2
-wait 4
-shot presenter
-kill
-wait 1
-start ~/talks/sample.ciacola
-wait 18
 key ctrl+enter
 wait 4
+sh xdotool mousemove 510 310
+wait 1
 shot show
+click 510 310
+wait 2
+shot show-after-click
+click 510 310
+wait 2
+shot show-after-second-click
 key esc
 wait 4
 shot after-show
-sh cat ~/.config/ciacola/windows/story.json
-wait 1
 kill
