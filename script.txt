@@ -6,42 +6,33 @@ click 122 256
 wait 2
 click 340 258
 wait 5
-shot pdf-dialog-1
-key right
-wait 1
-key esc
-wait 2
-key right
-wait 2
-shot closed-1
-key left
-wait 2
-click 71 90
-wait 1
-click 122 256
-wait 2
-click 340 258
-wait 5
-shot pdf-dialog-2
-key right
-wait 1
-key esc
-wait 2
-key right
-wait 2
-shot closed-2
-key left
-wait 2
-click 71 90
-wait 1
-click 122 256
-wait 2
-click 340 258
-wait 5
-type C:\talks\out.pdf
+type C:\talks\My talk, 2027.pdf
 wait 1
 key enter
-wait 10
-shot done
+wait 12
+shot exported
+click 1223 162
+wait 6
+shot show-in-explorer
+key alt+f4
+wait 2
+shot back
+click 71 90
+wait 1
+click 122 256
+wait 2
+click 340 258
+wait 5
+type C:\talks\a,b.pdf
+wait 1
+key enter
+wait 12
+shot exported
+click 1223 162
+wait 6
+shot show-in-explorer
+key alt+f4
+wait 2
+shot back
 files C:\talks
 kill
