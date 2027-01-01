@@ -38,7 +38,6 @@ import dev.sebastiano.ciacola.ui.clipDisabledFilter
 import dev.sebastiano.ciacola.ui.formatInspectorNumber
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.studioStatusInks
-import java.awt.Desktop
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlinx.coroutines.Dispatchers
@@ -265,26 +264,5 @@ private fun MenuScope.detailLine(text: String, tag: String, warning: Boolean = f
             color = if (warning) studioStatusInks(JewelTheme.isDark).warning else JewelTheme.globalColors.text.info,
             modifier = Modifier.widthIn(max = 300.dp).padding(horizontal = 4.dp, vertical = 2.dp).testTag(tag),
         )
-    }
-}
-
-private val osName: String = System.getProperty("os.name").orEmpty().lowercase()
-
-/** The platform's name for showing a file in its folder. */
-fun revealInFileManagerLabel(): String = when {
-    "mac" in osName -> "Show in Finder"
-    "win" in osName -> "Show in Explorer"
-    else -> "Show in Files"
-}
-
-/** Shows [file] in the file manager. Does nothing when it is not there or the system has no way to show it. */
-fun revealInFileManager(file: Path) {
-    if (!Desktop.isDesktopSupported() || !Files.exists(file)) return
-    val desktop = Desktop.getDesktop()
-    runCatching {
-        when {
-            desktop.isSupported(Desktop.Action.BROWSE_FILE_DIR) -> desktop.browseFileDirectory(file.toFile())
-            desktop.isSupported(Desktop.Action.OPEN) -> file.parent?.let { desktop.open(it.toFile()) }
-        }
     }
 }
