@@ -402,7 +402,7 @@ class CiacolaDocumentSync internal constructor(
             if (e.reason == Reason.NewerVersion) throw e
         }
         val target = newRecoveryFile("theirs")
-        Files.copy(document, target)
+        copyFileContents(document, target)
         chosenToReplaceSha256 = sha256OfFile(target)
         isStudioVersionChosen = true
         writeBack(chosenToReplaceSha256)

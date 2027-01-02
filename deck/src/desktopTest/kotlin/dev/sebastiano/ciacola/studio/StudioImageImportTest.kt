@@ -66,6 +66,19 @@ class StudioImageImportTest {
         assertContentEquals(Files.readAllBytes(chosen), Files.readAllBytes(assets.resolve("hero-2.png")))
     }
 
+    /** Windows refuses to delete or replace a read-only file, so the deck could not change its own image later. */
+    @Test
+    fun theDeckCanChangeItsCopyOfAReadOnlyImage() {
+        val chosen = png(outside.resolve("hero.png"), 16)
+        assertTrue(chosen.toFile().setReadOnly())
+        try {
+            assertEquals("hero.png", importImage(chosen, assetsDir = null).relativeSrc)
+            assertTrue(Files.isWritable(deckDir.resolve("talk.assets").resolve("hero.png")))
+        } finally {
+            chosen.toFile().setWritable(true)
+        }
+    }
+
     /** Without the check, this fails only on a disk that keeps upper and lower case apart, as on Linux. */
     @Test
     fun importNeverAddsANameThatDiffersOnlyByCase() {

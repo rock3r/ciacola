@@ -277,7 +277,7 @@ internal class CiacolaWorkingCopy(
         for (link in links) {
             val temporary = folder.resolve("link-${UUID.randomUUID()}.tmp")
             try {
-                Files.copy(link, temporary)
+                copyFileContents(link, temporary)
                 fileOps.retryWhileBusy {
                     Files.move(temporary, link, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
                 }
@@ -297,7 +297,7 @@ internal class CiacolaWorkingCopy(
         try {
             // It keeps its name, because the messages for the user have it.
             val source = Files.createDirectory(root.resolve("source")).resolve(document.fileName.toString())
-            fileOps.retryWhileBusy { Files.copy(document, source, StandardCopyOption.REPLACE_EXISTING) }
+            fileOps.retryWhileBusy { copyFileContents(document, source) }
             val sha256 = sha256OfFile(source)
             val unpacked = unpackDeck(source, root.resolve(DECK_FOLDER), fileOps = fileOps)
             fileOps.retryWhileBusy { Files.delete(source) }

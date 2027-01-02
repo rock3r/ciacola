@@ -666,6 +666,30 @@ class CiacolaDocumentSyncTest {
         assertIs<CiacolaDocumentOpening.Editable>(opening()).sync.close()
     }
 
+    /** Without the fix, this fails only on Windows, which does not delete a read-only file. */
+    @Test
+    fun `a document that is marked read-only opens for viewing, and for editing without the mark`() {
+        writeDocument("Talk")
+        try {
+            assertTrue(document.toFile().setReadOnly())
+            assumeTrue("this user can write every file", !Files.isWritable(document))
+            // The first time it is unpacked, and the second time the unpacked files are still there.
+            repeat(2) {
+                val viewing = assertIs<CiacolaDocumentOpening.ReadOnly>(opening())
+                assertTrue("Studio may not write My talk.ciacola" in viewing.reason, viewing.reason)
+                assertTrue("Talk" in Files.readString(viewing.view.deckFile))
+                viewing.view.close()
+                assertTrue(Files.notExists(viewing.view.deckFile))
+            }
+        } finally {
+            document.toFile().setWritable(true)
+        }
+        val deck = openDeck()
+        deck.editAndWait("Mine")
+        deck.waitForWriteBack()
+        assertEquals("Mine", titleIn())
+    }
+
     @Test
     fun `a document of a newer version is never written`() {
         writeDocument("Old")
