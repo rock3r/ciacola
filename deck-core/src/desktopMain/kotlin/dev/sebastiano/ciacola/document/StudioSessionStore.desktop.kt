@@ -31,11 +31,14 @@ data class StudioSessionState(
     val workspaceLayout: WorkspaceLayoutState = WorkspaceLayoutState(),
 )
 
+/** The width of the right panel until the user changes it. */
+const val DEFAULT_INSPECTOR_WIDTH_DP = 388f
+
 @Serializable
 data class WorkspaceLayoutState(
     val inspectorOpen: Boolean = false,
     val timelineOpen: Boolean = false,
-    val inspectorWidthDp: Float = 360f,
+    val inspectorWidthDp: Float = DEFAULT_INSPECTOR_WIDTH_DP,
     /** The share of the inspector's height, under the tab row, above the Speaker Notes divider. */
     val speakerNotesSplitFraction: Float = 0.7f,
     val timelineHeightDp: Float = 260f,

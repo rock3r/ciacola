@@ -54,6 +54,19 @@ import kotlinx.coroutines.CoroutineScope
 @OptIn(ExperimentalTestApi::class)
 class StudioLayoutTest {
 
+    /** Opening a deck saves the session, with a width that the user never chose. */
+    @Test
+    fun theInspectorKeepsItsDefaultWidthAfterTheFirstSave() {
+        val tmpDir = Files.createTempDirectory("ciacola-studio-layout-first-save-")
+        try {
+            val atFirstStart = loadPersistedInspectorWidthDp(tmpDir)
+            persistPresenterNotesFontSizeSp(tmpDir, 24f)
+            assertEquals(atFirstStart, loadPersistedInspectorWidthDp(tmpDir))
+        } finally {
+            tmpDir.toFile().deleteRecursively()
+        }
+    }
+
     @Test
     fun inspectorWidthPersistenceRoundTripsAndClamps() {
         val tmpDir = Files.createTempDirectory("ciacola-studio-layout-prefs-")

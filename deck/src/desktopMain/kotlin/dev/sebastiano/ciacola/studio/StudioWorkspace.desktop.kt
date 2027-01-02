@@ -18,6 +18,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
+import dev.sebastiano.ciacola.document.DEFAULT_INSPECTOR_WIDTH_DP
 import dev.sebastiano.ciacola.document.DeckClipControls
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.InsertElementKind
@@ -48,7 +49,7 @@ import dev.sebastiano.ciacola.studio.warmup.WarmUpNoticePosition
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-const val DEFAULT_STUDIO_INSPECTOR_WIDTH_DP = 388f
+const val DEFAULT_STUDIO_INSPECTOR_WIDTH_DP = DEFAULT_INSPECTOR_WIDTH_DP
 const val MIN_STUDIO_INSPECTOR_WIDTH_DP = 320f
 const val MAX_STUDIO_INSPECTOR_WIDTH_DP = 520f
 
