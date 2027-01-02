@@ -18,6 +18,7 @@ import dev.sebastiano.ciacola.core.diskErrorReason
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.InsertElementKind
+import dev.sebastiano.ciacola.document.copyFileContents
 import dev.sebastiano.ciacola.document.render.documentImageAspect
 import dev.sebastiano.ciacola.inspector.element.DocumentElementArrangeOps
 import dev.sebastiano.ciacola.inspector.element.NewImage
@@ -702,7 +703,7 @@ internal fun importImageAssetWithResult(
  * not there now (a drive that is not connected) also takes the name, so it is never replaced.
  */
 private fun copyToNewFile(source: Path, target: Path): Boolean = try {
-    Files.copy(source, target)
+    copyFileContents(source, target)
     true
 } catch (_: FileAlreadyExistsException) {
     false
