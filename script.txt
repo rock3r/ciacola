@@ -1,18 +1,11 @@
-sh copy /b C:\talks\sample.ciacola C:\talks\second.ciacola
-start C:\talks\sample.ciacola
-wait 20
-shot first-deck
-key ctrl+o
-wait 4
-type C:\talks\second.ciacola
-wait 1
+start
+wait 15
+key down
+key down
 key enter
-wait 8
-shot second-deck
+wait 40
+shot jewel-talk
 key f9
-wait 3
-shot second-tracks
-key ctrl+alt+1
-wait 6
-shot switched-with-tracks
+wait 4
+shot jewel-tracks
 kill
