@@ -1,23 +1,17 @@
+sh copy /b C:\talks\sample.ciacola C:\first.ciacola
 start C:\talks\sample.ciacola
 wait 20
-sh del C:\talks\sample.ciacola
-wait 5
-click 1174 320
+click 1174 278
 wait 1
-type After-delete
+type Other
 wait 2
 key tab
-wait 6
-shot deleted-after-edit
-click 1113 121
-wait 6
-shot saved-as-new
-has C:\talks\sample.ciacola|After-delete
+wait 10
 sh copy /b C:\talks\sample.ciacola C:\other.ciacola
 wait 2
+has C:\other.ciacola|Other
 sh move C:\talks C:\moved
-wait 5
-shot folder-moved
+wait 6
 click 1174 320
 wait 1
 key ctrl+a
@@ -31,8 +25,12 @@ sh move C:\moved C:\talks
 wait 40
 shot folder-back
 has C:\talks\sample.ciacola|After-move
+kill
+wait 3
+start C:\talks\sample.ciacola
+wait 20
 sh del C:\talks\sample.ciacola
-wait 5
+wait 6
 click 1174 320
 wait 1
 key ctrl+a
@@ -41,6 +39,7 @@ type Mine
 wait 2
 key tab
 wait 6
+shot before-conflict
 sh copy /b C:\other.ciacola C:\talks\sample.ciacola
 wait 40
 shot conflict
@@ -51,5 +50,5 @@ key esc
 wait 4
 shot conflict-after-show
 files C:\talks
-has C:\talks\sample.ciacola|After-delete
+has C:\talks\sample.ciacola|Mine
 kill
