@@ -1,11 +1,37 @@
-start
-wait 15
-key down
-key down
-key enter
-wait 40
-shot jewel-talk
-key f9
-wait 4
-shot jewel-tracks
+mkdir C:\pics
+copy-picture
+sh copy /b C:\talks\picture.png "C:\pics\a photo.png"
+sh copy /b C:\talks\picture.png C:\pics\second.png
+start C:\talks\sample.ciacola
+wait 20
+sh start explorer C:\pics
+wait 6
+sh powershell -ExecutionPolicy Bypass -File place.ps1
+wait 2
+click 1552 229
+wait 1
+key ctrl+a
+wait 1
+key ctrl+c
+wait 2
+click 600 600
+wait 1
+key ctrl+v
+wait 5
+shot pasted-files
+entries C:\talks\sample.ciacola
+key ctrl+z
+wait 3
+shot undone
+sh powershell -STA -Command "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b = New-Object System.Drawing.Bitmap 300,200; $g = [System.Drawing.Graphics]::FromImage($b); $g.Clear([System.Drawing.Color]::Green); [System.Windows.Forms.Clipboard]::SetImage($b)"
+wait 2
+key ctrl+v
+wait 5
+shot pasted-picture
+entries C:\talks\sample.ciacola
+sh echo Some words from Notepad| clip
+wait 1
+key ctrl+v
+wait 3
+shot pasted-text
 kill
