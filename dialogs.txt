@@ -1,48 +1,15 @@
 mkdir ~/talks
-mkdir ~/talks/My talks 100% #1 & co
-sh cp sample.ciacola ~/talks/"My talks 100% #1 & co/Präsentation – 日本語 🎤.ciacola"
+mkdir ~/pics
+sh cp sample.ciacola ~/talks/sample.ciacola
+sh ffmpeg -loglevel error -f lavfi -i color=orange:s=480x320 -frames:v 1 ~/pics/photo.png
+wait 3
+start ~/talks/sample.ciacola
+wait 18
+sh nautilus ~/pics
+wait 12
+sh wmctrl -l
 wait 1
-start ~/talks/My talks 100% #1 & co/Präsentation – 日本語 🎤.ciacola
-wait 16
-click 1174 283
-wait 1
-key ctrl+a
-wait 1
-type One
+sh wmctrl -r pics -e 0,1340,60,560,600
 wait 2
-key tab
-wait 9
-shot odd-one
-has ~/talks/My talks 100% #1 & co/Präsentation – 日本語 🎤.ciacola|One
-click 1174 283
-wait 1
-key ctrl+a
-wait 1
-type Two
-wait 2
-key tab
-wait 9
-shot odd-two
-has ~/talks/My talks 100% #1 & co/Präsentation – 日本語 🎤.ciacola|Two
-click 78 95
-wait 1
-shot file-menu
-click 140 189
-wait 3
-shot recovery-list
-key tab
-wait 1
-key enter
-wait 4
-shot recovery-opened
-kill
-wait 3
-start
-wait 14
-shot welcome
-kill
-wait 3
-start ~/talks/My talks 100% #1 & co/Präsentation – 日本語 🎤.ciacola
-wait 16
-shot opened-again
+shot placed
 kill

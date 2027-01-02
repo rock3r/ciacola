@@ -1,19 +1,15 @@
 mkdir ~/talks
-mkdir ~/talks/My talks 100% #1 & co
-sh cp sample.ciacola ~/talks/"My talks 100% #1 & co/Präsentation – 日本語 🎤.ciacola"
-wait 1
-sh LC_ALL=POSIX LANG=POSIX $(realpath $(find app -maxdepth 2 -type f -iname ciacola -perm -u+x | head -1)) ~/talks/*/*.ciacola > posix.log 2>&1
+mkdir ~/pics
+sh cp sample.ciacola ~/talks/sample.ciacola
+sh ffmpeg -loglevel error -f lavfi -i color=orange:s=480x320 -frames:v 1 ~/pics/photo.png
+wait 3
+start ~/talks/sample.ciacola
 wait 18
-shot posix-opened
-click 1174 272
+sh pcmanfm ~/pics
+wait 12
+sh wmctrl -l
 wait 1
-key ctrl+a
-wait 1
-type Posix
+sh wmctrl -r pics -e 0,1340,60,560,600
 wait 2
-key tab
-wait 9
-shot posix-edited
-has ~/talks/My talks 100% #1 & co/Präsentation – 日本語 🎤.ciacola|Posix
-sh ls -la ~/talks/*; find ~/.local/share/ciacola -maxdepth 3; cat posix.log | grep -v WarmUp | tail -25
-wait 2
+shot placed
+kill
