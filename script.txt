@@ -1,72 +1,17 @@
-dup C:\talks\sample.ciacola|C:\talks\My talks 100% #1 & co\Präsentation – 日本語 🎤.ciacola
-start C:\talks\My talks 100% #1 & co\Präsentation – 日本語 🎤.ciacola
-wait 22
-shot odd-opened
-click 1174 278
-wait 1
-type Edited
-wait 2
-key tab
-wait 10
-shot odd-edited
-has C:\talks\My talks 100% #1 & co\Präsentation – 日本語 🎤.ciacola|Edited
-click 71 90
-wait 1
-click 120 256
-wait 1
-click 340 256
-wait 4
-type C:\talks\My talks 100% #1 & co\Folien – 日本語.pdf
-wait 1
-key enter
+mkdir C:\pics
+copy-picture
+sh copy /b C:\talks\picture.png C:\pics\photo.png
+start C:\talks\sample.ciacola
 wait 20
-shot odd-pdf
-files C:\talks
-kill
-wait 4
-start
-wait 15
-shot odd-welcome
-kill
+sh start explorer C:\pics
+wait 6
+sh powershell -ExecutionPolicy Bypass -File place.ps1
 wait 3
-start C:\talks\My talks 100% #1 & co\Präsentation – 日本語 🎤.ciacola
-wait 20
-shot odd-opened-again
+shot side-by-side
+drag 1600 260 400 560
+wait 5
+shot dropped
+entries C:\talks\sample.ciacola
+wait 5
+entries C:\talks\sample.ciacola
 kill
-wait 4
-dup C:\talks\sample.ciacola|C:\talks\A long folder name for a talk about build tools 01\A long folder name for a talk about build tools 02\A long folder name for a talk about build tools 03\A long folder name for a talk about build tools 04\A long folder name for a talk about build tools 05\A talk with a long file name that goes on.ciacola
-start C:\talks\A long folder name for a talk about build tools 01\A long folder name for a talk about build tools 02\A long folder name for a talk about build tools 03\A long folder name for a talk about build tools 04\A long folder name for a talk about build tools 05\A talk with a long file name that goes on.ciacola
-wait 22
-shot long-opened
-click 1174 278
-wait 1
-type Edited
-wait 2
-key tab
-wait 10
-shot long-edited
-has C:\talks\A long folder name for a talk about build tools 01\A long folder name for a talk about build tools 02\A long folder name for a talk about build tools 03\A long folder name for a talk about build tools 04\A long folder name for a talk about build tools 05\A talk with a long file name that goes on.ciacola|Edited
-click 71 90
-wait 1
-click 120 256
-wait 1
-click 340 256
-wait 4
-type C:\talks\long.pdf
-wait 1
-key enter
-wait 20
-shot long-pdf
-files C:\talks
-kill
-wait 4
-start
-wait 15
-shot long-welcome
-kill
-wait 3
-start C:\talks\A long folder name for a talk about build tools 01\A long folder name for a talk about build tools 02\A long folder name for a talk about build tools 03\A long folder name for a talk about build tools 04\A long folder name for a talk about build tools 05\A talk with a long file name that goes on.ciacola
-wait 20
-shot long-opened-again
-kill
-wait 4
