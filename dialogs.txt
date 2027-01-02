@@ -1,20 +1,29 @@
 mkdir ~/talks
 sh cp sample.ciacola ~/talks/sample.ciacola
+wait 1
 start ~/talks/sample.ciacola
 wait 16
 click 1174 283
 wait 1
-shot clicked
-type A
-wait 1
-shot typed-a
-type bc
-wait 1
-shot typed-bc
-key space
-wait 1
-shot typed-space
+type First-edit
+wait 2
 key tab
-wait 3
-shot tabbed
-sh unzip -p ~/talks/sample.ciacola deck.json | grep -n "title"
+wait 8
+sh unzip -p ~/talks/sample.ciacola deck.json | grep -c "First-edit"
+wait 2
+sh mv ~/talks/sample.ciacola ~/talks/renamed.ciacola
+wait 6
+click 1174 325
+wait 1
+key ctrl+a
+wait 1
+type Second-edit
+wait 2
+key tab
+wait 6
+shot renamed-after-edit
+sh mv ~/talks/renamed.ciacola ~/talks/sample.ciacola
+wait 40
+shot renamed-back
+sh unzip -p ~/talks/sample.ciacola deck.json | grep -c "Second-edit"
+wait 2
