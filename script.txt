@@ -1,47 +1,11 @@
-sh (echo create vdisk file=C:\stick.vhd maximum=300 type=fixed& echo select vdisk file=C:\stick.vhd& echo attach vdisk& echo create partition primary& echo format fs=exfat quick label=STICK& echo assign letter=S) > C:\dp.txt & diskpart /s C:\dp.txt > nul
-sh (echo select vdisk file=C:\stick.vhd& echo detach vdisk) > C:\out.txt
-sh (echo select vdisk file=C:\stick.vhd& echo attach vdisk) > C:\in.txt
-sh copy /b C:\talks\sample.ciacola S:\stick.ciacola
-start S:\stick.ciacola
-wait 20
-click 400 500
-key ctrl+enter
-wait 6
-sh diskpart /s C:\out.txt > nul
+sh mkdir C:\talks\plain & copy /b C:\talks\sample.ciacola C:\talks\s.zip & powershell -Command "Expand-Archive C:\talks\s.zip C:\talks\plain" & del C:\talks\s.zip & dir /s /b C:\talks
+sh powershell -Command "Get-ChildItem C:\talks\plain\*.json | Select -Expand Name"
+sh if exist C:\talks\plain\deck.json copy C:\talks\plain\deck.json C:\talks\plain\tc.deck.json
+sh start "" powershell -ExecutionPolicy Bypass -NoExit -File %CD%\cli.ps1
+wait 100
+shot console
+sh type C:\cli-transcript.txt
+sh type C:\cli-files.txt
+sh D:\a\ciacola\ciacola\app\ciacola.exe help > C:\help.txt 2>&1 & echo cmd exit %ERRORLEVEL%
 wait 4
-key space
-wait 3
-key space
-wait 3
-shot a-show-without-stick
-key esc
-wait 4
-shot b-after-show
-click 1174 320
-wait 1
-key ctrl+a
-type QuitWhileOut
-wait 1
-key tab
-wait 5
-click 71 90
-wait 1
-click 114 292
-wait 5
-shot c-quit
-key tab
-wait 1
-shot c-tabbed
-key enter
-wait 6
-shot d-quit-answered
-exited
-sh diskpart /s C:\in.txt > nul
-wait 3
-start S:\stick.ciacola
-wait 22
-shot e-open-again
-wait 20
-shot f-later
-has S:\stick.ciacola|QuitWhileOut
-kill
+sh powershell -Command "Get-Content C:\help.txt"
