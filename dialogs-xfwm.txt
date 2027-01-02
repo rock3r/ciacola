@@ -1,31 +1,35 @@
 mkdir ~/talks
-mkdir ~/web
 sh cp sample.ciacola ~/talks/sample.ciacola
-sh cp web.html ~/web/web.html
-sh ffmpeg -loglevel error -f lavfi -i color=orange:s=600x400 -frames:v 1 ~/web/picture.png
-sh cd ~/web && python3 -m http.server 8123 > /dev/null 2>&1
-wait 3
+sh setxkbmap de
+wait 2
 start ~/talks/sample.ciacola
-wait 18
-sh google-chrome --no-first-run --no-default-browser-check --user-data-dir=/tmp/cp --app=http://localhost:8123/web.html > /dev/null 2>&1
-wait 14
-sh wmctrl -l
-sh wmctrl -r localhost -e 0,1340,60,560,700
-wait 2
-shot browser
-drag 1450 300 400 560
-wait 5
-shot dropped
-entries ~/talks/sample.ciacola
-rclick 1450 300
-wait 2
-shot menu
-key y
-wait 2
-click 600 600
+wait 20
+click 1174 281
 wait 1
-key ctrl+v
-wait 5
-shot pasted
-entries ~/talks/sample.ciacola
+key a
+sh xdotool keydown 108 key --delay 80 24 26 16 58 keyup 108 key --delay 80 21 26 keydown 50 key 21 keyup 50 key --delay 80 38 49 32 48 21 65
+wait 3
+shot title
+kill
+start ~/talks/sample.ciacola
+wait 20
+click 1100 660
+wait 1
+key a
+sh xdotool keydown 108 key --delay 80 24 26 16 58 keyup 108 key --delay 80 21 26 keydown 50 key 21 keyup 50 key --delay 80 38 49 32 48 21 65
+wait 3
+shot notes
+kill
+start ~/talks/sample.ciacola
+wait 20
+click 960 122
+wait 2
+key down
+key enter
+wait 3
+key ctrl+a
+key a
+sh xdotool keydown 108 key --delay 80 24 26 16 58 keyup 108 key --delay 80 21 26 keydown 50 key 21 keyup 50 key --delay 80 38 49 32 48 21 65
+wait 3
+shot stage-text
 kill
