@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.welcome
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
@@ -23,6 +24,7 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.test.withKeyDown
+import androidx.compose.ui.text.TextLayoutResult
 import dev.sebastiano.ciacola.DeckEntry
 import dev.sebastiano.ciacola.inspector.design.revealInFileManagerLabel
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
@@ -31,6 +33,7 @@ import dev.sebastiano.ciacola.ui.shortcut.rememberStudioShortcutHost
 import java.awt.event.KeyEvent
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.skiko.hostOs
 
@@ -149,6 +152,26 @@ class WelcomeScreenTest {
         waitForIdle()
         assertEquals(listOf("remove Gone"), events)
         row(gone).assertDoesNotExist()
+    }
+
+    @Test
+    fun aMissingDeckIsDimmedUntilItIsSelected() = runComposeUiTest {
+        show()
+        val path = displayPath(gone.deck.path)
+        val normal = colorOf("Latest")
+        assertNotEquals(normal, colorOf("Gone"))
+        assertNotEquals(normal, colorOf(path))
+
+        press(Key.DirectionDown)
+        row(gone).assertIsSelected()
+        assertEquals(normal, colorOf("Gone"))
+        assertEquals(normal, colorOf(path))
+    }
+
+    private fun ComposeUiTest.colorOf(text: String): Color {
+        val layouts = mutableListOf<TextLayoutResult>()
+        onNodeWithText(text, useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        return layouts.single().layoutInput.style.color
     }
 
     /** The file can be back since the last look. The open looks again, and says when the file is still missing. */
