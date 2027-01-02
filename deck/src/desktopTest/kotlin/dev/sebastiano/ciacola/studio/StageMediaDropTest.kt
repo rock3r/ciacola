@@ -56,6 +56,7 @@ private fun headlessDropTargetContext(): DropTargetContext {
 class StageMediaDropTest {
     private val temp: Path = Files.createTempDirectory("ciacola-media-drop")
     private val job = SupervisorJob()
+    private var broughtToFront = 0
     private val context: DropTargetContext = headlessDropTargetContext()
 
     @AfterTest
@@ -104,7 +105,7 @@ class StageMediaDropTest {
         val workspace = testWorkspace(DeckDocument(id = "talk", slides = listOf(SlideSpec(id = "s1"))))
         workspace.ioScope = CoroutineScope(job + Dispatchers.Default)
         runSkikoComposeUiTest {
-            setContent { Box(Modifier.fillMaxSize().then(Modifier.stageMediaDrop(workspace.media))) }
+            setContent { Box(Modifier.fillMaxSize().then(Modifier.stageMediaDrop(workspace.media, bringToFront = { broughtToFront++ }))) }
             waitForIdle()
             test(workspace, scene.rootDragAndDropNode)
         }
@@ -117,6 +118,15 @@ class StageMediaDropTest {
             assertTrue(runOnIdle { window.drag(files, Offset(200f, 100f)) }, "drag $drag")
             waitForIdle()
         }
+    }
+
+    @Test
+    fun theWindowComesToTheFrontAfterADropOnly() = onStage { _, window ->
+        val files = filesOf(writePng(temp.resolve("hero.png")))
+        assertFalse(runOnIdle { window.drag(files, Offset(200f, 100f), DnDConstants.ACTION_MOVE) })
+        assertEquals(0, broughtToFront)
+        assertTrue(runOnIdle { window.drag(files, Offset(200f, 100f)) })
+        assertEquals(1, broughtToFront)
     }
 
     @Test

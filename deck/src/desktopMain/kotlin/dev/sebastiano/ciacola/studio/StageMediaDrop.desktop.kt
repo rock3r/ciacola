@@ -24,23 +24,42 @@ import androidx.compose.ui.node.requireLayoutCoordinates
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.ui.LocalHostWindowDensity
+import java.awt.Component
 import java.awt.datatransfer.Transferable
 import java.awt.dnd.DnDConstants
 import java.awt.dnd.DropTargetDragEvent
 import java.awt.dnd.DropTargetDropEvent
+import javax.swing.SwingUtilities
 import org.jetbrains.jewel.foundation.LocalGlobalColors
 
 /**
  * Takes files and pictures that are dragged from other apps onto the slide, and outlines the slide while such a
  * drag is over it. For a layout that covers the slide with one pixel per stage unit, as the stage overlay does.
+ * After a drop, [bringToFront] gets the component that took it.
  */
-internal fun Modifier.stageMediaDrop(media: StudioMediaImport): Modifier = this then StageMediaDropElement(media)
+internal fun Modifier.stageMediaDrop(
+    media: StudioMediaImport,
+    bringToFront: (Component) -> Unit = ::bringWindowToFront,
+): Modifier = this then StageMediaDropElement(media, bringToFront)
 
-private data class StageMediaDropElement(private val media: StudioMediaImport) : ModifierNodeElement<StageMediaDropNode>() {
-    override fun create(): StageMediaDropNode = StageMediaDropNode(media)
+/**
+ * Without this, the app that the drag came from keeps the keyboard. Undo then goes to that app, and
+ * Explorer, for example, undoes its last change of a file.
+ */
+private fun bringWindowToFront(component: Component) {
+    // Once the drop is complete: until then, the other app waits for an answer.
+    SwingUtilities.invokeLater { SwingUtilities.getWindowAncestor(component)?.toFront() }
+}
+
+private data class StageMediaDropElement(
+    private val media: StudioMediaImport,
+    private val bringToFront: (Component) -> Unit,
+) : ModifierNodeElement<StageMediaDropNode>() {
+    override fun create(): StageMediaDropNode = StageMediaDropNode(media, bringToFront)
 
     override fun update(node: StageMediaDropNode) {
         node.media = media
+        node.bringToFront = bringToFront
     }
 
     override fun InspectorInfo.inspectableProperties() {
@@ -48,7 +67,7 @@ private data class StageMediaDropElement(private val media: StudioMediaImport) :
     }
 }
 
-private class StageMediaDropNode(var media: StudioMediaImport) :
+private class StageMediaDropNode(var media: StudioMediaImport, var bringToFront: (Component) -> Unit) :
     DelegatingNode(), DrawModifierNode, CompositionLocalConsumerModifierNode {
 
     private var isHighlighted = false
@@ -77,6 +96,7 @@ private class StageMediaDropNode(var media: StudioMediaImport) :
             // The deck gets a copy. After a move, the other app can delete the file before the import has read it.
             if (!offersCopy(drop.sourceActions)) return false
             drop.acceptDrop(DnDConstants.ACTION_COPY)
+            bringToFront(drop.dropTargetContext.component)
             // The data can be read only until this returns.
             val dropped = readStageMedia(drop.transferable) ?: StageMedia()
             return media.dropMedia(dropped, requireLayoutCoordinates().stagePointOf(drop))
