@@ -221,8 +221,9 @@ fun DocumentSyncStatusBanner(
 
             SyncState.Saved, SyncState.Dirty -> Unit
         }
-        // Feedback from a banner action (for example a failed Keep Studio Version) stacks below.
-        if (statusNotice != null) {
+        // Feedback from a banner action (for example a failed Keep Studio Version) stacks below. An earlier
+        // success waits until the problem is solved: "Saved your edits" must not stand below "cannot save".
+        if (statusNotice != null && statusNotice.severity != SyncStatusSeverity.Success) {
             SyncStatusNoticeBanner(statusNotice, Modifier, dismissNotice)
         }
     }
