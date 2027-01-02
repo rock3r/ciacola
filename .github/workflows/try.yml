@@ -26,7 +26,7 @@ jobs:
         with:
           name: ciacola-linux-x64-unsigned
           path: zip
-          run-id: 53304362326
+          run-id: 53316002318
           github-token: ${{ github.token }}
       - name: Install a desktop
         run: sudo apt-get update -q && sudo apt-get install -qy xdotool xvfb unzip libegl1 libgl1 libgl1-mesa-dri libgtk-3-0t64 metacity mutter xfwm4 openbox dbus-x11 x11-xserver-utils xclip ffmpeg wmctrl suckless-tools libglib2.0-bin libxss1 nautilus thunar pcmanfm fonts-dejavu adwaita-icon-theme >/dev/null

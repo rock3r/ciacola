@@ -1,5 +1,20 @@
 mkdir ~/talks/plain
-sh cp sample.ciacola ~/talks/sample.ciacola; cd ~/talks/plain && unzip -q ../sample.ciacola; cp deck.json tc.deck.json; ls
+sh cd ~/talks/plain && unzip -q $OLDPWD/sample.ciacola; cp deck.json tc.deck.json; ls
 wait 2
-sh cd ~/talks; C=/home/runner/work/ciacola/ciacola/app/ciacola; for x in "help" "lint --deck=$HOME/talks/plain/tc.deck.json" "lint --deck=$HOME/talks/none.deck.json" "render-slides --deck=$HOME/talks/plain/tc.deck.json --out=$HOME/talks/stills" "pack $HOME/talks/plain" "unpack $HOME/talks/sample.ciacola"; do echo "== $x"; $C $x; echo "-- exit $?"; done; find ~/talks; echo ALLDONE
-wait 90
+start ~/talks/plain/tc.deck.json
+wait 22
+key ctrl+shift+r
+wait 5
+shot a-review
+click 400 400
+wait 2
+shot b-composer
+type Make this 42 s please
+wait 1
+key ctrl+shift+enter
+wait 3
+shot c-queued
+sh bash agent.sh 2>&1
+wait 45
+shot d-answered
+kill
