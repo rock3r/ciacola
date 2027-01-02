@@ -3,19 +3,30 @@ sh cp sample.ciacola ~/talks/sample.ciacola
 wait 1
 start ~/talks/sample.ciacola
 wait 22
-key ctrl+shift+r
-wait 5
-shot a-review
-click 400 400
-wait 2
-shot b-composer
-type Make this 42 s please
-wait 1
-key ctrl+shift+enter
+click 400 500
+key ctrl+enter
+wait 6
+shot a-show
+sh python3 edit.py 41 77
+wait 4
+shot b-show-after-edit
+key space
 wait 3
-shot c-queued
-sh bash agent.sh 2>&1
-wait 45
-shot d-answered
-has ~/talks/sample.ciacola|42 s
+shot c-next
+key esc
+wait 4
+shot d-after-show
+has ~/talks/sample.ciacola|77 s
+click 1174 283
+wait 1
+key ctrl+a
+type TypedByHand
+sh python3 edit.py 38 88
+wait 5
+shot e-typed-and-edited
+key tab
+wait 6
+shot f-left-field
+has ~/talks/sample.ciacola|TypedByHand
+has ~/talks/sample.ciacola|88 s
 kill
