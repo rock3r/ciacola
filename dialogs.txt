@@ -1,18 +1,12 @@
 mkdir ~/talks
-sh cp from-windows.ciacola ~/talks/Vortrag-über-日本.ciacola
+sh cp scripts.deck.json ~/talks/scripts.deck.json
 wait 1
-start ~/talks/Vortrag-über-日本.ciacola
-wait 22
-shot lin-opened
-click 1174 304
-wait 1
-key end
-type AndLinux
-key tab
-wait 8
-shot lin-edited
-has ~/talks/Vortrag-über-日本.ciacola|FromWindowsAndLinux
-entries ~/talks/Vortrag-über-日本.ciacola
+sh python3 scr.py /home/runner/work/ciacola/ciacola/app/ciacola ~/talks
+wait 25
+start ~/talks/scripts.deck.json
+wait 25
+shot studio
+key ctrl+enter
+wait 6
+shot show
 kill
-sh cp ~/talks/Vortrag-über-日本.ciacola carry.png
-wait 2
