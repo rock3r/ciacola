@@ -1,11 +1,8 @@
-sh mkdir C:\talks\plain & copy /b C:\talks\sample.ciacola C:\talks\s.zip & powershell -Command "Expand-Archive C:\talks\s.zip C:\talks\plain" & del C:\talks\s.zip & dir /s /b C:\talks
-sh powershell -Command "Get-ChildItem C:\talks\plain\*.json | Select -Expand Name"
-sh if exist C:\talks\plain\deck.json copy C:\talks\plain\deck.json C:\talks\plain\tc.deck.json
+sh mkdir C:\talks\plain & tar -xf C:\talks\sample.ciacola -C C:\talks\plain & copy C:\talks\plain\deck.json C:\talks\plain\tc.deck.json & dir /s /b C:\talks
+sh where javaw & java -version 2>&1 & for /d %i in (C:\hostedtoolcache\windows\Java*) do dir /b "%i"
+sh mkdir C:\probe & javac -d C:\probe Probe.java
 sh start "" powershell -ExecutionPolicy Bypass -NoExit -File %CD%\cli.ps1
-wait 100
+wait 50
 shot console
-sh type C:\cli-transcript.txt
-sh type C:\cli-files.txt
-sh D:\a\ciacola\ciacola\app\ciacola.exe help > C:\help.txt 2>&1 & echo cmd exit %ERRORLEVEL%
-wait 4
-sh powershell -Command "Get-Content C:\help.txt"
+sh powershell -Command "Get-Content C:\probe.txt -Encoding UTF8; Get-Content C:\probe-out.txt"
+sh dir /b C:\talks
