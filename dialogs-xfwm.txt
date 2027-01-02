@@ -1,7 +1,7 @@
 mkdir ~/talks
 mkdir ~/pics
 sh cp sample.ciacola ~/talks/sample.ciacola
-sh ffmpeg -loglevel error -f lavfi -i color=orange:s=480x320 -frames:v 1 ~/pics/photo.png
+sh ffmpeg -loglevel error -f lavfi -i color=orange:s=480x320 -frames:v 1 ~/pics/"a photo é.png"
 wait 3
 start ~/talks/sample.ciacola
 wait 18
@@ -13,8 +13,6 @@ click 1584 192
 wait 1
 key ctrl+c
 wait 2
-sh bash report-clip.sh 2>&1
-wait 3
 click 600 600
 wait 1
 key ctrl+v
