@@ -4,26 +4,40 @@ wait 20
 kill
 wait 3
 delete C:\talks\gone.ciacola
-start
-wait 15
-shot welcome-missing
-key enter
-wait 4
-shot welcome-opened-missing
-kill
-wait 3
 start C:\talks\sample.ciacola
 wait 20
 click 71 90
 wait 1
-shot file-menu
 key down
 key down
 key down
 key right
 wait 1
-shot open-recent
+key down
+wait 1
+shot missing-highlighted
 key enter
 wait 5
-shot after-open-recent
+shot after-missing
+key esc
+click 71 90
+wait 1
+key down
+key down
+key down
+key right
+wait 1
+key up
+wait 1
+shot clear-highlighted
+key enter
+wait 3
+click 71 90
+wait 1
+key down
+key down
+key down
+key right
+wait 1
+shot after-clear
 kill
