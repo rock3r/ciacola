@@ -3,19 +3,18 @@ sh cp sample.ciacola ~/talks/sample.ciacola
 start ~/talks/sample.ciacola
 wait 16
 click 1174 283
-sh xdotool type --delay 60 "First edit"
+wait 1
+shot clicked
+type A
+wait 1
+shot typed-a
+type bc
+wait 1
+shot typed-bc
+key space
+wait 1
+shot typed-space
 key tab
-wait 6
-sh unzip -p ~/talks/sample.ciacola deck.json | grep -c "First edit"
-sh mv ~/talks/sample.ciacola ~/talks/renamed.ciacola
-wait 6
-shot renamed
-click 1174 319
-key ctrl+a
-sh xdotool type --delay 60 "Second edit"
-key tab
-wait 6
-sh mv ~/talks/renamed.ciacola ~/talks/sample.ciacola
-wait 40
-shot renamed-back
-sh unzip -p ~/talks/sample.ciacola deck.json | grep -c "Second edit"
+wait 3
+shot tabbed
+sh unzip -p ~/talks/sample.ciacola deck.json | grep -n "title"

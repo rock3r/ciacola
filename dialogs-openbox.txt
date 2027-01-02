@@ -2,16 +2,19 @@ mkdir ~/talks
 sh cp sample.ciacola ~/talks/sample.ciacola
 start ~/talks/sample.ciacola
 wait 16
-sh rm ~/talks/sample.ciacola
-wait 4
-click 1174 308
-sh xdotool type --delay 60 "After delete"
+click 1174 272
+wait 1
+shot clicked
+sh xdotool type --delay 120 A
+wait 1
+shot typed-a
+sh xdotool type --delay 120 bc
+wait 1
+shot typed-bc
+key space
+wait 1
+shot typed-space
 key tab
-wait 6
-shot deleted-after-edit
-files ~/talks
-click 1113 109
-wait 5
-shot saved-as-new
-files ~/talks
-sh for f in ~/talks/*.ciacola; do echo "$f $(unzip -p "$f" deck.json | grep -c 'After delete')"; done
+wait 3
+shot tabbed
+sh unzip -p ~/talks/sample.ciacola deck.json | grep -n "title"

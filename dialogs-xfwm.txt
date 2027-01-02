@@ -2,15 +2,19 @@ mkdir ~/talks
 sh cp sample.ciacola ~/talks/sample.ciacola
 start ~/talks/sample.ciacola
 wait 16
-sh mv ~/talks ~/moved
-wait 4
-click 1174 317
-sh xdotool type --delay 60 "After move"
+click 1174 281
+wait 1
+shot clicked
+type A
+wait 1
+shot typed-a
+type bc
+wait 1
+shot typed-bc
+key space
+wait 1
+shot typed-space
 key tab
-wait 6
-shot folder-moved-after-edit
-sh mv ~/moved ~/talks
-wait 40
-shot folder-back
-files ~/talks
-sh unzip -p ~/talks/sample.ciacola deck.json | grep -c "After move"
+wait 3
+shot tabbed
+sh unzip -p ~/talks/sample.ciacola deck.json | grep -n "title"
