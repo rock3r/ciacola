@@ -1,21 +1,9 @@
-sh mkdir C:\talks\plain & tar -xf C:\talks\sample.ciacola -C C:\talks\plain & copy C:\talks\plain\deck.json C:\talks\plain\tc.deck.json & del C:\talks\plain\deck.json C:\talks\plain\manifest.json C:\talks\plain\mimetype
-sh python mk.py
-start C:\talks\Vortrag-über-日本.ciacola
+sh copy /b from-linux.ciacola C:\talks\back.ciacola
+start C:\talks\back.ciacola
 wait 22
-click 1174 278
-wait 1
-type FromWindows
-key tab
-wait 2
-copy-picture
-dup C:\talks\picture.png|C:\talks\Fête-日本.png
-copy-file C:\talks\Fête-日本.png
-click 400 650
-wait 1
-key ctrl+v
-wait 8
-shot win-edited
-has C:\talks\Vortrag-über-日本.ciacola|FromWindows
-entries C:\talks\Vortrag-über-日本.ciacola
+shot win-back
+has C:\talks\back.ciacola|FromWindowsAndLinux
+key ctrl+enter
+wait 6
+shot win-show
 kill
-dup C:\talks\Vortrag-über-日本.ciacola|D:\a\ciacola\ciacola\carry.png
