@@ -98,7 +98,8 @@ private class StageMediaDropNode(var media: StudioMediaImport, var bringToFront:
             drop.acceptDrop(DnDConstants.ACTION_COPY)
             bringToFront(drop.dropTargetContext.component)
             // The data can be read only until this returns.
-            val dropped = readStageMedia(drop.transferable) ?: StageMedia()
+            val dropped = readStageMedia(drop.transferable)
+                ?: StageMedia(isUnreadableWebPicture = isWebPicture(drop.transferable))
             return media.dropMedia(dropped, requireLayoutCoordinates().stagePointOf(drop))
         }
     }
