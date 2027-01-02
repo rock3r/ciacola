@@ -1,23 +1,41 @@
+mkdir C:\web
+copy-picture
+sh copy /b C:\talks\picture.png C:\web\picture.png
+sh copy web.html C:\web\web.html
+sh copy link.html C:\web\link.html
+sh start /b python -m http.server 8123 --directory C:\web
+sh start /b java DropProbe.java C:\web\probe.txt
+wait 8
+sh start "" "C:\Program Files\Google\Chrome\Application\chrome.exe" --no-first-run --no-default-browser-check --user-data-dir=C:\chrome-data --window-position=1320,40 --window-size=590,700 --app=file:///%CD:\=/%/page.html
+wait 10
+drag 1450 200 400 400
+wait 3
+shot data
+sh taskkill /f /im chrome.exe
+wait 2
+sh start "" "C:\Program Files\Google\Chrome\Application\chrome.exe" --no-first-run --no-default-browser-check --user-data-dir=C:\chrome-web --window-position=1320,40 --window-size=590,700 --app=http://localhost:8123/web.html
+wait 10
+drag 1450 200 400 400
+wait 3
+shot web
+sh taskkill /f /im chrome.exe
+wait 2
+sh start "" "C:\Program Files\Google\Chrome\Application\chrome.exe" --no-first-run --no-default-browser-check --user-data-dir=C:\chrome-link --window-position=1320,40 --window-size=590,700 --app=http://localhost:8123/link.html
+wait 10
+drag 1450 200 400 400
+wait 3
+shot link
+sh taskkill /f /im chrome.exe
+wait 2
+cat C:\web\probe.txt
 start C:\talks\sample.ciacola
 wait 20
-sh start "" "C:\Program Files\Google\Chrome\Application\chrome.exe" --no-first-run --no-default-browser-check --user-data-dir=C:\chromeprofile --window-position=1320,40 --window-size=590,700 --app=file:///%CD:\=/%/page.html
+sh start "" "C:\Program Files\Google\Chrome\Application\chrome.exe" --no-first-run --no-default-browser-check --user-data-dir=C:\chrome-ciacola-web --window-position=1320,40 --window-size=590,700 --app=http://localhost:8123/web.html
 wait 10
-shot browser
-rclick 1450 200
+drag 1450 200 400 400
+wait 3
+shot ciacola-web
+sh taskkill /f /im chrome.exe
 wait 2
-shot browser-menu
-key y
-wait 2
-click 600 600
-wait 1
-key ctrl+v
-wait 5
-shot pasted-from-browser
-entries C:\talks\sample.ciacola
-key ctrl+z
-wait 2
-drag 1450 200 400 560
-wait 5
-shot dropped-from-browser
 entries C:\talks\sample.ciacola
 kill
