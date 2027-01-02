@@ -101,6 +101,17 @@ class DeckDisplayNamesTest {
 
         val code = NodeSpec(id = "s1:code", code = CodePayload(value = "val x = 1", language = "kotlin"))
         assertEquals("Code (kotlin)", nodeDisplayName(code))
+
+        val chart = NodeSpec(id = "s1:sales", chart = ChartPayload(type = ChartType.StackedBar))
+        assertEquals("Chart · Stacked bar", nodeDisplayName(chart))
+        assertEquals("Chart", nodeTypeLabel(chart))
+
+        val zoom = NodeSpec(id = "s1:z", zoom = ZoomPayload(target = "s2"))
+        assertEquals("Zoom", nodeDisplayName(zoom))
+
+        val mark = NodeSpec(id = "s1:m", mark = MarkPayload(anchor = "s1:short"))
+        assertEquals("Highlight", nodeDisplayName(mark))
+        assertEquals("Mark", nodeTypeLabel(mark))
     }
 
     @Test
