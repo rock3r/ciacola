@@ -4,7 +4,7 @@ wait 1
 start ~/talks/Vortrag-über-日本.ciacola
 wait 22
 shot lin-opened
-click 1174 281
+click 1174 300
 wait 1
 key end
 type AndLinux
