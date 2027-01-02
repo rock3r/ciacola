@@ -43,7 +43,7 @@ class MissingLettersLintTest {
         val issue = issues(deck(text("Hello 한국어 สวัสดี 한"))).single()
         assertEquals(NO_FONT_FOR_CHARACTERS, issue.code)
         assertEquals("s1/title", issue.address)
-        assertTrue("(Hangul, Thai)" in issue.message, issue.message)
+        assertTrue("no font for Hangul, Thai." in issue.message, issue.message)
     }
 
     @Test
@@ -92,6 +92,6 @@ class MissingLettersLintTest {
         val report = runBlocking { DocumentDeckLintEngine().use { it.lintFullDeck(deck(text("Hello \uDBFF\uDFFD"))) } }
         val issue = report.issues.single { it.code == NO_FONT_FOR_CHARACTERS }
         assertEquals("title", issue.nodeId)
-        assertTrue("(symbols)" in issue.detail, issue.detail)
+        assertTrue("no font for some symbols." in issue.detail, issue.detail)
     }
 }

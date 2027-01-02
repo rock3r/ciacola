@@ -58,8 +58,8 @@ private fun issue(slideId: String, nodeId: String, beat: Int, missing: Set<Int>)
     severity = IssueSeverity.LintWarning,
     code = NO_FONT_FOR_CHARACTERS,
     address = "$slideId/$nodeId",
-    message = "Some characters of '$nodeId' (${scriptNames(missing)}) show as empty boxes, because this computer has no font " +
-        "for them. Use a font that has them, and embed it in the deck.",
+    message = "'$nodeId' shows empty boxes: this computer has no font for ${scriptNames(missing)}. " +
+        "Use a font that has the characters, and embed it in the deck.",
     nodeId = nodeId,
     beat = beat,
 )
@@ -70,7 +70,7 @@ private fun issue(slideId: String, nodeId: String, beat: Int, missing: Set<Int>)
  */
 private fun scriptNames(codePoints: Set<Int>): String = codePoints.map { codePoint ->
     when (val script = Character.UnicodeScript.of(codePoint)) {
-        Character.UnicodeScript.COMMON, Character.UnicodeScript.INHERITED, Character.UnicodeScript.UNKNOWN -> "symbols"
+        Character.UnicodeScript.COMMON, Character.UnicodeScript.INHERITED, Character.UnicodeScript.UNKNOWN -> "some symbols"
         else -> script.name.split('_').joinToString(" ") { it.lowercase(Locale.ROOT).replaceFirstChar(Char::uppercaseChar) }
     }
 }.distinct().joinToString(", ")
