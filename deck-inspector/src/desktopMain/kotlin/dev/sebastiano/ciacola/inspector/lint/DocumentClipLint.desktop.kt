@@ -26,6 +26,9 @@ internal object DocumentClipLint {
         /** The file is there, but it does not decode, so the slide does not show it. */
         data object Unreadable : ClipSource
         data object Still : ClipSource
+
+        /** An SVG file that the slide shows without [parts]. */
+        data class StillWithout(val parts: SvgPartsNotShown) : ClipSource
         data class Animated(val info: AnimationInfo) : ClipSource
     }
 
@@ -48,11 +51,17 @@ internal object DocumentClipLint {
             val source = when {
                 bytes == null -> ClipSource.Missing
                 else -> probeAnimation(bytes)?.let(ClipSource::Animated)
-                    ?: if (isReadableImage(src, bytes)) ClipSource.Still else ClipSource.Unreadable
+                    ?: stillSource(src, bytes)
             }
             if (key != null && source != ClipSource.Missing) probeCache[key] = source
             source
         }
+    }
+
+    private fun stillSource(src: String, bytes: ByteArray): ClipSource {
+        if (!isReadableImage(src, bytes)) return ClipSource.Unreadable
+        val partsNotShown = if (isSvg(src)) svgPartsNotShown(bytes) else null
+        return partsNotShown?.let(ClipSource::StillWithout) ?: ClipSource.Still
     }
 
     fun collect(
@@ -61,7 +70,7 @@ internal object DocumentClipLint {
         out: MutableMap<String, DocumentLintIssue>,
         probe: (String) -> ClipSource,
     ) {
-        collectUnreadableImages(slide, slideIndex, out, probe)
+        collectImageFileIssues(slide, slideIndex, out, probe)
         for (node in DocumentThemeResolver.flattenNodes(slide.nodes)) {
             val images = node.imageStates().mapNotNull { it.image }
             // The deck only animates .gif/.webp sources, whatever the bytes of the others are.
@@ -100,7 +109,7 @@ internal object DocumentClipLint {
                     }
                     // Reported once for the element, whatever its playback settings are.
                     ClipSource.Unreadable -> Unit
-                    ClipSource.Still -> {
+                    ClipSource.Still, is ClipSource.StillWithout -> {
                         // A swap keeps the clip fields, so they are fine as long as another image uses them.
                         val unusedClipFields = !everAnimated && image.copy(fit = null, tint = null) != ImagePayload(image.src)
                         if (image.src in played || unusedClipFields) {

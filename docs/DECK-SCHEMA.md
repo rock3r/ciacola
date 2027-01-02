@@ -263,7 +263,7 @@ Common layout/transform properties on `NodeSpec`:
    - `src`: relative asset path resolved inside `<deckId>.assets/` (supports PNG, JPG, WebP, SVG, and animated WebP/GIF)
    - `fit`: `"contain"` (default), `"cover"`, `"fill"`, `"fitWidth"`, `"fitHeight"`, `"none"`
    - `tint`: optional color token or hex
-   - Lint: `MISSING_ASSET` when the file is not there, and `UNREADABLE_IMAGE` when the file is there but is not an image that the deck can show, such as a HEIC photo with a `.jpg` name. Both also check image fills, image backgrounds and the images that a `change` build sets.
+   - Lint: `MISSING_ASSET` when the file is not there, and `UNREADABLE_IMAGE` when the file is there but is not an image that the deck can show, such as a HEIC photo with a `.jpg` name. `SVG_PARTS_NOT_SHOWN` when an SVG file has text or images inside, because slides cannot show them: convert the text to paths, or save the picture as PNG. All three also check image fills, image backgrounds and the images that a `change` build sets.
    - Animated WebP/GIF only (see [Animated images](#animated-images)):
      - `loop`: `Boolean` (default `false`: stop on the last frame of the trim)
      - `playbackRate`: `Double` (default `1.0`, must be `> 0`)
