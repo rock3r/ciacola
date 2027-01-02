@@ -78,7 +78,8 @@ internal object TimelineDisplayNames {
     /**
      * Readable node name: the author's name when it has one, else the whole text for text nodes
      * (up to [NODE_NAME_MAX_CHARS]; rows cut it by their width, #515), the specimen label for
-     * specimens, and a humanized kind or id for everything else (`Rectangle`, `Image`, `Arrow`).
+     * specimens, the Design tab's name for tables, charts and zooms (`Table · 4 × 3`), and a humanized
+     * kind or id for everything else (`Rectangle`, `Image`, `Arrow`).
      */
     fun nodeName(node: NodeSpec?, nodeId: String, specimens: DeckSpecimenRegistry = DeckSpecimenRegistry.Empty): String {
         if (node == null) return humanizeId(nodeId)
@@ -97,6 +98,7 @@ internal object TimelineDisplayNames {
             NodeKind.Connector -> "Connector · ${humanizeId(nodeId)}"
             NodeKind.Particles -> "Particles · ${humanizeId(nodeId)}"
             NodeKind.Mark -> markName(node.mark!!, anchorText = null)
+            NodeKind.Table, NodeKind.Chart, NodeKind.Zoom -> DeckDisplayNames.nodeDisplayName(node)
             NodeKind.Stack, NodeKind.Row, NodeKind.Column, NodeKind.Loupe ->
                 "${DeckDisplayNames.nodeTypeLabel(node)} · ${humanizeId(nodeId)}"
             else -> humanizeId(nodeId)

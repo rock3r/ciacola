@@ -2,6 +2,8 @@ package dev.sebastiano.ciacola.timeline
 
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.ChartPayload
+import dev.sebastiano.ciacola.document.ChartType
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
@@ -13,7 +15,9 @@ import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.TablePayload
 import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.document.ZoomPayload
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -31,6 +35,17 @@ class TimelineAuthorNamesTest {
         assertEquals("Logo", TimelineDisplayNames.nodeName(named, named.id))
         val text = NodeSpec(id = "t-9", name = "Headline", text = TextPayload(value = RichTextValue.Plain("A long sentence")))
         assertEquals("Headline", TimelineDisplayNames.nodeName(text, text.id))
+    }
+
+    @Test
+    fun `a table, a chart and a zoom have the name that the Design tab shows`() {
+        val table = NodeSpec(id = "t", table = TablePayload(rows = listOf(listOf("Tool", "Time"), listOf("Make", "50 s"))))
+        val chart = NodeSpec(id = "c", chart = ChartPayload(type = ChartType.Line))
+        val zoom = NodeSpec(id = "z", zoom = ZoomPayload(target = "s2"))
+        assertEquals(
+            listOf("Table · 2 × 2", "Chart · Line", "Zoom"),
+            listOf(table, chart, zoom).map { TimelineDisplayNames.nodeName(it, it.id) },
+        )
     }
 
     @Test

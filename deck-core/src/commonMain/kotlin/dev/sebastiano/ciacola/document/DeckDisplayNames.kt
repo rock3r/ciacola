@@ -140,6 +140,8 @@ fun nodeTypeLabel(node: NodeSpec): String = when {
     node.particles != null -> "Particles"
     node.zoom != null -> "Zoom"
     node.table != null -> "Table"
+    node.chart != null -> "Chart"
+    node.mark != null -> "Mark"
     else -> "Element"
 }
 
@@ -189,6 +191,23 @@ fun contentDisplayName(node: NodeSpec, specimenLabel: String? = null): String {
     node.table?.let { table ->
         return if (table.rows.isEmpty()) "Table" else "Table · ${table.rows.size} × ${table.columnCount}"
     }
+    node.chart?.let { chart ->
+        return when (chart.type) {
+            ChartType.Bar -> "Chart · Bar"
+            ChartType.StackedBar -> "Chart · Stacked bar"
+            ChartType.Line -> "Chart · Line"
+            ChartType.Area -> "Chart · Area"
+            ChartType.Pie -> "Chart · Pie"
+        }
+    }
+    node.mark?.let { mark ->
+        return when (MarkStyles.styleOf(mark)) {
+            MarkStyles.UNDERLINE -> "Underline"
+            MarkStyles.STRIKE -> "Strike"
+            MarkStyles.BOX -> "Box"
+            else -> "Highlight"
+        }
+    }
     node.specimen?.let { specimenPayload ->
         val explicit = specimenLabel?.trim()?.takeIf { it.isNotEmpty() }
         if (explicit != null) return explicit
@@ -205,7 +224,7 @@ fun contentDisplayName(node: NodeSpec, specimenLabel: String? = null): String {
             baseLabel
         }
     }
-    return "Element"
+    return nodeTypeLabel(node)
 }
 
 /**
