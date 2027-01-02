@@ -81,6 +81,8 @@ object SyncBannerLabels {
  * Edge-to-edge stock Jewel `Default*Banner` shown above the stage while [SyncState] is `Conflict`,
  * `ExternalInvalid`, `WriteFailed`, or `ReadOnly`, plus action feedback notices. Every banner is one line with at most three link actions; longer detail is in
  * a tooltip on the text, or in the invalid-JSON Details popup.
+ *
+ * It shows nothing while an audience sees the slides. A problem that is still there shows after the show.
  */
 @Composable
 fun DocumentSyncStatusBanner(
@@ -90,16 +92,15 @@ fun DocumentSyncStatusBanner(
     handoff: DeckErrorAgentHandoff = LocalDeckErrorAgentHandoff.current,
     targetFilePath: String = controller.deckFile.toString(),
 ) {
+    if (isAudiencePresenting || LocalPresentingFullscreen.current) return
     // Jewel 0.42 remembers banner link and icon actions from the first composition only, so the
     // actions read the latest controller through state, and banners whose labels change are keyed.
     val latestController by rememberUpdatedState(controller)
     val sync = controller.syncState
     val statusNotice = controller.statusNotice
-    val hideForAudience = isAudiencePresenting || LocalPresentingFullscreen.current
     val dismissNotice = dismissNoticeAction { latestController.clearStatusMessage() }
 
     if (!controller.shouldShowStickyBanner) {
-        if (hideForAudience) return
         Column(modifier = modifier.fillMaxWidth()) {
             // A routine clean reload shows no banner: the window border shimmers once instead
             // (externalReloadShimmer), and Undo restores Studio's previous version.
