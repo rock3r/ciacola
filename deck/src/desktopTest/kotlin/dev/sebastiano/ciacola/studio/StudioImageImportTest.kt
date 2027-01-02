@@ -90,6 +90,16 @@ class StudioImageImportTest {
         assertEquals(listOf("Logo.png", "logo-2.png"), assets.toFile().list().orEmpty().sorted())
     }
 
+    /** macOS gives an accented letter as two characters, other systems as one. */
+    @Test
+    fun anAccentedNameKeepsItsLetters() {
+        val composed = png(outside.resolve("Citt\u00e0.png"), 8)
+        val split = png(outside.resolve("mac/Fe\u0302te.png"), 16)
+
+        assertEquals("Citta.png", importImage(composed, assetsDir = null).relativeSrc)
+        assertEquals("Fete.png", importImage(split, assetsDir = null).relativeSrc)
+    }
+
     @Test
     fun importOfTheImageBesideTheDeckFileKeepsItsName() {
         val beside = png(deckDir.resolve("hero.png"), 8)
