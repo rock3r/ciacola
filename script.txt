@@ -1,27 +1,71 @@
 start C:\talks\sample.ciacola
 wait 20
-click 1174 278
-wait 1
-type One
-wait 2
-key tab
-wait 8
-click 1174 278
-wait 1
-key ctrl+a
-wait 1
-type Two
-wait 2
-key tab
-wait 8
 click 71 90
 wait 1
-click 140 220
+click 120 256
+wait 1
+click 340 308
 wait 4
-shot recovery-list
-key tab
+shot out-png-dialog
+type C:\talks\out.png
 wait 1
 key enter
-wait 5
-shot recovery-opened
+wait 15
+shot out-png-done
+files C:\talks
+sh start /b powershell -ExecutionPolicy Bypass -File lock.ps1 C:\talks\out.png 60
+wait 4
+click 1100 660
+wait 1
+click 71 90
+wait 1
+click 120 256
+wait 1
+click 340 308
+wait 4
+type C:\talks\out.png
+wait 1
+key enter
+wait 3
+shot out-png-replace
+key alt+y
+wait 20
+shot out-png-locked
+files C:\talks
+kill
+wait 30
+start C:\talks\sample.ciacola
+wait 20
+click 71 90
+wait 1
+click 120 256
+wait 1
+click 340 282
+wait 4
+shot out-mp4-dialog
+type C:\talks\out.mp4
+wait 1
+key enter
+wait 70
+shot out-mp4-done
+files C:\talks
+sh start /b powershell -ExecutionPolicy Bypass -File lock.ps1 C:\talks\out.mp4 115
+wait 4
+click 1100 660
+wait 1
+click 71 90
+wait 1
+click 120 256
+wait 1
+click 340 282
+wait 4
+type C:\talks\out.mp4
+wait 1
+key enter
+wait 3
+shot out-mp4-replace
+key alt+y
+wait 75
+shot out-mp4-locked
+files C:\talks
 kill
