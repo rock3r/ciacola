@@ -1,39 +1,45 @@
-sh (echo create vdisk file=C:\stick.vhd maximum=300 type=fixed& echo select vdisk file=C:\stick.vhd& echo attach vdisk& echo create partition primary& echo format fs=exfat quick label=STICK& echo assign letter=S) > C:\dp.txt & diskpart /s C:\dp.txt
+sh (echo create vdisk file=C:\stick.vhd maximum=300 type=fixed& echo select vdisk file=C:\stick.vhd& echo attach vdisk& echo create partition primary& echo format fs=exfat quick label=STICK& echo assign letter=S) > C:\dp.txt & diskpart /s C:\dp.txt > nul
+sh (echo select vdisk file=C:\stick.vhd& echo detach vdisk) > C:\out.txt
+sh (echo select vdisk file=C:\stick.vhd& echo attach vdisk) > C:\in.txt
 sh copy /b C:\talks\sample.ciacola S:\stick.ciacola
-sh fsutil fsinfo volumeinfo S: | findstr /i "File System Name"
 start S:\stick.ciacola
 wait 20
 click 1174 278
 wait 1
-type OnTheStick
+key ctrl+a
+type BeforeFull
+wait 1
 key tab
-wait 5
-shot stick
-has S:\stick.ciacola|OnTheStick
-sh dir /a S:\
-copy-picture
-click 400 500
-key ctrl+v
-wait 5
-shot stick-picture
-entries S:\stick.ciacola
-kill
-start S:\stick.ciacola
-wait 20
-shot stick-again
-kill
-sh copy /b C:\talks\sample.ciacola C:\talks\share.ciacola
-start \\localhost\C$\talks\share.ciacola
-wait 20
+wait 7
+shot a-before
+sh powershell -Command "$f=[IO.File]::Create('S:\fill.bin'); $b=New-Object byte[] 131072; try { while ($true) { $f.Write($b,0,$b.Length); $f.Flush($true) } } catch {} ; try { $f.Close() } catch {}; (Get-PSDrive S).Free"
 click 1174 278
 wait 1
-type OnTheShare
+key ctrl+a
+type WhileFull
+wait 1
 key tab
-wait 5
-shot share
-has C:\talks\share.ciacola|OnTheShare
-kill
-start \\localhost\C$\talks\share.ciacola
-wait 20
-shot share-again
+wait 7
+shot b-full
+has S:\stick.ciacola|BeforeFull
+sh del S:\fill.bin
+wait 40
+shot c-space-again
+has S:\stick.ciacola|WhileFull
+sh diskpart /s C:\out.txt > nul
+wait 4
+shot d-pulled-out
+click 1174 320
+wait 1
+key ctrl+a
+type WhileOut
+wait 1
+key tab
+wait 7
+shot e-edit-while-out
+sh diskpart /s C:\in.txt > nul
+wait 40
+shot f-back
+sh dir S:\
+has S:\stick.ciacola|WhileOut
 kill
