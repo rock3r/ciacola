@@ -1,53 +1,49 @@
-start C:\talks\sample.ciacola
-wait 20
-click 150 318
-wait 1
-sh start /b powershell -ExecutionPolicy Bypass -File lock.ps1
-wait 5
-key right
-wait 2
-shot locked-02s
-wait 4
-shot locked-06s
-wait 8
-shot locked-14s
-wait 14
-shot unlocked-28s
-wait 12
-shot unlocked-40s
-wait 12
-shot unlocked-52s
-files C:\talks
-has C:\talks\sample.ciacola|"x": 101
-has C:\talks\sample.ciacola|"x":101
-kill
-wait 2
 sh attrib +R C:\talks\sample.ciacola
 start C:\talks\sample.ciacola
 wait 20
-click 150 318
-wait 1
-key right
+shot readonly-opened
+key ctrl+enter
 wait 5
-shot readonly-file
+shot readonly-show
+key escape
 wait 3
-has C:\talks\sample.ciacola|"x": 102
-has C:\talks\sample.ciacola|"x":102
-sh attrib C:\talks\sample.ciacola
 kill
 wait 2
 sh attrib -R C:\talks\sample.ciacola
-sh icacls C:\talks /deny *S-1-1-0:(OI)(CI)(WD,AD,DC,DE)
 start C:\talks\sample.ciacola
 wait 20
-click 150 318
+click 71 90
 wait 1
-key right
-wait 6
-shot readonly-folder
-wait 2
+click 120 256
+wait 1
+click 340 256
+wait 4
+shot pdf-dialog
+type C:\talks\out.pdf
+wait 1
+key enter
+wait 25
+shot pdf-done
 files C:\talks
-has C:\talks\sample.ciacola|"x": 103
-has C:\talks\sample.ciacola|"x":103
+sh start /b powershell -ExecutionPolicy Bypass -File lock.ps1 C:\talks\out.pdf 70
+wait 4
+click 1100 660
+wait 1
+click 71 90
+wait 1
+click 120 256
+wait 1
+click 340 256
+wait 4
+type C:\talks\out.pdf
+wait 1
+key enter
+wait 3
+shot pdf-replace-question
+key alt+y
+wait 3
+shot pdf-after-yes
+wait 22
+shot pdf-locked-result
+files C:\talks
 kill
-sh icacls C:\talks /remove:d *S-1-1-0

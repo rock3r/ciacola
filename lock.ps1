@@ -1,3 +1,4 @@
-$f = [System.IO.File]::Open('C:\talks\sample.ciacola', 'Open', 'Read', 'None')
-Start-Sleep -Seconds 25
+param($path, $seconds)
+$f = [System.IO.File]::Open($path, 'Open', 'Read', 'Read')
+Start-Sleep -Seconds $seconds
 $f.Close()
