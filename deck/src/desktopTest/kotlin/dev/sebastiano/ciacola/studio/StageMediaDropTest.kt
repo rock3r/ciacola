@@ -129,6 +129,23 @@ class StageMediaDropTest {
         assertEquals(1, broughtToFront)
     }
 
+    /** Chrome on Windows offers a file in a way that Java cannot read, so trying again does not help. */
+    @Test
+    fun aPictureFromABrowserThatCannotBeReadSaysWhatWorks() = onStage { workspace, window ->
+        fun drop(html: String): String? {
+            val unreadable = FakeTransferable(mapOf(DataFlavor.javaFileListFlavor to emptyList<Any>(), DataFlavor.selectionHtmlFlavor to html))
+            workspace.imageImportError = null
+            assertTrue(runOnIdle { window.drag(unreadable, Offset(200f, 100f)) })
+            waitUntil(timeoutMillis = 10_000) { workspace.imageImportError != null }
+            return workspace.imageImportError
+        }
+        assertEquals(
+            "Could not add the picture from the browser. Copy it there, then paste it here.",
+            drop("""<html><body><!--StartFragment--><img src="https://example.com/a.png"><!--EndFragment--></body></html>"""),
+        )
+        assertEquals("Could not read the file or picture. Try again.", drop("""<a href="https://example.com">A link</a>"""))
+    }
+
     @Test
     fun aDragThatCannotCopyIsRefused() = onStage { workspace, window ->
         val files = filesOf(writePng(temp.resolve("hero.png")))

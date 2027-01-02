@@ -37,8 +37,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** What a drag or the clipboard holds for a slide: [files], or a [picture] that is no file. */
-internal data class StageMedia(val files: List<Path> = emptyList(), val picture: Image? = null)
+/**
+ * What a drag or the clipboard holds for a slide: [files], or a [picture] that is no file. With
+ * [isUnreadableWebPicture] it holds neither, because Java could not read the picture that a browser offered.
+ */
+internal data class StageMedia(
+    val files: List<Path> = emptyList(),
+    val picture: Image? = null,
+    val isUnreadableWebPicture: Boolean = false,
+)
 
 /** Whether data of these kinds can hold files or a picture. */
 internal fun hasStageMedia(flavors: List<DataFlavor>): Boolean =
@@ -55,6 +62,12 @@ internal fun readStageMedia(transferable: Transferable): StageMedia? {
     if (!files.isNullOrEmpty()) return StageMedia(files = files)
     return read(DataFlavor.imageFlavor) { it as? Image }?.let { StageMedia(picture = it) }
 }
+
+/** Whether [transferable] is a picture dragged out of a web page. Browsers add its HTML to the drag. */
+internal fun isWebPicture(transferable: Transferable): Boolean = transferable.transferDataFlavors
+    .firstOrNull { it.isMimeTypeEqual("text/html") && it.representationClass == String::class.java }
+    ?.let { html -> runCatching { transferable.getTransferData(html) as? String }.getOrNull() }
+    ?.contains("<img", ignoreCase = true) == true
 
 /** The addresses of files as text, one on each line. Linux file managers offer them this way. */
 private val FILE_ADDRESSES = DataFlavor("text/uri-list;class=java.lang.String")
@@ -158,7 +171,12 @@ internal fun importStageMedia(
 ): StageMediaImportResult {
     val picture = media?.picture
     if (media == null || (media.files.isEmpty() && picture == null)) {
-        return StageMediaImportResult(emptyList(), "Could not read the file or picture. Try again.")
+        val message = if (media?.isUnreadableWebPicture == true) {
+            "Could not add the picture from the browser. Copy it there, then paste it here."
+        } else {
+            "Could not read the file or picture. Try again."
+        }
+        return StageMediaImportResult(emptyList(), message)
     }
     if (media.files.isEmpty() && picture != null) {
         val outcome = importPicture(picture, pictureName, importFile)
