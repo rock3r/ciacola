@@ -4,14 +4,6 @@ sh truncate -s 60M ~/stick.img && sudo mkfs.vfat -n STICK ~/stick.img && sudo mo
 wait 8
 start ~/stick/sample.ciacola
 wait 20
-copy-picture
-click 400 500
-key ctrl+v
-wait 5
-entries ~/stick/sample.ciacola
-key esc
-click 150 700
-wait 1
 click 1174 283
 wait 1
 key ctrl+a

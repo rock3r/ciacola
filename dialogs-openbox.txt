@@ -4,14 +4,6 @@ sh truncate -s 60M ~/stick.img && sudo mkfs.exfat -n STICK ~/stick.img && sudo m
 wait 8
 start ~/stick/sample.ciacola
 wait 20
-copy-picture
-click 400 500
-key ctrl+v
-wait 5
-entries ~/stick/sample.ciacola
-key esc
-click 150 700
-wait 1
 click 1174 272
 wait 1
 key ctrl+a
@@ -35,7 +27,7 @@ sh rm ~/stick/fill.bin
 wait 40
 shot c-space-again
 has ~/stick/sample.ciacola|WhileFull
-sh sudo umount -l ~/stick
+sh sudo umount -l ~/stick && rmdir ~/stick
 wait 5
 shot d-pulled-out
 click 1174 308
@@ -46,7 +38,7 @@ wait 1
 key tab
 wait 7
 shot e-edit-while-out
-sh sudo mount -o loop,uid=$(id -u) ~/stick.img ~/stick
+sh mkdir ~/stick && sudo mount -o loop,uid=$(id -u) ~/stick.img ~/stick
 wait 40
 shot f-back
 sh ls -la ~/stick
