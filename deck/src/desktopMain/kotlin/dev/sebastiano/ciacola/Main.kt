@@ -139,6 +139,7 @@ import kotlin.system.exitProcess
 import dev.sebastiano.ciacola.decks.DeckCli
 import dev.sebastiano.ciacola.cli.AppCommandServerEffect
 import dev.sebastiano.ciacola.cli.showInRunningApp
+import dev.sebastiano.ciacola.cli.showOutputOnWindows
 import dev.sebastiano.ciacola.welcome.deckFileArgument
 import dev.sebastiano.ciacola.welcome.exitCommand
 
@@ -150,6 +151,7 @@ fun main(args: Array<String>) {
     // argument is a deck file to open (see OpenFileRequests).
     if (DeckCli.isCommand(args)) {
         System.setProperty("apple.awt.UIElement", "true")
+        showOutputOnWindows()
         DeckCli.main(args)
         return
     }

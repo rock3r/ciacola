@@ -49,7 +49,6 @@ check them.
 
 - Nobody has installed the plugin yet, in any tool. The layout and the field names come from the Claude Code
   documentation, and `claude plugin validate` accepts the folder.
-- The commands were compared with the code of the command line tool, and a test keeps them in step. They were not run
-  with a packaged app on macOS, Windows or Linux.
-- On Windows, the program is built without a console. The pipe to `Out-Host` in the skill should make PowerShell wait
-  and show the output. This was not tried.
+- The commands were compared with the code of the command line tool, and a test keeps them in step. With a packaged app
+  we ran `help`, `lint`, `render-slides` and the review commands on Windows and Linux. We ran `pack` and `unpack` on
+  Windows.

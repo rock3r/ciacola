@@ -40,11 +40,14 @@ If that does not find it either, ask the user. Do not download the app yourself.
 spaces.
 
 On Windows, the program has no console of its own. End each command in a pipe. Otherwise PowerShell does
-not wait for the command and does not show its output:
+not wait for the command, and you can miss its output:
 
 ```powershell
 & 'C:\Tools\Ciacola\ciacola.exe' lint --deck=C:\talks\my-talk.deck.json | Out-Host
 ```
+
+To keep the output in a variable, end the command in `| Out-String`. Without a pipe, the variable stays empty. A
+`review-wait` would then take a comment that you never see.
 
 `ciacola help` lists all commands. This file explains only the basic ones.
 

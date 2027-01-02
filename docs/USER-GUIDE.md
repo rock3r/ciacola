@@ -422,8 +422,8 @@ the program in place of `scripts/ciacola-cli`:
 - Give the path of your deck file. A deck id finds only the decks that come with the app.
 - The Gradle tasks, `--rebuild` and `--no-app` are only for the repository.
 - On Windows, the program has no console of its own. In PowerShell, end the command with `| Out-Host`, for
-  example `& 'C:\Tools\Ciacola\ciacola.exe' help | Out-Host`. PowerShell should then wait for the command and show its
-  output. This was not tested yet.
+  example `& 'C:\Tools\Ciacola\ciacola.exe' help | Out-Host`. PowerShell then waits for the command before it takes
+  the next one. Errors show in the same window.
 - On macOS, move the app to the Applications folder first. macOS can start a downloaded app from a temporary
   folder, and then the path in a prompt stops working after you quit the app.
 
