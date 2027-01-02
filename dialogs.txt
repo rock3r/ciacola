@@ -4,44 +4,39 @@ sh truncate -s 60M ~/stick.img && sudo mkfs.vfat -n STICK ~/stick.img && sudo mo
 wait 8
 start ~/stick/sample.ciacola
 wait 20
-click 1174 283
-wait 1
-key ctrl+a
-type BeforeFull
-wait 1
-key tab
-wait 7
-shot a-before
-sh cat /dev/zero > ~/stick/fill.bin; df ~/stick
-wait 8
-click 1174 283
-wait 1
-key ctrl+a
-type WhileFull
-wait 1
-key tab
-wait 7
-shot b-full
-has ~/stick/sample.ciacola|BeforeFull
-sh rm ~/stick/fill.bin
-wait 40
-shot c-space-again
-has ~/stick/sample.ciacola|WhileFull
-sh sudo umount -l ~/stick
-wait 5
-shot d-pulled-out
+click 400 500
+key ctrl+enter
+wait 6
+sh sudo umount -l ~/stick && rmdir ~/stick
+wait 4
+key space
+wait 3
+key space
+wait 3
+shot a-show-without-stick
+key esc
+wait 4
+shot b-after-show
 click 1174 325
 wait 1
 key ctrl+a
-type WhileOut
+type QuitWhileOut
 wait 1
 key tab
-wait 7
-shot e-edit-while-out
-sh sudo mount -o loop,uid=$(id -u) ~/stick.img ~/stick
-wait 40
-shot f-back
-sh ls -la ~/stick
+wait 5
+click 78 95
 wait 1
-has ~/stick/sample.ciacola|WhileOut
+click 65 235
+wait 5
+shot c-quit
+key enter
+wait 6
+shot d-quit-answered
+exited
+sh mkdir ~/stick && sudo mount -o loop,uid=$(id -u) ~/stick.img ~/stick
+wait 3
+start ~/stick/sample.ciacola
+wait 22
+shot e-open-again
+has ~/stick/sample.ciacola|QuitWhileOut
 kill
