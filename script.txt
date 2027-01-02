@@ -7,11 +7,39 @@ sh start explorer C:\pics
 wait 6
 sh powershell -ExecutionPolicy Bypass -File place.ps1
 wait 3
-shot side-by-side
-drag 1600 260 400 560
+drag 1552 229 400 560
 wait 5
-shot dropped
+shot dropped-picture
 entries C:\talks\sample.ciacola
+wait 4
+key ctrl+z
+wait 2
+shot undone
+sh del C:\pics\photo.png
+sh echo hello> C:\pics\notes.txt
+wait 3
+drag 1552 229 400 560
 wait 5
-entries C:\talks\sample.ciacola
+shot dropped-text
+sh del C:\pics\notes.txt
+sh copy /b C:\talks\picture.png C:\pics\movie.mp4
+wait 3
+drag 1552 229 400 560
+wait 5
+shot dropped-movie
+sh del C:\pics\movie.mp4
+sh copy /b C:\talks\sample.ciacola C:\pics\other.ciacola
+wait 3
+drag 1552 229 400 560
+wait 5
+wait 5
+shot dropped-deck
+sh tasklist | findstr /i ciacola
+kill
+wait 3
+start
+wait 15
+drag 1552 229 800 560
+wait 8
+shot dropped-deck-on-welcome
 kill
