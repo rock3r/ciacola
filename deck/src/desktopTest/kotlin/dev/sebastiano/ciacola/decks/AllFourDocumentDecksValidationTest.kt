@@ -339,6 +339,31 @@ class AllFourDocumentDecksValidationTest {
     }
 
     @Test
+    fun `the Jewel talk scales its large windows, and its covers hide only what they should`() {
+        val slides = decodeOrFail(AllDocumentDecks.jewelTalk2024).slides.associateBy { it.id }
+        fun node(slide: String, id: String) = slides.getValue(slide).nodes.single { it.id == id }
+        // A narrower frame would lay the window out again, and its table columns would wrap.
+        for ((id, large, small) in listOf(
+            Triple("specimen-task-based-profilers", "s16", "s17"),
+            Triple("specimen-add-device-dialog", "s18", "s19"),
+        )) {
+            val before = assertNotNull(node(large, id).frame)
+            val after = assertNotNull(node(small, id).frame)
+            assertEquals(before.w to before.h, after.w to after.h, "$id must keep its layout size on $small")
+        }
+        fun left(id: String) = assertNotNull(node("s14", id).frame?.x)
+        fun top(id: String) = assertNotNull(node("s14", id).frame?.y)
+        val textEnd = left("android-studio") + assertNotNull(node("s14", "android-studio").frame?.w)
+        assertTrue(left("rect-13") >= textEnd, "rect-13 must not cover the text")
+        assertTrue(top("rect-15") <= top("node-4"), "rect-15 must cover the whole hand")
+        for (slide in listOf("s45", "s46")) {
+            val cover = assertNotNull(node(slide, "rect-2").frame)
+            // "WEEKS" ends at about 1538 when it is behind the cover.
+            assertTrue(assertNotNull(cover.x) + assertNotNull(cover.w) >= 1540, "rect-2 must cover all of WEEKS on $slide")
+        }
+    }
+
+    @Test
     fun `ported sample decks declare theme code schemes and use live syntax-highlighted code nodes`() {
         val portedRegs = listOf(
             AllDocumentDecks.shadersQuickie2025,
