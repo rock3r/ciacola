@@ -247,6 +247,7 @@ private fun RecoveryEntryRow(
 
     val sourceIcon = when (entry.source) {
         RecoverySource.Quarantine -> AllIconsKeys.General.Warning
+        RecoverySource.WorkingCopy,
         RecoverySource.AppDataRecovery,
         RecoverySource.SharedAppDataRecovery,
         RecoverySource.OtherPathAppDataRecovery,
@@ -288,7 +289,6 @@ private fun RecoveryEntryRow(
                     text = entry.label,
                     style = baseTextStyle.copy(
                         fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
                         color = palette.textNormal,
                     ),
                 )
@@ -304,9 +304,11 @@ private fun RecoveryEntryRow(
                     withStyle(SpanStyle(color = palette.textNormal, fontSize = 11.sp, fontWeight = FontWeight.Medium)) {
                         append(formatMillis(entry.modifiedMillis))
                     }
-                    withStyle(SpanStyle(color = palette.textSecondary, fontSize = 11.sp)) {
-                        append("  \u2022  ")
-                        append(entry.path.toString())
+                    entry.shownPath?.let { path ->
+                        withStyle(SpanStyle(color = palette.textSecondary, fontSize = 11.sp)) {
+                            append("  \u2022  ")
+                            append(path.toString())
+                        }
                     }
                 },
                 style = baseTextStyle.copy(fontSize = 11.sp),

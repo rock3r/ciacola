@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.inspector.sync
 
 import dev.sebastiano.ciacola.core.diskErrorReason
+import dev.sebastiano.ciacola.document.CLOSE_RECOVERY_LABEL
 import dev.sebastiano.ciacola.document.CiacolaDocumentException
 import dev.sebastiano.ciacola.document.CloseFlushResult
 import dev.sebastiano.ciacola.document.ConflictInfo
@@ -10,6 +11,7 @@ import dev.sebastiano.ciacola.document.WriteFailure
 import java.io.IOException
 import java.nio.file.AccessDeniedException
 import java.nio.file.FileSystemException
+import java.nio.file.Path
 
 // Saving and recovery write their problems for the log and for developers. This file is the one place
 // that turns them into words for the author. The exact technical text never goes on screen.
@@ -170,6 +172,21 @@ internal fun keptVersionName(kind: QuarantineKind): String = when (kind) {
     QuarantineKind.Theirs -> "Version from another app"
     QuarantineKind.Mine -> "Studio’s version"
     QuarantineKind.Unknown -> "Unknown version"
+}
+
+/** `<time>-<why Studio made it>-<8 hex digits>`, and the extension. */
+private val RecoveryCopyFileName = Regex("""\d+-(.+)-[0-9a-f]{8}\..+""")
+
+/** What the recovery [copy] is, from the reason in its file name. A file that Studio did not name keeps its own name. */
+internal fun recoveryCopyName(copy: Path): String {
+    val fileName = copy.fileName.toString()
+    return when (RecoveryCopyFileName.matchEntire(fileName)?.groupValues?.get(1)) {
+        CLOSE_RECOVERY_LABEL -> "Unsaved edits from when the deck closed"
+        "mine-before-take-theirs", "replaced" -> "Studio’s version"
+        "theirs-before-keep-mine" -> "Version from another app"
+        "external-invalid" -> "Version with errors"
+        else -> fileName
+    }
 }
 
 internal fun withReason(text: String, reason: String?): String = if (reason == null) text else "$text $reason"
