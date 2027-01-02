@@ -188,7 +188,7 @@ fun DocumentTimelineStudioPanel(
 
     // Stage <-> Timeline viewport <-> track list sync when the slide or scope changes.
     var lastAutoSyncedKey by remember(surface, controller) { mutableStateOf<Pair<Int, TimelineTrackFilterMode>?>(null) }
-    LaunchedEffect(activeSceneIndex, activeSlideId, controller.trackFilterMode, canvasWidthPx) {
+    LaunchedEffect(controller, activeSceneIndex, activeSlideId, controller.trackFilterMode, canvasWidthPx) {
         if (controller.hasActiveGesture || canvasWidthPx <= 0) return@LaunchedEffect
         val syncKey = activeSceneIndex to controller.trackFilterMode
         val previous = lastAutoSyncedKey
@@ -734,7 +734,8 @@ fun DocumentTimelineCollapsedBar(
     var bandWidthPx by remember { mutableIntStateOf(0) }
     // Only the length: a re-plan that keeps it does not recompose the bar (#229).
     val totalMs by remember(controller) { derivedStateOf { controller.snapshot.snapshot.totalDurationMs } }
-    LaunchedEffect(totalMs, bandWidthPx, density.density, surface, controller.hasActiveGesture) {
+    // A new deck brings a new controller, whose viewport has no size yet, also when the decks are equally long.
+    LaunchedEffect(controller, totalMs, bandWidthPx, density.density, surface, controller.hasActiveGesture) {
         if (bandWidthPx <= 0) return@LaunchedEffect
         controller.updateViewportLength(totalMs)
         controller.viewport.updateSurfaceMetrics(surface, bandWidthPx.toFloat(), density.density)
@@ -743,7 +744,7 @@ fun DocumentTimelineCollapsedBar(
     }
     val activeScene = controller.currentPresentedSceneIndex
     var lastAutoSyncedKey by remember(surface, controller) { mutableStateOf<Pair<Int, TimelineTrackFilterMode>?>(null) }
-    LaunchedEffect(activeScene, controller.trackFilterMode, bandWidthPx) {
+    LaunchedEffect(controller, activeScene, controller.trackFilterMode, bandWidthPx) {
         if (bandWidthPx <= 0 || controller.hasActiveGesture) return@LaunchedEffect
         val syncKey = activeScene to controller.trackFilterMode
         val previous = lastAutoSyncedKey

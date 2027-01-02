@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.timeline
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -112,6 +113,45 @@ class TimelineControllerSwapTest {
             assertNotEquals(secondDeck, second.store.document, "The drag must edit the open deck")
             assertEquals(firstDeck, first.store.document, "The drag must not edit the deck that was open before")
         }
+
+    @Test
+    fun `the small timeline fits a deck of the same length after a switch`() =
+        equalDeckIsZoomedAfterSwap(TimelineTrackFilterMode.AllSlides, zoom = { viewport.zoomToFit() }) {
+            DocumentTimelineCollapsedBar(controller = it, onToggleExpanded = {})
+        }
+
+    @Test
+    fun `the tracks frame the slide of a deck of the same length after a switch`() =
+        equalDeckIsZoomedAfterSwap(
+            TimelineTrackFilterMode.CurrentSlide,
+            zoom = { frameActiveSlide(this, TimelineSurface.Docked, keepZoom = false, animate = false) },
+        ) { DocumentTimelineStudioPanel(controller = it) }
+
+    /**
+     * Opens a copy of a deck. Nothing that the timeline measures changes, and the copy must still get the
+     * zoom that [zoom] gives.
+     */
+    private fun equalDeckIsZoomedAfterSwap(
+        filter: TimelineTrackFilterMode,
+        zoom: DocumentTimelineController.() -> Unit,
+        timeline: @Composable (DocumentTimelineController) -> Unit,
+    ) = runDesktopComposeUiTest(width = 1_300, height = 700) {
+        val first = TimelineFixtures.controller().apply { setTrackFilter(filter) }
+        val second = TimelineFixtures.controller().apply { setTrackFilter(filter) }
+        var controller by mutableStateOf(first)
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.width(1_280.dp).height(680.dp)) { timeline(controller) }
+            }
+        }
+        waitForIdle()
+        controller = second
+        waitForIdle()
+        assertEquals(first.viewport.viewportWidthDp(), second.viewport.viewportWidthDp())
+        val shown = second.viewport.captureZoom()
+        runOnIdle { second.zoom() }
+        assertEquals(second.viewport.captureZoom(), shown)
+    }
 
     private fun DocumentTimelineController.trackIdOf(nodeId: String): String =
         snapshot.trackRefsByTrackId.values
