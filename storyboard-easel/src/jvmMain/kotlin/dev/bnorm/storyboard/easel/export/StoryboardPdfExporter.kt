@@ -119,11 +119,12 @@ class StoryboardPdfExporter(
         val doc = PDDocument()
         try {
             doc.documentInformation.title = storyboard.title
-            val fonts = runInterruptible(Dispatchers.IO) { PdfTextFonts(doc, textFonts) }
             val frames = storyboard.indices
             val pageWidth = storyboard.format.size.width
             val pageHeight = storyboard.format.size.height
             coordinator.reportStarted(path, "${frames.size} pages of ${pageWidth}x$pageHeight")
+            runInterruptible(Dispatchers.IO) { checkExportTarget(path) }
+            val fonts = runInterruptible(Dispatchers.IO) { PdfTextFonts(doc, textFonts) }
 
             for ((page, frame) in frames.withIndex()) {
                 updateStatus(
