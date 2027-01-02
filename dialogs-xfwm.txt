@@ -4,7 +4,7 @@ start ~/talks/sample.ciacola
 wait 16
 sh mv ~/talks ~/moved
 wait 4
-click 1174 281
+click 1174 317
 sh xdotool type --delay 60 "After move"
 key tab
 wait 6
