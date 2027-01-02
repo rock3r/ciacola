@@ -1,31 +1,8 @@
 start C:\talks\sample.ciacola
 wait 20
-click 1174 278
-wait 1
-key a
-sh powershell -ExecutionPolicy Bypass -File dead.ps1
-wait 3
-shot title
+shot first-start
 kill
 start C:\talks\sample.ciacola
 wait 20
-click 1100 660
-wait 1
-key a
-sh powershell -ExecutionPolicy Bypass -File dead.ps1
-wait 3
-shot notes
-kill
-start C:\talks\sample.ciacola
-wait 20
-click 954 119
-wait 2
-key down
-key enter
-wait 3
-key ctrl+a
-key a
-sh powershell -ExecutionPolicy Bypass -File dead.ps1
-wait 3
-shot stage-text
+shot second-start
 kill
