@@ -1,6 +1,6 @@
 sh mkdir C:\talks\plain & tar -xf C:\talks\sample.ciacola -C C:\talks\plain & copy C:\talks\plain\deck.json C:\talks\plain\tc.deck.json & dir /s /b C:\talks
 sh where javaw & java -version 2>&1 & for /d %i in (C:\hostedtoolcache\windows\Java*) do dir /b "%i"
-sh mkdir C:\probe & javac -d C:\probe Probe.java
+sh mkdir C:\probe & C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64\bin\javac -encoding UTF-8 -d C:\probe Probe.java
 sh start "" powershell -ExecutionPolicy Bypass -NoExit -File %CD%\cli.ps1
 wait 50
 shot console
