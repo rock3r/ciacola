@@ -9,16 +9,31 @@ sh nautilus ~/pics
 wait 12
 sh wmctrl -r pics -e 0,1340,60,560,600
 wait 2
-drag 1460 203 400 560
+click 1460 203
+wait 1
+key ctrl+c
+wait 2
+sh xclip -o -selection clipboard -t TARGETS
+wait 1
+click 600 600
+wait 1
+key ctrl+v
 wait 5
-shot dropped
+shot pasted-file
 entries ~/talks/sample.ciacola
 key ctrl+z
+wait 2
+sh xclip -selection clipboard -t image/png -i ~/pics/photo.png
+wait 2
+key ctrl+v
+wait 5
+shot pasted-picture
+entries ~/talks/sample.ciacola
+click 380 560
+wait 1
+key ctrl+c
+wait 1
+key ctrl+v
 wait 3
-shot undone
-sh rm ~/pics/photo.png; echo hello > ~/pics/notes.txt
-wait 4
-drag 1460 203 400 560
-wait 4
-shot dropped-text
+shot copied-element
 kill
