@@ -1,39 +1,27 @@
-sh copy /b C:\talks\sample.ciacola C:\first.ciacola
 start C:\talks\sample.ciacola
 wait 20
 click 1174 278
 wait 1
-type Other
+type One
 wait 2
 key tab
-wait 10
-sh del C:\talks\sample.ciacola
-wait 6
-click 1174 320
-wait 1
-key ctrl+a
-wait 1
-type Mine
-wait 2
-key tab
-wait 6
-sh copy /b C:\first.ciacola C:\talks\sample.ciacola
-wait 20
-shot conflict
-click 983 121
 wait 8
-shot kept-studio
-has C:\talks\sample.ciacola|Mine
-sh dir /s /b %LOCALAPPDATA%\Ciacola\data\recovery
-wait 2
-click 1174 320
+click 1174 278
 wait 1
 key ctrl+a
 wait 1
-type More
+type Two
 wait 2
 key tab
-wait 10
-shot edited-after
-has C:\talks\sample.ciacola|More
+wait 8
+click 71 90
+wait 1
+click 140 220
+wait 4
+shot recovery-list
+key tab
+wait 1
+key enter
+wait 5
+shot recovery-opened
 kill
