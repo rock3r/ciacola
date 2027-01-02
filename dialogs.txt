@@ -1,29 +1,48 @@
 mkdir ~/talks
-sh cp sample.ciacola ~/talks/sample.ciacola
+mkdir ~/talks/My talks 100% #1 & co
+sh cp sample.ciacola ~/talks/"My talks 100% #1 & co/Präsentation – 日本語 🎤.ciacola"
 wait 1
-start ~/talks/sample.ciacola
+start ~/talks/My talks 100% #1 & co/Präsentation – 日本語 🎤.ciacola
 wait 16
 click 1174 283
 wait 1
-type First-edit
+key ctrl+a
+wait 1
+type One
 wait 2
 key tab
-wait 8
-sh unzip -p ~/talks/sample.ciacola deck.json | grep -c "First-edit"
-wait 2
-sh mv ~/talks/sample.ciacola ~/talks/renamed.ciacola
-wait 6
-click 1174 325
+wait 9
+shot odd-one
+has ~/talks/My talks 100% #1 & co/Präsentation – 日本語 🎤.ciacola|One
+click 1174 283
 wait 1
 key ctrl+a
 wait 1
-type Second-edit
+type Two
 wait 2
 key tab
-wait 6
-shot renamed-after-edit
-sh mv ~/talks/renamed.ciacola ~/talks/sample.ciacola
-wait 40
-shot renamed-back
-sh unzip -p ~/talks/sample.ciacola deck.json | grep -c "Second-edit"
-wait 2
+wait 9
+shot odd-two
+has ~/talks/My talks 100% #1 & co/Präsentation – 日本語 🎤.ciacola|Two
+click 78 95
+wait 1
+shot file-menu
+click 140 189
+wait 3
+shot recovery-list
+key tab
+wait 1
+key enter
+wait 4
+shot recovery-opened
+kill
+wait 3
+start
+wait 14
+shot welcome
+kill
+wait 3
+start ~/talks/My talks 100% #1 & co/Präsentation – 日本語 🎤.ciacola
+wait 16
+shot opened-again
+kill
