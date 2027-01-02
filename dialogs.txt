@@ -1,8 +1,13 @@
 mkdir ~/talks
 mkdir ~/pics
 sh cp sample.ciacola ~/talks/sample.ciacola
-sh ffmpeg -loglevel error -f lavfi -i color=orange:s=480x320 -frames:v 1 ~/pics/"a photo é.png"
-wait 3
+sh ffmpeg -loglevel error -f lavfi -i color=red:s=480x320 -frames:v 1 ~/pics/a.bmp
+sh ffmpeg -loglevel error -f lavfi -i testsrc=s=480x320:r=5:d=2  ~/pics/b.gif
+sh ffmpeg -loglevel error -f lavfi -i color=yellow:s=480x320 -frames:v 1 ~/pics/c.jpg
+sh ffmpeg -loglevel error -f lavfi -i color=cyan:s=480x320 -frames:v 1 ~/pics/d.webp
+sh ffmpeg -loglevel error -f lavfi -i color=white:s=480x320 -frames:v 1 ~/pics/e.png
+sh echo '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="320"><circle cx="240" cy="160" r="150" fill="lime"/><text x="120" y="170" font-size="40">Hello</text></svg>' > ~/pics/f.svg
+wait 5
 start ~/talks/sample.ciacola
 wait 18
 sh nautilus ~/pics
@@ -11,12 +16,16 @@ sh wmctrl -r pics -e 0,1340,60,560,600
 wait 2
 click 1460 203
 wait 1
+key ctrl+a
+wait 1
 key ctrl+c
 wait 2
 click 600 600
 wait 1
 key ctrl+v
-wait 5
-shot pasted-file
+wait 8
+shot all-formats
 entries ~/talks/sample.ciacola
+key esc
+wait 1
 kill
