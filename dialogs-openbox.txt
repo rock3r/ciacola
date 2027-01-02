@@ -1,7 +1,7 @@
-mkdir ~/talks/plain
-sh cd ~/talks/plain && unzip -q $OLDPWD/sample.ciacola; cp deck.json tc.deck.json; ls
-wait 2
-start ~/talks/plain/tc.deck.json
+mkdir ~/talks
+sh cp sample.ciacola ~/talks/sample.ciacola
+wait 1
+start ~/talks/sample.ciacola
 wait 22
 key ctrl+shift+r
 wait 5
@@ -17,4 +17,5 @@ shot c-queued
 sh bash agent.sh 2>&1
 wait 45
 shot d-answered
+has ~/talks/sample.ciacola|42 s
 kill
