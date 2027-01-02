@@ -1,16 +1,28 @@
-start C:\talks\sample.ciacola
-wait 18
-click 150 318
+start
+wait 14
+key down
 wait 1
-shot design
-click 1030 156
-wait 2
-click 909 714
-wait 2
-click 300 300
-wait 2
-shot animate
-key f7
-wait 3
-shot f7
+key down
+wait 1
+key enter
+wait 25
+shot deck2-edit
+key ctrl+enter
+wait 5
+shot deck2-show1
+key space
+wait 4
+shot deck2-show2
+key space
+wait 4
+shot deck2-show3
+key space
+wait 4
+shot deck2-show4
+key space
+wait 4
+shot deck2-show5
+key esc
+wait 4
 kill
+wait 1
