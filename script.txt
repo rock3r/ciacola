@@ -2,30 +2,33 @@ start C:\talks\sample.ciacola
 wait 18
 click 150 318
 wait 1
-key ctrl+c
-wait 1
-key ctrl+v
+click 1030 156
 wait 2
-shot pasted
-key ctrl+z
-wait 1
-key ctrl+d
-wait 2
-shot duplicated
-key ctrl+g
-wait 2
-type 3
+shot animate-tab
+key tab
 wait 1
 key enter
-wait 3
-shot jumped
-key ctrl+shift+n
-wait 3
-shot new-slide
-key ctrl+z
 wait 2
-shot undone
-key ctrl+shift+z
+shot animate-first-control
+key esc
+wait 1
+click 909 714
 wait 2
-shot redone
+shot timeline-large
+click 500 300
+wait 1
+key space
+wait 1
+shot playing
+wait 3
+shot played
+key f9
+wait 2
+shot tracks
+key f8
+wait 2
+shot issues
+key f7
+wait 3
+shot theme
 kill
