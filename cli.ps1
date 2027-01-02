@@ -1,10 +1,14 @@
 $c = 'D:\a\ciacola\ciacola\app\ciacola.exe'
 $Host.UI.RawUI.WindowTitle = 'cli'
+$e = [char]233
 function Run($name, [scriptblock]$b) { Write-Host "== $name" -ForegroundColor Yellow; & $b; Write-Host "-- exit $LASTEXITCODE" -ForegroundColor Cyan }
-Run 'lint missing' { & $c lint --deck='C:\talks\none.deck.json' | Out-Host }
-Run 'lint missing 2>&1' { & $c lint --deck='C:\talks\none.deck.json' 2>&1 | Out-Host }
-$j = 'C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64\bin\javaw.exe'
-Run 'probe pipe' { & $j --enable-native-access=ALL-UNNAMED -cp C:\probe Probe pipe | Out-Host }
-Run 'probe file' { & $j --enable-native-access=ALL-UNNAMED -cp C:\probe Probe file > C:\probe-out.txt; Start-Sleep 3 }
-Run 'probe both' { & $j --enable-native-access=ALL-UNNAMED -cp C:\probe Probe both 2>&1 | Out-Host }
-Run 'utf8 console' { [Console]::OutputEncoding = [Text.Encoding]::UTF8; & $j --enable-native-access=ALL-UNNAMED -cp C:\probe Probe utf8 | Out-Host }
+Run 'lint' { & $c lint --deck='C:\talks\plain\tc.deck.json' | Out-Host }
+Run 'lint missing' { & $c lint "--deck=C:\talks\caf$e.deck.json" | Out-Host }
+Run 'render-slides' { & $c render-slides --deck='C:\talks\plain\tc.deck.json' "--out=C:\talks\stills caf$e" | Out-Host }
+Run 'pack' { & $c pack --deck='C:\talks\plain\tc.deck.json' "--out=C:\talks\caf$e.ciacola" | Out-Host }
+Run 'unpack' { & $c unpack "--deck=C:\talks\caf$e.ciacola" '--out=C:\talks\unpacked' | Out-Host }
+Run 'capture-frames' { & $c capture-frames --deck='C:\talks\plain\tc.deck.json' --time-ms=0 '--out=C:\talks\frames' | Out-Host }
+Run 'json' { $j = & $c lint --deck='C:\talks\plain\tc.deck.json' --json | ConvertFrom-Json; Write-Host ("json ok: " + ($j -ne $null)) }
+Run 'bad option' { & $c lint --nope=1 | Out-Host }
+Run 'no pipe' { & $c lint '--deck=C:\talks\none.deck.json'; Start-Sleep 4 }
+Run 'utf8' { [Console]::OutputEncoding = [Text.Encoding]::UTF8; & $c lint "--deck=C:\talks\caf$e.deck.json" | Out-Host }
