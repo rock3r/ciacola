@@ -1,15 +1,16 @@
 mkdir ~/talks
 sh cp sample.ciacola ~/talks/sample.ciacola
-sh chmod 444 ~/talks/sample.ciacola
 start ~/talks/sample.ciacola
 wait 16
-shot readonly-opened
-key ctrl+enter
+sh rm ~/talks/sample.ciacola
+wait 4
+shot deleted-before-edit
+click 1174 272
+sh xdotool type --delay 60 "After delete"
+key tab
 wait 6
-shot readonly-show
-key space
-wait 4
-shot readonly-show-next
-key esc
-wait 4
-shot readonly-after-show
+shot deleted-after-edit
+files ~/talks
+wait 30
+shot deleted-later
+files ~/talks
