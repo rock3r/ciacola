@@ -1,47 +1,5 @@
-mkdir ~/stick
-mkdir ~/talks
-sh truncate -s 60M ~/stick.img && sudo mkfs.vfat -n STICK ~/stick.img && sudo mount -o loop,uid=$(id -u) ~/stick.img ~/stick; cp sample.ciacola ~/stick/sample.ciacola
-wait 8
-start ~/stick/sample.ciacola
-wait 20
-click 400 500
-key ctrl+enter
-wait 6
-sh sudo umount -l ~/stick && rmdir ~/stick
-wait 4
-key space
-wait 3
-key space
-wait 3
-shot a-show-without-stick
-key esc
-wait 4
-shot b-after-show
-click 1174 325
-wait 1
-key ctrl+a
-type QuitWhileOut
-wait 1
-key tab
-wait 5
-click 78 95
-wait 1
-click 65 235
-wait 5
-shot c-quit
-key tab
-wait 1
-shot c-tabbed
-key enter
-wait 6
-shot d-quit-answered
-exited
-sh mkdir ~/stick && sudo mount -o loop,uid=$(id -u) ~/stick.img ~/stick
-wait 3
-start ~/stick/sample.ciacola
-wait 22
-shot e-open-again
-wait 20
-shot f-later
-has ~/stick/sample.ciacola|QuitWhileOut
-kill
+mkdir ~/talks/plain
+sh cp sample.ciacola ~/talks/sample.ciacola; cd ~/talks/plain && unzip -q ../sample.ciacola; cp deck.json tc.deck.json; ls
+wait 2
+sh cd ~/talks; C=/home/runner/work/ciacola/ciacola/app/ciacola; for x in "help" "lint --deck=$HOME/talks/plain/tc.deck.json" "lint --deck=$HOME/talks/none.deck.json" "render-slides --deck=$HOME/talks/plain/tc.deck.json --out=$HOME/talks/stills" "pack $HOME/talks/plain" "unpack $HOME/talks/sample.ciacola"; do echo "== $x"; $C $x; echo "-- exit $?"; done; find ~/talks; echo ALLDONE
+wait 90
