@@ -5,7 +5,12 @@ shot readonly-opened
 key ctrl+enter
 wait 5
 shot readonly-show
-key escape
+wait 12
+shot readonly-show-17s
+key space
+wait 3
+shot readonly-show-next
+key esc
 wait 3
 kill
 wait 2
