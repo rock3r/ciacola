@@ -1,32 +1,6 @@
-mkdir ~/talks
-sh cp sample.ciacola ~/talks/sample.ciacola
-wait 1
-start ~/talks/sample.ciacola
-wait 22
-click 400 500
-key ctrl+enter
-wait 6
-shot a-show
-sh python3 edit.py 41 77
-wait 4
-shot b-show-after-edit
-key space
-wait 3
-shot c-next
-key esc
-wait 4
-shot d-after-show
-has ~/talks/sample.ciacola|77 s
-click 1174 272
-wait 1
-key ctrl+a
-type TypedByHand
-sh python3 edit.py 38 88
-wait 5
-shot e-typed-and-edited
-key tab
-wait 6
-shot f-left-field
-has ~/talks/sample.ciacola|TypedByHand
-has ~/talks/sample.ciacola|88 s
-kill
+mkdir ~/talks/plain
+sh cd ~/talks/plain && unzip -q $OLDPWD/sample.ciacola; mv deck.json tc.deck.json; rm manifest.json mimetype; ls
+wait 2
+sh python3 all.py /home/runner/work/ciacola/ciacola/app/ciacola
+wait 130
+shot end
