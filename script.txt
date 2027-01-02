@@ -29,6 +29,9 @@ wait 1
 click 114 292
 wait 5
 shot c-quit
+key tab
+wait 1
+shot c-tabbed
 key enter
 wait 6
 shot d-quit-answered
@@ -38,5 +41,7 @@ wait 3
 start S:\stick.ciacola
 wait 22
 shot e-open-again
+wait 20
+shot f-later
 has S:\stick.ciacola|QuitWhileOut
 kill
