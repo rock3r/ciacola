@@ -1,34 +1,30 @@
 mkdir ~/talks
-sh cp sample.ciacola ~/talks/sample.ciacola
+start
+wait 14
+shot welcome
+key down
 wait 1
-start ~/talks/sample.ciacola
-wait 18
-click 150 318
-wait 1
-click 1037 160
-wait 2
-shot animate-tab
-key tab
+key down
 wait 1
 key enter
-wait 2
-shot animate-first-control
-key esc
-wait 1
-click 916 722
-wait 2
-shot timeline-large
-click 500 300
-wait 1
+wait 25
+shot deck0-edit
+key ctrl+enter
+wait 5
+shot deck0-show1
 key space
-wait 1
-shot playing
-wait 3
-shot played
-wait 2
-shot tracks
-wait 2
-shot issues
-wait 3
-shot theme
+wait 4
+shot deck0-show2
+key space
+wait 4
+shot deck0-show3
+key space
+wait 4
+shot deck0-show4
+key space
+wait 4
+shot deck0-show5
+key esc
+wait 4
 kill
+wait 1
