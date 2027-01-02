@@ -1,91 +1,15 @@
 mkdir ~/talks
-start
-wait 14
-key down
-wait 1
-key down
-wait 1
-key enter
-wait 40
+sh cp sample.ciacola ~/talks/sample.ciacola
+sh chmod 444 ~/talks/sample.ciacola
+start ~/talks/sample.ciacola
+wait 16
+shot readonly-opened
 key ctrl+enter
 wait 6
-key ctrl+g
-wait 2
-sh xdotool type --delay 120 14
-wait 1
-key enter
-wait 5
-shot p14-0
+shot readonly-show
 key space
-wait 5
-shot p14-1
-key space
-wait 5
-shot p14-2
-key ctrl+g
-wait 2
-sh xdotool type --delay 120 16
-wait 1
-key enter
-wait 5
-shot p16-0
-key space
-wait 5
-shot p16-1
-key space
-wait 5
-shot p16-2
-key ctrl+g
-wait 2
-sh xdotool type --delay 120 18
-wait 1
-key enter
-wait 5
-shot p18-0
-key space
-wait 5
-shot p18-1
-key space
-wait 5
-shot p18-2
-key ctrl+g
-wait 2
-sh xdotool type --delay 120 45
-wait 1
-key enter
-wait 5
-shot p45-0
-key space
-wait 5
-shot p45-1
-key space
-wait 5
-shot p45-2
-key ctrl+g
-wait 2
-sh xdotool type --delay 120 53
-wait 1
-key enter
-wait 5
-shot p53-0
-key space
-wait 5
-shot p53-1
-key space
-wait 5
-shot p53-2
-key ctrl+g
-wait 2
-sh xdotool type --delay 120 57
-wait 1
-key enter
-wait 5
-shot p57-0
-key space
-wait 5
-shot p57-1
-key space
-wait 5
-shot p57-2
-kill
-wait 1
+wait 4
+shot readonly-show-next
+key esc
+wait 4
+shot readonly-after-show
