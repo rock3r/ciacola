@@ -1,23 +1,39 @@
-start C:\talks\sample.ciacola
+sh (echo create vdisk file=C:\stick.vhd maximum=300 type=fixed& echo select vdisk file=C:\stick.vhd& echo attach vdisk& echo create partition primary& echo format fs=exfat quick label=STICK& echo assign letter=S) > C:\dp.txt & diskpart /s C:\dp.txt
+sh copy /b C:\talks\sample.ciacola S:\stick.ciacola
+sh fsutil fsinfo volumeinfo S: | findstr /i "File System Name"
+start S:\stick.ciacola
 wait 20
-drag 929 400 829 400
-wait 2
-drag 1050 584 1050 464
-wait 2
+click 1174 278
+wait 1
+type OnTheStick
+key tab
+wait 5
+shot stick
+has S:\stick.ciacola|OnTheStick
+sh dir /a S:\
+copy-picture
 click 400 500
-key ctrl+down
-wait 1
-key ctrl+down
-wait 2
-key f9
-wait 3
-shot arranged
-click 71 90
-wait 1
-click 114 292
-wait 6
-exited
-start C:\talks\sample.ciacola
+key ctrl+v
+wait 5
+shot stick-picture
+entries S:\stick.ciacola
+kill
+start S:\stick.ciacola
 wait 20
-shot after-restart
+shot stick-again
+kill
+sh copy /b C:\talks\sample.ciacola C:\talks\share.ciacola
+start \\localhost\C$\talks\share.ciacola
+wait 20
+click 1174 278
+wait 1
+type OnTheShare
+key tab
+wait 5
+shot share
+has C:\talks\share.ciacola|OnTheShare
+kill
+start \\localhost\C$\talks\share.ciacola
+wait 20
+shot share-again
 kill
