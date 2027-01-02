@@ -6,12 +6,14 @@ sh copy link.html C:\web\link.html
 sh start /b python -m http.server 8123 --directory C:\web
 start C:\talks\sample.ciacola
 wait 20
-sh start "" "C:\Program Files\Google\Chrome\Application\chrome.exe" --no-first-run --no-default-browser-check --user-data-dir=C:\chrome-ciacola-web --window-position=1320,40 --window-size=590,700 --app=http://localhost:8123/web.html
-wait 10
-drag 1450 200 400 400
+mkdir C:\ffprofile
+sh start "" "C:\Program Files\Mozilla Firefox\firefox.exe" --no-remote --profile C:\ffprofile http://localhost:8123/web.html
+wait 20
+sh powershell -Command "Add-Type 'using System; using System.Runtime.InteropServices; public class M { [DllImport(\"user32.dll\")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int t, bool r); [DllImport(\"user32.dll\")] public static extern bool ShowWindow(IntPtr h, int c); [DllImport(\"user32.dll\")] public static extern bool SetForegroundWindow(IntPtr h); }'; $p = Get-Process firefox | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1; [M]::ShowWindow($p.MainWindowHandle, 9); [M]::MoveWindow($p.MainWindowHandle, 1320, 40, 590, 700, $true); [M]::SetForegroundWindow($p.MainWindowHandle)"
 wait 3
-shot ciacola-web
-sh taskkill /f /im chrome.exe
-wait 2
+shot firefox
+drag 1450 300 400 560
+wait 5
+shot firefox-dropped
 entries C:\talks\sample.ciacola
 kill
