@@ -78,8 +78,8 @@ class EaselOverviewStripBadgeCallsTest {
 
     @Test
     fun stripBadgeTextKeepsItsFormat() {
-        assertEquals("#03 · Build 1 of 2 · Reprise", stripBadgeText(2, 0, 2, "Reprise"))
-        assertEquals("#03 · Build 2 of 2", stripBadgeText(2, 1, 2, null))
+        assertEquals("#03 · Build Step 1 of 2 · Reprise", stripBadgeText(2, 0, 2, "Reprise"))
+        assertEquals("#03 · Build Step 2 of 2", stripBadgeText(2, 1, 2, null))
         assertEquals("#01", stripBadgeText(0, 0, 1, null))
         assertEquals("#01 · Reprise", stripBadgeText(0, 0, 1, "Reprise"))
     }

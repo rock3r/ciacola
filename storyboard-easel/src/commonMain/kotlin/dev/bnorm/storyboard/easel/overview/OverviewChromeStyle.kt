@@ -83,8 +83,8 @@ internal fun currentOverviewChromeStyle(): OverviewChromeStyle =
     LocalOverviewChromeStyle.current
         ?: if (LocalEaselColors.current.isLight) OverviewChromeStyle.NeutralLight else OverviewChromeStyle.NeutralDark
 
-/** `1 build` / `2 builds`, spelled out (never `2b`). */
-fun formatOverviewBuildCount(count: Int): String = if (count == 1) "1 build" else "$count builds"
+/** `1 build step` / `2 build steps`, spelled out (never `2b`). */
+fun formatOverviewBuildCount(count: Int): String = if (count == 1) "1 build step" else "$count build steps"
 
 /** Single-line card caption: `#03 · Title` (the badge alone when the slide has no title). */
 internal fun overviewCardCaption(slideIndex: Int, label: String): String {

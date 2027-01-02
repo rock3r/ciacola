@@ -47,12 +47,12 @@ class EaselOverviewStudioStyleTest {
 
     @Test
     fun buildCountsAreSpelledOutAndCaptionsUseBadgeAndTitle() {
-        assertEquals("1 build", formatOverviewBuildCount(1))
-        assertEquals("2 builds", formatOverviewBuildCount(2))
-        assertEquals("12 builds", formatOverviewBuildCount(12))
+        assertEquals("1 build step", formatOverviewBuildCount(1))
+        assertEquals("2 build steps", formatOverviewBuildCount(2))
+        assertEquals("12 build steps", formatOverviewBuildCount(12))
         assertEquals("#03 · Rich text", overviewCardCaption(2, "Rich text"))
         assertEquals("#03", overviewCardCaption(2, "Slide 3"), "Untitled slides show the badge alone")
-        assertEquals("Slide 3 of 136 · Build 1 of 2", formatOverviewStatus(2, 136, 0, 2))
+        assertEquals("Slide 3 of 136 · Build Step 1 of 2", formatOverviewStatus(2, 136, 0, 2))
         assertEquals("Slide 4 of 136", formatOverviewStatus(3, 136, 0, 1))
     }
 
@@ -103,8 +103,8 @@ class EaselOverviewStudioStyleTest {
         mainClock.advanceTimeBy(600)
         waitForIdle()
 
-        onNodeWithTag("easel-overview-slide-badge", useUnmergedTree = true).assertTextEquals("Slide 1 of 20 · Build 1 of 2")
-        onNodeWithTag("easel-overview-grid-builds-0", useUnmergedTree = true).assertTextEquals("2 builds")
+        onNodeWithTag("easel-overview-slide-badge", useUnmergedTree = true).assertTextEquals("Slide 1 of 20 · Build Step 1 of 2")
+        onNodeWithTag("easel-overview-grid-builds-0", useUnmergedTree = true).assertTextEquals("2 build steps")
         assertEquals(0, onAllNodesWithText("2b").fetchSemanticsNodes().size, "Build counts must never read '2b'")
 
         val caption = onNodeWithTag("easel-overview-grid-caption-0", useUnmergedTree = true).getBoundsInRoot()
