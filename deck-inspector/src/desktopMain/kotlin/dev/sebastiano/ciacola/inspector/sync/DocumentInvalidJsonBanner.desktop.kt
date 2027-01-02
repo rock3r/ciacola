@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DocumentIssue
+import dev.sebastiano.ciacola.document.plainParserMessage
 import dev.sebastiano.ciacola.ui.clipDisabledFilter
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -255,8 +256,7 @@ internal fun InvalidJsonDetailsContent(
             first?.let(::plainDeckErrorMessage) ?: "The file could not be read.",
             InvalidJsonBannerTestTags.MESSAGE,
         )
-        // The full message, JSON input included, is in the copied report.
-        first?.let { DetailRow("Parser", it.message.substringBefore("\nJSON input:").trim(),InvalidJsonBannerTestTags.RAW_MESSAGE, muted = true, maxLines = 4) }
+        first?.let { DetailRow("Parser", plainParserMessage(it.message),InvalidJsonBannerTestTags.RAW_MESSAGE, muted = true, maxLines = 4) }
         DetailRow("File", filePath, InvalidJsonBannerTestTags.FILE_PATH, muted = true, maxLines = 2)
         val extra = errors.size - 1
         if (extra > 0) {

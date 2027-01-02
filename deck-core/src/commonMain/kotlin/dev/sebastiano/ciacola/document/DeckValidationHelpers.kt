@@ -61,7 +61,7 @@ internal object DeckValidationHelpers {
             loadError(
                 code = "SCHEMA_DECODE_ERROR",
                 address = resolvedAddress,
-                message = ex.message ?: "Schema decoding failed.",
+                message = ex.message?.let { plainParserMessage(it) } ?: "Schema decoding failed.",
             ),
         )
     }
