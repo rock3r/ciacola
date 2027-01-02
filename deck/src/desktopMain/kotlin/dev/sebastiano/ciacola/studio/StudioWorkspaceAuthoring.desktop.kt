@@ -50,6 +50,7 @@ import org.jetbrains.skia.Data
 import org.jetbrains.skia.Image as SkiaImage
 import org.jetbrains.skia.svg.SVGDOM
 import dev.sebastiano.ciacola.ui.EditDrags
+import dev.sebastiano.ciacola.withoutAccents
 
 internal fun StudioWorkspaceController.pickImageAssetForInsertImpl(): String? {
     imageImportError = null
@@ -661,6 +662,7 @@ internal fun importImageAssetWithResult(
         val effectiveName = rawName.ifBlank { "image.png" }
         val dot = effectiveName.lastIndexOf('.')
         val stem = (if (dot > 0) effectiveName.substring(0, dot) else effectiveName)
+            .withoutAccents()
             .replace(Regex("[^A-Za-z0-9._-]"), "-")
             .trim('-')
             .ifEmpty { "image" }

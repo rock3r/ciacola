@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.FileTime
+import java.text.Normalizer
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
@@ -67,6 +68,20 @@ fun DeckCatalog.refreshCatalogForHotReload() {
 
 internal fun isValidDeckId(id: String): Boolean =
     SafeDeckIdRegex.matches(id) && ".." !in id
+
+private val CombiningMarks = Regex("\\p{M}+")
+
+/** Letters that Unicode does not split into a plain letter and an accent. */
+private val PlainLetters = mapOf(
+    'ß' to "ss", 'ẞ' to "SS", 'æ' to "ae", 'Æ' to "AE", 'œ' to "oe", 'Œ' to "OE", 'ø' to "o", 'Ø' to "O",
+    'đ' to "d", 'Đ' to "D", 'ł' to "l", 'Ł' to "L", 'ı' to "i",
+)
+
+/** This name with plain letters in place of accented ones, for a file name or an id that holds only ASCII. */
+internal fun String.withoutAccents(): String = Normalizer.normalize(this, Normalizer.Form.NFD)
+    .replace(CombiningMarks, "")
+    .map { PlainLetters[it] ?: it.toString() }
+    .joinToString("")
 
 internal fun sanitizeDeckId(raw: String, fallback: String = "external-deck"): String {
     val trimmed = raw.trim()

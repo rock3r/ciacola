@@ -73,6 +73,7 @@ class NewDeckTest {
     fun theIdIsValidAndUnique() {
         assertEquals("my-talk", newDeckId("My talk", emptySet()))
         assertEquals("perche-no", newDeckId("Perché no?", emptySet()))
+        assertEquals("grosse-plane", newDeckId("Große Pläne", emptySet()))
         assertEquals("my-talk-3", newDeckId("My talk", setOf("my-talk", "My-Talk-2")))
         val long = newDeckId("a".repeat(300), setOf("a".repeat(100)))
         assertTrue(isValidDeckId(long), long)

@@ -25,6 +25,7 @@ import dev.sebastiano.ciacola.document.setAsideOldEdits
 import dev.sebastiano.ciacola.isSameFile
 import dev.sebastiano.ciacola.readDeckIdAndTitle
 import dev.sebastiano.ciacola.sanitizeDeckId
+import dev.sebastiano.ciacola.withoutAccents
 import dev.sebastiano.ciacola.studio.DECK_FILE_SUFFIX
 import dev.sebastiano.ciacola.studio.deckFileStem
 import dev.sebastiano.ciacola.studio.systemFileDialog
@@ -39,7 +40,6 @@ import java.nio.file.NoSuchFileException
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
-import java.text.Normalizer
 import java.util.Locale
 import java.util.UUID
 
@@ -83,7 +83,7 @@ internal fun newDeckId(
     taken: Set<String>,
     randomPart: () -> String = { UUID.randomUUID().toString().take(RANDOM_ID_LENGTH) },
 ): String {
-    val plain = Normalizer.normalize(title, Normalizer.Form.NFD).replace(CombiningMarks, "").lowercase(Locale.ROOT)
+    val plain = title.withoutAccents().lowercase(Locale.ROOT)
     val takenIds = taken.mapTo(HashSet()) { it.lowercase(Locale.ROOT) }
     val base = sanitizeDeckId(plain, fallback = "").take(MAX_ID_BASE_LENGTH).trimEnd('-', '.', '_')
     if (base.isEmpty()) return generateSequence { "deck-${randomPart()}" }.first { it !in takenIds }
@@ -244,7 +244,6 @@ private fun newDeckFailureReason(error: IOException, folder: Path): String = whe
     else -> "the file could not be written (${error::class.simpleName})."
 }
 
-private val CombiningMarks = Regex("\\p{M}+")
 private const val RANDOM_ID_LENGTH = 8
 
 /** Leaves room for a number after the name: an id has at most 128 characters. */
