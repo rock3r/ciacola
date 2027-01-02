@@ -1,6 +1,18 @@
-mkdir ~/talks/plain
-sh cd ~/talks/plain && unzip -q $OLDPWD/sample.ciacola; mv deck.json tc.deck.json; rm manifest.json mimetype; ls
+mkdir ~/talks
+sh cp from-windows.ciacola ~/talks/Vortrag-über-日本.ciacola
+wait 1
+start ~/talks/Vortrag-über-日本.ciacola
+wait 22
+shot lin-opened
+click 1174 281
+wait 1
+key end
+type AndLinux
+key tab
+wait 8
+shot lin-edited
+has ~/talks/Vortrag-über-日本.ciacola|FromWindowsAndLinux
+entries ~/talks/Vortrag-über-日本.ciacola
+kill
+sh cp ~/talks/Vortrag-über-日本.ciacola carry.png
 wait 2
-sh python3 all.py /home/runner/work/ciacola/ciacola/app/ciacola
-wait 130
-shot end
