@@ -8,6 +8,7 @@ import java.nio.file.Files
 import java.nio.file.NoSuchFileException
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
 import java.nio.file.attribute.PosixFilePermission
 import java.nio.file.attribute.PosixFilePermissions
 import java.util.UUID
@@ -33,10 +34,22 @@ internal fun exportDestination(target: Path): Path {
  * Creates an empty, hidden file next to [destination] for an export to write before it takes the final
  * name. It gets the permissions of the older export at [destination], or those of any new file:
  * `Files.createTempFile` would make the finished export readable by its owner only. A [destination]
- * that may not be overwritten fails here.
+ * that may not be overwritten fails here, and so does one that another app has open on Windows.
  */
-internal fun createExportTempFile(destination: Path, extension: String): Path {
+internal fun createExportTempFile(
+    destination: Path,
+    extension: String,
+    openForWriting: (Path) -> Unit = { Files.newByteChannel(it, StandardOpenOption.WRITE).close() },
+): Path {
     if (Files.exists(destination) && !Files.isWritable(destination)) throw AccessDeniedException(destination.toString())
+    if (Files.isRegularFile(destination)) {
+        try {
+            openForWriting(destination) // Changes nothing in the file.
+        } catch (_: FileSystemException) {
+            // The same failure as from [moveExportIntoPlace], which would come only after all the work.
+            throw FileSystemException(destination.toString(), destination.toString(), null)
+        }
+    }
     val parent = destination.parent ?: throw IOException("Invalid output path: $destination")
     val temp = parent.resolve(".storyboard-export-${UUID.randomUUID()}.$extension")
     val permissions = posixPermissions(destination)
@@ -49,6 +62,11 @@ internal fun createExportTempFile(destination: Path, extension: String): Path {
     // The process's default mask can take some away from a new file.
     if (permissions != null) Files.setPosixFilePermissions(temp, permissions)
     return temp
+}
+
+/** Fails when an export cannot write [target], so that the user does not wait for an export that cannot be saved. */
+internal fun checkExportTarget(target: Path) {
+    Files.deleteIfExists(createExportTempFile(exportDestination(target), extension = "tmp"))
 }
 
 /** The permissions of [file], or `null` when it does not exist or its file system has none. */

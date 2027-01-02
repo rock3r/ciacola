@@ -11,6 +11,7 @@ import dev.bnorm.storyboard.SceneFormat
 import dev.bnorm.storyboard.Storyboard
 import java.io.IOException
 import java.nio.file.AccessDeniedException
+import java.nio.file.FileSystemException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.PosixFilePermissions
@@ -24,6 +25,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -167,6 +169,46 @@ class ExportTargetFileTest {
         val status = assertIs<ExportStatus.Failed>(exporter.status)
         // The JDK's own message is only the path.
         assertTrue("no permission" in status.message, status.message)
+    }
+
+    @Test
+    fun aPdfThatCannotBeSavedFailsBeforeAnySlideIsDrawn() = withDirectory { dir ->
+        var drawn = false
+        val watched = Storyboard.build(title = "Target", format = SceneFormat(IntSize(64, 36), Density(1f))) {
+            scene(frames = listOf(0)) { drawn = true }
+        }
+        val reported = mutableListOf<String>()
+        val coordinator = ExportCoordinator()
+        coordinator.observer = object : ExportObserver {
+            override fun onExportStarted(kind: String, target: Path, details: String) {
+                reported.add("started ${target.fileName}")
+            }
+
+            override fun onExportEnded(kind: String, target: Path?, durationMs: Long, outcome: ExportOutcome, error: Throwable?) {
+                reported.add("$outcome ${target?.fileName}")
+            }
+        }
+        val exporter = StoryboardPdfExporter(coordinator)
+        exporter.exportAsPdf(watched, dir.resolve("missing/deck.pdf"))
+        val status = assertIs<ExportStatus.Failed>(exporter.status)
+        assertTrue("the folder does not exist" in status.message, status.message)
+        assertFalse(drawn)
+        assertEquals(listOf("started deck.pdf", "Failed deck.pdf"), reported)
+
+        exporter.exportAsPdf(watched, dir.resolve("deck.pdf"))
+        assertTrue(drawn, "A PDF that can be saved draws the slide")
+        assertEquals(listOf("deck.pdf"), dir.listDirectoryEntries().map { it.fileName.toString() })
+    }
+
+    @Test
+    fun aFileThatAnotherAppHasOpenFailsBeforeTheExportStarts() = withDirectory { dir ->
+        val target = dir.resolve("deck.mp4").apply { writeText("older export") }
+        val failure = assertFailsWith<FileSystemException> {
+            createExportTempFile(target, extension = "mp4") { throw FileSystemException(it.toString(), null, "in use") }
+        }
+        assertEquals("cannot write $target: it is protected, or another app has it open", exportErrorDetail(failure))
+        assertEquals(listOf(target), dir.listDirectoryEntries())
+        assertEquals("older export", target.readText())
     }
 
     @Test
