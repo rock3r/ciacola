@@ -1,8 +1,27 @@
 start C:\talks\sample.ciacola
 wait 20
-shot first-start
-kill
+drag 935 400 835 400
+wait 2
+drag 1050 574 1050 450
+wait 2
+click 400 500
+key ctrl+down
+wait 1
+key ctrl+down
+wait 2
+key f9
+wait 3
+shot arranged
+click 71 90
+wait 1
+click 114 292
+wait 6
+exited
 start C:\talks\sample.ciacola
 wait 20
-shot second-start
+shot after-restart
+kill
+start
+wait 14
+shot welcome
 kill
