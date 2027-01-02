@@ -26,6 +26,7 @@ import dev.sebastiano.ciacola.inspector.lint.DocumentLintIssue
 import dev.sebastiano.ciacola.inspector.lint.DocumentLintSource
 import dev.sebastiano.ciacola.inspector.lint.LintSeverity
 import dev.sebastiano.ciacola.inspector.sync.DocumentSyncController
+import dev.sebastiano.ciacola.inspector.sync.RecoverySource
 import dev.sebastiano.ciacola.opensActiveDeck
 import dev.sebastiano.ciacola.welcome.StalledDispatcher
 import java.awt.image.BufferedImage
@@ -315,6 +316,19 @@ class CiacolaDocumentSessionTest {
             assertTrue("Saved the other version to" in notice && dataDir.toString() !in notice, notice)
             assertEquals(CloseFlushResult.Clean, controller.requestClose(onAllowClose = { closed = true }))
             assertTrue(closed)
+        }
+    }
+
+    @Test
+    fun `the recovery list shows no file of Studio's unpacked deck`() {
+        writeDocument("Old")
+        val session = open()
+        save(session) { it.copy(title = "New") }
+        withController(session) { controller ->
+            val older = controller.refreshRecoveryEntries().single()
+            assertEquals("Older version", older.label)
+            assertEquals(RecoverySource.WorkingCopy, older.source)
+            assertNull(older.shownPath)
         }
     }
 

@@ -67,6 +67,8 @@ class KeepStudioVersionCopyTest {
         controller.openRecoveryPicker()
         val entry = controller.recoveryEntries.single { it.source == RecoverySource.AppDataRecovery }
         assertEquals(deckText("External"), Files.readString(entry.path))
+        assertEquals("Version from another app", entry.label)
+        assertTrue(controller.recoveryEntries.none { it.path.fileName.toString() in it.label }, "no file names with ids as labels")
         controller.openRecoveryEntry(entry)
         assertEquals(listOf(entry.path), opened)
 

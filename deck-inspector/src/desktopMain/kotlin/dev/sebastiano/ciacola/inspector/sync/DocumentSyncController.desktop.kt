@@ -41,6 +41,9 @@ import kotlinx.coroutines.withContext
 
 enum class RecoverySource(val label: String) {
     Quarantine("Copy next to the deck"),
+
+    /** From the unpacked deck of a `.ciacola` document, in Studio's own folders. */
+    WorkingCopy("Kept by Studio"),
     AppDataRecovery("Recovery copy"),
 
     /** From the folder that older versions used for every deck with this file name. */
@@ -63,6 +66,10 @@ data class RecoveryCopyEntry(
 ) {
     val canDismiss: Boolean
         get() = quarantineEntry != null && quarantineEntry.kind != QuarantineKind.Base
+
+    /** The place to show, or `null` when it means nothing to the author: a file in Studio's own unpacked deck. */
+    val shownPath: Path?
+        get() = path.takeIf { source != RecoverySource.WorkingCopy }
 }
 
 private const val UNSAVED_READ_ONLY_EDITS_NOTICE =
@@ -487,9 +494,9 @@ class DocumentSyncController(
 
     private fun quarantineEntryOf(entry: QuarantineEntry) = RecoveryCopyEntry(
         id = "quarantine:${entry.fileName}",
-        label = "${keptVersionName(entry.kind)} (${entry.fileName})",
+        label = keptVersionName(entry.kind),
         path = entry.path,
-        source = RecoverySource.Quarantine,
+        source = if (documentCopy == null) RecoverySource.Quarantine else RecoverySource.WorkingCopy,
         modifiedMillis = modifiedMillis(entry.path, orElse = entry.quarantinedAtMillis),
         quarantineEntry = entry,
     )
@@ -498,7 +505,7 @@ class DocumentSyncController(
         val shared = isSharedRecoveryCopy(copy, fileSync.recoveryRootDir, fileSync.targetFile)
         return RecoveryCopyEntry(
             id = if (shared) "recovery-shared:${copy.fileName}" else "recovery:${copy.fileName}",
-            label = copy.fileName.toString(),
+            label = recoveryCopyName(copy),
             path = copy,
             source = if (shared) RecoverySource.SharedAppDataRecovery else RecoverySource.AppDataRecovery,
             modifiedMillis = modifiedMillis(copy, orElse = 0L),
@@ -507,7 +514,7 @@ class DocumentSyncController(
 
     private fun otherPathEntryOf(copy: OtherPathRecoveryCopy) = RecoveryCopyEntry(
         id = "recovery-other:${copy.file}",
-        label = copy.file.fileName.toString(),
+        label = recoveryCopyName(copy.file),
         path = copy.file,
         source = RecoverySource.OtherPathAppDataRecovery,
         modifiedMillis = modifiedMillis(copy.file, orElse = 0L),
