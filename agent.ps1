@@ -1,4 +1,4 @@
-$c = 'D:\a\ciacola\ciacola\app\ciacola.exe'; $d = 'C:\talks\plain\tc.deck.json'; $e = [char]233
+$c = 'D:\a\ciacola\ciacola\app\ciacola.exe'; $d = (Get-ChildItem "$env:LOCALAPPDATA\Ciacola\data\documents" -Recurse -Filter tc.deck.json)[0].FullName; $e = [char]233
 $Host.UI.RawUI.WindowTitle = 'agent'
 Write-Host '== wait'; $line = & $c review-wait "--deck=$d" --timeout=90s | Tee-Object -Variable seen; $code = $LASTEXITCODE; $line | Out-Host; Write-Host "-- exit $code"
 $id = (($line | Where-Object { $_ -match '^rc-|\| slide=' } | Select-Object -First 1) -split ' ')[0]; Write-Host "id: $id"
