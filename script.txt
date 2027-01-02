@@ -1,28 +1,29 @@
-mkdir C:\pics
-copy-picture
-sh copy /b C:\talks\picture.png C:\pics\photo.png
+sh copy /b C:\talks\sample.ciacola C:\talks\gone.ciacola
+start C:\talks\gone.ciacola
+wait 20
+kill
+wait 3
+delete C:\talks\gone.ciacola
+start
+wait 15
+shot welcome-missing
+key enter
+wait 4
+shot welcome-opened-missing
+kill
+wait 3
 start C:\talks\sample.ciacola
 wait 20
-sh start explorer C:\pics
-wait 6
-sh powershell -ExecutionPolicy Bypass -File place.ps1
-wait 3
-drag 1552 229 400 560
-wait 5
-shot dropped
-key ctrl+z
-wait 3
-shot undone
-click 1100 660
+click 71 90
 wait 1
-type notes
+shot file-menu
+key down
+key down
+key down
+key right
 wait 1
-sh powershell -ExecutionPolicy Bypass -File place.ps1
-wait 2
-drag 1552 229 400 560
+shot open-recent
+key enter
 wait 5
-shot dropped-while-in-notes
-key left
-wait 2
-shot after-left
+shot after-open-recent
 kill
