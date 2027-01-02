@@ -99,6 +99,31 @@ class RetryOfMissingDeckFileTest {
     }
 
     @Test
+    fun anEarlierSuccessWaitsWhileTheDeckCannotBeSaved() = withMissingFile({ Files.delete(deckFile) }) { controller ->
+        runComposeUiTest {
+            setKeymapContent { CiacolaJewelTheme(isDark = true) { DocumentSyncStatusBanner(controller) } }
+            assertEquals(SyncState.Saved, runBlocking { controller.saveAsNewFile() })
+            waitForIdle()
+            onNodeWithTag(SyncUiTestTags.STATUS_NOTICE_BANNER).assertExists()
+
+            val moved = root.resolve("moved")
+            Files.move(folder, moved)
+            store.edit("Second") { it.copy(title = "Second") }
+            assertIs<SyncState.WriteFailed>(runBlocking { controller.fileSync.flushNow() })
+            waitForIdle()
+            onNodeWithTag(SyncUiTestTags.STICKY_BANNER).assertExists()
+            onNodeWithTag(SyncUiTestTags.STATUS_NOTICE_BANNER).assertDoesNotExist()
+
+            Files.move(moved, folder)
+            runBlocking { controller.fileSync.retryUnresolvedTransaction() }
+            runBlocking { controller.fileSync.flushNow() }
+            waitForIdle()
+            onNodeWithTag(SyncUiTestTags.STICKY_BANNER).assertDoesNotExist()
+            onNodeWithTag(SyncUiTestTags.STATUS_NOTICE_BANNER).assertExists()
+        }
+    }
+
+    @Test
     fun theLinkIsThereOnlyWhileTheFolderIsThere() =
         withMissingFile({ Files.move(folder, root.resolve("moved")) }) { controller ->
             runComposeUiTest {
