@@ -1,21 +1,6 @@
 sh mkdir C:\talks\plain & tar -xf C:\talks\sample.ciacola -C C:\talks\plain & copy C:\talks\plain\deck.json C:\talks\plain\tc.deck.json
-start C:\talks\sample.ciacola
-wait 20
-key ctrl+shift+r
-wait 5
-shot a-review
-click 400 400
-wait 2
-shot b-composer
-type Make this 42 s please
-wait 1
-key ctrl+shift+enter
-wait 3
-shot c-queued
-sh start "" /min powershell -ExecutionPolicy Bypass -NoExit -Command "Start-Transcript C:\agent.txt; . .\agent.ps1; Stop-Transcript"
-wait 45
-shot d-answered
-sh type C:\agent.txt
-has C:\talks\sample.ciacola|42 s
-sh C:\Windows\System32\cmd.exe /c D:\a\ciacola\ciacola\app\ciacola.exe review-wait --deck=C:\talks\sample.ciacola --timeout=2s 2>&1 | more
-kill
+sh start "" powershell -ExecutionPolicy Bypass -NoExit -File %CD%\cli.ps1
+wait 50
+shot consoles
+sh type C:\cp.txt
+sh dir /b %CD%
