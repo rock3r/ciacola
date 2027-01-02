@@ -1,8 +1,8 @@
 start C:\talks\sample.ciacola
 wait 20
-drag 935 400 835 400
+drag 929 400 829 400
 wait 2
-drag 1050 574 1050 450
+drag 1050 584 1050 464
 wait 2
 click 400 500
 key ctrl+down
@@ -20,8 +20,4 @@ exited
 start C:\talks\sample.ciacola
 wait 20
 shot after-restart
-kill
-start
-wait 14
-shot welcome
 kill
