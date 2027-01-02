@@ -21,8 +21,10 @@ import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.ui.CopiedElementsMarker
 import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.StringSelection
+import java.awt.datatransfer.Transferable
 import java.awt.dnd.DnDConstants
 import java.awt.image.BufferedImage
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import javax.imageio.ImageIO
@@ -179,6 +181,25 @@ class StudioMediaImportTest {
 
         val noFiles = FakeTransferable(mapOf(DataFlavor.imageFlavor to picture(-1), DataFlavor.javaFileListFlavor to emptyList<Any>()))
         assertNotNull(readStageMedia(noFiles)?.picture, "an empty list of files does not hide the picture")
+    }
+
+    @Test
+    fun filesAreReadFromTheirAddressesWhenJavaCannotReadTheList() {
+        val first = writePng(outside.resolve("a photo.png"))
+        val second = writePng(outside.resolve("hero.png"))
+        // As PCManFM does it: a zero byte ends the list. Java throws for it.
+        val addresses = "${first.toUri()}\r\nhttps://example.com/a.png\r\n${second.toUri()}\u0000"
+        val asText = DataFlavor("text/uri-list;class=java.lang.String")
+        val copied = object : Transferable {
+            override fun getTransferDataFlavors() = arrayOf(DataFlavor.javaFileListFlavor, asText)
+
+            override fun isDataFlavorSupported(flavor: DataFlavor) = flavor in transferDataFlavors
+
+            override fun getTransferData(flavor: DataFlavor): Any =
+                if (flavor == asText) addresses else throw IOException("not an address")
+        }
+
+        assertEquals(StageMedia(files = listOf(first, second)), readStageMedia(copied))
     }
 
     @Test

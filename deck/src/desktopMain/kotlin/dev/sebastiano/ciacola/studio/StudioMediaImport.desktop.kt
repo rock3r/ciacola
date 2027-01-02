@@ -23,6 +23,7 @@ import java.awt.image.BufferedImage
 import java.awt.image.MultiResolutionImage
 import java.io.File
 import java.io.IOException
+import java.net.URI
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.UUID
@@ -49,9 +50,22 @@ internal fun readStageMedia(transferable: Transferable): StageMedia? {
         if (transferable.isDataFlavorSupported(flavor)) runCatching { convert(transferable.getTransferData(flavor)) }.getOrNull() else null
 
     val files = read(DataFlavor.javaFileListFlavor) { data -> (data as? List<*>)?.filterIsInstance<File>()?.map { it.toPath() } }
+        ?.ifEmpty { null }
+        ?: read(FILE_ADDRESSES) { data -> (data as? String)?.let(::filesInAddresses) }
     if (!files.isNullOrEmpty()) return StageMedia(files = files)
     return read(DataFlavor.imageFlavor) { it as? Image }?.let { StageMedia(picture = it) }
 }
+
+/** The addresses of files as text, one on each line. Linux file managers offer them this way. */
+private val FILE_ADDRESSES = DataFlavor("text/uri-list;class=java.lang.String")
+
+/**
+ * The files in [addresses]. Java refuses the whole list for one address that it cannot read, and some file
+ * managers, such as PCManFM, end the list with a zero byte. Here such a byte ends the text, and other addresses
+ * that are no files are left out.
+ */
+private fun filesInAddresses(addresses: String): List<Path> =
+    addresses.substringBefore('\u0000').lines().filter { it.isNotBlank() }.mapNotNull { runCatching { File(URI(it.trim())).toPath() }.getOrNull() }
 
 /**
  * Adds the files and pictures that the user drops on the slide or pastes there, and decides whether Paste means
