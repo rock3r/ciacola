@@ -3,41 +3,15 @@ start C:\talks\gone.ciacola
 wait 20
 kill
 wait 3
-delete C:\talks\gone.ciacola
 start C:\talks\sample.ciacola
 wait 20
-click 71 90
-wait 1
-key down
-key down
-key down
-key right
-wait 1
-key down
-wait 1
-shot missing-highlighted
-key enter
-wait 5
-shot after-missing
-key esc
-click 71 90
-wait 1
-key down
-key down
-key down
-key right
-wait 1
-key up
-wait 1
-shot clear-highlighted
-key enter
+kill
 wait 3
-click 71 90
+delete C:\talks\gone.ciacola
+start
+wait 15
+shot not-selected
+key down
 wait 1
-key down
-key down
-key down
-key right
-wait 1
-shot after-clear
+shot selected
 kill
