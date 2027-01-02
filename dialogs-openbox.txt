@@ -1,27 +1,26 @@
-mkdir ~/talks
-sh cp sample.ciacola ~/talks/sample.ciacola
-wait 1
-start ~/talks/sample.ciacola
+mkdir ~/stick
+sh truncate -s 200M ~/stick.img && sudo mkfs.exfat -n STICK ~/stick.img && sudo mount -o loop,uid=$(id -u) ~/stick.img ~/stick; cp sample.ciacola ~/stick/sample.ciacola; mount | grep stick
+wait 8
+start ~/stick/sample.ciacola
 wait 20
-shot first-start
-drag 936 400 836 400
+click 1174 272
+wait 1
+type OnTheStick
 wait 2
-drag 1050 583 1050 463
-wait 2
+key tab
+wait 5
+shot stick
+has ~/stick/sample.ciacola|OnTheStick
+sh ls -la ~/stick
+wait 1
+copy-picture
 click 400 500
-wait 1
-key ctrl+down
-wait 1
-key ctrl+down
-wait 2
-shot arranged
-click 78 84
-wait 1
-shot file-menu
-click 65 224
-wait 6
-exited
-start ~/talks/sample.ciacola
+key ctrl+v
+wait 5
+shot stick-picture
+entries ~/stick/sample.ciacola
+kill
+start ~/stick/sample.ciacola
 wait 20
-shot after-restart
+shot stick-again
 kill
