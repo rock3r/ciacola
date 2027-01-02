@@ -5,50 +5,10 @@ shot readonly-opened
 key ctrl+enter
 wait 5
 shot readonly-show
-wait 12
-shot readonly-show-17s
 key space
 wait 3
 shot readonly-show-next
 key esc
-wait 3
-kill
-wait 2
-sh attrib -R C:\talks\sample.ciacola
-start C:\talks\sample.ciacola
-wait 20
-click 71 90
-wait 1
-click 120 256
-wait 1
-click 340 256
 wait 4
-shot pdf-dialog
-type C:\talks\out.pdf
-wait 1
-key enter
-wait 25
-shot pdf-done
-files C:\talks
-sh start /b powershell -ExecutionPolicy Bypass -File lock.ps1 C:\talks\out.pdf 70
-wait 4
-click 1100 660
-wait 1
-click 71 90
-wait 1
-click 120 256
-wait 1
-click 340 256
-wait 4
-type C:\talks\out.pdf
-wait 1
-key enter
-wait 3
-shot pdf-replace-question
-key alt+y
-wait 3
-shot pdf-after-yes
-wait 22
-shot pdf-locked-result
-files C:\talks
+shot readonly-after-show
 kill
