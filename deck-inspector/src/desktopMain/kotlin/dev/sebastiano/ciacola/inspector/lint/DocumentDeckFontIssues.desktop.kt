@@ -9,9 +9,10 @@ import dev.sebastiano.ciacola.document.render.createDocumentFontResolver
 import dev.sebastiano.ciacola.document.render.documentFontDirectories
 import java.nio.file.Path
 
-/** The font checks that need the deck's files: missing font files, then font axes. */
+/** The font checks that need the deck's files: missing font files, font axes, then characters that no font has. */
 internal fun deckFontIssues(document: DeckDocument, deckDir: Path?, assetsDir: Path? = null): List<DocumentIssue> =
-    missingFontFileIssues(document, deckDir, assetsDir) + fontAxisIssues(document, lintFontsDir(deckDir, assetsDir))
+    missingFontFileIssues(document, deckDir, assetsDir) + fontAxisIssues(document, lintFontsDir(deckDir, assetsDir)) +
+        missingLetterIssues(document, lintFontsDir(deckDir, assetsDir))
 
 /**
  * A warning for each declared face whose `src` the renderer cannot find: not bundled with the app,

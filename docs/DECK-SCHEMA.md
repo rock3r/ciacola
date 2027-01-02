@@ -90,6 +90,10 @@ contains `..` is rejected, so a deck cannot read a file outside these folders. I
 text falls back to the default family, and lint reports a `FONT_FILE_NOT_FOUND` warning that names
 the `src` and the deck folder.
 
+A character that the font of a text does not have is drawn in a font of the computer. If the computer has
+no font for it either, the slide shows an empty box, and lint reports a `NO_FONT_FOR_CHARACTERS`
+warning. The result can differ between computers. To be sure, embed a font that has the characters in the deck.
+
 A declaration has these fields: `family` (required), `src`, `weight` (1..1000), `italic`, `variable`
 and `system` (all three default to `false`), `fallback`, and `role` (only `"emoji"`). Every font
 needs a `src`, except a font of the computer. That one has `system: true`, no `src`, and a `fallback`
