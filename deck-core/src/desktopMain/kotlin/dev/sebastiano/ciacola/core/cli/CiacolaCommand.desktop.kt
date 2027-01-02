@@ -13,7 +13,7 @@ import java.nio.file.Path
  * repository root.
  *
  * On Windows, the commands of a package are for PowerShell. The program there has no console of its own:
- * without a pipe, PowerShell neither shows its output nor waits for it. So each command ends in a pipe.
+ * without a pipe, PowerShell does not wait for it. So each command ends in a pipe.
  */
 class CiacolaCommand private constructor(
     /** The program of the app package, or null in a repository checkout. */
