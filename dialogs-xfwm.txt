@@ -4,7 +4,9 @@ wait 1
 start ~/talks/sample.ciacola
 wait 20
 shot first-start
-drag 929 400 829 400
+drag 932 400 832 400
+wait 2
+drag 1050 585 1050 465
 wait 2
 click 400 500
 wait 1
