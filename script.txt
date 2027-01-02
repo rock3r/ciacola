@@ -4,42 +4,39 @@ sh (echo select vdisk file=C:\stick.vhd& echo attach vdisk) > C:\in.txt
 sh copy /b C:\talks\sample.ciacola S:\stick.ciacola
 start S:\stick.ciacola
 wait 20
-click 1174 278
-wait 1
-key ctrl+a
-type BeforeFull
-wait 1
-key tab
-wait 7
-shot a-before
-sh powershell -Command "$f=[IO.File]::Create('S:\fill.bin'); $b=New-Object byte[] 131072; try { while ($true) { $f.Write($b,0,$b.Length); $f.Flush($true) } } catch {} ; try { $f.Close() } catch {}; (Get-PSDrive S).Free"
-click 1174 278
-wait 1
-key ctrl+a
-type WhileFull
-wait 1
-key tab
-wait 7
-shot b-full
-has S:\stick.ciacola|BeforeFull
-sh del S:\fill.bin
-wait 40
-shot c-space-again
-has S:\stick.ciacola|WhileFull
+click 400 500
+key ctrl+enter
+wait 6
 sh diskpart /s C:\out.txt > nul
 wait 4
-shot d-pulled-out
+key space
+wait 3
+key space
+wait 3
+shot a-show-without-stick
+key esc
+wait 4
+shot b-after-show
 click 1174 320
 wait 1
 key ctrl+a
-type WhileOut
+type QuitWhileOut
 wait 1
 key tab
-wait 7
-shot e-edit-while-out
+wait 5
+click 71 90
+wait 1
+click 114 292
+wait 5
+shot c-quit
+key enter
+wait 6
+shot d-quit-answered
+exited
 sh diskpart /s C:\in.txt > nul
-wait 40
-shot f-back
-sh dir S:\
-has S:\stick.ciacola|WhileOut
+wait 3
+start S:\stick.ciacola
+wait 22
+shot e-open-again
+has S:\stick.ciacola|QuitWhileOut
 kill
