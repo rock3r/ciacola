@@ -3,6 +3,9 @@ sh python scr.py D:\a\ciacola\ciacola\app\ciacola.exe C:\talks
 start C:\talks\scripts.deck.json
 wait 25
 shot studio
+key f8
+wait 4
+shot issues
 key ctrl+enter
 wait 6
 shot show
