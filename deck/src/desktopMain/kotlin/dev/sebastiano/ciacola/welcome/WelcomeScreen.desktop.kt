@@ -312,8 +312,9 @@ private fun DeckRow(
 @Composable
 private fun RecentDeckText(item: RecentDeckItem, isSelected: Boolean) {
     val colors = JewelTheme.globalColors.text
-    // The info color is too weak on the blue of a selected row.
+    // The info and disabled colors are too weak on the blue of a selected row.
     val detailColor = if (isSelected) colors.normal else colors.info
+    val isDimmed = item.isMissing && !isSelected
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -322,14 +323,14 @@ private fun RecentDeckText(item: RecentDeckItem, isSelected: Boolean) {
         Column(Modifier.weight(1f)) {
             Text(
                 text = item.deck.title,
-                color = if (item.isMissing) colors.disabled else colors.normal,
+                color = if (isDimmed) colors.disabled else colors.normal,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             MiddleEllipsisText(
                 text = displayPath(item.deck.path),
                 style = JewelTheme.typography.small,
-                color = if (item.isMissing) colors.disabled else detailColor,
+                color = if (isDimmed) colors.disabled else detailColor,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
