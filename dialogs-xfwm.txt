@@ -7,9 +7,18 @@ start ~/talks/sample.ciacola
 wait 18
 sh thunar ~/pics
 wait 12
-sh wmctrl -l
-wait 1
 sh wmctrl -r pics -e 0,1340,60,560,600
 wait 2
-shot placed
+drag 1584 192 400 560
+wait 5
+shot dropped
+entries ~/talks/sample.ciacola
+key ctrl+z
+wait 3
+shot undone
+sh rm ~/pics/photo.png; echo hello > ~/pics/notes.txt
+wait 4
+drag 1584 192 400 560
+wait 4
+shot dropped-text
 kill

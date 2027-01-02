@@ -52,6 +52,11 @@ public class Drive {
                 case "exited" -> { boolean done = app.waitFor(30, java.util.concurrent.TimeUnit.SECONDS); System.out.println("app ended: " + done + (done ? " code " + app.exitValue() : "")); }
                 case "kill" -> { app.descendants().forEach(ProcessHandle::destroyForcibly); app.destroyForcibly().waitFor(); }
                 case "shot" -> ImageIO.write(robot.createScreenCapture(allScreens()), "png", new File(String.format("%02d-%s.png", ++n, p[1])));
+                case "drag" -> { int a = Integer.parseInt(p[1]), b = Integer.parseInt(p[2]), c = Integer.parseInt(p[3]), d = Integer.parseInt(p[4]);
+                    robot.mouseMove(a, b); robot.delay(400); robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); robot.delay(400);
+                    for (int i = 1; i <= 60; i++) { robot.mouseMove(a + (c - a) * i / 60, b + (d - b) * i / 60); robot.delay(40); }
+                    robot.delay(800); ImageIO.write(robot.createScreenCapture(allScreens()), "png", new File(String.format("%02d-held.png", ++n)));
+                    robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK); }
                 case "click" -> click(p, 1, InputEvent.BUTTON1_DOWN_MASK);
                 case "rclick" -> click(p, 1, InputEvent.BUTTON3_DOWN_MASK);
                 case "double" -> click(p, 2, InputEvent.BUTTON1_DOWN_MASK);
