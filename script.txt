@@ -1,17 +1,20 @@
-sh copy /b C:\talks\sample.ciacola C:\talks\gone.ciacola
-start C:\talks\gone.ciacola
-wait 20
-kill
-wait 3
+sh copy /b C:\talks\sample.ciacola C:\talks\second.ciacola
 start C:\talks\sample.ciacola
 wait 20
-kill
-wait 3
-delete C:\talks\gone.ciacola
-start
-wait 15
-shot not-selected
-key down
+start C:\talks\second.ciacola
+wait 20
+shot two-studios
+key ctrl+o
+wait 4
+type C:\talks\sample.ciacola
 wait 1
-shot selected
+key enter
+wait 8
+shot opened-in-second
+sh tasklist | findstr /i ciacola
+click 1174 320
+wait 1
+type hello
+wait 3
+shot typed-in-second
 kill
