@@ -1,7 +1,8 @@
-sh mkdir C:\probe & C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64\bin\javac -d C:\probe Probe.java
+sh mkdir C:\talks\plain & tar -xf C:\talks\sample.ciacola -C C:\talks\plain & copy C:\talks\plain\deck.json C:\talks\plain\tc.deck.json
+sh start "" powershell -Command "& D:\a\ciacola\ciacola\app\ciacola.exe lint --deck=C:\none.deck.json | Out-Host; Start-Sleep 2"
+wait 12
+sh python -c "import os; print('STRAY', [f for f in os.listdir('.') if 'CON' in f.upper()])"
 sh python patch.py
 sh start "" powershell -ExecutionPolicy Bypass -NoExit -File %CD%\cli.ps1
-wait 25
+wait 60
 shot console
-sh type C:\probe.txt
-sh findstr /m /c:"AttachConsole" D:\a\ciacola\ciacola\app\ciacola.exe
