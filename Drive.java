@@ -17,7 +17,7 @@ public class Drive {
             int code = switch (k) {
                 case "ctrl" -> KeyEvent.VK_CONTROL; case "alt" -> KeyEvent.VK_ALT; case "shift" -> KeyEvent.VK_SHIFT;
                 case "win" -> KeyEvent.VK_WINDOWS; case "enter" -> KeyEvent.VK_ENTER; case "esc" -> KeyEvent.VK_ESCAPE; case "tab" -> KeyEvent.VK_TAB;
-                case "space" -> KeyEvent.VK_SPACE; case "home" -> KeyEvent.VK_HOME; case "down" -> KeyEvent.VK_DOWN; case "f10" -> KeyEvent.VK_F10; case "menu" -> KeyEvent.VK_CONTEXT_MENU; case "f5" -> KeyEvent.VK_F5; case "f4" -> KeyEvent.VK_F4; case "f2" -> KeyEvent.VK_F2; case "end" -> KeyEvent.VK_END; case "right" -> KeyEvent.VK_RIGHT; case "left" -> KeyEvent.VK_LEFT;
+                case "space" -> KeyEvent.VK_SPACE; case "home" -> KeyEvent.VK_HOME; case "down" -> KeyEvent.VK_DOWN; case "f10" -> KeyEvent.VK_F10; case "f6" -> KeyEvent.VK_F6; case "f7" -> KeyEvent.VK_F7; case "f8" -> KeyEvent.VK_F8; case "f9" -> KeyEvent.VK_F9; case "menu" -> KeyEvent.VK_CONTEXT_MENU; case "f5" -> KeyEvent.VK_F5; case "f4" -> KeyEvent.VK_F4; case "f2" -> KeyEvent.VK_F2; case "end" -> KeyEvent.VK_END; case "right" -> KeyEvent.VK_RIGHT; case "left" -> KeyEvent.VK_LEFT;
                 default -> { if (k.length() > 1) throw new IllegalArgumentException(k); yield KeyEvent.getExtendedKeyCodeForChar(k.charAt(0)); }
             };
             keys.add(code);
