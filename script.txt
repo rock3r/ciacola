@@ -4,16 +4,15 @@ click 71 90
 wait 1
 click 120 256
 wait 1
-click 340 308
+click 340 256
 wait 4
-shot out-png-dialog
-type C:\talks\out.png
+type C:\talks\out.pdf
 wait 1
 key enter
-wait 15
-shot out-png-done
+wait 20
+shot out-pdf-done
 files C:\talks
-sh start /b powershell -ExecutionPolicy Bypass -File lock.ps1 C:\talks\out.png 60
+sh start /b powershell -ExecutionPolicy Bypass -File lock.ps1 C:\talks\out.pdf 45
 wait 4
 click 1100 660
 wait 1
@@ -21,19 +20,35 @@ click 71 90
 wait 1
 click 120 256
 wait 1
-click 340 308
+click 340 256
 wait 4
-type C:\talks\out.png
+type C:\talks\out.pdf
 wait 1
 key enter
 wait 3
-shot out-png-replace
+key alt+y
+wait 3
+shot out-pdf-locked-after-3s
+wait 40
+files C:\talks
+click 1100 660
+wait 1
+click 71 90
+wait 1
+click 120 256
+wait 1
+click 340 256
+wait 4
+type C:\talks\out.pdf
+wait 1
+key enter
+wait 3
 key alt+y
 wait 20
-shot out-png-locked
+shot out-pdf-free-again
 files C:\talks
 kill
-wait 30
+wait 5
 start C:\talks\sample.ciacola
 wait 20
 click 71 90
@@ -42,14 +57,13 @@ click 120 256
 wait 1
 click 340 282
 wait 4
-shot out-mp4-dialog
 type C:\talks\out.mp4
 wait 1
 key enter
-wait 70
+wait 40
 shot out-mp4-done
 files C:\talks
-sh start /b powershell -ExecutionPolicy Bypass -File lock.ps1 C:\talks\out.mp4 115
+sh start /b powershell -ExecutionPolicy Bypass -File lock.ps1 C:\talks\out.mp4 45
 wait 4
 click 1100 660
 wait 1
@@ -63,9 +77,26 @@ type C:\talks\out.mp4
 wait 1
 key enter
 wait 3
-shot out-mp4-replace
 key alt+y
-wait 75
-shot out-mp4-locked
+wait 3
+shot out-mp4-locked-after-3s
+wait 40
+files C:\talks
+click 1100 660
+wait 1
+click 71 90
+wait 1
+click 120 256
+wait 1
+click 340 282
+wait 4
+type C:\talks\out.mp4
+wait 1
+key enter
+wait 3
+key alt+y
+wait 40
+shot out-mp4-free-again
 files C:\talks
 kill
+wait 5
