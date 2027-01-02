@@ -85,6 +85,7 @@ public class Drive {
                 case "entries" -> { try (var z = new java.util.zip.ZipFile(rest)) { z.stream().forEach(x -> System.out.println("  " + x.getName() + " " + x.getSize())); } }
                 case "sh" -> new ProcessBuilder("cmd", "/c", rest).inheritIO().start().waitFor();
                 case "delete" -> Files.delete(Path.of(rest.replace("~", System.getProperty("user.home"))));
+                case "dup" -> { String[] h = rest.split("\\|"); Files.createDirectories(Path.of(h[1]).getParent()); Files.copy(Path.of(h[0]), Path.of(h[1])); }
                 case "mkdir" -> Files.createDirectories(Path.of(rest));
                 case "has" -> { String[] h = rest.split("\\|"); try (var z = new java.util.zip.ZipFile(h[0])) { boolean ok = false; for (var x : z.stream().toList()) if (x.getName().endsWith(".json")) ok |= new String(z.getInputStream(x).readAllBytes(), "UTF-8").contains(h[1]); System.out.println("  document has '" + h[1] + "': " + ok); } }
                 default -> throw new IllegalArgumentException(line);

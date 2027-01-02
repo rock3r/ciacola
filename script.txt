@@ -1,102 +1,72 @@
-start C:\talks\sample.ciacola
-wait 20
+dup C:\talks\sample.ciacola|C:\talks\My talks 100% #1 & co\Präsentation – 日本語 🎤.ciacola
+start C:\talks\My talks 100% #1 & co\Präsentation – 日本語 🎤.ciacola
+wait 22
+shot odd-opened
+click 1174 278
+wait 1
+type Edited
+wait 2
+key tab
+wait 10
+shot odd-edited
+has C:\talks\My talks 100% #1 & co\Präsentation – 日本語 🎤.ciacola|Edited
 click 71 90
 wait 1
 click 120 256
 wait 1
 click 340 256
 wait 4
-type C:\talks\out.pdf
+type C:\talks\My talks 100% #1 & co\Folien – 日本語.pdf
 wait 1
 key enter
 wait 20
-shot out-pdf-done
-files C:\talks
-sh start /b powershell -ExecutionPolicy Bypass -File lock.ps1 C:\talks\out.pdf 45
-wait 4
-click 1100 660
-wait 1
-click 71 90
-wait 1
-click 120 256
-wait 1
-click 340 256
-wait 4
-type C:\talks\out.pdf
-wait 1
-key enter
-wait 3
-key alt+y
-wait 3
-shot out-pdf-locked-after-3s
-wait 40
-files C:\talks
-click 1100 660
-wait 1
-click 71 90
-wait 1
-click 120 256
-wait 1
-click 340 256
-wait 4
-type C:\talks\out.pdf
-wait 1
-key enter
-wait 3
-key alt+y
-wait 20
-shot out-pdf-free-again
+shot odd-pdf
 files C:\talks
 kill
-wait 5
-start C:\talks\sample.ciacola
+wait 4
+start
+wait 15
+shot odd-welcome
+kill
+wait 3
+start C:\talks\My talks 100% #1 & co\Präsentation – 日本語 🎤.ciacola
 wait 20
+shot odd-opened-again
+kill
+wait 4
+dup C:\talks\sample.ciacola|C:\talks\A long folder name for a talk about build tools 01\A long folder name for a talk about build tools 02\A long folder name for a talk about build tools 03\A long folder name for a talk about build tools 04\A long folder name for a talk about build tools 05\A talk with a long file name that goes on.ciacola
+start C:\talks\A long folder name for a talk about build tools 01\A long folder name for a talk about build tools 02\A long folder name for a talk about build tools 03\A long folder name for a talk about build tools 04\A long folder name for a talk about build tools 05\A talk with a long file name that goes on.ciacola
+wait 22
+shot long-opened
+click 1174 278
+wait 1
+type Edited
+wait 2
+key tab
+wait 10
+shot long-edited
+has C:\talks\A long folder name for a talk about build tools 01\A long folder name for a talk about build tools 02\A long folder name for a talk about build tools 03\A long folder name for a talk about build tools 04\A long folder name for a talk about build tools 05\A talk with a long file name that goes on.ciacola|Edited
 click 71 90
 wait 1
 click 120 256
 wait 1
-click 340 282
+click 340 256
 wait 4
-type C:\talks\out.mp4
+type C:\talks\long.pdf
 wait 1
 key enter
-wait 40
-shot out-mp4-done
-files C:\talks
-sh start /b powershell -ExecutionPolicy Bypass -File lock.ps1 C:\talks\out.mp4 45
-wait 4
-click 1100 660
-wait 1
-click 71 90
-wait 1
-click 120 256
-wait 1
-click 340 282
-wait 4
-type C:\talks\out.mp4
-wait 1
-key enter
-wait 3
-key alt+y
-wait 3
-shot out-mp4-locked-after-3s
-wait 40
-files C:\talks
-click 1100 660
-wait 1
-click 71 90
-wait 1
-click 120 256
-wait 1
-click 340 282
-wait 4
-type C:\talks\out.mp4
-wait 1
-key enter
-wait 3
-key alt+y
-wait 40
-shot out-mp4-free-again
+wait 20
+shot long-pdf
 files C:\talks
 kill
-wait 5
+wait 4
+start
+wait 15
+shot long-welcome
+kill
+wait 3
+start C:\talks\A long folder name for a talk about build tools 01\A long folder name for a talk about build tools 02\A long folder name for a talk about build tools 03\A long folder name for a talk about build tools 04\A long folder name for a talk about build tools 05\A talk with a long file name that goes on.ciacola
+wait 20
+shot long-opened-again
+kill
+wait 4
