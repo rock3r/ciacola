@@ -1,14 +1,55 @@
-sh attrib +R C:\talks\sample.ciacola
 start C:\talks\sample.ciacola
 wait 20
-shot readonly-opened
+sh del C:\talks\sample.ciacola
+wait 5
+click 1174 320
+wait 1
+type After-delete
+wait 2
+key tab
+wait 6
+shot deleted-after-edit
+click 1113 121
+wait 6
+shot saved-as-new
+has C:\talks\sample.ciacola|After-delete
+sh copy /b C:\talks\sample.ciacola C:\other.ciacola
+wait 2
+sh move C:\talks C:\moved
+wait 5
+shot folder-moved
+click 1174 320
+wait 1
+key ctrl+a
+wait 1
+type After-move
+wait 2
+key tab
+wait 6
+shot folder-moved-after-edit
+sh move C:\moved C:\talks
+wait 40
+shot folder-back
+has C:\talks\sample.ciacola|After-move
+sh del C:\talks\sample.ciacola
+wait 5
+click 1174 320
+wait 1
+key ctrl+a
+wait 1
+type Mine
+wait 2
+key tab
+wait 6
+sh copy /b C:\other.ciacola C:\talks\sample.ciacola
+wait 40
+shot conflict
 key ctrl+enter
 wait 5
-shot readonly-show
-key space
-wait 3
-shot readonly-show-next
+shot conflict-show
 key esc
 wait 4
-shot readonly-after-show
+shot conflict-after-show
+files C:\talks
+has C:\talks\sample.ciacola|After-delete
 kill
