@@ -1,20 +1,18 @@
 sh copy /b C:\talks\sample.ciacola C:\talks\second.ciacola
 start C:\talks\sample.ciacola
 wait 20
-start C:\talks\second.ciacola
-wait 20
-shot two-studios
+shot first-deck
 key ctrl+o
 wait 4
-type C:\talks\sample.ciacola
+type C:\talks\second.ciacola
 wait 1
 key enter
 wait 8
-shot opened-in-second
-sh tasklist | findstr /i ciacola
-click 1174 320
-wait 1
-type hello
+shot second-deck
+key f9
 wait 3
-shot typed-in-second
+shot second-tracks
+key ctrl+alt+1
+wait 6
+shot switched-with-tracks
 kill
