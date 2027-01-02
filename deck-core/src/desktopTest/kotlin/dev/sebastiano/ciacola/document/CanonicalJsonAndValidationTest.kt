@@ -568,6 +568,13 @@ class CanonicalJsonAndValidationTest {
         val badErr = badRes.errors.first { it.code == "MALFORMED_JSON" }
         assertEquals(IssueSeverity.LoadError, badErr.severity)
         assertNotNull(badErr.line)
+        assertTrue("line 3, column" in badErr.message, badErr.message)
+        assertOnlyForAuthors(badErr.message)
+    }
+
+    /** No advice about the JSON library, and no copy of the file. */
+    private fun assertOnlyForAuthors(message: String) {
+        for (part in listOf("JSON input", "builder", "offset", "\n")) assertFalse(part in message, message)
     }
 
     @Test
@@ -1104,6 +1111,7 @@ class CanonicalJsonAndValidationTest {
         val typeFail = assertIs<DeckDecodeResult.Failure>(DeckDocumentCodec.decode(badType))
         assertEquals("SCHEMA_DECODE_ERROR", typeFail.errors.single().code)
         assertEquals("s0/n0/opacity", typeFail.errors.single().address)
+        assertFalse("JSON input" in typeFail.errors.single().message, typeFail.errors.single().message)
     }
 
     @Test

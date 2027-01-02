@@ -169,7 +169,7 @@ fun deckErrorSlideId(issue: DocumentIssue?, document: DeckDocument?): String? {
 
 /**
  * Formats invalid-JSON errors as a self-contained fix request for an agent: the file path, every
- * error in plain words with its location, the raw parser message, and the reload contract.
+ * error in plain words with its location, the parser message, and the reload contract.
  */
 fun formatInvalidJsonAgentReport(
     filePath: String,

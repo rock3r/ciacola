@@ -136,7 +136,7 @@ object DeckDocumentCodec {
                         severity = IssueSeverity.LoadError,
                         code = "MALFORMED_JSON",
                         address = "<root>",
-                        message = ex.message ?: "Malformed JSON.",
+                        message = ex.message?.let { plainParserMessage(it, rawText) } ?: "Malformed JSON.",
                         line = line,
                         column = col,
                     ),

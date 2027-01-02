@@ -13,8 +13,10 @@ import dev.sebastiano.ciacola.capture.VideoTarget
 import dev.sebastiano.ciacola.capture.parsePickPoint
 import dev.sebastiano.ciacola.capture.parseStripLine
 import dev.sebastiano.ciacola.core.cli.CiacolaCommand
+import dev.sebastiano.ciacola.document.plainParserMessage
 import java.nio.file.Files
 import java.nio.file.Path
+import kotlinx.serialization.SerializationException
 
 /**
  * Command-line front end for [CaptureService]: `--capture-frames`, `--capture-video` and
@@ -95,7 +97,12 @@ internal object DeckAgentCliCapture {
                 "${unused.joinToString(" and ")} $verb not work with a request file. Set everything in the file."
             }
             require(Files.isRegularFile(path)) { "Request file not found: ${path.toAbsolutePath().normalize()}" }
-            val request = CaptureJson.decodeRequest(readUtf8Text(path))
+            val text = readUtf8Text(path)
+            val request = try {
+                CaptureJson.decodeRequest(text)
+            } catch (e: SerializationException) {
+                throw IllegalArgumentException("Request file $path: ${plainParserMessage(e.message.orEmpty(), text)}", e)
+            }
             return if (request.decksDir.isNullOrBlank()) request.copy(decksDir = configuredDecksDir()) else request
         }
 

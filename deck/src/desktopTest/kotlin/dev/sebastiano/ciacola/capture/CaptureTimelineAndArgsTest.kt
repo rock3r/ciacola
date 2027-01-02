@@ -192,4 +192,20 @@ class CaptureTimelineAndArgsTest {
             dir.toFile().deleteRecursively()
         }
     }
+
+    @Test
+    fun `a mistake in a request file is reported in plain words with its place`() {
+        val dir = Files.createTempDirectory("ciacola-capture-request-")
+        try {
+            val file = dir.resolve("request.json")
+            Files.writeString(file, "{\n  \"deck\": \"foundation\",\n  \"out\": \"secret-folder\"\n}")
+            val message = assertFailsWith<IllegalArgumentException> {
+                DeckAgentCliCapture.parseRequest(arrayOf("--capture-request=$file"))
+            }.message.orEmpty()
+            assertTrue("line 3" in message && "unknown key 'out'" in message && "$file" in message, message)
+            for (part in listOf("ignoreUnknownKeys", "JSON input", "secret-folder")) assertFalse(part in message, message)
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
+    }
 }
