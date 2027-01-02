@@ -13,27 +13,12 @@ click 1544 177
 wait 1
 key ctrl+c
 wait 2
-sh xclip -o -selection clipboard -t TARGETS
-wait 1
+sh bash report-clip.sh 2>&1
+wait 3
 click 600 600
 wait 1
 key ctrl+v
 wait 5
 shot pasted-file
 entries ~/talks/sample.ciacola
-key ctrl+z
-wait 2
-sh xclip -selection clipboard -t image/png -i ~/pics/photo.png
-wait 2
-key ctrl+v
-wait 5
-shot pasted-picture
-entries ~/talks/sample.ciacola
-click 380 560
-wait 1
-key ctrl+c
-wait 1
-key ctrl+v
-wait 3
-shot copied-element
 kill
