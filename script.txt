@@ -1,20 +1,37 @@
 start C:\talks\sample.ciacola
 wait 20
-click 1174 278
+click 1100 660
 wait 1
 key a
 sh powershell -ExecutionPolicy Bypass -File altgr.ps1 Q E 7 2 8 9 0 M
-wait 3
-shot altgr-in-title
-key tab
-wait 6
+wait 2
+shot notes
 kill
 start C:\talks\sample.ciacola
 wait 20
-double 150 318
-wait 2
-shot cell
-sh powershell -ExecutionPolicy Bypass -File altgr.ps1 Q 7 M
+click 150 318
+wait 1
+key ctrl+alt+m
 wait 3
-shot altgr-in-table
+key a
+sh powershell -ExecutionPolicy Bypass -File altgr.ps1 Q E 7 2 8 9 0 M
+wait 2
+shot ask-agent
+kill
+start C:\talks\sample.ciacola
+wait 20
+click 954 119
+wait 2
+shot add-menu
+key down
+key enter
+wait 3
+shot new-text
+double 400 400
+wait 2
+key ctrl+a
+key a
+sh powershell -ExecutionPolicy Bypass -File altgr.ps1 Q E 7 2 8 9 0 M
+wait 2
+shot stage-text
 kill
